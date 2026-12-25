@@ -1,16 +1,22 @@
 //! Turning Spectrum display memory into a picture.
 //!
-//! This stands in for the display part of the ULA and the television until
-//! they are emulated. The picture shows the memory at one moment.
+//! The picture shows the memory at one moment.
+
+use emulator::video::Frame;
 
 /// Address of the display memory.
 pub const DISPLAY_ADDRESS: u16 = 0x4000;
 /// Size of the pixels and colours together.
-pub const DISPLAY_SIZE: u16 = 6912;
+pub const DISPLAY_SIZE: usize = 6912;
 /// Width of the picture in pixels.
 pub const WIDTH: usize = 256;
 /// Height of the picture in pixels.
 pub const HEIGHT: usize = 192;
+
+/// Width of the border on the left and on the right.
+pub const BORDER_WIDTH: usize = 32;
+/// Height of the border at the top and at the bottom.
+pub const BORDER_HEIGHT: usize = 24;
 
 /// Offset of the colours behind the pixels.
 const COLOUR_OFFSET: usize = 6144;
@@ -18,68 +24,65 @@ const COLOUR_OFFSET: usize = 6144;
 /// Red, green and blue of the 8 normal and the 8 bright colours.
 const PALETTE: [[u8; 3]; 16] = build_palette();
 
-/// A picture holds one palette index per pixel.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Picture {
-    /// Palette indexes, 0 to 15, row by row from the top left.
-    pub pixels: Vec<u8>,
-}
-
-impl Picture {
-    /// Decode a picture from display memory.
-    ///
-    /// # Arguments
-    /// * `memory` - The 6912 bytes of display memory.
-    /// * `is_flash_inverted` - True in the half of the flash period in which
-    ///   flashing characters swap their colours.
-    ///
-    /// # Returns
-    /// The picture.
-    pub fn decode(memory: &[u8], is_flash_inverted: bool) -> Self {
-        assert_eq!(memory.len(), usize::from(DISPLAY_SIZE), "display size");
-        let mut pixels = Vec::with_capacity(WIDTH * HEIGHT);
-        for y in 0..HEIGHT {
-            for column in 0..WIDTH / 8 {
-                let bits = memory[compute_row_offset(y) + column];
-                let colour = memory[COLOUR_OFFSET + y / 8 * 32 + column];
-                let bright = (colour >> 3) & 8;
-                let mut ink = (colour & 7) | bright;
-                let mut paper = ((colour >> 3) & 7) | bright;
-                if colour & 0x80 != 0 && is_flash_inverted {
-                    std::mem::swap(&mut ink, &mut paper);
-                }
-                for bit in (0..8).rev() {
-                    let is_set = (bits >> bit) & 1 != 0;
-                    pixels.push(if is_set { ink } else { paper });
-                }
+/// Decode a picture from display memory.
+///
+/// # Arguments
+/// * `memory` - The 6912 bytes of display memory.
+/// * `is_flash_inverted` - True in the half of the flash period in which
+///   flashing characters swap their colours.
+///
+/// # Returns
+/// The picture without border.
+pub fn decode_screen(memory: &[u8], is_flash_inverted: bool) -> Frame {
+    assert_eq!(memory.len(), DISPLAY_SIZE, "display size");
+    let mut pixels = Vec::with_capacity(WIDTH * HEIGHT);
+    for y in 0..HEIGHT {
+        for column in 0..WIDTH / 8 {
+            let bits = memory[compute_row_offset(y) + column];
+            let colour = memory[COLOUR_OFFSET + y / 8 * 32 + column];
+            let bright = (colour >> 3) & 8;
+            let mut ink = (colour & 7) | bright;
+            let mut paper = ((colour >> 3) & 7) | bright;
+            if colour & 0x80 != 0 && is_flash_inverted {
+                std::mem::swap(&mut ink, &mut paper);
+            }
+            for bit in (0..8).rev() {
+                let is_set = (bits >> bit) & 1 != 0;
+                pixels.push(if is_set { ink } else { paper });
             }
         }
-        Self { pixels }
     }
+    Frame {
+        width: WIDTH,
+        height: HEIGHT,
+        pixel_shape: (1, 1),
+        palette: PALETTE.to_vec(),
+        pixels,
+    }
+}
 
-    /// Encode the picture as a PNG file.
-    ///
-    /// # Returns
-    /// The contents of the file.
-    ///
-    /// # Errors
-    /// Fails if the PNG library reports an error.
-    pub fn encode_png(&self) -> Result<Vec<u8>, png::EncodingError> {
-        let mut file = Vec::new();
-        let mut encoder =
-            png::Encoder::new(&mut file, WIDTH as u32, HEIGHT as u32);
-        encoder.set_color(png::ColorType::Indexed);
-        encoder.set_depth(png::BitDepth::Four);
-        encoder.set_palette(PALETTE.as_flattened());
-        let packed: Vec<u8> = self
-            .pixels
-            .chunks(2)
-            .map(|pair| (pair[0] << 4) | pair[1])
-            .collect();
-        let mut writer = encoder.write_header()?;
-        writer.write_image_data(&packed)?;
-        writer.finish()?;
-        Ok(file)
+/// Add the border to a picture.
+///
+/// # Arguments
+/// * `screen` - Picture without border.
+/// * `colour` - Colour of the border, 0 to 7.
+///
+/// # Returns
+/// The larger picture.
+pub fn add_border(screen: &Frame, colour: u8) -> Frame {
+    let width = screen.width + 2 * BORDER_WIDTH;
+    let height = screen.height + 2 * BORDER_HEIGHT;
+    let mut pixels = vec![colour; width * height];
+    for (y, row) in screen.pixels.chunks(screen.width).enumerate() {
+        let start = (y + BORDER_HEIGHT) * width + BORDER_WIDTH;
+        pixels[start..start + row.len()].copy_from_slice(row);
+    }
+    Frame {
+        width,
+        height,
+        pixel_shape: screen.pixel_shape,
+        palette: screen.palette.clone(),
+        pixels,
     }
 }
 
@@ -132,16 +135,23 @@ mod tests {
     /// Verify the order of rows, the colours and flashing.
     #[test]
     fn verify_decoding() {
-        let mut memory = vec![0; usize::from(DISPLAY_SIZE)];
+        let mut memory = vec![0; DISPLAY_SIZE];
         // Second pixel row, first character: only the leftmost pixel is set.
         memory[256] = 0x80;
         // Flashing, bright, red paper, green ink.
         memory[COLOUR_OFFSET] = 0xC0 | (2 << 3) | 4;
-        let picture = Picture::decode(&memory, false);
+        let picture = decode_screen(&memory, false);
         assert_eq!(picture.pixels[WIDTH..WIDTH + 2], [12, 10]);
         assert_eq!(picture.pixels[0], 10);
-        let picture = Picture::decode(&memory, true);
+        let picture = decode_screen(&memory, true);
         assert_eq!(picture.pixels[WIDTH..WIDTH + 2], [10, 12]);
+
+        let picture = add_border(&picture, 3);
+        assert_eq!((picture.width, picture.height), (320, 240));
+        assert_eq!(picture.pixels.len(), 320 * 240);
+        let first = BORDER_HEIGHT * 320 + BORDER_WIDTH;
+        assert_eq!(picture.pixels[first - 1..first + 1], [3, 12]);
+        assert!(picture.pixels[..first].iter().all(|pixel| *pixel == 3));
     }
 
     /// Verify that every row of display memory is used exactly once.

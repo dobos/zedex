@@ -17,11 +17,11 @@ VERBS = set(
     """accept acknowledge add adjust advance apply assert begin build call
     change check combine complement compute connect copy correct create decode
     debug decrement delete describe detach disassemble discard dump encode end
-    exchange execute fetch fill find finish format get handle
+    exchange execute fetch fill find finish format get handle hold
     increment input insert jump leave list load notice open output parse peek
-    poke pop print push quit read receive record refresh remove repeat report request
+    poke pop press print push quit read receive record refresh release remove repeat report request
     reset resolve restart restore return rotate run save search select send serve
-    set shift show split start step store subtract switch take talk test update
+    set shift show split start step store subtract switch take talk test translate type update
     verify wait write""".split()
 )
 # Questions that return true or false.

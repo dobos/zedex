@@ -13,9 +13,9 @@ All tools needed to build and test it are developed in this project.
 ## Parts, in order of work
 
 1. **Z80 emulator**, written in Rust. It has debugging capabilities and is controlled
-   through a command-line interface on a TCP port. There is no real-time video for now;
-   the screen of the paused machine can be saved as a PNG file, and the design leaves room
-   for a live display tool. The ZX Spectrum 48K comes first. The design allows for other
+   through a command-line interface on a TCP port. The screen can be saved as a PNG file. A
+   live display in a web browser follows, for any machine with video hardware, and later
+   perhaps a hardware-accelerated window. The ZX Spectrum 48K comes first. The design allows for other
    Z80 machines, such as a CP/M machine with a terminal instead of a display, and for
    plug-in hardware.
 2. **Assembler and cross compiler**, written in Rust and run on the host. The compiler

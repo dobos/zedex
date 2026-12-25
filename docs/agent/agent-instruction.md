@@ -6,8 +6,8 @@ cross compiler for a simplified C (ZC).
 
 ## Rules from the owner
 
-- Code: allowed since 2026-12-25 for the emulator and its debugger (phases 1 and 2). Ask
-  before starting on another phase.
+- Code: allowed since 2026-12-25 for the emulator and its debugger (phases 1 and 2), and for the
+  ULA and keyboard (steps 1 and 2 of `display.md`). Ask before starting on another step or phase.
 - Do not read or write anything outside `/home/dobos/project/zedex`. This includes
   temporary files and agent memory. Exceptions: Cargo and rustup may use `~/.cargo`
   and `~/.rustup`, and the conda environment may be used.

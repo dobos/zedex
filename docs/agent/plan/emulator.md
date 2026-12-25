@@ -180,7 +180,7 @@ See [debugger](debugger.md).
 - A debugger command writes the screen to a named PNG file while the machine is paused.
 - It decodes the video memory as it is at that moment: bitmap, attributes, bright, and
   the current flash phase. Reading it does not change the machine state.
-- 256 x 192 pixels, with an option to add a border in the current border colour.
+- Two commands, with and without border; see [display](display.md).
 - Use the `png` library with a colour palette, giving files of a few KB.
 
 ### Next: live display

@@ -4,11 +4,15 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use machine_driver::options::Options;
+use machine_driver::options::{Options, UsageError};
+use machine_driver::pictures::save_screenshot;
 use machine_driver::running::{RunLimit, read_file};
 use machine_driver::{RunMode, run_program};
-use spectrum::spectrum_48k::{CLOCK_RATE, ROM_SIZE, build_machine};
-use spectrum::tools::{ScreenshotTool, save_screen};
+use spectrum::screen::DISPLAY_ADDRESS;
+use spectrum::spectrum_48k::{
+    CLOCK_RATE, ROM_SIZE, build_machine, build_machine_without_ula,
+};
+use spectrum::tools::{ScreenDumpTool, save_screen_memory};
 
 /// Description of the options of this machine.
 const USAGE: &str = "\
@@ -18,7 +22,9 @@ Emulates a 48K Spectrum. Without a limit it runs for 3 emulated seconds.
 
   --rom FILE         16K ROM image to boot
   --screenshot FILE  PNG file to write when the machine has stopped
-                     (can be left out with --debug)";
+                     (can be left out with --debug)
+  --ula on|off       off: no interrupts, keyboard and border; the PNG file
+                     shows the screen memory (default: on)";
 
 /// Run length if none is given: long enough to boot the original ROM.
 const DEFAULT_LIMIT: RunLimit = RunLimit::Cycles(3 * CLOCK_RATE as u64);
@@ -46,6 +52,14 @@ fn run_spectrum(mut options: Options) -> Result<(), Box<dyn Error>> {
         RunMode::Debugged(_) => options.take_value("--screenshot"),
         RunMode::Limited(_) => Some(options.take_required("--screenshot")?),
     };
+    let has_ula = match options.take_value("--ula").as_deref() {
+        None | Some("on") => true,
+        Some("off") => false,
+        Some(other) => {
+            let message = format!("--ula is on or off, not {other}");
+            return Err(UsageError::new(message).into());
+        }
+    };
     options.check_all_taken()?;
 
     let rom = read_file(&rom_path)?;
@@ -54,10 +68,19 @@ fn run_spectrum(mut options: Options) -> Result<(), Box<dyn Error>> {
             format!("the ROM has {} bytes, not {ROM_SIZE}", rom.len()).into()
         );
     }
-    let machine =
-        mode.run(build_machine(rom)?, vec![Box::new(ScreenshotTool)])?;
+    let machine = if has_ula {
+        build_machine(rom)?
+    } else {
+        build_machine_without_ula(rom)?
+    };
+    let machine = mode.run(machine, vec![Box::new(ScreenDumpTool)])?;
     if let Some(path) = picture_path {
-        save_screen(&machine, Path::new(&path))?;
+        let path = Path::new(&path);
+        if has_ula {
+            save_screenshot(&machine, path)?;
+        } else {
+            save_screen_memory(&machine, DISPLAY_ADDRESS, path)?;
+        }
     }
     Ok(())
 }

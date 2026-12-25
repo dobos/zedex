@@ -3,6 +3,8 @@
 //! Each model has its own program in `src/bin`. What several models use is in
 //! this library.
 
+pub mod keyboard;
 pub mod screen;
 pub mod spectrum_48k;
 pub mod tools;
+pub mod ula;

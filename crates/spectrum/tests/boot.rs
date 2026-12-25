@@ -1,12 +1,14 @@
 //! Boots the original 48K ROM and checks the copyright screen.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::{env, fs};
 
-use emulator::devices::MemoryBlock;
-use emulator::machine::Machine;
-use spectrum::screen::{DISPLAY_ADDRESS, DISPLAY_SIZE, HEIGHT, Picture, WIDTH};
+use emulator::video::Frame;
+use spectrum::screen::{BORDER_HEIGHT, BORDER_WIDTH, HEIGHT, WIDTH};
+use spectrum::spectrum_48k::{build_machine, build_machine_without_ula};
+use spectrum::tools::save_screen_memory;
 
 const ROM_FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -21,20 +23,25 @@ const WHITE: u8 = 7;
 /// Read the text on the screen by comparing it with the ROM font.
 ///
 /// # Arguments
-/// * `picture` - Picture of the screen.
+/// * `picture` - Frame of the screen.
 /// * `rom` - ROM that contains the font.
 ///
 /// # Returns
 /// The 24 text lines. Unknown patterns become `?`, the copyright sign `(c)`.
-fn read_text(picture: &Picture, rom: &[u8]) -> Vec<String> {
+fn read_text(picture: &Frame, rom: &[u8]) -> Vec<String> {
+    let left = (picture.width - WIDTH) / 2;
+    let top = (picture.height - HEIGHT) / 2;
     let mut lines = vec![String::new(); HEIGHT / 8];
     for (y, line) in lines.iter_mut().enumerate() {
         for x in 0..WIDTH / 8 {
+            // No character of the font uses its top left pixel.
+            let corner = (top + y * 8) * picture.width + left + x * 8;
+            let paper = picture.pixels[corner];
             let mut pattern = [0; 8];
             for (row, byte) in pattern.iter_mut().enumerate() {
-                let start = (y * 8 + row) * WIDTH + x * 8;
+                let start = (top + y * 8 + row) * picture.width + left + x * 8;
                 for pixel in &picture.pixels[start..start + 8] {
-                    *byte = (*byte << 1) | u8::from(*pixel != WHITE);
+                    *byte = (*byte << 1) | u8::from(*pixel != paper);
                 }
             }
             let code = rom[FONT..].chunks(8).position(|font| font == pattern);
@@ -51,9 +58,9 @@ fn read_text(picture: &Picture, rom: &[u8]) -> Vec<String> {
 /// Check that a picture shows only the copyright message.
 ///
 /// # Arguments
-/// * `picture` - Picture of the screen.
+/// * `picture` - Frame of the screen.
 /// * `rom` - The ROM.
-fn check_copyright_screen(picture: &Picture, rom: &[u8]) {
+fn check_copyright_screen(picture: &Frame, rom: &[u8]) {
     let lines = read_text(picture, rom);
     let (last, others) = lines.split_last().unwrap();
     assert_eq!(last.trim_end(), "(c) 1982 Sinclair Research Ltd");
@@ -67,7 +74,7 @@ fn check_copyright_screen(picture: &Picture, rom: &[u8]) {
 ///
 /// # Returns
 /// The picture.
-fn read_png(path: &Path) -> Picture {
+fn read_png(path: &Path) -> Frame {
     let file = fs::read(path).expect("screenshot");
     let mut decoder = png::Decoder::new(std::io::Cursor::new(file));
     decoder.set_transformations(png::Transformations::IDENTITY);
@@ -77,50 +84,159 @@ fn read_png(path: &Path) -> Picture {
     let palette = reader.info().palette.as_ref().unwrap();
     assert_eq!(palette[21..24], [0xD7, 0xD7, 0xD7], "white in the palette");
     let pixels = packed.iter().flat_map(|byte| [byte >> 4, byte & 15]);
-    Picture {
+    Frame {
+        width: reader.info().width as usize,
+        height: reader.info().height as usize,
+        pixel_shape: (1, 1),
+        palette: palette.chunks(3).map(|c| [c[0], c[1], c[2]]).collect(),
         pixels: pixels.collect(),
     }
+}
+
+/// Get the path of a temporary file.
+///
+/// # Arguments
+/// * `name` - Name of the file.
+///
+/// # Returns
+/// The path in the build directory.
+fn get_path(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name)
+}
+
+/// Read the original ROM.
+///
+/// # Returns
+/// Its contents.
+fn read_rom() -> Vec<u8> {
+    fs::read(ROM_FILE).expect("ROM; see third_party/README.md")
 }
 
 /// Run the driver and check the screenshot it writes.
 ///
 /// # Arguments
 /// * `name` - Name of the screenshot file.
-/// * `limit` - Option and value that limit the run.
-fn check_driver(name: &str, limit: [&str; 2]) {
-    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+/// * `options` - Options in addition to the ROM and the file.
+/// * `size` - Expected width and height.
+fn check_driver(name: &str, options: &[&str], size: (usize, usize)) {
+    let path = get_path(name);
     let status = Command::new(env!("CARGO_BIN_EXE_spectrum48"))
         .args(["--rom", ROM_FILE, "--screenshot"])
         .arg(&path)
-        .args(limit)
+        .args(options)
         .status()
         .expect("driver");
     assert!(status.success());
-    let rom = fs::read(ROM_FILE).expect("ROM; see third_party/README.md");
-    check_copyright_screen(&read_png(&path), &rom);
+    let picture = read_png(&path);
+    assert_eq!((picture.width, picture.height), size);
+    check_copyright_screen(&picture, &read_rom());
+}
+
+/// Run debugger commands after the ROM has booted.
+///
+/// # Arguments
+/// * `name` - Name of the screenshot file to write at the end.
+/// * `commands` - Commands, one per line.
+///
+/// # Returns
+/// The text on the screen and the output of the debugger.
+fn run_commands(name: &str, commands: &str) -> (Vec<String>, String) {
+    let path = get_path(name);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_spectrum48"))
+        .args(["--rom", ROM_FILE, "--debug", "console"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("driver");
+    let path_name = path.display();
+    let script =
+        format!("cycles #10500000\n{commands}\nscreenshot {path_name}\n");
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(script.as_bytes()).unwrap();
+    drop(input);
+    let output = child.wait_with_output().unwrap();
+    let output = String::from_utf8(output.stdout).unwrap();
+    (read_text(&read_png(&path), &read_rom()), output)
+}
+
+/// Verify that the ROM boots, enables interrupts and counts frames.
+#[test]
+fn verify_boot_with_ula() {
+    let rom = read_rom();
+    let mut machine = build_machine(rom.clone()).unwrap();
+    machine.run_cycles(10_500_000);
+    let frame = machine.get_frame().unwrap();
+    check_copyright_screen(&frame, &rom);
+    assert!(
+        frame.pixels[..BORDER_HEIGHT * frame.width + BORDER_WIDTH]
+            .iter()
+            .all(|pixel| *pixel == WHITE)
+    );
+    let count = machine.peek_memory(0x5C78);
+    machine.run_cycles(50 * 69_888);
+    assert_eq!(machine.peek_memory(0x5C78), count.wrapping_add(50));
 }
 
 /// Verify that the ROM boots when only ROM and RAM are plugged in.
 #[test]
-fn verify_copyright_screen() {
-    let rom = fs::read(ROM_FILE).expect("ROM; see third_party/README.md");
-    let mut machine = Machine::new(3_500_000);
-    let block = MemoryBlock::create_rom("rom", 0, rom.clone()).unwrap();
-    machine.add_device(block);
-    machine.add_device(MemoryBlock::create_ram("ram", 0x4000, 0xC000).unwrap());
+fn verify_boot_without_ula() {
+    let rom = read_rom();
+    let mut machine = build_machine_without_ula(rom.clone()).unwrap();
     machine.run_cycles(10_500_000);
-    let memory = machine.copy_memory(DISPLAY_ADDRESS, DISPLAY_SIZE);
-    check_copyright_screen(&Picture::decode(&memory, false), &rom);
+    assert!(machine.get_frame().is_none());
+    let path = get_path("memory.png");
+    save_screen_memory(&machine, 0x4000, &path).unwrap();
+    check_copyright_screen(&read_png(&path), &rom);
+    assert!(save_screen_memory(&machine, 0xF000, &path).is_err());
 }
 
 /// Verify the driver with a run limited by T-states.
 #[test]
 fn verify_driver_with_cycles() {
-    check_driver("cycles.png", ["--cycles", "10500000"]);
+    check_driver("cycles.png", &["--cycles", "10500000"], (320, 240));
 }
 
-/// Verify the driver with a run limited by real time.
+/// Verify the driver with a run limited by real time and without ULA.
 #[test]
 fn verify_driver_with_seconds() {
-    check_driver("seconds.png", ["--seconds", "3"]);
+    let options = ["--seconds", "3", "--ula", "off"];
+    check_driver("seconds.png", &options, (256, 192));
+}
+
+/// Verify that the ROM executes a BASIC line that was typed.
+#[test]
+fn verify_typed_program() {
+    // The ROM turns B into BORDER and P into PRINT.
+    let (lines, output) =
+        run_commands("typed.png", "type b2:p7*6\npress enter\ndevices");
+    assert_eq!(lines[0].trim_end(), "42");
+    assert_eq!(lines[23].trim_end(), "0 OK, 0:2");
+    assert!(output.contains("register ula.border: 2\n"));
+    assert_eq!(read_png(&get_path("typed.png")).pixels[0], 2);
+}
+
+/// Verify every character that has a key, and repeated characters.
+#[test]
+fn verify_all_characters() {
+    let text = "abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ  \
+                0011223344 56789 !@#$%&'()_<>;-+=:?/*,.";
+    let commands = format!("type p\"{text}\"\npress enter");
+    let (lines, _) = run_commands("characters.png", &commands);
+    let shown = lines[..5].concat();
+    assert_eq!(shown.trim_end(), text);
+}
+
+/// Verify Backspace, a held key at a breakpoint, and unknown keys.
+#[test]
+fn verify_single_keys() {
+    let (lines, output) = run_commands(
+        "keys.png",
+        "type p12\npress backspace\npress enter\ntype a\u{e4}\npress foo\n\
+         break 028E\npress a\ndelete all\ndisassemble 0\nrelease",
+    );
+    assert_eq!(lines[0].trim_end(), "1");
+    assert!(output.contains("! this machine has no key for \u{e4}\n"));
+    assert!(output.contains("! there is no key foo\n"));
+    assert!(output.contains("keys may still be pressed"));
+    assert!(output.contains("all keys released\n"));
 }

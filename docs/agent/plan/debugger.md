@@ -59,6 +59,7 @@ functions marked `recursive` need rules for where they save their locals.
 | Calls | list the call frames, run until the current routine returns |
 | Devices | list devices, show and set their registers, dump their memory |
 | Screen | write PNG |
+| Keys | type a text, press and release keys |
 
 One command per line, plain text, usable with `nc`. Every reply ends with the prompt `> ` at
 the start of a line, so that a program can find its end. It listens on `127.0.0.1` only,
@@ -86,7 +87,7 @@ All paths are below `crates/`.
 
 **Tools** are commands that only some machines have. A tool implements the trait
 `debugger::Tool` (name, arguments, summary, run) and is passed to `RunMode::run` by the program
-of the machine. It then appears in `help`. The first one is `ScreenshotTool` in
+of the machine. It then appears in `help`. The first one is `ScreenDumpTool` in
 `crates/spectrum/src/tools.rs`. VS Code can offer the same tools later.
 
 ## Devices take part

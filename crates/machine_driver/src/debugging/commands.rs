@@ -4,13 +4,15 @@ use std::fs;
 use std::path::Path;
 
 use emulator::debugger::register_access::{REGISTER_NAMES, write_register};
-use emulator::debugger::{Goal, ToolError};
+use emulator::debugger::{Goal, StopReason, ToolError};
 
+use super::keys::{press_keys, release_keys, type_text};
 use super::session::{Ending, Session};
 use super::text::{
     format_all_registers, format_dump, format_instruction, parse_address,
     parse_byte, parse_number,
 };
+use crate::pictures::save_screenshot;
 use crate::running::{read_file, write_file};
 
 /// Entries shown by `history` and `disassemble` if no number is given.
@@ -19,7 +21,7 @@ const DEFAULT_LINES: u64 = 16;
 const DEFAULT_DUMP_SIZE: u64 = 64;
 
 /// A command result is text to show, or an error to report.
-type CommandResult = Result<String, ToolError>;
+pub type CommandResult = Result<String, ToolError>;
 
 /// A command connects a name with the function that carries it out.
 pub struct Command {
@@ -110,6 +112,14 @@ pub const COMMANDS: &[Command] = &[
         "show the last instructions executed", show_history),
     build_command("devices", "", "",
         "show the devices and their registers", show_devices),
+    build_command("type", "", "TEXT",
+        "type a text on the keyboard of the machine", type_text),
+    build_command("press", "", "KEY...",
+        "press keys together, such as enter or shift 1", press_keys),
+    build_command("release", "", "",
+        "release keys that a breakpoint left pressed", release_keys),
+    build_command("screenshot", "", "FILE",
+        "save what the screen shows as a PNG file", take_screenshot),
     build_command("source", "", "FILE",
         "execute the commands in a file", execute_script),
     build_command("detach", "", "",
@@ -129,7 +139,7 @@ pub const COMMANDS: &[Command] = &[
 ///
 /// # Errors
 /// Fails if there are too few or too many.
-fn check_count(
+pub fn check_count(
     arguments: &[&str],
     minimum: usize,
     maximum: usize,
@@ -166,6 +176,19 @@ fn parse_optional(
     }
 }
 
+/// Run towards a goal until the user pauses the machine.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `goal` - How far to run.
+///
+/// # Returns
+/// Why the machine stopped.
+pub fn run_to_goal(session: &mut Session, goal: Goal) -> StopReason {
+    let console = &mut *session.console;
+    session.debugger.run(goal, &mut || console.is_pausing())
+}
+
 /// Run towards a goal and describe where the machine stopped.
 ///
 /// # Arguments
@@ -174,9 +197,8 @@ fn parse_optional(
 ///
 /// # Returns
 /// The description.
-fn run_to_goal(session: &mut Session, goal: Goal) -> String {
-    let console = &mut *session.console;
-    let reason = session.debugger.run(goal, &mut || console.is_pausing());
+fn describe_run(session: &mut Session, goal: Goal) -> String {
+    let reason = run_to_goal(session, goal);
     session.describe_stop(reason)
 }
 
@@ -195,7 +217,7 @@ fn execute_steps(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 0, 1)?;
     match parse_optional(session, arguments.first(), 1)? {
         0 => Ok(session.describe_state()),
-        count => Ok(run_to_goal(session, Goal::Steps(count))),
+        count => Ok(describe_run(session, Goal::Steps(count))),
     }
 }
 
@@ -251,7 +273,7 @@ fn run_endless(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 0, 0)?;
     let hint = session.console.get_pause_hint();
     session.console.print_text(hint);
-    Ok(run_to_goal(session, Goal::Endless))
+    Ok(describe_run(session, Goal::Endless))
 }
 
 /// Carry out `until`.
@@ -268,7 +290,7 @@ fn run_endless(session: &mut Session, arguments: &[&str]) -> CommandResult {
 fn run_until(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 1, 1)?;
     let address = parse_address(session.debugger, arguments[0])?;
-    Ok(run_to_goal(session, Goal::Address(address)))
+    Ok(describe_run(session, Goal::Address(address)))
 }
 
 /// Carry out `cycles`.
@@ -285,7 +307,7 @@ fn run_until(session: &mut Session, arguments: &[&str]) -> CommandResult {
 fn run_cycles(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 1, 1)?;
     let count = parse_number(session.debugger, arguments[0])?;
-    Ok(run_to_goal(session, Goal::Cycles(count)))
+    Ok(describe_run(session, Goal::Cycles(count)))
 }
 
 /// Carry out `pause` while the machine is not running.
@@ -758,6 +780,24 @@ fn execute_script(session: &mut Session, arguments: &[&str]) -> CommandResult {
         .map_err(|error| format!("{}: {error}", arguments[0]))?;
     session.console.insert_script(&script);
     Ok(String::new())
+}
+
+/// Carry out `screenshot`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - The file.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if the machine has no video device or the file cannot be written.
+fn take_screenshot(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 1, 1)?;
+    let path = Path::new(arguments[0]);
+    save_screenshot(session.debugger.get_machine(), path)?;
+    Ok(format!("screen saved to {}\n", arguments[0]))
 }
 
 /// Carry out `detach`.

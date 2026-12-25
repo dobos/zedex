@@ -4,6 +4,7 @@
 //! leaves the rest to this library, so that every machine can be debugged.
 
 pub mod debugging;
+pub mod pictures;
 pub mod running;
 
 pub use terminal::options;

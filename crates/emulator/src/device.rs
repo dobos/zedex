@@ -1,5 +1,8 @@
 //! The interface through which all hardware is plugged into a machine.
 
+use crate::keyboard::Key;
+use crate::video::Frame;
+
 /// A memory range tells which addresses a device answers.
 ///
 /// Ranges start and end on 256-byte boundaries.
@@ -222,6 +225,45 @@ pub trait Device: Send {
     fn take_nonmaskable_interrupt(&mut self) -> bool {
         false
     }
+
+    /// Get the last complete picture.
+    ///
+    /// # Returns
+    /// The picture, or nothing if the device has no video output.
+    fn get_frame(&self) -> Option<Frame> {
+        None
+    }
+
+    /// Check whether the device is a keyboard that knows a key.
+    ///
+    /// # Arguments
+    /// * `key` - The key.
+    ///
+    /// # Returns
+    /// True if pressing the key has an effect.
+    fn has_key(&self, key: Key) -> bool {
+        let _ = key;
+        false
+    }
+
+    /// Notice that the user pressed a key and holds it.
+    ///
+    /// # Arguments
+    /// * `key` - The key.
+    fn press_key(&mut self, key: Key) {
+        let _ = key;
+    }
+
+    /// Notice that the user released a key.
+    ///
+    /// # Arguments
+    /// * `key` - The key.
+    fn release_key(&mut self, key: Key) {
+        let _ = key;
+    }
+
+    /// Release all keys.
+    fn release_all_keys(&mut self) {}
 
     /// List the registers for the debugger.
     ///

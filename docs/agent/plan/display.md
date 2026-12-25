@@ -1,6 +1,6 @@
 # Display, keyboard and terminals
 
-Status: agreed in outline on 2026-12-25; the steps at the end wait for the owner's go-ahead.
+Status: steps 1 and 2 are done. Steps 3 to 5 wait for the owner's go-ahead.
 
 ## Two kinds of output
 
@@ -34,7 +34,7 @@ They name no machine.
 | Interface | Contents |
 |---|---|
 | Frame, from any video device | width, height, shape of a pixel, palette of up to 256 colours, one palette index per pixel |
-| Key event, to any keyboard device | key of a modern keyboard, pressed or released |
+| Key event, to any keyboard device | key of a modern keyboard, or the character it enters, pressed or released |
 | Bytes, both ways | Designed together with the UART, not before |
 
 - The device chooses size, colours and frame rate, and may change them while running.
@@ -42,7 +42,34 @@ They name no machine.
 - **A video device owns the memory it displays.** On the 48K Spectrum the ULA has the RAM at
   `4000-7FFF`, as in the real circuit. It then sees each access with its time. That is what
   contention and exact drawing need later, and no other device needs access to its memory.
+- The ULA copies its display memory at the end of each frame and draws the picture only when
+  someone asks for it. Drawing every frame would slow down fast runs.
 - Key events take effect at a T-state, so a run can be repeated exactly.
+
+## Screenshots
+
+| Command | Shows | Belongs to |
+|---|---|---|
+| `screenshot FILE` | last frame of the video device, with border: 320 x 240 on the Spectrum | `machine_driver`, for every machine |
+| `dumpscreen FILE [ADDRESS]` | memory decoded as a Spectrum screen, without border: 256 x 192. Default address `4000` | tool in `spectrum` |
+
+Only the finished frame is generic. The layout of video memory stays in the crate of the machine.
+Both commands use the same Spectrum decoder.
+
+`dumpscreen` works without a ULA and shows pictures that are not on display. On the 128K it will
+also take a RAM bank, because that machine has two screens, in banks 5 and 7, and the ULA shows
+only the one selected through port `7FFD`.
+
+## Running without the ULA
+
+`spectrum48 --ula off` builds the machine as it was before the ULA: one RAM block at
+`4000-FFFF`, no interrupts, no keyboard. `screenshot` then reports that there is no video device,
+and the option `--screenshot` saves the memory as `dumpscreen` does. The default is `--ula on`.
+
+## Spectrum 128K, later
+
+Any RAM bank can also appear at `C000`, so the ULA cannot own a fixed address range. There, the
+ULA and the memory paging are one device that holds all banks.
 
 ## Web display
 
@@ -84,14 +111,16 @@ the results, only how long they take.
 
 Each step ends with something the owner can try.
 
-1. **Frames and the ULA.** Frame interface; ULA with its RAM, frame interrupt and border.
-   Screenshots show the border: 320 x 240 instead of 256 x 192.
-   *Test:* the ROM counts frames in `5C78`; `BORDER` colour appears in the PNG.
-2. **Keyboard.** Key events, the keyboard port, and the debugger tools `press KEY...` and
-   `type TEXT`. They run the machine for as long as the keys take.
+1. **Frames and the ULA. Done.** Frame interface; ULA with its RAM, frame interrupt and border;
+   `--ula off`; `screenshot` from the frame, `dumpscreen` from memory.
+   *Test:* the ROM counts frames in `5C78`; a border colour set by a program appears in
+   `screenshot` but not in `dumpscreen`; with `--ula off` the ROM still boots.
+2. **Keyboard. Done.** Key events, the keyboard port, and the debugger commands `press KEY...` and
+   `type TEXT`, for every machine with a keyboard. They run the machine for as long as the keys take.
    *Test:* the original ROM executes a typed BASIC line.
 3. **Web display**, picture only, with real speed.
    *Test:* the copyright screen in the browser, together with `zdb`.
-4. **Keyboard in the browser.**
+4. **Keyboard in the browser.** To solve: a character such as `:` needs Shift on a modern keyboard
+   but SYMBOL SHIFT alone on the Spectrum, so Shift must not be passed on with it.
    *Test:* typing BASIC in the browser.
 5. **Contention**, and drawing in step with the beam. Then sound and tape.

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use machine_driver::debugging::{DebugMode, debug_machine};
 use spectrum::spectrum_48k::{ROM_SIZE, build_machine};
-use spectrum::tools::ScreenshotTool;
+use spectrum::tools::ScreenDumpTool;
 
 /// Find a TCP port that nobody uses.
 ///
@@ -74,14 +74,14 @@ fn verify_sessions() {
     let emulator = thread::spawn(move || {
         // The ROM contains only NOP instructions and never stops.
         let machine = build_machine(vec![0; ROM_SIZE]).unwrap();
-        let tools = vec![Box::new(ScreenshotTool) as _];
+        let tools = vec![Box::new(ScreenDumpTool) as _];
         debug_machine(machine, tools, DebugMode::Wait(port)).unwrap();
     });
 
     let output = run_script(
         port,
         &format!(
-            "source {}\nregisters\nscreenshot {}\nfoo\n",
+            "source {}\nregisters\ndumpscreen {}\nfoo\n",
             script.display(),
             picture.display()
         ),

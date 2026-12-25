@@ -3,6 +3,8 @@
 use crate::bus::Bus;
 use crate::cpu::{Cpu, StepOutcome};
 use crate::device::{Device, Effect};
+use crate::keyboard::Key;
+use crate::video::Frame;
 
 /// Number of 256-byte pages the CPU can address.
 const PAGE_COUNT: usize = 256;
@@ -155,6 +157,58 @@ impl Machine {
             .is_some_and(|device| device.set_register(register_name, value));
         self.bus.refresh_connections();
         is_changed
+    }
+
+    /// Get the last complete picture on the screen.
+    ///
+    /// # Returns
+    /// The picture, or nothing if the machine has no video device.
+    pub fn get_frame(&self) -> Option<Frame> {
+        self.bus
+            .devices
+            .iter()
+            .find_map(|device| device.get_frame())
+    }
+
+    /// Check whether the machine has a keyboard that knows a key.
+    ///
+    /// # Arguments
+    /// * `key` - The key.
+    ///
+    /// # Returns
+    /// True if pressing the key has an effect.
+    pub fn has_key(&self, key: Key) -> bool {
+        self.bus.devices.iter().any(|device| device.has_key(key))
+    }
+
+    /// Press a key and hold it.
+    ///
+    /// # Arguments
+    /// * `key` - The key.
+    pub fn press_key(&mut self, key: Key) {
+        for device in &mut self.bus.devices {
+            device.press_key(key);
+        }
+        self.bus.refresh_connections();
+    }
+
+    /// Release a key.
+    ///
+    /// # Arguments
+    /// * `key` - The key.
+    pub fn release_key(&mut self, key: Key) {
+        for device in &mut self.bus.devices {
+            device.release_key(key);
+        }
+        self.bus.refresh_connections();
+    }
+
+    /// Release all keys.
+    pub fn release_all_keys(&mut self) {
+        for device in &mut self.bus.devices {
+            device.release_all_keys();
+        }
+        self.bus.refresh_connections();
     }
 
     /// Copy a range of memory without changing anything.

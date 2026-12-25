@@ -23,6 +23,8 @@ pub struct Session<'a> {
     pub(super) tools: &'a mut [Box<dyn Tool>],
     pub(super) console: &'a mut Console,
     pub(super) ending: Option<Ending>,
+    /// Arguments of the current command as they were entered.
+    pub(super) argument_text: String,
 }
 
 impl<'a> Session<'a> {
@@ -45,6 +47,7 @@ impl<'a> Session<'a> {
             tools,
             console,
             ending: None,
+            argument_text: String::new(),
         }
     }
 
@@ -86,6 +89,8 @@ impl<'a> Session<'a> {
         if name.starts_with(';') {
             return Ok(String::new());
         }
+        let rest = &line.trim_start()[name.len()..];
+        self.argument_text = rest.trim_start().to_string();
         let command = COMMANDS
             .iter()
             .find(|command| command.name == name || command.short == name);

@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 emulator = { path = "../emulator" }
+png = "0.18"
 terminal = { path = "../terminal" }
 
 [lints]

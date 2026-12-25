@@ -25,7 +25,7 @@ The addresses belong to the original 48K ROM.
 | `history 20` | shows the last 32 instructions |
 | `dump 1539 20` | shows the copyright text in the ROM |
 | `delete all`, `run`, wait, `Ctrl+C` | runs freely, then pauses |
-| `screenshot boot.png` | saves the screen |
+| `screenshot boot.png` | saves the screen with its border |
 | `quit` | ends the emulator |
 
 ## Keys and command history
@@ -39,6 +39,42 @@ The addresses belong to the original 48K ROM.
 
 The history is kept in `.zxemu_history` in the current directory, up to 1000 commands. Use
 `--debug-history FILE` for another file.
+
+## Keys of the Spectrum
+
+After the ROM has booted (`cycles #10500000`), enter a BASIC line:
+
+    type b1:p"Hello":q50,50:w80,80
+    press enter
+    cycles #1000000
+    screenshot hello.png
+
+- `type TEXT` presses one key after another. It does not press ENTER at the end. In the original
+  ROM, the first letter of each command gives a keyword: `p` is `PRINT`, `b` is `BORDER`.
+- `press KEY...` presses several keys together, for example `press shift 1`. The names are single
+  characters and `enter`, `space`, `shift`, `control`, `backspace`, `tab`, `escape`, `left`,
+  `right`, `up`, `down`.
+- Each key takes 0.2 s of emulated time, and the machine runs for as long as that takes.
+- At a breakpoint, the key stays pressed, so you can follow how the program reads it. `release`
+  lets go of it.
+
+| Key | On the Spectrum |
+|---|---|
+| `shift` | CAPS SHIFT |
+| `control` | SYMBOL SHIFT |
+| `backspace` | DELETE |
+| `escape` | BREAK |
+| `tab` | CAPS SHIFT and SYMBOL SHIFT (extended mode) |
+
+## Two kinds of pictures
+
+| Command | What it saves |
+|---|---|
+| `screenshot FILE` | the last complete frame of the ULA, with border |
+| `dumpscreen FILE [ADDRESS]` | memory with the layout of the screen, at `4000` or elsewhere |
+
+`--ula off` starts the emulator without the ULA: no interrupts, no keyboard and no `screenshot`,
+but `dumpscreen` works.
 
 ## Running your own code
 
@@ -84,5 +120,6 @@ turn, and `Ctrl+C` gives up.
 
 ## Limits
 
-- Without the ULA there are no interrupts and no keyboard, so the ROM waits forever for a key.
+- The picture is taken once per frame, so changes made while it is drawn do not show.
+- Memory contention, sound and tape are missing.
 - `calls` knows only calls made since the emulator started or was reset.

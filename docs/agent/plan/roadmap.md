@@ -28,7 +28,7 @@ by running it, so the emulator has to exist before the compiler does.
 | 1 | CPU, device interface, driver, screen to PNG | **Done** |
 | 2 | Debugger | **First version done**, being tested by the owner |
 | 3 | Assembler | After the first steps of phase 4 |
-| 4 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | **Next**, steps in [display](display.md) |
+| 4 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA and keyboard **done**; web display next, see [display](display.md) |
 | 5 | ZC compiler; needs 2 and 3 | |
 | 6 | ROM kernel; needs 4 and 5 | |
 | 7 | Language design, on paper; any time | |
@@ -42,7 +42,7 @@ language needs decides what ZC must be good at.
 
 ## Phases
 
-Current focus: ULA, keyboard and web display. ROM size is not a concern for now.
+Current focus: web display. ROM size is not a concern for now.
 
 Each phase ends when its exit test passes, not when the code is written.
 
@@ -73,7 +73,7 @@ Each phase ends when its exit test passes, not when the code is written.
   assemble, disassemble, reassemble is byte-identical.
 
 ### 4. Spectrum hardware
-- ULA port, frame interrupt, border, keyboard, beeper. ROM and RAM exist already.
+- ULA port, frame interrupt, border and keyboard (done); beeper.
 - Contention, tape at pulse level, TAP files.
 - Screen output as PNG files and live in a web browser, for any machine with a video device.
 - **Exit:** the original 48K ROM, if supplied by the owner, boots, accepts typed

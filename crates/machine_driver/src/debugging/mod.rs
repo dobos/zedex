@@ -2,6 +2,7 @@
 
 mod commands;
 mod console;
+mod keys;
 mod session;
 mod text;
 
@@ -16,6 +17,8 @@ use emulator::machine::Machine;
 use crate::options::{Options, UsageError};
 use console::Console;
 use session::{Ending, Session};
+pub use text::parse_address;
+
 use terminal::{DEFAULT_HISTORY, Terminal};
 
 /// TCP port if none is given.
