@@ -6,7 +6,7 @@ use std::net::TcpStream;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
-use super::terminal::Terminal;
+use terminal::Terminal;
 
 /// Text that asks for a command. Programs can use it as end marker.
 const PROMPT: &str = "> ";

@@ -1,0 +1,8 @@
+//! The ZX Spectrum: its hardware, its screen and its debugger tools.
+//!
+//! Each model has its own program in `src/bin`. What several models use is in
+//! this library.
+
+pub mod screen;
+pub mod spectrum_48k;
+pub mod tools;

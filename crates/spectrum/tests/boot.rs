@@ -6,9 +6,7 @@ use std::{env, fs};
 
 use emulator::devices::MemoryBlock;
 use emulator::machine::Machine;
-use emulator::spectrum::screen::{
-    DISPLAY_ADDRESS, DISPLAY_SIZE, HEIGHT, Picture, WIDTH,
-};
+use spectrum::screen::{DISPLAY_ADDRESS, DISPLAY_SIZE, HEIGHT, Picture, WIDTH};
 
 const ROM_FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -91,7 +89,7 @@ fn read_png(path: &Path) -> Picture {
 /// * `limit` - Option and value that limit the run.
 fn check_driver(name: &str, limit: [&str; 2]) {
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let status = Command::new(env!("CARGO_BIN_EXE_zxemu"))
+    let status = Command::new(env!("CARGO_BIN_EXE_spectrum48"))
         .args(["--rom", ROM_FILE, "--screenshot"])
         .arg(&path)
         .args(limit)

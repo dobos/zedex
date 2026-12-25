@@ -56,4 +56,6 @@ Move each item to "Settled", with the date, once agreed.
 | D24 | The first session ends with the 48K ROM booted and its copyright screen saved as PNG | 2026-12-25 |
 | D28 | The debugger comes before the ULA | 2026-12-25 |
 | D17 | The emulator and cross compiler have unit tests that run from VS Code's Testing panel | 2026-12-25 |
+| D29 | Every machine is a program of its own; `machine_driver` holds what they share | 2026-12-25 |
+| D30 | Debugger tools run inside the emulator. A console program `zdb`, independent of the machines, will replace `nc`; it sends lines as typed | 2026-12-25 |
 | D16 | No user interface now. The paused machine can write its screen to a PNG file. The design leaves room for a separate real-time display tool, possibly over TCP | 2026-12-25 |

@@ -48,6 +48,8 @@ Run from the project root, in the conda environment, before handing over code:
 
 - Commands for one kind of machine are debugger tools (`debugger::Tool`), not built-in
   commands.
+- Each machine is a program of its own. Code for one kind of machine stays in its crate, never in
+  `emulator` or `machine_driver`.
 - Use enums, not numbers, to select between operations. Raw opcode bits belong only in the
   instruction decoder.
 

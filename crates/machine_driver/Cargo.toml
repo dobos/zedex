@@ -1,0 +1,11 @@
+[package]
+name = "machine_driver"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+emulator = { path = "../emulator" }
+terminal = { path = "../terminal" }
+
+[lints]
+workspace = true

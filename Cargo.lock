@@ -79,11 +79,6 @@ dependencies = [
 [[package]]
 name = "emulator"
 version = "0.1.0"
-dependencies = [
- "ctrlc",
- "png",
- "rustyline",
-]
 
 [[package]]
 name = "error-code"
@@ -122,6 +117,14 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "machine_driver"
+version = "0.1.0"
+dependencies = [
+ "emulator",
+ "terminal",
+]
 
 [[package]]
 name = "memchr"
@@ -212,6 +215,23 @@ name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
+
+[[package]]
+name = "spectrum"
+version = "0.1.0"
+dependencies = [
+ "emulator",
+ "machine_driver",
+ "png",
+]
+
+[[package]]
+name = "terminal"
+version = "0.1.0"
+dependencies = [
+ "ctrlc",
+ "rustyline",
+]
 
 [[package]]
 name = "unicode-segmentation"

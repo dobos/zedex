@@ -57,21 +57,23 @@ A 48K Spectrum is only a particular list of devices.
 ### Choosing the hardware
 
 A machine is built by a short piece of Rust that creates the devices and adds them in order
-of priority. Changing the hardware means editing it and recompiling. The driver, in
-`crates/emulator/src/bin/zxemu/`, has one module per machine, such as `spectrum_48k`, with
-the building code and the options of that machine. Choosing the machine, reading options,
-running with a limit and handling files are shared by all.
+of priority. Changing the hardware means editing it and recompiling. Each machine is a
+program of its own, such as `spectrum48`, with everything linked in.
 
-### Library and driver
+### Crates
 
-- The **library** holds the CPU, devices, screen decoding, the thread that runs a machine,
-  and the debugger core. It receives ROM images and other data as bytes, and never reads the command line
-  or opens files by itself.
-- The **driver** is the small command-line program around it. It reads the arguments,
-  loads the files, builds the machine chosen by name, runs it, and writes results such as
-  the PNG file. Later it also opens the debugger's TCP port.
+| Crate | Contents |
+|---|---|
+| `emulator` | CPU, bus, device interface, common devices, debugger core, the thread that runs a machine. Gets ROM images as bytes; never reads the command line or opens files |
+| `terminal` | Line editing, command history, Ctrl+C |
+| `machine_driver` | What all programs share: options, run limits, files, debugger commands, TCP |
+| `spectrum` | Spectrum hardware, screen decoding, debugger tools, and one program per model in `src/bin` |
 
-Unit tests use the library directly and do not need the driver.
+To add a machine, write a function that builds it and a `main` that passes its name, usage
+text and run function to `machine_driver::run_program`. `RunMode` then supplies the run limits
+and all debug modes. Another Spectrum goes into `spectrum`, other machines get their own crate.
+
+Unit tests use the libraries directly and do not need the programs.
 
 ### The device interface
 

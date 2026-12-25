@@ -55,7 +55,7 @@ impl<'a> Session<'a> {
     pub fn run(mut self) -> Ending {
         let state = self.describe_state();
         self.console
-            .print_text(&format!("zxemu debugger, try help\n{state}"));
+            .print_text(&format!("Z80 debugger, try help\n{state}"));
         while self.ending.is_none() {
             let Some(line) = self.console.read_command() else {
                 return Ending::Closed;

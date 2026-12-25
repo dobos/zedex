@@ -4,7 +4,7 @@ Prepare a terminal and start the emulator with the debugger in it:
 
     source /opt/miniconda3/bin/activate rust
     cargo build --release
-    target/release/zxemu --rom third_party/spectrum-roms/48.rom --debug console
+    target/release/spectrum48 --rom third_party/spectrum-roms/48.rom --debug console
 
 `help` lists all commands. The most common ones have short forms.
 
@@ -54,7 +54,7 @@ Z80 cannot. File names must not contain spaces.
 `source FILE` executes the commands in a file. A script can also be the input of the whole
 program; the emulator ends with the script:
 
-    target/release/zxemu --rom third_party/spectrum-roms/48.rom --debug console < script.txt
+    target/release/spectrum48 --rom third_party/spectrum-roms/48.rom --debug console < script.txt
 
 Lines that begin with `;` are comments. A script that uses `run` needs a breakpoint, or it
 never ends. `cycles` always ends.

@@ -1,0 +1,12 @@
+[package]
+name = "spectrum"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+emulator = { path = "../emulator" }
+machine_driver = { path = "../machine_driver" }
+png = "0.18"
+
+[lints]
+workspace = true

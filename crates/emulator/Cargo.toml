@@ -3,10 +3,5 @@ name = "emulator"
 version.workspace = true
 edition.workspace = true
 
-[dependencies]
-ctrlc = "3.5.4"
-png = "0.18"
-rustyline = { version = "19.0.0", default-features = false, features = ["with-file-history"] }
-
 [lints]
 workspace = true

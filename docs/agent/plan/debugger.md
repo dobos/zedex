@@ -19,14 +19,14 @@ Status: the first version is done. See the [manual](../../debugger.md) for its u
 
 | Way to start | What happens |
 |---|---|
-| `zxemu --debug wait` | Opens the TCP port and stops before the first instruction until a debugger attaches |
-| `zxemu --debug listen` | Opens the TCP port and runs at once; a debugger can attach at any time, which pauses the machine |
-| `zxemu --debug console` | Starts with the debugger already attached, in the same terminal and without TCP |
+| `spectrum48 --debug wait` | Opens the TCP port and stops before the first instruction until a debugger attaches |
+| `spectrum48 --debug listen` | Opens the TCP port and runs at once; a debugger can attach at any time, which pauses the machine |
+| `spectrum48 --debug console` | Starts with the debugger already attached, in the same terminal and without TCP |
 
 - `--debug-port N` sets the port. Port 0 picks a free one. The port in use is printed.
 - `detach` leaves the machine running and the port open, so one can attach again. `quit`
   ends the emulator. A lost connection counts as `detach`, but the machine is paused.
-- VS Code can use both ways later: "launch" starts `zxemu --debug wait` and connects,
+- VS Code can use both ways later: "launch" starts `spectrum48 --debug wait` and connects,
   "attach" connects to one that is running.
 - A run limit cannot be combined with `--debug`.
 
@@ -69,16 +69,20 @@ runs; Ctrl+C sets a flag that the machine checks. Scripts and connections are re
 
 ## Code
 
+All paths are below `crates/`.
+
 | Where | What |
 |---|---|
-| `src/debugger/` in the library | Core: running, breakpoints, calls, history, registers by name |
-| `src/disassembler.rs` in the library | Disassembler; uses the instruction decoder of the CPU |
-| `src/bin/zxemu/debugging/` in the driver | Console, TCP, commands and their text |
+| `emulator/src/debugger/` | Core: running, breakpoints, calls, history, registers by name |
+| `emulator/src/disassembler.rs` | Disassembler; uses the instruction decoder of the CPU |
+| `machine_driver/src/debugging/` | Console, TCP, commands and their text |
+| `terminal` | Line editing, history and Ctrl+C |
+| `spectrum/src/tools.rs` | Tools of the Spectrum |
 
 **Tools** are commands that only some machines have. A tool implements the trait
-`debugger::Tool` (name, arguments, summary, run) and is passed to `debug_machine` by the module
+`debugger::Tool` (name, arguments, summary, run) and is passed to `RunMode::run` by the program
 of the machine. It then appears in `help`. The first one is `ScreenshotTool` in
-`spectrum_48k.rs`. VS Code can offer the same tools later.
+`crates/spectrum/src/tools.rs`. VS Code can offer the same tools later.
 
 ## Devices take part
 

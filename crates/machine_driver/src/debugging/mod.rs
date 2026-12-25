@@ -3,7 +3,6 @@
 mod commands;
 mod console;
 mod session;
-mod terminal;
 mod text;
 
 use std::error::Error;

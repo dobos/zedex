@@ -32,7 +32,7 @@ fn get_path(name: &str) -> String {
 /// # Returns
 /// The running program.
 fn start_driver(options: &[&str]) -> Child {
-    Command::new(env!("CARGO_BIN_EXE_zxemu"))
+    Command::new(env!("CARGO_BIN_EXE_spectrum48"))
         .args(["--rom", ROM_FILE])
         .args(options)
         .stdin(Stdio::piped())
