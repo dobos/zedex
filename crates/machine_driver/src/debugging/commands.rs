@@ -113,7 +113,7 @@ pub const COMMANDS: &[Command] = &[
     build_command("devices", "", "",
         "show the devices and their registers", show_devices),
     build_command("type", "", "TEXT",
-        "type a text on the keyboard of the machine", type_text),
+        "type a text on the keyboard of the machine; \\n is Enter", type_text),
     build_command("press", "", "KEY...",
         "press keys together, such as enter or shift 1", press_keys),
     build_command("release", "", "",
@@ -184,7 +184,7 @@ fn parse_optional(
 ///
 /// # Returns
 /// Why the machine stopped.
-pub fn run_to_goal(session: &mut Session, goal: Goal) -> StopReason {
+fn run_to_goal(session: &mut Session, goal: Goal) -> StopReason {
     let console = &mut *session.console;
     session.debugger.run(goal, &mut || console.is_pausing())
 }

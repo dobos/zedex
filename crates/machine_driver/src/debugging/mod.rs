@@ -16,6 +16,7 @@ use emulator::machine::Machine;
 
 use crate::options::{Options, UsageError};
 use console::Console;
+pub use keys::hold_keys;
 use session::{Ending, Session};
 pub use text::parse_address;
 

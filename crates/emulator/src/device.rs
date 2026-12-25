@@ -246,6 +246,23 @@ pub trait Device: Send {
         false
     }
 
+    /// Translate a character into the keys that enter it.
+    ///
+    /// # Arguments
+    /// * `character` - The character.
+    ///
+    /// # Returns
+    /// One list for each stroke, with the keys to hold together. Empty if
+    /// the character cannot be entered.
+    fn translate_character(&self, character: char) -> Vec<Vec<Key>> {
+        let key = Key::Character(character);
+        if self.has_key(key) {
+            vec![vec![key]]
+        } else {
+            Vec::new()
+        }
+    }
+
     /// Notice that the user pressed a key and holds it.
     ///
     /// # Arguments

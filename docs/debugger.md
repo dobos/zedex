@@ -42,15 +42,26 @@ The history is kept in `.zxemu_history` in the current directory, up to 1000 com
 
 ## Keys of the Spectrum
 
-After the ROM has booted (`cycles #10500000`), enter a BASIC line:
+After the ROM has booted (`cycles #10500000`), enter BASIC as a listing shows it:
 
-    type b1:p"Hello":q50,50:w80,80
-    press enter
+    basic BORDER 1: PRINT "Hello": PLOT 50,50: DRAW 80,80
     cycles #1000000
     screenshot hello.png
 
-- `type TEXT` presses one key after another. It does not press ENTER at the end. In the original
-  ROM, the first letter of each command gives a keyword: `p` is `PRINT`, `b` is `BORDER`.
+`basic LINE` finds the keys for the whole line and presses ENTER at the end.
+
+- Keywords are in upper case. `print` is a variable name. `GOTO` and `GO TO` are the same.
+- It watches the cursor of the ROM. If a part of the line is not possible, it stops and shows
+  what it did not enter. It also reports a syntax error.
+- What was left in the editor is deleted first, and CAPS LOCK is switched off.
+- It needs the original ROM. For any other program, use `type`.
+- After `REM`, the ROM expects a command behind a `:`, as on the real machine.
+
+`type` and `press` only press keys, without knowing what the ROM makes of them:
+
+- `type TEXT` presses one key after another, with the shift keys that a character needs. `\n` is
+  ENTER, and `\\` is a backslash. In the original ROM, the first letter of a command gives a
+  keyword: `type p"Hello"\n` is `PRINT "Hello"`.
 - `press KEY...` presses several keys together, for example `press shift 1`. The names are single
   characters and `enter`, `space`, `shift`, `control`, `backspace`, `tab`, `escape`, `left`,
   `right`, `up`, `down`.

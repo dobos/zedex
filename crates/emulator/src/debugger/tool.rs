@@ -29,6 +29,14 @@ pub trait Tool {
     /// One line of text.
     fn get_summary(&self) -> &str;
 
+    /// Check whether the command takes a text with all its spaces.
+    ///
+    /// # Returns
+    /// True to receive everything behind the name as a single argument.
+    fn is_taking_text(&self) -> bool {
+        false
+    }
+
     /// Carry out the command.
     ///
     /// # Arguments

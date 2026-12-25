@@ -59,7 +59,7 @@ functions marked `recursive` need rules for where they save their locals.
 | Calls | list the call frames, run until the current routine returns |
 | Devices | list devices, show and set their registers, dump their memory |
 | Screen | write PNG |
-| Keys | type a text, press and release keys |
+| Keys | type a text, press and release keys; `basic` for lines in the original Spectrum ROM |
 
 One command per line, plain text, usable with `nc`. Every reply ends with the prompt `> ` at
 the start of a line, so that a program can find its end. It listens on `127.0.0.1` only,
@@ -89,6 +89,37 @@ All paths are below `crates/`.
 `debugger::Tool` (name, arguments, summary, run) and is passed to `RunMode::run` by the program
 of the machine. It then appears in `help`. The first one is `ScreenDumpTool` in
 `crates/spectrum/src/tools.rs`. VS Code can offer the same tools later.
+
+## How `basic` waits for the ROM
+
+`basic` never guesses how long the ROM needs. It runs the machine until the ROM itself has
+nothing left to do. Code: `crates/spectrum/src/basic.rs`, function `run_until_idle`.
+
+While the original ROM waits for a key, it goes round this loop:
+
+    15DE  CALL 15E6      look for a key; draws the edited line first if it has changed
+    15E1  RET C          a key was found: leave the loop
+    15E2  JR Z,15DE      no key: try again
+
+The CPU reaches `15E2` only if the line has been drawn and no key is left to process. The steps:
+
+1. **Before each key**, run until PC is `15E2`. The ROM has then also chosen the cursor, so its
+   variables `FLAGS` and `MODE` are valid.
+2. **Press the key** for 60 ms and wait for 140 ms, so that the ROM can tell two equal keys apart.
+3. **After ENTER**, run until PC is `15E2` again. The line was then rejected, or stored, or
+   executed to its end, or the program waits at an `INPUT`.
+4. **Run one more frame**, 69888 T-states. `screenshot` shows the picture as it was at the end of
+   the last frame, and that may have been before the ROM finished drawing. Any stretch of this
+   length contains the end of a frame, so the picture is now up to date.
+
+- **Timeout:** the search for `15E2` ends after about 2 million instructions, some seconds of
+  emulated time. Before a key this is an error. After ENTER it means that the program still runs;
+  step 4 is then left out, and a screenshot can show a half-drawn screen.
+- **Breakpoints** stop the search and are reported.
+- **Only the original ROM** has this loop. `basic` compares the bytes at `15DE` first and refuses
+  any other ROM.
+- `type` knows nothing about the ROM and only does step 2. With long lines, the ROM may still be
+  drawing when it returns.
 
 ## Devices take part
 

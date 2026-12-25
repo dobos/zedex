@@ -6,7 +6,7 @@ use emulator::device::{
 use emulator::keyboard::Key;
 use emulator::video::Frame;
 
-use crate::keyboard::{Keyboard, has_equivalent};
+use crate::keyboard::{Keyboard, has_equivalent, list_strokes};
 use crate::screen::{DISPLAY_SIZE, add_border, decode_screen};
 
 /// First address of the memory behind the ULA.
@@ -166,6 +166,10 @@ impl Device for Ula {
 
     fn has_key(&self, key: Key) -> bool {
         has_equivalent(key)
+    }
+
+    fn translate_character(&self, character: char) -> Vec<Vec<Key>> {
+        list_strokes(character)
     }
 
     fn press_key(&mut self, key: Key) {

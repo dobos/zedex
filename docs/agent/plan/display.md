@@ -118,6 +118,8 @@ Each step ends with something the owner can try.
 2. **Keyboard. Done.** Key events, the keyboard port, and the debugger commands `press KEY...` and
    `type TEXT`, for every machine with a keyboard. They run the machine for as long as the keys take.
    *Test:* the original ROM executes a typed BASIC line.
+   Added: the Spectrum tool `basic LINE`, which finds the keys for keywords. It reads the cursor
+   from the variables of the ROM and runs in the emulator, not in `zdb`.
 3. **Web display**, picture only, with real speed.
    *Test:* the copyright screen in the browser, together with `zdb`.
 4. **Keyboard in the browser.** To solve: a character such as `:` needs Shift on a modern keyboard

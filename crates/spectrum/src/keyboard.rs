@@ -27,6 +27,11 @@ const SYMBOLS: [&str; 25] = [
     "^h",
 ];
 
+/// Characters entered with SYMBOL SHIFT in extended mode, each followed by
+/// its key.
+const EXTENDED_SYMBOLS: [&str; 8] =
+    ["[y", "]u", "~a", "|s", "\\d", "{f", "}g", "©p"];
+
 /// A keyboard knows which keys are pressed.
 #[derive(Default)]
 pub struct Keyboard {
@@ -106,6 +111,41 @@ pub fn has_equivalent(key: Key) -> bool {
     !translate_key(key).is_empty()
 }
 
+/// Translate a character into the keys that enter it.
+///
+/// # Arguments
+/// * `character` - The character.
+///
+/// # Returns
+/// The keys of each stroke. Empty if the character cannot be entered.
+pub fn list_strokes(character: char) -> Vec<Vec<Key>> {
+    let key = Key::Character(character);
+    if has_equivalent(key) {
+        return vec![vec![key]];
+    }
+    match find_symbol_key(&EXTENDED_SYMBOLS, character) {
+        Some(key) => {
+            vec![vec![Key::Tab], vec![Key::Control, Key::Character(key)]]
+        }
+        None => Vec::new(),
+    }
+}
+
+/// Find the key of a symbol.
+///
+/// # Arguments
+/// * `symbols` - Symbols, each followed by its key.
+/// * `character` - The symbol.
+///
+/// # Returns
+/// The key, or nothing if the symbol is not in the list.
+fn find_symbol_key(symbols: &[&str], character: char) -> Option<char> {
+    symbols
+        .iter()
+        .find_map(|symbol| symbol.strip_prefix(character))
+        .and_then(|rest| rest.chars().next())
+}
+
 /// Translate a modern key to the Spectrum keys with the same meaning.
 ///
 /// # Arguments
@@ -146,10 +186,7 @@ fn translate_character(character: char) -> Vec<SpectrumKey> {
         'A'..='Z' => {
             vec![CapsShift, Character(character.to_ascii_lowercase())]
         }
-        _ => SYMBOLS
-            .iter()
-            .find_map(|symbol| symbol.strip_prefix(character))
-            .and_then(|rest| rest.chars().next())
+        _ => find_symbol_key(&SYMBOLS, character)
             .map(|key| vec![SymbolShift, Character(key)])
             .unwrap_or_default(),
     }

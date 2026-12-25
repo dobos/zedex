@@ -99,6 +99,9 @@ impl<'a> Session<'a> {
         }
         let tool = self.tools.iter_mut().find(|tool| tool.get_name() == name);
         match tool {
+            Some(tool) if tool.is_taking_text() => {
+                tool.run(self.debugger, &[&self.argument_text])
+            }
             Some(tool) => tool.run(self.debugger, arguments),
             None => Err(format!("unknown command {name}, try help").into()),
         }

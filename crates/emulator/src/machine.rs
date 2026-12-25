@@ -181,6 +181,23 @@ impl Machine {
         self.bus.devices.iter().any(|device| device.has_key(key))
     }
 
+    /// Translate a character into the keys that enter it.
+    ///
+    /// # Arguments
+    /// * `character` - The character.
+    ///
+    /// # Returns
+    /// One list for each stroke, with the keys to hold together. Empty if
+    /// the machine has no keyboard that can enter the character.
+    pub fn translate_character(&self, character: char) -> Vec<Vec<Key>> {
+        self.bus
+            .devices
+            .iter()
+            .map(|device| device.translate_character(character))
+            .find(|strokes| !strokes.is_empty())
+            .unwrap_or_default()
+    }
+
     /// Press a key and hold it.
     ///
     /// # Arguments

@@ -8,6 +8,7 @@ use machine_driver::options::{Options, UsageError};
 use machine_driver::pictures::save_screenshot;
 use machine_driver::running::{RunLimit, read_file};
 use machine_driver::{RunMode, run_program};
+use spectrum::basic::BasicTool;
 use spectrum::screen::DISPLAY_ADDRESS;
 use spectrum::spectrum_48k::{
     CLOCK_RATE, ROM_SIZE, build_machine, build_machine_without_ula,
@@ -73,7 +74,8 @@ fn run_spectrum(mut options: Options) -> Result<(), Box<dyn Error>> {
     } else {
         build_machine_without_ula(rom)?
     };
-    let machine = mode.run(machine, vec![Box::new(ScreenDumpTool)])?;
+    let machine =
+        mode.run(machine, vec![Box::new(BasicTool), Box::new(ScreenDumpTool)])?;
     if let Some(path) = picture_path {
         let path = Path::new(&path);
         if has_ula {
