@@ -91,6 +91,19 @@ pub trait Device: Send {
         0xFF
     }
 
+    /// Change a byte from the debugger, even in ROM.
+    ///
+    /// # Arguments
+    /// * `address` - Address within a readable range.
+    /// * `value` - New value.
+    ///
+    /// # Returns
+    /// True if the byte was changed.
+    fn poke_memory(&mut self, address: u16, value: u8) -> bool {
+        let _ = (address, value);
+        false
+    }
+
     /// Store a byte for the CPU.
     ///
     /// # Arguments

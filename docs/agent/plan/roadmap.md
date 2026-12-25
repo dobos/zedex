@@ -1,6 +1,6 @@
 # Roadmap
 
-Status: phase 1 is done; phase 2, the debugger, is next.
+Status: phase 1 and the first version of the debugger (phase 2) are done.
 
 Related: [overview](overview.md) (the brief), [decisions](decisions.md) (open
 questions), [emulator](emulator.md), [debugger](debugger.md),
@@ -25,8 +25,8 @@ by running it, so the emulator has to exist before the compiler does.
 |---|---|---|
 | 0 | Plan | Done |
 | 1 | CPU, device interface, driver, screen to PNG | **Done** |
-| 2 | Debugger | **Next** |
-| 3 | Assembler | |
+| 2 | Debugger | **First version done**, being tested by the owner |
+| 3 | Assembler | Next, or phase 4 |
 | 4 | Spectrum hardware: ULA, keyboard, tape, sound | |
 | 5 | ZC compiler; needs 2 and 3 | |
 | 6 | ROM kernel; needs 4 and 5 | |
@@ -41,7 +41,7 @@ language needs decides what ZC must be good at.
 
 ## Phases
 
-Current focus: the debugger. ROM size is not a concern for now.
+Current focus: testing the debugger. ROM size is not a concern for now.
 
 Each phase ends when its exit test passes, not when the code is written.
 
@@ -60,7 +60,7 @@ Each phase ends when its exit test passes, not when the code is written.
 ### 2. Debugger
 - The first version described in [debugger](debugger.md), over TCP and from a script file.
 - Built in this order: disassembler; debugger core (step, breakpoints, registers, memory,
-  history); text console for terminal and script files; TCP; inspection of devices.
+  history, call frames); text console for terminal and script files; TCP; inspection of devices.
 - Needs no ULA. Commands that count frames come with phase 4.
 - The second version follows in steps, as the assembler and Spectrum hardware need it.
 - **Exit:** a scripted session debugs a small program with no human input.

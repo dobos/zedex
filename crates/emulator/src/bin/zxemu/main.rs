@@ -3,6 +3,7 @@
 //! Each machine has a module that builds it and knows its own options. The
 //! other modules hold what all machines share.
 
+mod debugging;
 mod options;
 mod running;
 mod spectrum_48k;
@@ -14,13 +15,21 @@ use std::process::ExitCode;
 use options::{Options, UsageError};
 
 const USAGE: &str = "\
-Usage: zxemu [--machine NAME] [--cycles N | --seconds S] OPTIONS
+Usage: zxemu [--machine NAME] [--cycles N | --seconds S | --debug MODE] OPTIONS
 
   --machine NAME     machine to run (default: spectrum-48k)
   --cycles N         run for N T-states
   --seconds S        run for S seconds of real time
+  --debug console    start the debugger in this terminal
+  --debug wait       wait for a debugger to connect over TCP
+  --debug listen     run, and let a debugger connect over TCP at any time
+  --debug-port N     TCP port for the debugger (default: 4848)
+  --debug-history FILE
+                     command history of the console (default: .zxemu_history
+                     in the current directory)
 
-Without a limit, each machine runs for a time that suits it.";
+Without a limit, each machine runs for a time that suits it. The debugger has
+no limit.";
 
 /// Run the program and report errors.
 ///

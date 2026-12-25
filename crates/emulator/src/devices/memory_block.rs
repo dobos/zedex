@@ -125,8 +125,13 @@ impl Device for MemoryBlock {
         self.bytes[usize::from(address - self.range.first)]
     }
 
-    fn write_memory(&mut self, address: u16, value: u8, _clock: u64) -> Effect {
+    fn poke_memory(&mut self, address: u16, value: u8) -> bool {
         self.bytes[usize::from(address - self.range.first)] = value;
+        true
+    }
+
+    fn write_memory(&mut self, address: u16, value: u8, _clock: u64) -> Effect {
+        self.poke_memory(address, value);
         Effect::None
     }
 

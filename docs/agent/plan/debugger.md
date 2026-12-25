@@ -1,6 +1,6 @@
 # Debugger
 
-Status: draft for discussion.
+Status: the first version is done. See the [manual](../../debugger.md) for its use.
 
 ## Structure
 
@@ -15,22 +15,70 @@ Status: draft for discussion.
 - Looking at the machine never changes it. Memory is read by a separate route with no side
   effects and no T-states.
 
+## Starting and attaching
+
+| Way to start | What happens |
+|---|---|
+| `zxemu --debug wait` | Opens the TCP port and stops before the first instruction until a debugger attaches |
+| `zxemu --debug listen` | Opens the TCP port and runs at once; a debugger can attach at any time, which pauses the machine |
+| `zxemu --debug console` | Starts with the debugger already attached, in the same terminal and without TCP |
+
+- `--debug-port N` sets the port. Port 0 picks a free one. The port in use is printed.
+- `detach` leaves the machine running and the port open, so one can attach again. `quit`
+  ends the emulator. A lost connection counts as `detach`, but the machine is paused.
+- VS Code can use both ways later: "launch" starts `zxemu --debug wait` and connects,
+  "attach" connects to one that is running.
+- A run limit cannot be combined with `--debug`.
+
+## Call frames
+
+The return addresses need no agreed calling convention. The debugger watches the CPU:
+
+- `CALL`, `RST` and interrupts add a frame: address of the call, target, return address and
+  the place of the return address on the stack.
+- A frame ends when SP moves above that place, no matter how: by `RET`, by `POP`, or by
+  setting SP. Code that drops return addresses, as the original ROM does, is therefore
+  handled. `PUSH` followed by `RET`, used as a jump, adds no frame.
+- Code that switches between several stacks can confuse this.
+- Recording is always on under `--debug`, so calls are known even if someone attaches late.
+
+Arguments and local variables do depend on the ZC calling convention. They come with the
+debug file of the compiler. Locals at fixed addresses (D5) need no frame at all; only
+functions marked `recursive` need rules for where they save their locals.
+
 ## First version
 
 | Group | Commands |
 |---|---|
-| Run | step one or N instructions, step over a call, run, run to address, run for N T-states or frames, pause, reset |
+| Run | step one or N instructions, step over a call, run, run to address, run for N T-states, pause, reset |
 | Registers | show and set all registers, flags by name, interrupt mode and state, halted, T-state count |
-| Memory | peek, poke, dump as hex and text, fill, load a binary image at an address, save a range to a file |
+| Memory | peek, poke, dump as hex and text, fill, load a binary file at an address, save a range to a file |
 | Code | disassemble at an address or at PC |
 | Stop | set, list and remove breakpoints; every stop reports its reason |
 | History | list the last instructions executed |
+| Calls | list the call frames, run until the current routine returns |
 | Devices | list devices, show and set their registers, dump their memory |
 | Screen | write PNG |
 
-One command per line, plain text, usable with `nc`. Replies end with a fixed marker so that
-a program can parse them. It listens on `127.0.0.1` only, because there is no
-authentication. One client at a time. A script file can hold the same commands.
+One command per line, plain text, usable with `nc`. Every reply ends with the prompt `> ` at
+the start of a line, so that a program can find its end. It listens on `127.0.0.1` only,
+because there is no authentication. One client at a time.
+
+In a terminal, `rustyline` reads the commands and nothing reads the keyboard while the machine
+runs; Ctrl+C sets a flag that the machine checks. Scripts and connections are read by a thread.
+
+## Code
+
+| Where | What |
+|---|---|
+| `src/debugger/` in the library | Core: running, breakpoints, calls, history, registers by name |
+| `src/disassembler.rs` in the library | Disassembler; uses the instruction decoder of the CPU |
+| `src/bin/zxemu/debugging/` in the driver | Console, TCP, commands and their text |
+
+**Tools** are commands that only some machines have. A tool implements the trait
+`debugger::Tool` (name, arguments, summary, run) and is passed to `debug_machine` by the module
+of the machine. It then appears in `help`. The first one is `ScreenshotTool` in
+`spectrum_48k.rs`. VS Code can offer the same tools later.
 
 ## Devices take part
 
@@ -50,7 +98,7 @@ be changed later.
 - Stop on memory read or write, on port access, and on conditions.
 - Checks for ROM development: write to ROM, read of RAM never written, stack outside a
   given range.
-- Call trace, key input, tape control, screen as text, snapshots.
+- Key input, tape control, screen as text, snapshots.
 - Symbols from our assembler.
 
 ## Later

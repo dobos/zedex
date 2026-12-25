@@ -6,8 +6,8 @@ cross compiler for a simplified C (ZC).
 
 ## Rules from the owner
 
-- Code: allowed since 2026-12-25 for the first session (`plan/session-1.md`). Ask before
-  starting on anything beyond it.
+- Code: allowed since 2026-12-25 for the emulator and its debugger (phases 1 and 2). Ask
+  before starting on another phase.
 - Do not read or write anything outside `/home/dobos/project/zedex`. This includes
   temporary files and agent memory. Exceptions: Cargo and rustup may use `~/.cargo`
   and `~/.rustup`, and the conda environment may be used.
@@ -46,6 +46,8 @@ Run from the project root, in the conda environment, before handing over code:
     python scripts/check_style.py
     cargo test --release --test exercisers -- --ignored    # after CPU changes
 
+- Commands for one kind of machine are debugger tools (`debugger::Tool`), not built-in
+  commands.
 - Use enums, not numbers, to select between operations. Raw opcode bits belong only in the
   instruction decoder.
 

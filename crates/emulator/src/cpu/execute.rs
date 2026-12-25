@@ -16,6 +16,11 @@ impl Cpu {
     /// * `bus` - Bus to use.
     /// * `instruction` - The instruction.
     /// * `mode` - Register that replaces HL.
+    ///
+    /// # Details
+    /// Time is counted by the bus: every access adds its T-states, and
+    /// `wait` adds those in which the CPU works internally. The opcode fetch
+    /// has been counted before this function is called.
     pub(super) fn execute_instruction(
         &mut self,
         bus: &mut impl Bus,

@@ -6,7 +6,7 @@
 
 /// A byte register is one of the 8-bit registers named by opcodes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ByteRegister {
+pub(crate) enum ByteRegister {
     A,
     B,
     C,
@@ -18,7 +18,7 @@ pub(super) enum ByteRegister {
 
 /// An operand is a byte that an instruction reads or changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Operand {
+pub(crate) enum Operand {
     /// A register.
     Register(ByteRegister),
     /// The byte at `(HL)`, `(IX+d)` or `(IY+d)`.
@@ -27,7 +27,7 @@ pub(super) enum Operand {
 
 /// A register pair is one of the 16-bit registers named by opcodes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum RegisterPair {
+pub(crate) enum RegisterPair {
     Af,
     Bc,
     De,
@@ -38,7 +38,7 @@ pub(super) enum RegisterPair {
 
 /// A pointer tells where the address of a memory access comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Pointer {
+pub(crate) enum Pointer {
     Bc,
     De,
     /// The word that follows the opcode.
@@ -47,7 +47,7 @@ pub(super) enum Pointer {
 
 /// A condition decides whether a branch is taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Condition {
+pub(crate) enum Condition {
     Always,
     NotZero,
     Zero,
@@ -61,7 +61,7 @@ pub(super) enum Condition {
 
 /// An accumulator operation combines A with a second byte.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum AccumulatorOperation {
+pub(crate) enum AccumulatorOperation {
     Add,
     AddWithCarry,
     Subtract,
@@ -74,7 +74,7 @@ pub(super) enum AccumulatorOperation {
 
 /// A shift operation moves the bits of a byte by one place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ShiftOperation {
+pub(crate) enum ShiftOperation {
     /// RLC: bit 7 moves to bit 0 and to carry.
     RotateLeft,
     /// RRC: bit 0 moves to bit 7 and to carry.
@@ -97,7 +97,7 @@ pub(super) enum ShiftOperation {
 ///
 /// The masks have one bit set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum BitOperation {
+pub(crate) enum BitOperation {
     Shift(ShiftOperation),
     /// BIT
     Test(u8),
@@ -109,7 +109,7 @@ pub(super) enum BitOperation {
 
 /// A block operation is the action a block instruction performs per byte.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum BlockOperation {
+pub(crate) enum BlockOperation {
     Copy,
     Search,
     Input,
@@ -118,7 +118,7 @@ pub(super) enum BlockOperation {
 
 /// A direction tells how a block instruction moves through memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Direction {
+pub(crate) enum Direction {
     Up,
     Down,
 }
@@ -127,7 +127,7 @@ pub(super) enum Direction {
 ///
 /// Opcodes after the prefix `CB` are decoded to a `BitOperation` instead.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Instruction {
+pub(crate) enum Instruction {
     /// NOP, and all opcodes without a meaning.
     DoNothing,
     /// HALT
@@ -283,7 +283,7 @@ impl Instruction {
     ///
     /// # Details
     /// The tables are filled by the compiler, so decoding costs one lookup.
-    pub(super) fn find_basic(opcode: u8) -> Self {
+    pub(crate) fn find_basic(opcode: u8) -> Self {
         BASIC_INSTRUCTIONS[usize::from(opcode)]
     }
 
@@ -294,7 +294,7 @@ impl Instruction {
     ///
     /// # Returns
     /// The instruction.
-    pub(super) fn find_extended(opcode: u8) -> Self {
+    pub(crate) fn find_extended(opcode: u8) -> Self {
         EXTENDED_INSTRUCTIONS[usize::from(opcode)]
     }
 
@@ -420,7 +420,7 @@ impl Instruction {
     ///
     /// # Returns
     /// The operation and the byte it works on.
-    pub(super) const fn decode_bit(opcode: u8) -> (BitOperation, Operand) {
+    pub(crate) const fn decode_bit(opcode: u8) -> (BitOperation, Operand) {
         let (middle, low) = split_opcode(opcode);
         let operand = Operand::decode(low);
         let mask = 1 << middle;

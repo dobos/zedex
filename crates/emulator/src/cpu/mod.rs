@@ -8,7 +8,7 @@ mod bit_operations;
 mod block;
 mod execute;
 pub mod flags;
-mod instruction;
+pub(crate) mod instruction;
 mod registers;
 
 pub use registers::Registers;
@@ -18,13 +18,24 @@ use instruction::{ByteRegister, Instruction, Operand, RegisterPair};
 
 /// An index mode tells which register an instruction uses in place of HL.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum IndexMode {
+pub(crate) enum IndexMode {
     /// No prefix: HL itself.
     Hl,
     /// Prefix `DD`: IX.
     Ix,
     /// Prefix `FD`: IY.
     Iy,
+}
+
+/// A step outcome tells what the CPU did in one step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepOutcome {
+    /// It executed an instruction that is not a taken call.
+    Instruction,
+    /// It executed a `CALL` or `RST` and pushed the return address.
+    Call,
+    /// It accepted an interrupt instead of executing an instruction.
+    Interrupt,
 }
 
 /// A Z80 processor executes instructions over a bus.
@@ -42,6 +53,8 @@ pub struct Cpu {
     is_interrupt_delayed: bool,
     /// True directly after `LD A,I` or `LD A,R`.
     has_loaded_iff: bool,
+    /// True if the current instruction called a routine.
+    has_called: bool,
     /// Prefix read by the previous step but not used yet.
     pending_prefix: Option<IndexMode>,
 }
@@ -71,6 +84,7 @@ impl Cpu {
             previous_flags: 0,
             is_interrupt_delayed: false,
             has_loaded_iff: false,
+            has_called: false,
             pending_prefix: None,
         }
     }
@@ -85,18 +99,21 @@ impl Cpu {
     /// # Arguments
     /// * `bus` - Bus that connects memory, ports and interrupts.
     ///
+    /// # Returns
+    /// What the CPU did.
+    ///
     /// # Details
     /// While halted, one step is one idle instruction fetch. If a prefix is
     /// followed by another prefix, the first one is a step of its own.
-    pub fn step(&mut self, bus: &mut impl Bus) {
+    pub fn step(&mut self, bus: &mut impl Bus) -> StepOutcome {
         if self.accept_interrupt(bus) {
-            return;
+            return StepOutcome::Interrupt;
         }
         self.begin_instruction();
         if self.is_halted {
             self.advance_refresh();
             bus.fetch_opcode(self.registers.pc);
-            return;
+            return StepOutcome::Instruction;
         }
         let mut mode = self.pending_prefix.take().unwrap_or(IndexMode::Hl);
         let mut opcode = self.fetch_opcode(bus);
@@ -111,9 +128,28 @@ impl Cpu {
         if let Some(prefix) = decode_prefix(opcode) {
             self.pending_prefix = Some(prefix);
             self.is_interrupt_delayed = true;
-            return;
+            return StepOutcome::Instruction;
         }
         self.execute_opcode(bus, opcode, mode);
+        if self.has_called {
+            StepOutcome::Call
+        } else {
+            StepOutcome::Instruction
+        }
+    }
+
+    /// Continue at another address, as if a new program starts there.
+    ///
+    /// # Arguments
+    /// * `address` - Address of the next instruction.
+    ///
+    /// # Details
+    /// Ends `HALT` and drops an unfinished prefix.
+    pub fn restart_at(&mut self, address: u16) {
+        self.registers.pc = address;
+        self.is_halted = false;
+        self.pending_prefix = None;
+        self.is_interrupt_delayed = false;
     }
 
     /// Set the flags that the previous instruction is taken to have written.
@@ -134,6 +170,7 @@ impl Cpu {
         self.new_flags = 0;
         self.is_interrupt_delayed = false;
         self.has_loaded_iff = false;
+        self.has_called = false;
     }
 
     /// Execute an instruction whose first opcode byte is known.
@@ -353,6 +390,7 @@ impl Cpu {
     fn call_address(&mut self, bus: &mut impl Bus, address: u16) {
         self.push_word(bus, self.registers.pc);
         self.jump_to(address);
+        self.has_called = true;
     }
 
     /// Store new flags and remember that this instruction wrote them.

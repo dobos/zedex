@@ -8,6 +8,10 @@ Boot the original 48K ROM and save its screen:
     source /opt/miniconda3/bin/activate rust
     cargo run --release -- --rom third_party/spectrum-roms/48.rom --screenshot boot.png
 
+Start it with the debugger ([manual](docs/debugger.md)):
+
+    cargo run --release -- --rom third_party/spectrum-roms/48.rom --debug console
+
 Run the tests:
 
     cargo test

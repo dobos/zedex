@@ -1,0 +1,318 @@
+//! Controlling and inspecting a machine.
+//!
+//! The debugger offers operations and returns data. Turning commands into
+//! operations and results into text is up to the program that uses it.
+
+mod calls;
+mod history;
+pub mod register_access;
+mod tool;
+
+pub use calls::CallFrame;
+pub use history::{HistoryEntry, HistoryEvent};
+pub use tool::{Tool, ToolError};
+
+use std::collections::{BTreeSet, VecDeque};
+
+use crate::cpu::StepOutcome;
+use crate::disassembler::Disassembly;
+use crate::machine::Machine;
+use calls::CallStack;
+use history::History;
+
+/// Steps between two checks for a pause request.
+const PAUSE_INTERVAL: u32 = 4096;
+
+/// A goal tells how far to run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Goal {
+    /// Until something else stops the machine.
+    Endless,
+    /// For a number of steps.
+    Steps(u64),
+    /// Until the next instruction is at an address.
+    Address(u16),
+    /// Until a number of T-states has passed.
+    Cycles(u64),
+    /// Until fewer call frames are left than this.
+    FramesBelow(usize),
+}
+
+/// A stop reason tells why the machine stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StopReason {
+    /// The goal was reached.
+    Goal,
+    /// The next instruction has a breakpoint.
+    Breakpoint,
+    /// The user asked for a pause.
+    Pause,
+}
+
+/// A debugger owns a machine and records what it does.
+pub struct Debugger {
+    machine: Machine,
+    /// One entry for each address, true if it has a breakpoint.
+    has_breakpoint: Vec<bool>,
+    breakpoints: BTreeSet<u16>,
+    calls: CallStack,
+    history: History,
+}
+
+impl Debugger {
+    /// Attach a debugger to a machine.
+    ///
+    /// # Arguments
+    /// * `machine` - The machine.
+    ///
+    /// # Returns
+    /// The debugger.
+    pub fn new(machine: Machine) -> Self {
+        Self {
+            machine,
+            has_breakpoint: vec![false; 0x10000],
+            breakpoints: BTreeSet::new(),
+            calls: CallStack::default(),
+            history: History::default(),
+        }
+    }
+
+    /// Give the machine back.
+    ///
+    /// # Returns
+    /// The machine in its current state.
+    pub fn into_machine(self) -> Machine {
+        self.machine
+    }
+
+    /// Get the machine to look at it.
+    ///
+    /// # Returns
+    /// The machine.
+    pub fn get_machine(&self) -> &Machine {
+        &self.machine
+    }
+
+    /// Get the machine to change it.
+    ///
+    /// # Returns
+    /// The machine.
+    pub fn get_machine_mut(&mut self) -> &mut Machine {
+        &mut self.machine
+    }
+
+    /// Get the address of the next instruction.
+    ///
+    /// # Returns
+    /// The value of PC.
+    pub fn get_pc(&self) -> u16 {
+        self.machine.cpu.registers.pc
+    }
+
+    /// Reset the machine and forget calls and history. Breakpoints stay.
+    pub fn reset(&mut self) {
+        self.machine.reset();
+        self.calls = CallStack::default();
+        self.history = History::default();
+    }
+
+    /// Set a breakpoint.
+    ///
+    /// # Arguments
+    /// * `address` - Address of an instruction.
+    pub fn add_breakpoint(&mut self, address: u16) {
+        self.breakpoints.insert(address);
+        self.has_breakpoint[usize::from(address)] = true;
+    }
+
+    /// Remove a breakpoint.
+    ///
+    /// # Arguments
+    /// * `address` - Address of the breakpoint.
+    ///
+    /// # Returns
+    /// True if there was one.
+    pub fn remove_breakpoint(&mut self, address: u16) -> bool {
+        self.has_breakpoint[usize::from(address)] = false;
+        self.breakpoints.remove(&address)
+    }
+
+    /// Get all breakpoints.
+    ///
+    /// # Returns
+    /// Their addresses in ascending order.
+    pub fn get_breakpoints(&self) -> &BTreeSet<u16> {
+        &self.breakpoints
+    }
+
+    /// Get the calls that have not returned yet.
+    ///
+    /// # Returns
+    /// The frames, the oldest first.
+    pub fn get_calls(&self) -> &VecDeque<CallFrame> {
+        self.calls.get_frames()
+    }
+
+    /// Get the most recent steps.
+    ///
+    /// # Returns
+    /// The entries, the oldest first.
+    pub fn get_history(&self) -> &VecDeque<HistoryEntry> {
+        self.history.get_entries()
+    }
+
+    /// Disassemble one instruction in memory.
+    ///
+    /// # Arguments
+    /// * `address` - Address of the instruction.
+    ///
+    /// # Returns
+    /// The instruction.
+    pub fn disassemble(&self, address: u16) -> Disassembly {
+        let read = |address| self.machine.peek_memory(address);
+        Disassembly::decode(&read, address)
+    }
+
+    /// Run until a goal is reached, but at least one step.
+    ///
+    /// # Arguments
+    /// * `goal` - How far to run.
+    /// * `is_pausing` - Function that is asked regularly whether to pause.
+    ///
+    /// # Returns
+    /// Why the machine stopped.
+    pub fn run(
+        &mut self,
+        goal: Goal,
+        is_pausing: &mut dyn FnMut() -> bool,
+    ) -> StopReason {
+        let start_clock = self.machine.get_clock();
+        let mut steps = 0;
+        let mut countdown = PAUSE_INTERVAL;
+        loop {
+            self.execute_step();
+            steps += 1;
+            let pc = self.get_pc();
+            let is_reached = match goal {
+                Goal::Endless => false,
+                Goal::Steps(count) => steps >= count,
+                Goal::Address(address) => pc == address,
+                Goal::Cycles(cycles) => {
+                    self.machine.get_clock() - start_clock >= cycles
+                }
+                Goal::FramesBelow(count) => {
+                    self.calls.get_frames().len() < count
+                }
+            };
+            if is_reached {
+                return StopReason::Goal;
+            }
+            if self.has_breakpoint[usize::from(pc)] {
+                return StopReason::Breakpoint;
+            }
+            countdown -= 1;
+            if countdown == 0 {
+                if is_pausing() {
+                    return StopReason::Pause;
+                }
+                countdown = PAUSE_INTERVAL;
+            }
+        }
+    }
+
+    /// Execute one instruction and everything it calls.
+    ///
+    /// # Arguments
+    /// * `is_pausing` - Function that is asked regularly whether to pause.
+    ///
+    /// # Returns
+    /// Why the machine stopped.
+    ///
+    /// # Details
+    /// Interrupts that come first and repeated block instructions are also
+    /// completed. A call ends wherever the routine returns to, which can be
+    /// behind data that follows the call.
+    pub fn step_over(
+        &mut self,
+        is_pausing: &mut dyn FnMut() -> bool,
+    ) -> StopReason {
+        let start = self.get_pc();
+        let is_block = self.is_repeated_block(start);
+        loop {
+            let depth = self.calls.get_frames().len();
+            let outcome = self.execute_step();
+            if self.calls.get_frames().len() > depth {
+                let reason = self.run(Goal::FramesBelow(depth + 1), is_pausing);
+                if reason != StopReason::Goal {
+                    return reason;
+                }
+            }
+            let is_done = match outcome {
+                StepOutcome::Interrupt => self.get_pc() != start,
+                _ => !is_block || self.get_pc() != start,
+            };
+            if is_done {
+                return StopReason::Goal;
+            }
+            if is_pausing() {
+                return StopReason::Pause;
+            }
+        }
+    }
+
+    /// Run until the current routine has returned.
+    ///
+    /// # Arguments
+    /// * `is_pausing` - Function that is asked regularly whether to pause.
+    ///
+    /// # Returns
+    /// Why the machine stopped, or nothing if no call was recorded.
+    pub fn finish_call(
+        &mut self,
+        is_pausing: &mut dyn FnMut() -> bool,
+    ) -> Option<StopReason> {
+        match self.calls.get_frames().len() {
+            0 => None,
+            depth => Some(self.run(Goal::FramesBelow(depth), is_pausing)),
+        }
+    }
+
+    /// Execute one step and record it.
+    ///
+    /// # Returns
+    /// What the CPU did.
+    fn execute_step(&mut self) -> StepOutcome {
+        let clock = self.machine.get_clock();
+        let pc = self.get_pc();
+        let sp = self.machine.cpu.registers.sp;
+        let is_halted = self.machine.cpu.is_halted;
+        let bytes: [u8; 4] = std::array::from_fn(|offset| {
+            self.machine.peek_memory(pc.wrapping_add(offset as u16))
+        });
+        let outcome = self.machine.step();
+        match outcome {
+            StepOutcome::Interrupt => {
+                self.history.record(clock, pc, HistoryEvent::Interrupt);
+            }
+            _ if is_halted => {}
+            _ => {
+                let event = HistoryEvent::Instruction(bytes);
+                self.history.record(clock, pc, event);
+            }
+        }
+        self.calls.update(&self.machine, outcome, pc, sp);
+        outcome
+    }
+
+    /// Check for an instruction such as `LDIR`.
+    ///
+    /// # Arguments
+    /// * `address` - Address of the instruction.
+    ///
+    /// # Returns
+    /// True if the instruction there repeats itself.
+    fn is_repeated_block(&self, address: u16) -> bool {
+        let opcode = self.machine.peek_memory(address.wrapping_add(1));
+        self.machine.peek_memory(address) == 0xED && opcode & 0xF4 == 0xB0
+    }
+}

@@ -1,7 +1,7 @@
 //! A computer made of a CPU and plugged-in devices.
 
 use crate::bus::Bus;
-use crate::cpu::Cpu;
+use crate::cpu::{Cpu, StepOutcome};
 use crate::device::{Device, Effect};
 
 /// Number of 256-byte pages the CPU can address.
@@ -53,11 +53,15 @@ impl Machine {
     }
 
     /// Execute one instruction and all device events that are due.
-    pub fn step(&mut self) {
-        self.cpu.step(&mut self.bus);
+    ///
+    /// # Returns
+    /// What the CPU did.
+    pub fn step(&mut self) -> StepOutcome {
+        let outcome = self.cpu.step(&mut self.bus);
         if self.bus.clock >= self.bus.next_event {
             self.bus.handle_events();
         }
+        outcome
     }
 
     /// Run for a number of T-states.
@@ -110,6 +114,47 @@ impl Machine {
             Some(index) => self.bus.devices[index].peek_memory(address),
             None => 0xFF,
         }
+    }
+
+    /// Change memory from outside, even ROM, without using time.
+    ///
+    /// # Arguments
+    /// * `address` - Address to change.
+    /// * `value` - New value.
+    ///
+    /// # Returns
+    /// True if a device holds memory at this address.
+    pub fn poke_memory(&mut self, address: u16, value: u8) -> bool {
+        match self.bus.readers[get_page(address)] {
+            Some(index) => self.bus.devices[index].poke_memory(address, value),
+            None => false,
+        }
+    }
+
+    /// Change a register of a device.
+    ///
+    /// # Arguments
+    /// * `device_name` - Name of the device.
+    /// * `register_name` - Name of the register.
+    /// * `value` - New value.
+    ///
+    /// # Returns
+    /// True if the register exists and can be changed.
+    pub fn set_device_register(
+        &mut self,
+        device_name: &str,
+        register_name: &str,
+        value: u32,
+    ) -> bool {
+        let device = self
+            .bus
+            .devices
+            .iter_mut()
+            .find(|device| device.get_name() == device_name);
+        let is_changed = device
+            .is_some_and(|device| device.set_register(register_name, value));
+        self.bus.refresh_connections();
+        is_changed
     }
 
     /// Copy a range of memory without changing anything.

@@ -1,0 +1,241 @@
+//! Running a machine under the debugger.
+
+mod commands;
+mod console;
+mod session;
+mod terminal;
+mod text;
+
+use std::error::Error;
+use std::io::{self, IsTerminal};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::path::PathBuf;
+
+use emulator::debugger::{Debugger, Goal, Tool};
+use emulator::machine::Machine;
+
+use crate::options::{Options, UsageError};
+use console::Console;
+use session::{Ending, Session};
+use terminal::Terminal;
+
+/// TCP port if none is given.
+const DEFAULT_PORT: u16 = 4848;
+/// History file if none is given, in the current directory.
+const DEFAULT_HISTORY: &str = ".zxemu_history";
+
+/// A debug mode tells how the user reaches the debugger.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DebugMode {
+    /// In the terminal in which the emulator was started. Holds the path of
+    /// the file that keeps the command history.
+    Console(PathBuf),
+    /// Over TCP; the machine waits for the first connection.
+    Wait(u16),
+    /// Over TCP; the machine runs until someone connects.
+    Listen(u16),
+}
+
+impl DebugMode {
+    /// Take the debug mode from the options.
+    ///
+    /// # Arguments
+    /// * `options` - Options that may contain `--debug`, `--debug-port` and
+    ///   `--debug-history`.
+    ///
+    /// # Returns
+    /// The mode, or nothing if no debugger is wanted.
+    ///
+    /// # Errors
+    /// Fails if a value is wrong or an option does not suit the mode.
+    pub fn take_from(
+        options: &mut Options,
+    ) -> Result<Option<Self>, UsageError> {
+        let mode = options.take_value("--debug");
+        let port = options.take_value("--debug-port");
+        let history = options.take_value("--debug-history");
+        let mode = mode.as_deref();
+        if port.is_some() && !matches!(mode, Some("wait" | "listen")) {
+            let message = "--debug-port needs --debug wait or listen";
+            return Err(UsageError::new(message.to_string()));
+        }
+        if history.is_some() && mode != Some("console") {
+            let message = "--debug-history needs --debug console";
+            return Err(UsageError::new(message.to_string()));
+        }
+        let port = match port {
+            None => DEFAULT_PORT,
+            Some(text) => text.parse().map_err(|_| {
+                UsageError::new(format!("{text} is not a valid port"))
+            })?,
+        };
+        let history = history.unwrap_or(DEFAULT_HISTORY.to_string());
+        match mode {
+            None => Ok(None),
+            Some("console") => Ok(Some(Self::Console(history.into()))),
+            Some("wait") => Ok(Some(Self::Wait(port))),
+            Some("listen") => Ok(Some(Self::Listen(port))),
+            Some(other) => {
+                Err(UsageError::new(format!("unknown debug mode {other}")))
+            }
+        }
+    }
+}
+
+/// Run a machine under the debugger until the user quits.
+///
+/// # Arguments
+/// * `machine` - The machine.
+/// * `tools` - Commands that this machine adds.
+/// * `mode` - How the user reaches the debugger.
+///
+/// # Returns
+/// The machine in its last state.
+///
+/// # Errors
+/// Fails if the TCP port, the terminal or the history file cannot be used.
+pub fn debug_machine(
+    machine: Machine,
+    mut tools: Vec<Box<dyn Tool>>,
+    mode: DebugMode,
+) -> Result<Machine, Box<dyn Error>> {
+    let mut debugger = Debugger::new(machine);
+    match mode {
+        DebugMode::Console(history_path) => {
+            let mut console = if io::stdin().is_terminal() {
+                Console::open_terminal(Terminal::open(history_path)?)
+            } else {
+                Console::open_script()
+            };
+            Session::new(&mut debugger, &mut tools, &mut console).run();
+        }
+        DebugMode::Wait(port) => {
+            serve_debugger(&mut debugger, &mut tools, port, true)?;
+        }
+        DebugMode::Listen(port) => {
+            serve_debugger(&mut debugger, &mut tools, port, false)?;
+        }
+    }
+    Ok(debugger.into_machine())
+}
+
+/// Offer the debugger over TCP until a user quits.
+///
+/// # Arguments
+/// * `debugger` - The debugger.
+/// * `tools` - Commands that the machine adds.
+/// * `port` - Port to use, or 0 for any free one.
+/// * `is_paused` - True to wait for the first connection.
+///
+/// # Errors
+/// Fails if the port cannot be used.
+///
+/// # Details
+/// Only programs on the same computer can connect, because there is no
+/// password. One user is served at a time.
+fn serve_debugger(
+    debugger: &mut Debugger,
+    tools: &mut [Box<dyn Tool>],
+    port: u16,
+    mut is_paused: bool,
+) -> Result<(), Box<dyn Error>> {
+    let listener = TcpListener::bind(("127.0.0.1", port))
+        .map_err(|error| format!("port {port}: {error}"))?;
+    println!("debugger listens on {}", listener.local_addr()?);
+    loop {
+        let stream = if is_paused {
+            println!("machine is paused, waiting for a debugger");
+            listener.accept()?.0
+        } else {
+            println!("machine is running");
+            run_until_connected(debugger, &listener)?
+        };
+        println!("debugger attached");
+        let mut console = Console::open_connection(stream.try_clone()?)?;
+        let ending = Session::new(debugger, tools, &mut console).run();
+        // The other side may be gone already, so errors do not matter.
+        let _ = stream.shutdown(Shutdown::Both);
+        match ending {
+            Ending::Quit => return Ok(()),
+            Ending::Detach => is_paused = false,
+            Ending::Closed => is_paused = true,
+        }
+        println!("debugger detached");
+    }
+}
+
+/// Run the machine until someone connects.
+///
+/// # Arguments
+/// * `debugger` - The debugger.
+/// * `listener` - Socket that accepts connections.
+///
+/// # Returns
+/// The connection.
+///
+/// # Errors
+/// Fails if the socket does not work.
+///
+/// # Details
+/// A breakpoint stops the machine also while nobody is connected.
+fn run_until_connected(
+    debugger: &mut Debugger,
+    listener: &TcpListener,
+) -> io::Result<TcpStream> {
+    listener.set_nonblocking(true)?;
+    let mut stream = None;
+    debugger.run(Goal::Endless, &mut || {
+        stream = listener.accept().ok();
+        stream.is_some()
+    });
+    listener.set_nonblocking(false)?;
+    let stream = match stream {
+        Some((stream, _)) => stream,
+        None => {
+            println!("breakpoint reached, waiting for a debugger");
+            listener.accept()?.0
+        }
+    };
+    stream.set_nonblocking(false)?;
+    Ok(stream)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Take a debug mode from a command line.
+    ///
+    /// # Arguments
+    /// * `line` - Options separated by spaces.
+    ///
+    /// # Returns
+    /// The mode.
+    ///
+    /// # Errors
+    /// Fails like `DebugMode::take_from`.
+    fn take_mode(line: &str) -> Result<Option<DebugMode>, UsageError> {
+        let arguments: Vec<String> =
+            line.split_whitespace().map(String::from).collect();
+        DebugMode::take_from(&mut Options::parse(&arguments)?)
+    }
+
+    /// Verify valid and invalid combinations of options.
+    #[test]
+    fn verify_debug_modes() {
+        assert_eq!(take_mode(""), Ok(None));
+        let mode = DebugMode::Console(".zxemu_history".into());
+        assert_eq!(take_mode("--debug console"), Ok(Some(mode)));
+        let mode = DebugMode::Console("a.txt".into());
+        let line = "--debug console --debug-history a.txt";
+        assert_eq!(take_mode(line), Ok(Some(mode)));
+        let mode = DebugMode::Wait(DEFAULT_PORT);
+        assert_eq!(take_mode("--debug wait"), Ok(Some(mode)));
+        let line = "--debug listen --debug-port 5";
+        assert_eq!(take_mode(line), Ok(Some(DebugMode::Listen(5))));
+        assert!(take_mode("--debug now").is_err());
+        assert!(take_mode("--debug-port 5").is_err());
+        assert!(take_mode("--debug console --debug-port 5").is_err());
+        assert!(take_mode("--debug wait --debug-history a.txt").is_err());
+    }
+}

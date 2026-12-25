@@ -30,6 +30,24 @@ Written in Rust. Libraries beyond the standard library are kept to a minimum.
   patterns. The decoder fills lookup tables at compile time. Decoding at run time instead
   made the CPU about 40% slower.
 
+## How time is counted
+
+The CPU keeps no time and there is no table of cycles per instruction. The bus adds the
+documented cost of each access to the clock of the machine:
+
+| Bus function | T-states |
+|---|---|
+| `fetch_opcode` | 4 |
+| `read_memory`, `write_memory` | 3 |
+| `read_port`, `write_port` | 4 |
+| `acknowledge_interrupt` | 6 |
+| `wait(address, n)` | n, while the CPU works internally |
+
+`INC (HL)`, for example: fetch 4, read 3, wait 1, write 3, together 11. Conditional and
+repeated instructions get the right time without special cases. The time of each access within
+an instruction is known too, which the ULA needs for contention; that is also why `wait` gets
+the address that is on the bus. `tests/instructions.rs` compares both with independent data.
+
 ## Machines and devices
 
 A machine is a CPU, a clock rate, and a list of devices on a shared bus. All hardware uses

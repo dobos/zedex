@@ -5,8 +5,10 @@
 
 pub mod bus;
 pub mod cpu;
+pub mod debugger;
 pub mod device;
 pub mod devices;
+pub mod disassembler;
 pub mod flat_memory;
 pub mod machine;
 pub mod runner;

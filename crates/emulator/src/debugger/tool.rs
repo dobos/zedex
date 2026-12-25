@@ -1,0 +1,48 @@
+//! Commands that a machine or a program adds to the debugger.
+
+use std::error::Error;
+
+use super::Debugger;
+
+/// A tool error is any error that a tool reports to the user.
+pub type ToolError = Box<dyn Error>;
+
+/// A tool is an additional debugger command.
+///
+/// Tools serve what only some machines have, such as a display.
+pub trait Tool {
+    /// Get the name of the command.
+    ///
+    /// # Returns
+    /// The name, one word in lower case.
+    fn get_name(&self) -> &str;
+
+    /// Get the arguments of the command for the help text.
+    ///
+    /// # Returns
+    /// Names of the arguments, or an empty text.
+    fn get_arguments(&self) -> &str;
+
+    /// Get a short description for the help text.
+    ///
+    /// # Returns
+    /// One line of text.
+    fn get_summary(&self) -> &str;
+
+    /// Carry out the command.
+    ///
+    /// # Arguments
+    /// * `debugger` - Debugger with the paused machine.
+    /// * `arguments` - Words that follow the name.
+    ///
+    /// # Returns
+    /// Text to show to the user.
+    ///
+    /// # Errors
+    /// Fails if the arguments are wrong or the work cannot be done.
+    fn run(
+        &mut self,
+        debugger: &mut Debugger,
+        arguments: &[&str],
+    ) -> Result<String, ToolError>;
+}

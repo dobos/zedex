@@ -1,0 +1,83 @@
+//! Recording calls while the machine runs.
+
+use std::collections::VecDeque;
+
+use crate::cpu::StepOutcome;
+use crate::machine::Machine;
+
+/// Most frames kept. Endless recursion drops the oldest ones.
+const MAXIMUM_DEPTH: usize = 1024;
+
+/// A call frame is a call or an interrupt that has not returned yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CallFrame {
+    /// Address of the call, or of the interrupted instruction.
+    pub origin: u16,
+    /// Address of the called routine.
+    pub target: u16,
+    /// Address where the program is expected to continue.
+    pub return_address: u16,
+    /// Address of the return address on the stack.
+    pub stack_address: u16,
+    /// True for an interrupt.
+    pub is_interrupt: bool,
+}
+
+/// A call stack holds the frames recorded so far.
+#[derive(Default)]
+pub(super) struct CallStack {
+    frames: VecDeque<CallFrame>,
+}
+
+impl CallStack {
+    /// Get the frames.
+    ///
+    /// # Returns
+    /// The frames, the oldest first.
+    pub(super) fn get_frames(&self) -> &VecDeque<CallFrame> {
+        &self.frames
+    }
+
+    /// Update the frames after a step.
+    ///
+    /// # Arguments
+    /// * `machine` - The machine after the step.
+    /// * `outcome` - What the CPU did.
+    /// * `origin` - PC before the step.
+    /// * `old_sp` - SP before the step.
+    ///
+    /// # Details
+    /// A frame ends when SP moves above its return address, no matter how.
+    pub(super) fn update(
+        &mut self,
+        machine: &Machine,
+        outcome: StepOutcome,
+        origin: u16,
+        old_sp: u16,
+    ) {
+        let registers = &machine.cpu.registers;
+        let sp = registers.sp;
+        while let Some(frame) = self.frames.back()
+            && sp.wrapping_sub(frame.stack_address) as i16 > 0
+        {
+            self.frames.pop_back();
+        }
+        let has_pushed = sp == old_sp.wrapping_sub(2);
+        if outcome == StepOutcome::Instruction || !has_pushed {
+            return;
+        }
+        if self.frames.len() == MAXIMUM_DEPTH {
+            self.frames.pop_front();
+        }
+        self.frames.push_back(CallFrame {
+            origin,
+            target: registers.pc,
+            return_address: u16::from_le_bytes([
+                machine.peek_memory(sp),
+                machine.peek_memory(sp.wrapping_add(1)),
+            ]),
+            stack_address: sp,
+            is_interrupt: outcome == StepOutcome::Interrupt,
+        });
+    }
+}

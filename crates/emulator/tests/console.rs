@@ -1,0 +1,240 @@
+//! Checks the debugger of the driver as a user would use it.
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::path::PathBuf;
+use std::process::{Child, ChildStdout, Command, Stdio};
+use std::time::Duration;
+
+const ROM_FILE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../third_party/spectrum-roms/48.rom"
+);
+
+/// Get the path of a temporary file.
+///
+/// # Arguments
+/// * `name` - Name of the file.
+///
+/// # Returns
+/// The path in the build directory.
+fn get_path(name: &str) -> String {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    path.to_str().unwrap().to_string()
+}
+
+/// Start the driver.
+///
+/// # Arguments
+/// * `options` - Options in addition to the ROM.
+///
+/// # Returns
+/// The running program.
+fn start_driver(options: &[&str]) -> Child {
+    Command::new(env!("CARGO_BIN_EXE_zxemu"))
+        .args(["--rom", ROM_FILE])
+        .args(options)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("driver")
+}
+
+/// Run a script in the console of the debugger.
+///
+/// # Arguments
+/// * `script` - Commands, one per line.
+///
+/// # Returns
+/// Everything the program printed.
+fn run_script(script: &str) -> String {
+    let mut child = start_driver(&["--debug", "console"]);
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(script.as_bytes()).unwrap();
+    drop(input);
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// A client talks to the debugger over TCP.
+struct Client {
+    stream: TcpStream,
+}
+
+impl Client {
+    /// Connect to a debugger and skip its greeting.
+    ///
+    /// # Arguments
+    /// * `address` - Address and port.
+    ///
+    /// # Returns
+    /// The client.
+    fn connect(address: &str) -> Self {
+        let stream = TcpStream::connect(address).unwrap();
+        let timeout = Some(Duration::from_secs(20));
+        stream.set_read_timeout(timeout).unwrap();
+        let mut client = Self { stream };
+        client.read_reply();
+        client
+    }
+
+    /// Read until the next prompt.
+    ///
+    /// # Returns
+    /// The text before the prompt.
+    fn read_reply(&mut self) -> String {
+        let mut bytes = Vec::new();
+        while !bytes.ends_with(b"\n> ") {
+            let mut byte = [0];
+            self.stream.read_exact(&mut byte).unwrap();
+            bytes.push(byte[0]);
+        }
+        String::from_utf8(bytes).unwrap()
+    }
+
+    /// Send a line without waiting for the reply.
+    ///
+    /// # Arguments
+    /// * `line` - The command.
+    fn send_line(&mut self, line: &str) {
+        self.stream
+            .write_all(format!("{line}\n").as_bytes())
+            .unwrap();
+    }
+
+    /// Send a command and wait for the reply.
+    ///
+    /// # Arguments
+    /// * `line` - The command.
+    ///
+    /// # Returns
+    /// The reply.
+    fn send_command(&mut self, line: &str) -> String {
+        self.send_line(line);
+        self.read_reply()
+    }
+}
+
+/// Read the output of the driver until a line contains a text.
+///
+/// # Arguments
+/// * `output` - Output of the driver.
+/// * `text` - The text.
+///
+/// # Returns
+/// The line.
+fn wait_for_line(output: &mut BufReader<ChildStdout>, text: &str) -> String {
+    loop {
+        let mut line = String::new();
+        let size = output.read_line(&mut line).unwrap();
+        assert_ne!(size, 0, "the driver ended before: {text}");
+        if line.contains(text) {
+            return line.trim().to_string();
+        }
+    }
+}
+
+/// Verify a scripted session from reset to the copyright message.
+#[test]
+fn verify_script() {
+    let picture = get_path("console.png");
+    let _ = fs::remove_file(&picture);
+    let output = run_script(&format!(
+        "; the ROM starts with DI\n\
+         disassemble 0 3\nbreak 1295\nrun\ncalls\npeek $pc\n\
+         cycles #1000000\nscreenshot {picture}\ndevices\nfoo\nquit\nstep\n"
+    ));
+    assert!(output.contains("0000  F3           DI\n"));
+    assert!(output.contains("0002  11 FF FF     LD DE,0xFFFF\n"));
+    assert!(output.contains("breakpoint reached\n"));
+    assert!(output.contains("\n1295  "));
+    assert!(output.contains("memory rom.contents: 4000 bytes\n"));
+    assert!(output.contains("! unknown command foo"));
+    assert!(output.ends_with("> quit\n"), "nothing after quit");
+    let bytes = fs::read(picture).unwrap();
+    assert!(bytes.starts_with(b"\x89PNG"));
+}
+
+/// Verify loading, changing, saving and running a program.
+#[test]
+fn verify_memory_commands() {
+    let program = get_path("program.bin");
+    let copy = get_path("copy.bin");
+    // LD HL,1234; HALT
+    fs::write(&program, [0x21, 0x34, 0x12, 0x76]).unwrap();
+    let output = run_script(&format!(
+        "load {program} 8000\npoke 8002 56\nset pc 8000\nstep 2\n\
+         save {copy} 8000 4\nfill 9000 20 41\ndump 9000 10\n\
+         poke 0 AA\npeek 0\ndump rom.contents 2\npoke 8000 100\n\
+         load {program} FFFE\nhistory 1\n"
+    ));
+    assert!(output.contains("HL 5634"));
+    assert!(output.contains("(halted)\n"));
+    assert_eq!(fs::read(copy).unwrap(), [0x21, 0x34, 0x56, 0x76]);
+    assert!(output.contains("41 41  AAAAAAAAAAAAAAAA\n"));
+    assert!(output.contains("0000: AA (#170)\n"));
+    assert!(output.contains("0000  AA AF "));
+    assert!(output.contains("! 100 is above FF\n"));
+    assert!(output.contains("! the bytes do not fit below 10000\n"));
+    assert!(output.contains("8003  76           HALT\n"));
+}
+
+/// Verify that a script file runs before the commands that follow.
+#[test]
+fn verify_source() {
+    let script = get_path("script.txt");
+    fs::write(&script, "step\nstep\n").unwrap();
+    let output = run_script(&format!("source {script}\nregisters\n"));
+    let second_step = output.rfind("> step").unwrap();
+    assert!(second_step < output.find("> registers").unwrap());
+    assert!(output.contains("PC 0002"));
+}
+
+/// Verify waiting for a debugger, pausing, detaching and attaching again.
+#[test]
+fn verify_connections() {
+    let mut child = start_driver(&["--debug", "wait", "--debug-port", "0"]);
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let line = wait_for_line(&mut output, "listens on");
+    let address = line.rsplit(' ').next().unwrap().to_string();
+
+    let mut client = Client::connect(&address);
+    assert!(client.send_command("registers").contains("T-states: 0 "));
+    client.send_line("run");
+    client.send_line("registers");
+    client.send_line("pause");
+    assert!(client.read_reply().contains("paused\n"));
+    assert!(client.read_reply().contains("T-states: "));
+    client.send_line("detach");
+    wait_for_line(&mut output, "machine is running");
+
+    let mut client = Client::connect(&address);
+    assert!(client.send_command("step").contains("SP "));
+    // Going away without a word pauses the machine, even while it runs.
+    client.send_line("run");
+    drop(client);
+    wait_for_line(&mut output, "machine is paused");
+
+    let mut client = Client::connect(&address);
+    let first = client.send_command("registers");
+    assert_eq!(first, client.send_command("registers"));
+    client.send_line("quit");
+    assert!(child.wait().unwrap().success());
+}
+
+/// Verify that `listen` runs at once and stops when someone connects.
+#[test]
+fn verify_listening() {
+    let mut child = start_driver(&["--debug", "listen", "--debug-port", "0"]);
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let line = wait_for_line(&mut output, "listens on");
+    let address = line.rsplit(' ').next().unwrap().to_string();
+    wait_for_line(&mut output, "machine is running");
+    let mut client = Client::connect(&address);
+    let reply = client.send_command("registers");
+    assert!(!reply.contains("T-states: 0 "));
+    client.send_line("quit");
+    assert!(child.wait().unwrap().success());
+}

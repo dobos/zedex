@@ -46,7 +46,7 @@ Move each item to "Settled", with the date, once agreed.
 | D21 | The emulator design allows for other Z80 machines, including CP/M with a terminal; the 48K Spectrum comes first | 2026-12-25 |
 | D4 | Rust coding style as in [coding-style-rust](../coding-style-rust.md); new-line rules still to come from the owner | 2026-12-25 |
 | D18 | Cargo and rustup may use `~/.cargo` and `~/.rustup` | 2026-12-25 |
-| D19 | As few external libraries as possible; only `png` for now | 2026-12-25 |
+| D19 | As few external libraries as possible: `png`, and for the debugger terminal `rustyline` (editing, history) and `ctrlc` (pausing) | 2026-12-25 |
 | D2c | Exact T-state counting in virtual time, following the timing documentation. Real-time running comes later | 2026-12-25 |
 | D20 | Spectrum 16K and up, plain Z80 only: no ZX80, ZX81 or Spectrum Next. +2A and +3 are put aside | 2026-12-25 |
 | D23 | All hardware, built-in or added later, plugs in through one device interface: interrupts, ports, and memory that can cover ROM or RAM | 2026-12-25 |

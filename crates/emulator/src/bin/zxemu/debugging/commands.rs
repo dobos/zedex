@@ -1,0 +1,828 @@
+//! The commands that work with every machine.
+
+use std::fs;
+use std::path::Path;
+
+use emulator::debugger::register_access::{REGISTER_NAMES, write_register};
+use emulator::debugger::{Goal, ToolError};
+
+use super::session::{Ending, Session};
+use super::text::{
+    format_all_registers, format_dump, format_instruction, parse_address,
+    parse_byte, parse_number,
+};
+use crate::running::{read_file, write_file};
+
+/// Entries shown by `history` and `disassemble` if no number is given.
+const DEFAULT_LINES: u64 = 16;
+/// Bytes shown by `dump` if no size is given.
+const DEFAULT_DUMP_SIZE: u64 = 64;
+
+/// A command result is text to show, or an error to report.
+type CommandResult = Result<String, ToolError>;
+
+/// A command connects a name with the function that carries it out.
+pub struct Command {
+    /// Full name.
+    pub name: &'static str,
+    /// Short name, or an empty text.
+    pub short: &'static str,
+    /// Arguments; those in brackets can be left out.
+    pub arguments: &'static str,
+    /// What it does, in one line.
+    pub summary: &'static str,
+    /// The function.
+    pub run: fn(&mut Session, &[&str]) -> CommandResult,
+}
+
+/// Build a command.
+///
+/// # Arguments
+/// * `name` - Full name.
+/// * `short` - Short name, or an empty text.
+/// * `arguments` - Arguments for the help text.
+/// * `summary` - What it does.
+/// * `run` - The function.
+///
+/// # Returns
+/// The command.
+const fn build_command(
+    name: &'static str,
+    short: &'static str,
+    arguments: &'static str,
+    summary: &'static str,
+    run: fn(&mut Session, &[&str]) -> CommandResult,
+) -> Command {
+    Command {
+        name,
+        short,
+        arguments,
+        summary,
+        run,
+    }
+}
+
+/// All commands in the order of the help text.
+#[rustfmt::skip]
+pub const COMMANDS: &[Command] = &[
+    build_command("step", "s", "[COUNT]",
+        "execute one or more instructions", execute_steps),
+    build_command("next", "n", "",
+        "execute one instruction, and a call as a whole", step_over),
+    build_command("finish", "f", "",
+        "run until the current routine returns", finish_call),
+    build_command("run", "r", "",
+        "run until a breakpoint or a pause", run_endless),
+    build_command("until", "u", "ADDRESS",
+        "run until an address is reached", run_until),
+    build_command("cycles", "", "COUNT",
+        "run for a number of T-states", run_cycles),
+    build_command("pause", "", "",
+        "stop the running machine (over TCP; otherwise Ctrl+C)", report_pause),
+    build_command("reset", "", "",
+        "reset the machine", reset_machine),
+    build_command("break", "b", "[ADDRESS]",
+        "set a breakpoint, or list them all", set_breakpoint),
+    build_command("delete", "", "ADDRESS|all",
+        "remove breakpoints", delete_breakpoint),
+    build_command("registers", "g", "",
+        "show all registers", show_registers),
+    build_command("set", "", "REGISTER VALUE",
+        "change a register, or one of a device: DEVICE.REGISTER",
+        set_register),
+    build_command("disassemble", "d", "[ADDRESS] [COUNT]",
+        "show instructions", show_instructions),
+    build_command("dump", "m", "ADDRESS|DEVICE.AREA [SIZE]",
+        "show memory, or memory inside a device", dump_memory),
+    build_command("peek", "", "ADDRESS",
+        "show one byte", peek_memory),
+    build_command("poke", "", "ADDRESS BYTE...",
+        "change memory, even ROM", poke_memory),
+    build_command("fill", "", "ADDRESS SIZE BYTE",
+        "fill memory with one value", fill_memory),
+    build_command("load", "", "FILE ADDRESS",
+        "copy a file into memory", load_file),
+    build_command("save", "", "FILE ADDRESS SIZE",
+        "write memory to a file", save_file),
+    build_command("calls", "c", "",
+        "show the calls that have not returned", show_calls),
+    build_command("history", "h", "[COUNT]",
+        "show the last instructions executed", show_history),
+    build_command("devices", "", "",
+        "show the devices and their registers", show_devices),
+    build_command("source", "", "FILE",
+        "execute the commands in a file", execute_script),
+    build_command("detach", "", "",
+        "leave and let the machine run", detach),
+    build_command("quit", "q", "",
+        "end the emulator", quit),
+    build_command("help", "?", "",
+        "show this text", show_help),
+];
+
+/// Check the number of arguments.
+///
+/// # Arguments
+/// * `arguments` - The arguments.
+/// * `minimum` - Smallest number allowed.
+/// * `maximum` - Largest number allowed.
+///
+/// # Errors
+/// Fails if there are too few or too many.
+fn check_count(
+    arguments: &[&str],
+    minimum: usize,
+    maximum: usize,
+) -> Result<(), ToolError> {
+    if arguments.len() < minimum {
+        return Err("an argument is missing, see help".into());
+    }
+    if arguments.len() > maximum {
+        return Err("too many arguments, see help".into());
+    }
+    Ok(())
+}
+
+/// Parse an optional number.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `text` - The argument, if given.
+/// * `default` - Value to use without an argument.
+///
+/// # Returns
+/// The number.
+///
+/// # Errors
+/// Fails if the argument is not a number.
+fn parse_optional(
+    session: &Session,
+    text: Option<&&str>,
+    default: u64,
+) -> Result<u64, ToolError> {
+    match text {
+        Some(text) => Ok(parse_number(session.debugger, text)?),
+        None => Ok(default),
+    }
+}
+
+/// Run towards a goal and describe where the machine stopped.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `goal` - How far to run.
+///
+/// # Returns
+/// The description.
+fn run_to_goal(session: &mut Session, goal: Goal) -> String {
+    let console = &mut *session.console;
+    let reason = session.debugger.run(goal, &mut || console.is_pausing());
+    session.describe_stop(reason)
+}
+
+/// Carry out `step`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - Number of steps.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if the arguments are wrong.
+fn execute_steps(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 0, 1)?;
+    match parse_optional(session, arguments.first(), 1)? {
+        0 => Ok(session.describe_state()),
+        count => Ok(run_to_goal(session, Goal::Steps(count))),
+    }
+}
+
+/// Carry out `next`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - None expected.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if there are arguments.
+fn step_over(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 0, 0)?;
+    let console = &mut *session.console;
+    let reason = session.debugger.step_over(&mut || console.is_pausing());
+    Ok(session.describe_stop(reason))
+}
+
+/// Carry out `finish`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - None expected.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if there are arguments or no call was recorded.
+fn finish_call(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 0, 0)?;
+    let console = &mut *session.console;
+    let reason = session.debugger.finish_call(&mut || console.is_pausing());
+    let reason = reason.ok_or("no call to return from")?;
+    Ok(session.describe_stop(reason))
+}
+
+/// Carry out `run`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - None expected.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if there are arguments.
+fn run_endless(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 0, 0)?;
+    let hint = session.console.get_pause_hint();
+    session.console.print_text(hint);
+    Ok(run_to_goal(session, Goal::Endless))
+}
+
+/// Carry out `until`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - The address.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if the arguments are wrong.
+fn run_until(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 1, 1)?;
+    let address = parse_address(session.debugger, arguments[0])?;
+    Ok(run_to_goal(session, Goal::Address(address)))
+}
+
+/// Carry out `cycles`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - Number of T-states.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if the arguments are wrong.
+fn run_cycles(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 1, 1)?;
+    let count = parse_number(session.debugger, arguments[0])?;
+    Ok(run_to_goal(session, Goal::Cycles(count)))
+}
+
+/// Carry out `pause` while the machine is not running.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - Ignored.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Never fails.
+fn report_pause(_session: &mut Session, _arguments: &[&str]) -> CommandResult {
+    Ok("the machine is not running\n".to_string())
+}
+
+/// Carry out `reset`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - None expected.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if there are arguments.
+fn reset_machine(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 0, 0)?;
+    session.debugger.reset();
+    Ok(session.describe_state())
+}
+
+/// Carry out `break`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - The address, or nothing to list all breakpoints.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if the arguments are wrong.
+fn set_breakpoint(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 0, 1)?;
+    if let Some(text) = arguments.first() {
+        let address = parse_address(session.debugger, text)?;
+        session.debugger.add_breakpoint(address);
+        return Ok(format!("breakpoint at {address:04X}\n"));
+    }
+    let debugger = &session.debugger;
+    let lines: String = debugger
+        .get_breakpoints()
+        .iter()
+        .map(|&address| format_instruction(&debugger.disassemble(address)))
+        .collect();
+    if lines.is_empty() {
+        return Ok("no breakpoints\n".to_string());
+    }
+    Ok(lines)
+}
+
+/// Carry out `delete`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - An address or `all`.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if there is no such breakpoint.
+fn delete_breakpoint(
+    session: &mut Session,
+    arguments: &[&str],
+) -> CommandResult {
+    check_count(arguments, 1, 1)?;
+    if arguments[0] == "all" {
+        for address in session.debugger.get_breakpoints().clone() {
+            session.debugger.remove_breakpoint(address);
+        }
+        return Ok("all breakpoints removed\n".to_string());
+    }
+    let address = parse_address(session.debugger, arguments[0])?;
+    if !session.debugger.remove_breakpoint(address) {
+        return Err(format!("no breakpoint at {address:04X}").into());
+    }
+    Ok(format!("breakpoint at {address:04X} removed\n"))
+}
+
+/// Carry out `registers`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - None expected.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if there are arguments.
+fn show_registers(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 0, 0)?;
+    Ok(format_all_registers(session.debugger.get_machine()))
+}
+
+/// Carry out `set`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - Name of the register and new value.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if the register does not exist or cannot hold the value.
+fn set_register(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 2, 2)?;
+    let name = arguments[0].to_lowercase();
+    let number = parse_number(session.debugger, arguments[1])?;
+    let machine = session.debugger.get_machine_mut();
+    if let Some((device, register)) = name.split_once('.') {
+        let is_changed = u32::try_from(number).is_ok_and(|value| {
+            machine.set_device_register(device, register, value)
+        });
+        if !is_changed {
+            return Err(format!("{name} cannot be set to this value").into());
+        }
+        return Ok(String::new());
+    }
+    if !REGISTER_NAMES.contains(&name.as_str()) {
+        let names = REGISTER_NAMES.join(" ");
+        return Err(format!("no register {name}; there are: {names}").into());
+    }
+    let is_changed = u16::try_from(number)
+        .is_ok_and(|value| write_register(&mut machine.cpu, &name, value));
+    if !is_changed {
+        return Err(format!("{} is too large for {name}", arguments[1]).into());
+    }
+    Ok(session.describe_state())
+}
+
+/// Carry out `disassemble`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - Address and number of instructions.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if the arguments are wrong.
+fn show_instructions(
+    session: &mut Session,
+    arguments: &[&str],
+) -> CommandResult {
+    check_count(arguments, 0, 2)?;
+    let mut address = match arguments.first() {
+        Some(text) => parse_address(session.debugger, text)?,
+        None => session.debugger.get_pc(),
+    };
+    let count = parse_optional(session, arguments.get(1), DEFAULT_LINES)?;
+    let mut text = String::new();
+    for _ in 0..count.min(0x10000) {
+        let instruction = session.debugger.disassemble(address);
+        text += &format_instruction(&instruction);
+        address = instruction.get_end();
+    }
+    Ok(text)
+}
+
+/// Carry out `dump`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - Address, or device and area, and the size.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if the arguments are wrong.
+fn dump_memory(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 1, 2)?;
+    let size = parse_optional(session, arguments.get(1), DEFAULT_DUMP_SIZE)?;
+    let size = size.min(0x10000) as usize;
+    let machine = session.debugger.get_machine();
+    if let Some((device_name, area_name)) = arguments[0].split_once('.') {
+        let area = machine
+            .get_devices()
+            .iter()
+            .filter(|device| device.get_name() == device_name)
+            .flat_map(|device| device.list_memory_areas())
+            .find(|area| area.name == area_name)
+            .ok_or_else(|| format!("no memory {}", arguments[0]))?;
+        return Ok(format_dump(0, &area.bytes[..size.min(area.bytes.len())]));
+    }
+    let address = parse_address(session.debugger, arguments[0])?;
+    let start = usize::from(address);
+    let size = size.min(0x10000 - start);
+    let bytes: Vec<u8> = (start..start + size)
+        .map(|address| machine.peek_memory(address as u16))
+        .collect();
+    Ok(format_dump(start, &bytes))
+}
+
+/// Carry out `peek`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - The address.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if the arguments are wrong.
+fn peek_memory(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 1, 1)?;
+    let address = parse_address(session.debugger, arguments[0])?;
+    let value = session.debugger.get_machine().peek_memory(address);
+    Ok(format!("{address:04X}: {value:02X} (#{value})\n"))
+}
+
+/// Change a range of memory.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `address` - First address.
+/// * `bytes` - New contents.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if the range goes beyond `FFFF` or contains unused addresses.
+fn change_memory(
+    session: &mut Session,
+    address: u16,
+    bytes: &[u8],
+) -> CommandResult {
+    let start = usize::from(address);
+    if start + bytes.len() > 0x10000 {
+        return Err("the bytes do not fit below 10000".into());
+    }
+    let machine = session.debugger.get_machine_mut();
+    let mut failures = 0;
+    for (offset, &byte) in bytes.iter().enumerate() {
+        if !machine.poke_memory((start + offset) as u16, byte) {
+            failures += 1;
+        }
+    }
+    if failures > 0 {
+        let message = format!("no memory at {failures} of the addresses");
+        return Err(message.into());
+    }
+    Ok(format!("{} bytes written (decimal)\n", bytes.len()))
+}
+
+/// Carry out `poke`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - Address and bytes.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if the arguments are wrong or there is no memory.
+fn poke_memory(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 2, usize::MAX)?;
+    let address = parse_address(session.debugger, arguments[0])?;
+    let bytes: Result<Vec<u8>, String> = arguments[1..]
+        .iter()
+        .map(|text| parse_byte(session.debugger, text))
+        .collect();
+    change_memory(session, address, &bytes?)
+}
+
+/// Carry out `fill`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - Address, size and byte.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if the arguments are wrong or there is no memory.
+fn fill_memory(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 3, 3)?;
+    let address = parse_address(session.debugger, arguments[0])?;
+    let size = parse_number(session.debugger, arguments[1])?;
+    let byte = parse_byte(session.debugger, arguments[2])?;
+    // One more than fits is enough to get the error message.
+    let bytes = vec![byte; size.min(0x10001) as usize];
+    change_memory(session, address, &bytes)
+}
+
+/// Carry out `load`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - File and address.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if the file cannot be read or does not fit.
+fn load_file(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 2, 2)?;
+    let address = parse_address(session.debugger, arguments[1])?;
+    let bytes = read_file(Path::new(arguments[0]))?;
+    change_memory(session, address, &bytes)
+}
+
+/// Carry out `save`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - File, address and size.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if the file cannot be written or the range is too large.
+fn save_file(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 3, 3)?;
+    let start = usize::from(parse_address(session.debugger, arguments[1])?);
+    let size = parse_number(session.debugger, arguments[2])?;
+    if size > (0x10000 - start) as u64 {
+        return Err("the range goes beyond FFFF".into());
+    }
+    let machine = session.debugger.get_machine();
+    let bytes: Vec<u8> = (start..start + size as usize)
+        .map(|address| machine.peek_memory(address as u16))
+        .collect();
+    write_file(Path::new(arguments[0]), &bytes)?;
+    Ok(format!("{size} bytes saved (decimal)\n"))
+}
+
+/// Carry out `calls`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - None expected.
+///
+/// # Returns
+/// Text to show, the innermost call first.
+///
+/// # Errors
+/// Fails if there are arguments.
+fn show_calls(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 0, 0)?;
+    let mut text = String::new();
+    for (number, frame) in session.debugger.get_calls().iter().rev().enumerate()
+    {
+        let kind = if frame.is_interrupt {
+            "interrupted at"
+        } else {
+            "called from"
+        };
+        text += &format!(
+            "{number:3}  {:04X}  {kind} {:04X}, returns to {:04X}\n",
+            frame.target, frame.origin, frame.return_address
+        );
+    }
+    if text.is_empty() {
+        text += "no calls\n";
+    }
+    Ok(text)
+}
+
+/// Carry out `history`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - Number of entries.
+///
+/// # Returns
+/// Text to show, the latest entry last.
+///
+/// # Errors
+/// Fails if the arguments are wrong.
+fn show_history(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 0, 1)?;
+    let count = parse_optional(session, arguments.first(), DEFAULT_LINES)?;
+    let entries = session.debugger.get_history();
+    let skipped = entries.len().saturating_sub(count as usize);
+    let mut text = String::new();
+    for entry in entries.iter().skip(skipped) {
+        let line = match entry.disassemble() {
+            Some(instruction) => format_instruction(&instruction),
+            None => format!("{:04X}  (interrupt)\n", entry.address),
+        };
+        text += &format!("{:>10}  {line}", entry.clock);
+    }
+    if text.is_empty() {
+        text += "nothing executed yet\n";
+    }
+    Ok(text)
+}
+
+/// Carry out `devices`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - None expected.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if there are arguments.
+fn show_devices(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 0, 0)?;
+    let mut text = String::new();
+    for device in session.debugger.get_machine().get_devices() {
+        let name = device.get_name();
+        text += &format!("{name}\n");
+        for range in device.list_memory_ranges() {
+            let access = match (range.is_readable, range.is_writable) {
+                (true, true) => "read and write",
+                (true, false) => "read only",
+                _ => "write only",
+            };
+            text += &format!(
+                "  visible at {:04X}-{:04X}, {access}\n",
+                range.first, range.last
+            );
+        }
+        for area in device.list_memory_areas() {
+            let size = area.bytes.len();
+            text += &format!("  memory {name}.{}: {size:X} bytes\n", area.name);
+        }
+        for register in device.list_registers() {
+            let width = usize::from(register.bits.div_ceil(4));
+            text += &format!(
+                "  register {name}.{}: {:0width$X}\n",
+                register.name, register.value
+            );
+        }
+    }
+    Ok(text)
+}
+
+/// Carry out `source`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - The file.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if the file cannot be read.
+fn execute_script(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 1, 1)?;
+    let script = fs::read_to_string(arguments[0])
+        .map_err(|error| format!("{}: {error}", arguments[0]))?;
+    session.console.insert_script(&script);
+    Ok(String::new())
+}
+
+/// Carry out `detach`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - None expected.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if the debugger was not reached over TCP.
+fn detach(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 0, 0)?;
+    if !session.console.can_detach() {
+        return Err("only possible over TCP; use run or quit".into());
+    }
+    session.ending = Some(Ending::Detach);
+    Ok("detached, the machine runs on\n".to_string())
+}
+
+/// Carry out `quit`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - None expected.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if there are arguments.
+fn quit(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 0, 0)?;
+    session.ending = Some(Ending::Quit);
+    Ok(String::new())
+}
+
+/// Carry out `help`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - Ignored.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Never fails.
+fn show_help(session: &mut Session, _arguments: &[&str]) -> CommandResult {
+    let mut text = String::new();
+    for command in COMMANDS {
+        let usage = format!("{} {}", command.name, command.arguments);
+        text +=
+            &format!("{:<2} {usage:<34} {}\n", command.short, command.summary);
+    }
+    if !session.tools.is_empty() {
+        text += "\nOnly for this machine:\n";
+    }
+    for tool in session.tools.iter() {
+        let usage = format!("{} {}", tool.get_name(), tool.get_arguments());
+        text += &format!("   {usage:<34} {}\n", tool.get_summary());
+    }
+    text += "\nAll numbers, also counts, are hexadecimal: 1F or 0x1F.\n\
+             Write #31 for decimal and $hl for the value of a register.\n";
+    Ok(text)
+}

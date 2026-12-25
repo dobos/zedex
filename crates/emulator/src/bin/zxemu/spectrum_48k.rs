@@ -1,13 +1,15 @@
 //! The 48K Spectrum: boots a ROM and saves the screen.
 
 use std::error::Error;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use emulator::debugger::{Debugger, Tool, ToolError};
 use emulator::devices::{MemoryBlock, MemorySizeError};
 use emulator::machine::Machine;
 use emulator::spectrum::screen::{DISPLAY_ADDRESS, DISPLAY_SIZE, Picture};
 
-use crate::options::Options;
+use crate::debugging::{DebugMode, debug_machine};
+use crate::options::{Options, UsageError};
 use crate::running::{RunLimit, read_file, run_machine, write_file};
 
 /// Name of the machine on the command line.
@@ -18,7 +20,8 @@ pub const USAGE: &str = "\
 Options of spectrum-48k (runs for 3 emulated seconds):
 
   --rom FILE         16K ROM image to boot
-  --screenshot FILE  PNG file to write when the machine has stopped";
+  --screenshot FILE  PNG file to write when the machine has stopped
+                     (can be left out with --debug)";
 
 /// Clock rate in T-states per second.
 const CLOCK_RATE: u32 = 3_500_000;
@@ -41,8 +44,16 @@ const DEFAULT_LIMIT: RunLimit = RunLimit::Cycles(3 * CLOCK_RATE as u64);
 /// does not have 16K.
 pub fn run(mut options: Options) -> Result<(), Box<dyn Error>> {
     let rom_path = PathBuf::from(options.take_required("--rom")?);
-    let picture_path = PathBuf::from(options.take_required("--screenshot")?);
-    let limit = RunLimit::take_from(&mut options)?.unwrap_or(DEFAULT_LIMIT);
+    let debug_mode = DebugMode::take_from(&mut options)?;
+    let picture_path = match debug_mode {
+        Some(_) => options.take_value("--screenshot"),
+        None => Some(options.take_required("--screenshot")?),
+    };
+    let limit = RunLimit::take_from(&mut options)?;
+    if debug_mode.is_some() && limit.is_some() {
+        let message = "a run limit cannot be used with --debug";
+        return Err(UsageError::new(message.to_string()).into());
+    }
     options.check_all_taken()?;
 
     let rom = read_file(&rom_path)?;
@@ -51,8 +62,16 @@ pub fn run(mut options: Options) -> Result<(), Box<dyn Error>> {
             format!("the ROM has {} bytes, not 16384", rom.len()).into()
         );
     }
-    let machine = run_machine(build_machine(rom)?, limit);
-    write_file(&picture_path, &encode_screen(&machine)?)?;
+    let machine = build_machine(rom)?;
+    let machine = match debug_mode {
+        Some(mode) => {
+            debug_machine(machine, vec![Box::new(ScreenshotTool)], mode)?
+        }
+        None => run_machine(machine, limit.unwrap_or(DEFAULT_LIMIT)),
+    };
+    if let Some(path) = picture_path {
+        write_file(Path::new(&path), &encode_screen(&machine)?)?;
+    }
     Ok(())
 }
 
@@ -87,4 +106,34 @@ fn build_machine(rom: Vec<u8>) -> Result<Machine, MemorySizeError> {
 fn encode_screen(machine: &Machine) -> Result<Vec<u8>, Box<dyn Error>> {
     let memory = machine.copy_memory(DISPLAY_ADDRESS, DISPLAY_SIZE);
     Ok(Picture::decode(&memory, false).encode_png()?)
+}
+
+/// A screenshot tool saves the screen from within the debugger.
+struct ScreenshotTool;
+
+impl Tool for ScreenshotTool {
+    fn get_name(&self) -> &str {
+        "screenshot"
+    }
+
+    fn get_arguments(&self) -> &str {
+        "FILE"
+    }
+
+    fn get_summary(&self) -> &str {
+        "save the screen as a PNG file"
+    }
+
+    fn run(
+        &mut self,
+        debugger: &mut Debugger,
+        arguments: &[&str],
+    ) -> Result<String, ToolError> {
+        let [path] = arguments else {
+            return Err("screenshot needs the name of one file".into());
+        };
+        let picture = encode_screen(debugger.get_machine())?;
+        write_file(Path::new(path), &picture)?;
+        Ok(format!("screen saved to {path}\n"))
+    }
 }

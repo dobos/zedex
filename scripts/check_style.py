@@ -15,12 +15,14 @@ MAX_WIDTH = 80
 # Verbs that our own functions may start with.
 VERBS = set(
     """accept acknowledge add adjust advance apply assert begin build call
-    change check combine complement compute copy correct create decode
-    decrement encode end exchange execute fetch find format get handle
-    increment input jump leave list load notice output parse peek pop print
-    push read record refresh repeat request reset resolve restore return
-    rotate run save search select set shift split start step store subtract
-    switch take test verify wait write""".split()
+    change check combine complement compute connect copy correct create decode
+    debug decrement delete describe detach disassemble dump encode end
+    exchange execute fetch fill find finish format get handle
+    increment input insert jump leave list load notice open output parse peek
+    poke pop print push quit read record refresh remove repeat report request
+    reset resolve restart restore return rotate run save search select send serve
+    set shift show split start step store subtract switch take test update
+    verify wait write""".split()
 )
 # Questions that return true or false.
 QUESTION_WORDS = {"is", "has", "can"}
@@ -48,7 +50,7 @@ TYPE = re.compile(
     re.MULTILINE,
 )
 VARIABLE = re.compile(
-    r"\b(?:let mut|let|for|const|static) \(?(?!mut\b|str\b)([a-zA-Z_]\w*)"
+    r"\b(?:let mut|let|for|const|static) \(?(?!mut\b|str\b|Err\()([a-zA-Z_]\w*)"
 )
 TRAIT_IMPLEMENTATION = re.compile(r"^impl\b[^{]*\bfor\b[^{]*\{", re.MULTILINE)
 
