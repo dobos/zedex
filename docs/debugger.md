@@ -87,6 +87,36 @@ After the ROM has booted (`cycles #10500000`), enter BASIC as a listing shows it
 `--ula off` starts the emulator without the ULA: no interrupts, no keyboard and no `screenshot`,
 but `dumpscreen` works.
 
+## The screen in a web browser
+
+Add `--display web`, with or without a debugger:
+
+    target/release/spectrum48 --rom third_party/spectrum-roms/48.rom --display web --debug wait
+
+Open `http://localhost:8048/`. If the emulator runs on another computer, forward the port first:
+VS Code does this in its Ports panel, or use
+
+    ssh -L 8048:127.0.0.1:8048 SERVER
+
+- While the machine is paused, the page shows the memory as it is now. You can watch a routine
+  draw with `step`, or change the screen with `poke`.
+- After a restart of the emulator, the page connects again by itself.
+- `--display-port N` selects another port. Without a debugger, `Ctrl+C` ends the emulator.
+- The page shows only the picture. Keys in the browser come later.
+
+## Speed
+
+| Option | Speed |
+|---|---|
+| `--speed real` | that of the real machine; the default with `--display` |
+| `--speed full` | no delays; the default without `--display` |
+
+The speed applies to every command. At real speed, `cycles #10500000` takes 3 seconds, and `type`
+and `basic` take 0.2 seconds for each key. `Ctrl+C` stops them; `release` then lets go of keys.
+
+The results are the same at both speeds. For developing a ROM, leave out `--display` and
+`--speed`: there are no delays then, and a picture is drawn only for `screenshot` or `dumpscreen`.
+
 ## Running your own code
 
     load program.bin 8000

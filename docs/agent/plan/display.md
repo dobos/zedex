@@ -1,6 +1,6 @@
 # Display, keyboard and terminals
 
-Status: steps 1 and 2 are done. Steps 3 to 5 wait for the owner's go-ahead.
+Status: steps 1 to 3 are done. Steps 4 and 5 wait for the owner's go-ahead.
 
 ## Two kinds of output
 
@@ -78,28 +78,41 @@ No external library. `machine_driver` connects it to the machine, so every machi
 
     browser <-- GET /        the page: a canvas and a little JavaScript
             <-- GET /frames  a response that never ends, one frame after another
-            --> POST /keys   key events
+            --> POST /keys   key events (step 4)
 
 - `--display web` starts it, `--display-port N` sets the port (default 8048).
 - Listens on `127.0.0.1` only. From another computer: port forwarding of VS Code, or
   `ssh -L 8048:127.0.0.1:8048 SERVER`.
-- Requests with a foreign `Host` or `Origin` are refused, so that other web pages cannot press
-  keys.
+- Requests under a name other than `localhost`, `127.0.0.1` or `[::1]` are refused, so that a
+  foreign web site cannot read the picture. For step 4, the `Origin` has to be checked, too.
 - Pixels are packed to the fewest bits that the palette allows. A Spectrum frame of 320 x 240
-  has 38 KB, so 50 per second need at most 2 MB/s. Unchanged frames are not sent. Sending only
-  changed rows can follow if needed.
+  has 38 KB, so 50 per second need at most 2 MB/s. Unchanged frames are not sent, except every
+  5 seconds to find out whether the browser is still there. Sending only changed rows can follow
+  if needed. The format is described in `frame_format.rs`.
 - The server keeps only the newest frame. A slow browser misses frames; the machine never waits.
-- The page releases all keys when it loses the focus.
-- While the debugger has paused the machine, the page shows the current screen.
+  Frames already in the buffers of the network still arrive, so a slow connection adds a delay.
+- While the debugger has paused the machine, the page shows the memory at that moment
+  (`draw_picture`), not the last complete frame, which `screenshot` saves.
+
+How the machine reaches it: `Machine` calls a frame observer after each frame. The observer, in
+`machine_driver/src/lib.rs` (`observe_frames`), passes on the frame and then waits to keep real
+speed. It passes on at most 100 frames per second of the host.
 
 A later GPU window can use the frames in the same process, or read `/frames` from another
 computer.
 
 ## Speed
 
-With a display, the machine runs at real speed: after each frame it waits until the time of the
-host has caught up. Without one, it runs as fast as possible, as before. Waiting never changes
-the results, only how long they take.
+`--speed real` keeps the speed of the real machine: after each frame, the machine waits until the
+time of the host has caught up. After a delay of more than 100 ms, such as a pause, it does not
+catch up. `--speed full` never waits. The default is real with a display and full without one.
+
+- The speed applies to everything that runs, including `type`, `basic` and `cycles`. Tools get a
+  function that tells them when the user wants to pause, because they can take long.
+- Waiting never changes the results, only how long they take.
+- At full speed without a display there is no observer, and no picture is drawn unless a command
+  asks for one. The owner will develop the ROM this way.
+- Real speed needs a video device, because the waiting happens between frames.
 
 ## Limits at first
 
@@ -120,7 +133,7 @@ Each step ends with something the owner can try.
    *Test:* the original ROM executes a typed BASIC line.
    Added: the Spectrum tool `basic LINE`, which finds the keys for keywords. It reads the cursor
    from the variables of the ROM and runs in the emulator, not in `zdb`.
-3. **Web display**, picture only, with real speed.
+3. **Web display. Done.** Picture only, with real speed.
    *Test:* the copyright screen in the browser, together with `zdb`.
 4. **Keyboard in the browser.** To solve: a character such as `:` needs Shift on a modern keyboard
    but SYMBOL SHIFT alone on the Spectrum, so Shift must not be passed on with it.

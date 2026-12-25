@@ -7,6 +7,7 @@ edition.workspace = true
 emulator = { path = "../emulator" }
 png = "0.18"
 terminal = { path = "../terminal" }
+web_display = { path = "../web_display" }
 
 [lints]
 workspace = true

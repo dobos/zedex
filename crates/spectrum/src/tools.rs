@@ -53,6 +53,7 @@ impl Tool for ScreenDumpTool {
         &mut self,
         debugger: &mut Debugger,
         arguments: &[&str],
+        _is_pausing: &mut dyn FnMut() -> bool,
     ) -> Result<String, ToolError> {
         let (path, address) = match arguments {
             [path] => (path, DISPLAY_ADDRESS),

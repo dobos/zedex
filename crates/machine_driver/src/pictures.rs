@@ -48,26 +48,14 @@ pub fn save_frame(frame: &Frame, path: &Path) -> Result<(), Box<dyn Error>> {
 ///
 /// # Errors
 /// Fails if the PNG library reports an error.
-///
-/// # Details
-/// Each pixel takes as few bits as the number of colours allows.
 fn encode_png(frame: &Frame) -> Result<Vec<u8>, png::EncodingError> {
-    let (depth, bits) = match frame.palette.len() {
-        0..=2 => (png::BitDepth::One, 1),
-        3..=4 => (png::BitDepth::Two, 2),
-        5..=16 => (png::BitDepth::Four, 4),
-        _ => (png::BitDepth::Eight, 8),
+    let (bits, packed) = frame.pack_pixels();
+    let depth = match bits {
+        1 => png::BitDepth::One,
+        2 => png::BitDepth::Two,
+        4 => png::BitDepth::Four,
+        _ => png::BitDepth::Eight,
     };
-    let mut packed = Vec::new();
-    for row in frame.pixels.chunks(frame.width) {
-        for group in row.chunks(8 / bits) {
-            let mut byte = 0;
-            for (position, pixel) in group.iter().enumerate() {
-                byte |= pixel << (8 - bits * (position + 1));
-            }
-            packed.push(byte);
-        }
-    }
     let mut file = Vec::new();
     let (width, height) = (frame.width as u32, frame.height as u32);
     let mut encoder = png::Encoder::new(&mut file, width, height);

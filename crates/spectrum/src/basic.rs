@@ -78,6 +78,7 @@ impl Tool for BasicTool {
         &mut self,
         debugger: &mut Debugger,
         arguments: &[&str],
+        is_pausing: &mut dyn FnMut() -> bool,
     ) -> Result<String, ToolError> {
         let line = arguments.first().copied().unwrap_or("").trim_end();
         if line.is_empty() {
@@ -85,19 +86,21 @@ impl Tool for BasicTool {
         }
         let parts = split_line(line);
         check_characters(debugger.get_machine(), &parts)?;
-        prepare_editor(debugger)?;
+        prepare_editor(debugger, is_pausing)?;
         for placed in parts {
-            let result = enter_part(debugger, placed.part);
+            let result = enter_part(debugger, placed.part, is_pausing);
             result.map_err(|error| {
                 format!("{error}; not entered: {}", &line[placed.start..])
             })?;
         }
-        enter_keys(debugger, &[Key::Enter])?;
-        if !run_until_idle(debugger)? {
+        enter_keys(debugger, &[Key::Enter], is_pausing)?;
+        let is_idle = run_until_idle(debugger, is_pausing)
+            .map_err(|error| format!("the line was entered, then {error}"))?;
+        if !is_idle {
             return Ok("entered, the program is still running\n".to_string());
         }
         // The next frame shows the finished screen.
-        debugger.run(Goal::Cycles(FRAME_LENGTH), &mut || false);
+        debugger.run(Goal::Cycles(FRAME_LENGTH), is_pausing);
         if has_syntax_error(debugger.get_machine()) {
             let message = "syntax error, marked by ? on the screen";
             return Err(message.into());
@@ -132,6 +135,7 @@ fn check_characters(
 ///
 /// # Arguments
 /// * `debugger` - Debugger with the machine.
+/// * `is_pausing` - Function that is asked regularly whether to pause.
 ///
 /// # Errors
 /// Fails if the ROM is another one or does not wait for input.
@@ -139,30 +143,37 @@ fn check_characters(
 /// # Details
 /// Special modes and CAPS LOCK are switched off. What is left of an earlier
 /// line is deleted, but not while a program waits for `INPUT`.
-fn prepare_editor(debugger: &mut Debugger) -> Result<(), ToolError> {
+fn prepare_editor(
+    debugger: &mut Debugger,
+    is_pausing: &mut dyn FnMut() -> bool,
+) -> Result<(), ToolError> {
     let size = WAIT_CODE.len() as u16;
     if debugger.get_machine().copy_memory(WAIT_ADDRESS, size) != WAIT_CODE {
         return Err("basic needs the original 48K ROM; use type".into());
     }
-    wait_for_editor(debugger)?;
+    wait_for_editor(debugger, is_pausing)?;
     match read_cursor(debugger.get_machine()) {
-        Cursor::Extended => enter_keys(debugger, &[Key::Tab])?,
+        Cursor::Extended => enter_keys(debugger, &[Key::Tab], is_pausing)?,
         Cursor::Graphics => {
-            enter_keys(debugger, &[Key::Shift, Key::Character('9')])?;
+            enter_keys(
+                debugger,
+                &[Key::Shift, Key::Character('9')],
+                is_pausing,
+            )?;
         }
         Cursor::Keyword | Cursor::Letter => {}
     }
     if debugger.get_machine().peek_memory(FLAGS_2) & LETTER_BIT != 0 {
-        enter_keys(debugger, &[Key::Shift, Key::Character('2')])?;
+        enter_keys(debugger, &[Key::Shift, Key::Character('2')], is_pausing)?;
     }
     if debugger.get_machine().peek_memory(INPUT_FLAGS) & INPUT_BIT != 0 {
         return Ok(());
     }
-    wait_for_editor(debugger)?;
+    wait_for_editor(debugger, is_pausing)?;
     let mut length = measure_edit_line(debugger.get_machine());
     while length > 0 {
-        enter_keys(debugger, &[Key::Backspace])?;
-        wait_for_editor(debugger)?;
+        enter_keys(debugger, &[Key::Backspace], is_pausing)?;
+        wait_for_editor(debugger, is_pausing)?;
         let new_length = measure_edit_line(debugger.get_machine());
         if new_length >= length {
             return Err("the editor contains text that must go first".into());
@@ -177,11 +188,16 @@ fn prepare_editor(debugger: &mut Debugger) -> Result<(), ToolError> {
 /// # Arguments
 /// * `debugger` - Debugger with the machine.
 /// * `part` - The part.
+/// * `is_pausing` - Function that is asked regularly whether to pause.
 ///
 /// # Errors
 /// Fails if the active cursor does not allow this part.
-fn enter_part(debugger: &mut Debugger, part: Part) -> Result<(), ToolError> {
-    wait_for_editor(debugger)?;
+fn enter_part(
+    debugger: &mut Debugger,
+    part: Part,
+    is_pausing: &mut dyn FnMut() -> bool,
+) -> Result<(), ToolError> {
+    wait_for_editor(debugger, is_pausing)?;
     let machine = debugger.get_machine();
     let cursor = read_cursor(machine);
     let strokes = match part {
@@ -208,8 +224,8 @@ fn enter_part(debugger: &mut Debugger, part: Part) -> Result<(), ToolError> {
         }
     };
     for keys in strokes {
-        wait_for_editor(debugger)?;
-        enter_keys(debugger, &keys)?;
+        wait_for_editor(debugger, is_pausing)?;
+        enter_keys(debugger, &keys, is_pausing)?;
     }
     Ok(())
 }
@@ -219,13 +235,21 @@ fn enter_part(debugger: &mut Debugger, part: Part) -> Result<(), ToolError> {
 /// # Arguments
 /// * `debugger` - Debugger with the machine.
 /// * `keys` - The keys.
+/// * `is_pausing` - Function that is asked regularly whether to pause.
 ///
 /// # Errors
-/// Fails if the machine stops at a breakpoint.
-fn enter_keys(debugger: &mut Debugger, keys: &[Key]) -> Result<(), ToolError> {
-    match hold_keys(debugger, keys, &mut || false) {
+/// Fails if the machine stops at a breakpoint or the user pauses it.
+fn enter_keys(
+    debugger: &mut Debugger,
+    keys: &[Key],
+    is_pausing: &mut dyn FnMut() -> bool,
+) -> Result<(), ToolError> {
+    match hold_keys(debugger, keys, is_pausing) {
         StopReason::Goal => Ok(()),
-        _ => Err("stopped at a breakpoint; release lets go of keys".into()),
+        StopReason::Breakpoint => {
+            Err("stopped at a breakpoint; release lets go of keys".into())
+        }
+        StopReason::Pause => Err("paused; release lets go of keys".into()),
     }
 }
 
@@ -233,11 +257,15 @@ fn enter_keys(debugger: &mut Debugger, keys: &[Key]) -> Result<(), ToolError> {
 ///
 /// # Arguments
 /// * `debugger` - Debugger with the machine.
+/// * `is_pausing` - Function that is asked regularly whether to pause.
 ///
 /// # Errors
 /// Fails if this takes too long.
-fn wait_for_editor(debugger: &mut Debugger) -> Result<(), ToolError> {
-    if run_until_idle(debugger)? {
+fn wait_for_editor(
+    debugger: &mut Debugger,
+    is_pausing: &mut dyn FnMut() -> bool,
+) -> Result<(), ToolError> {
+    if run_until_idle(debugger, is_pausing)? {
         Ok(())
     } else {
         Err("the ROM does not wait for input".into())
@@ -248,23 +276,30 @@ fn wait_for_editor(debugger: &mut Debugger) -> Result<(), ToolError> {
 ///
 /// # Arguments
 /// * `debugger` - Debugger with the machine.
+/// * `is_pausing` - Function that is asked regularly whether to pause.
 ///
 /// # Returns
 /// False if the ROM is still busy after some seconds of emulated time.
 ///
 /// # Errors
-/// Fails if the machine stops at a breakpoint.
+/// Fails if the machine stops at a breakpoint or the user pauses it.
 ///
 /// # Details
 /// Only then has the ROM drawn the line and chosen the cursor.
-fn run_until_idle(debugger: &mut Debugger) -> Result<bool, ToolError> {
+fn run_until_idle(
+    debugger: &mut Debugger,
+    is_pausing: &mut dyn FnMut() -> bool,
+) -> Result<bool, ToolError> {
     let mut checks = 0;
+    let mut is_paused = false;
     let reason = debugger.run(Goal::Address(IDLE_ADDRESS), &mut || {
         checks += 1;
-        checks > IDLE_CHECKS
+        is_paused = is_pausing();
+        is_paused || checks > IDLE_CHECKS
     });
     match reason {
         StopReason::Goal => Ok(true),
+        StopReason::Pause if is_paused => Err("paused".into()),
         StopReason::Pause => Ok(false),
         StopReason::Breakpoint => Err("stopped at a breakpoint".into()),
     }

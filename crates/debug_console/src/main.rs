@@ -128,16 +128,19 @@ fn talk_from_terminal(
 /// At the end of the script the machine runs on, as after Ctrl+D.
 fn talk_from_script(mut connection: Connection) -> io::Result<()> {
     let mut output = io::stdout();
-    let mut state = connection.read_reply(&mut output, &|| false)?;
+    let state = connection.read_reply(&mut output, &|| false)?;
+    if state == ReplyState::Closed {
+        return Ok(());
+    }
     let last_line = iter::once(Ok("detach".to_string()));
     for line in io::stdin().lines().chain(last_line) {
-        if state == ReplyState::Closed {
-            break;
-        }
         let line = line?;
         println!("{PROMPT}{line}");
         connection.send_line(&line);
-        state = connection.read_reply(&mut output, &|| false)?;
+        let state = connection.read_reply(&mut output, &|| false)?;
+        if state == ReplyState::Closed {
+            break;
+        }
     }
     Ok(())
 }

@@ -234,6 +234,22 @@ pub trait Device: Send {
         None
     }
 
+    /// Draw the picture as it is now, in the middle of a frame.
+    ///
+    /// # Returns
+    /// The picture, or nothing if the device has no video output.
+    fn draw_picture(&self) -> Option<Frame> {
+        self.get_frame()
+    }
+
+    /// Get the number of frames completed.
+    ///
+    /// # Returns
+    /// The number. It stays the same if the device has no video output.
+    fn get_frame_count(&self) -> u64 {
+        0
+    }
+
     /// Check whether the device is a keyboard that knows a key.
     ///
     /// # Arguments

@@ -12,12 +12,18 @@ const PAGE_COUNT: usize = 256;
 /// A page table names the device that answers each 256-byte page.
 type PageTable = [Option<usize>; PAGE_COUNT];
 
+/// A frame observer is called whenever a frame is complete.
+pub type FrameObserver = Box<dyn FnMut(&Machine) + Send>;
+
 /// A machine is a CPU connected to a list of devices.
 pub struct Machine {
     /// The processor.
     pub cpu: Cpu,
     bus: DeviceBus,
     clock_rate: u32,
+    frame_observer: Option<FrameObserver>,
+    /// Frames completed when the observer was last called.
+    frame_count: u64,
 }
 
 impl Machine {
@@ -33,6 +39,8 @@ impl Machine {
             cpu: Cpu::new(),
             bus: DeviceBus::new(),
             clock_rate,
+            frame_observer: None,
+            frame_count: 0,
         }
     }
 
@@ -62,6 +70,7 @@ impl Machine {
         let outcome = self.cpu.step(&mut self.bus);
         if self.bus.clock >= self.bus.next_event {
             self.bus.handle_events();
+            self.notify_observer();
         }
         outcome
     }
@@ -168,6 +177,39 @@ impl Machine {
             .devices
             .iter()
             .find_map(|device| device.get_frame())
+    }
+
+    /// Draw the picture as it is now, in the middle of a frame.
+    ///
+    /// # Returns
+    /// The picture, or nothing if the machine has no video device.
+    pub fn draw_picture(&self) -> Option<Frame> {
+        self.bus
+            .devices
+            .iter()
+            .find_map(|device| device.draw_picture())
+    }
+
+    /// Choose a function to call whenever a frame is complete.
+    ///
+    /// # Arguments
+    /// * `observer` - The function. The machine waits until it returns.
+    pub fn set_frame_observer(&mut self, observer: FrameObserver) {
+        self.frame_observer = Some(observer);
+    }
+
+    /// Call the observer if a frame has been completed.
+    fn notify_observer(&mut self) {
+        let Some(mut observer) = self.frame_observer.take() else {
+            return;
+        };
+        let devices = &self.bus.devices;
+        let count = devices.iter().map(|device| device.get_frame_count()).sum();
+        if count != self.frame_count {
+            self.frame_count = count;
+            observer(self);
+        }
+        self.frame_observer = Some(observer);
     }
 
     /// Check whether the machine has a keyboard that knows a key.

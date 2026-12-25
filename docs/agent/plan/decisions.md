@@ -68,4 +68,5 @@ Move each item to "Settled", with the date, once agreed.
 | D31 | Live display in a web browser, served by a small HTTP server of our own without external libraries. Any video device can use it. A GPU window comes later | 2026-12-25 |
 | D32 | Terminal machines have an emulated UART; the user's own terminal program does the display. `xterm.js` from a CDN is optional | 2026-12-25 |
 | D35 | Two kinds of screenshot: the frame of the video device, for every machine, and Spectrum memory decoded as a screen. The 48K also runs without a ULA | 2026-12-25 |
+| D36 | `--speed real` or `full`, for all commands. Real is the default with a display. The ROM is developed at full speed without any pictures | 2026-12-25 |
 | D16 | Replaced by D31. No user interface now. The paused machine can write its screen to a PNG file. The design leaves room for a separate real-time display tool, possibly over TCP | 2026-12-25 |

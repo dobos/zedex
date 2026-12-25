@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use machine_driver::options::{Options, UsageError};
 use machine_driver::pictures::save_screenshot;
 use machine_driver::running::{RunLimit, read_file};
-use machine_driver::{RunMode, run_program};
+use machine_driver::{RunSettings, run_program};
 use spectrum::basic::BasicTool;
 use spectrum::screen::DISPLAY_ADDRESS;
 use spectrum::spectrum_48k::{
@@ -23,7 +23,7 @@ Emulates a 48K Spectrum. Without a limit it runs for 3 emulated seconds.
 
   --rom FILE         16K ROM image to boot
   --screenshot FILE  PNG file to write when the machine has stopped
-                     (can be left out with --debug)
+                     (can be left out with --debug or --display)
   --ula on|off       off: no interrupts, keyboard and border; the PNG file
                      shows the screen memory (default: on)";
 
@@ -48,10 +48,11 @@ fn main() -> ExitCode {
 /// does not have 16K.
 fn run_spectrum(mut options: Options) -> Result<(), Box<dyn Error>> {
     let rom_path = PathBuf::from(options.take_required("--rom")?);
-    let mode = RunMode::take_from(&mut options, DEFAULT_LIMIT)?;
-    let picture_path = match mode {
-        RunMode::Debugged(_) => options.take_value("--screenshot"),
-        RunMode::Limited(_) => Some(options.take_required("--screenshot")?),
+    let settings = RunSettings::take_from(&mut options, DEFAULT_LIMIT)?;
+    let picture_path = if settings.is_interactive() {
+        options.take_value("--screenshot")
+    } else {
+        Some(options.take_required("--screenshot")?)
     };
     let has_ula = match options.take_value("--ula").as_deref() {
         None | Some("on") => true,
@@ -74,8 +75,8 @@ fn run_spectrum(mut options: Options) -> Result<(), Box<dyn Error>> {
     } else {
         build_machine_without_ula(rom)?
     };
-    let machine =
-        mode.run(machine, vec![Box::new(BasicTool), Box::new(ScreenDumpTool)])?;
+    let machine = settings
+        .run(machine, vec![Box::new(BasicTool), Box::new(ScreenDumpTool)])?;
     if let Some(path) = picture_path {
         let path = Path::new(&path);
         if has_ula {

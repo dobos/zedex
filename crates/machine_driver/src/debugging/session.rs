@@ -5,6 +5,7 @@ use emulator::debugger::{Debugger, StopReason, Tool, ToolError};
 use super::commands::COMMANDS;
 use super::console::Console;
 use super::text::{format_instruction, format_main_registers};
+use crate::display::LiveDisplay;
 
 /// An ending tells how a session came to its end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +23,7 @@ pub struct Session<'a> {
     pub(super) debugger: &'a mut Debugger,
     pub(super) tools: &'a mut [Box<dyn Tool>],
     pub(super) console: &'a mut Console,
+    pub(super) display: Option<&'a LiveDisplay>,
     pub(super) ending: Option<Ending>,
     /// Arguments of the current command as they were entered.
     pub(super) argument_text: String,
@@ -34,6 +36,7 @@ impl<'a> Session<'a> {
     /// * `debugger` - The debugger.
     /// * `tools` - Commands that the machine adds.
     /// * `console` - Where the user is.
+    /// * `display` - Live display of the machine, if there is one.
     ///
     /// # Returns
     /// The session.
@@ -41,11 +44,13 @@ impl<'a> Session<'a> {
         debugger: &'a mut Debugger,
         tools: &'a mut [Box<dyn Tool>],
         console: &'a mut Console,
+        display: Option<&'a LiveDisplay>,
     ) -> Self {
         Self {
             debugger,
             tools,
             console,
+            display,
             ending: None,
             argument_text: String::new(),
         }
@@ -60,6 +65,9 @@ impl<'a> Session<'a> {
         self.console
             .print_text(&format!("Z80 debugger, try help\n{state}"));
         while self.ending.is_none() {
+            if let Some(display) = self.display {
+                display.show_current_picture(self.debugger.get_machine());
+            }
             let Some(line) = self.console.read_command() else {
                 return Ending::Closed;
             };
@@ -99,10 +107,16 @@ impl<'a> Session<'a> {
         }
         let tool = self.tools.iter_mut().find(|tool| tool.get_name() == name);
         match tool {
-            Some(tool) if tool.is_taking_text() => {
-                tool.run(self.debugger, &[&self.argument_text])
+            Some(tool) => {
+                let text = [self.argument_text.as_str()];
+                let arguments = if tool.is_taking_text() {
+                    &text
+                } else {
+                    arguments
+                };
+                let console = &mut *self.console;
+                tool.run(self.debugger, arguments, &mut || console.is_pausing())
             }
-            Some(tool) => tool.run(self.debugger, arguments),
             None => Err(format!("unknown command {name}, try help").into()),
         }
     }

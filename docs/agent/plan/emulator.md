@@ -68,10 +68,11 @@ program of its own, such as `spectrum48`, with everything linked in.
 | `terminal` | Command-line options, line editing, command history, Ctrl+C |
 | `debug_console` | The program `zdb`, which knows no machine |
 | `machine_driver` | What all machines share: run limits, debug modes, files, debugger commands, TCP |
+| `web_display` | HTTP server that shows frames in a browser |
 | `spectrum` | Spectrum hardware, screen decoding, debugger tools, and one program per model in `src/bin` |
 
 To add a machine, write a function that builds it and a `main` that passes its name, usage
-text and run function to `machine_driver::run_program`. `RunMode` then supplies the run limits
+text and run function to `machine_driver::run_program`. `RunSettings` then supplies the run limits
 and all debug modes. Another Spectrum goes into `spectrum`, other machines get their own crate.
 
 Unit tests use the libraries directly and do not need the programs.
@@ -183,7 +184,7 @@ See [debugger](debugger.md).
 - Two commands, with and without border; see [display](display.md).
 - Use the `png` library with a colour palette, giving files of a few KB.
 
-### Next: live display
+### Live display
 
 See [display](display.md).
 

@@ -75,7 +75,7 @@ fn verify_sessions() {
         // The ROM contains only NOP instructions and never stops.
         let machine = build_machine(vec![0; ROM_SIZE]).unwrap();
         let tools = vec![Box::new(ScreenDumpTool) as _];
-        debug_machine(machine, tools, DebugMode::Wait(port)).unwrap();
+        debug_machine(machine, tools, DebugMode::Wait(port), None).unwrap();
     });
 
     let output = run_script(
@@ -96,6 +96,28 @@ fn verify_sessions() {
     let output = run_script(port, "registers\nquit\nstep\n");
     assert!(!output.contains("PC 0002"), "the machine ran on");
     assert!(output.ends_with("> quit\n"), "nothing after quit");
+    emulator.join().unwrap();
+}
+
+/// Verify that `quit` ends the program while its input is still open.
+#[test]
+fn verify_open_input() {
+    let port = find_port();
+    let emulator = thread::spawn(move || {
+        let machine = build_machine(vec![0; ROM_SIZE]).unwrap();
+        debug_machine(machine, vec![], DebugMode::Wait(port), None).unwrap();
+    });
+    run_script(port, "");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_zdb"))
+        .args(["--port", &port.to_string()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("zdb");
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(b"quit\n").unwrap();
+    assert!(child.wait().unwrap().success());
+    drop(input);
     emulator.join().unwrap();
 }
 

@@ -86,7 +86,7 @@ All paths are below `crates/`.
 | `spectrum/src/tools.rs` | Tools of the Spectrum |
 
 **Tools** are commands that only some machines have. A tool implements the trait
-`debugger::Tool` (name, arguments, summary, run) and is passed to `RunMode::run` by the program
+`debugger::Tool` (name, arguments, summary, run) and is passed to `RunSettings::run` by the program
 of the machine. It then appears in `help`. The first one is `ScreenDumpTool` in
 `crates/spectrum/src/tools.rs`. VS Code can offer the same tools later.
 
@@ -115,7 +115,7 @@ The CPU reaches `15E2` only if the line has been drawn and no key is left to pro
 - **Timeout:** the search for `15E2` ends after about 2 million instructions, some seconds of
   emulated time. Before a key this is an error. After ENTER it means that the program still runs;
   step 4 is then left out, and a screenshot can show a half-drawn screen.
-- **Breakpoints** stop the search and are reported.
+- **Breakpoints and pauses** stop the search and are reported.
 - **Only the original ROM** has this loop. `basic` compares the bytes at `15DE` first and refuses
   any other ROM.
 - `type` knows nothing about the ROM and only does step 2. With long lines, the ROM may still be

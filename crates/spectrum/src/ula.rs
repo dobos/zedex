@@ -81,14 +81,44 @@ impl Ula {
         }
     }
 
+    /// Record what the television shows of the current memory.
+    ///
+    /// # Returns
+    /// The picture, not drawn yet.
+    fn take_snapshot(&self) -> Snapshot {
+        Snapshot {
+            display: self.memory[..DISPLAY_SIZE].to_vec(),
+            border: self.output & BORDER_BITS,
+            is_flash_inverted: self.is_flash_inverted(),
+        }
+    }
+
+    /// Check whether flashing characters have swapped their colours.
+    ///
+    /// # Returns
+    /// True in every second period.
+    fn is_flash_inverted(&self) -> bool {
+        (self.frame_count / FLASH_FRAMES) & 1 != 0
+    }
+
     /// Record the picture at the end of a frame.
     fn finish_frame(&mut self) {
         let display = &self.memory[..DISPLAY_SIZE];
         self.snapshot.display.copy_from_slice(display);
         self.snapshot.border = self.output & BORDER_BITS;
-        self.snapshot.is_flash_inverted =
-            (self.frame_count / FLASH_FRAMES) & 1 != 0;
+        self.snapshot.is_flash_inverted = self.is_flash_inverted();
         self.frame_count = self.frame_count.wrapping_add(1);
+    }
+}
+
+impl Snapshot {
+    /// Draw the picture.
+    ///
+    /// # Returns
+    /// The picture with its border.
+    fn draw(&self) -> Frame {
+        let screen = decode_screen(&self.display, self.is_flash_inverted);
+        add_border(&screen, self.border)
     }
 }
 
@@ -158,10 +188,15 @@ impl Device for Ula {
     }
 
     fn get_frame(&self) -> Option<Frame> {
-        let snapshot = &self.snapshot;
-        let screen =
-            decode_screen(&snapshot.display, snapshot.is_flash_inverted);
-        Some(add_border(&screen, snapshot.border))
+        Some(self.snapshot.draw())
+    }
+
+    fn draw_picture(&self) -> Option<Frame> {
+        Some(self.take_snapshot().draw())
+    }
+
+    fn get_frame_count(&self) -> u64 {
+        u64::from(self.frame_count)
     }
 
     fn has_key(&self, key: Key) -> bool {
@@ -285,6 +320,7 @@ mod tests {
         machine.poke_memory(0x5800, 0x38 | 4);
         machine.run_cycles(1000);
         assert_eq!(machine.get_frame().unwrap().pixels[0], 0, "no frame yet");
+        assert_eq!(machine.draw_picture().unwrap().pixels[0], 2);
         machine.run_cycles(FRAME_LENGTH);
         let frame = machine.get_frame().unwrap();
         assert_eq!(frame.pixels[0], 2);

@@ -74,7 +74,7 @@ pub const COMMANDS: &[Command] = &[
     build_command("finish", "f", "",
         "run until the current routine returns", finish_call),
     build_command("run", "r", "",
-        "run until a breakpoint or a pause", run_endless),
+        "run until a breakpoint or a pause", run_freely),
     build_command("until", "u", "ADDRESS",
         "run until an address is reached", run_until),
     build_command("cycles", "", "COUNT",
@@ -269,7 +269,7 @@ fn finish_call(session: &mut Session, arguments: &[&str]) -> CommandResult {
 ///
 /// # Errors
 /// Fails if there are arguments.
-fn run_endless(session: &mut Session, arguments: &[&str]) -> CommandResult {
+fn run_freely(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 0, 0)?;
     let hint = session.console.get_pause_hint();
     session.console.print_text(hint);

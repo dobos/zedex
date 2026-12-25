@@ -4,21 +4,27 @@
 //! leaves the rest to this library, so that every machine can be debugged.
 
 pub mod debugging;
+pub mod display;
 pub mod pictures;
 pub mod running;
+pub mod speed;
 
 pub use terminal::options;
 
 use std::env;
 use std::error::Error;
 use std::process::ExitCode;
+use std::thread;
+use std::time::Instant;
 
 use emulator::debugger::Tool;
 use emulator::machine::Machine;
 
 use debugging::{DebugMode, debug_machine};
+use display::{LiveDisplay, take_display_port};
 use options::{Options, UsageError, report_error};
 use running::{RunLimit, run_machine};
+use speed::{Pacer, Speed};
 
 /// Description of the options that all machines share.
 const USAGE: &str = "\
@@ -33,28 +39,42 @@ Options of all machines:
   --debug-history FILE
                      command history of the console (default: .zxemu_history
                      in the current directory)
+  --display web      show the screen in a web browser
+  --display-port N   TCP port of the web page (default: 8048)
+  --speed real|full  run as fast as the real machine, or without any delays
+                     (default: real with --display, otherwise full)
 
-Without a limit, each machine runs for a time that suits it. The debugger has
-no limit.";
+Without a limit, each machine runs for a time that suits it. The debugger and
+the display have no limit.";
 
 /// A run mode tells how a machine is run.
 #[derive(Clone, Debug, PartialEq)]
-pub enum RunMode {
+enum RunMode {
     /// On its own, until a limit is reached.
     Limited(RunLimit),
     /// Under the debugger, until the user quits.
     Debugged(DebugMode),
 }
 
-impl RunMode {
-    /// Take the run mode from the options.
+/// The run settings tell how a machine is run and displayed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RunSettings {
+    mode: RunMode,
+    /// TCP port of the live display, if there is one.
+    display_port: Option<u16>,
+    speed: Speed,
+}
+
+impl RunSettings {
+    /// Take the settings from the options.
     ///
     /// # Arguments
     /// * `options` - Options of the command line.
-    /// * `default_limit` - Limit to use if none is given.
+    /// * `default_limit` - Limit to use if none is given. With a live
+    ///   display the machine runs without limit.
     ///
     /// # Returns
-    /// The mode.
+    /// The settings.
     ///
     /// # Errors
     /// Fails if a value is wrong or the options do not go together.
@@ -64,17 +84,37 @@ impl RunMode {
     ) -> Result<Self, UsageError> {
         let debug_mode = DebugMode::take_from(options)?;
         let limit = RunLimit::take_from(options)?;
-        match (debug_mode, limit) {
+        let display_port = take_display_port(options)?;
+        let speed = Speed::take_from(options)?;
+        let (default_limit, default_speed) = match display_port {
+            Some(_) => (RunLimit::Endless, Speed::Real),
+            None => (default_limit, Speed::Full),
+        };
+        let mode = match (debug_mode, limit) {
             (Some(_), Some(_)) => {
                 let message = "a run limit cannot be used with --debug";
-                Err(UsageError::new(message.to_string()))
+                return Err(UsageError::new(message.to_string()));
             }
-            (Some(mode), None) => Ok(Self::Debugged(mode)),
-            (None, limit) => Ok(Self::Limited(limit.unwrap_or(default_limit))),
-        }
+            (Some(mode), None) => RunMode::Debugged(mode),
+            (None, limit) => RunMode::Limited(limit.unwrap_or(default_limit)),
+        };
+        Ok(Self {
+            mode,
+            display_port,
+            speed: speed.unwrap_or(default_speed),
+        })
     }
 
-    /// Run a machine in this mode.
+    /// Check whether the user can see something while the machine runs.
+    ///
+    /// # Returns
+    /// True if there is a debugger or a live display. Otherwise the only
+    /// result is what the program saves at the end.
+    pub fn is_interactive(&self) -> bool {
+        matches!(self.mode, RunMode::Debugged(_)) || self.display_port.is_some()
+    }
+
+    /// Run a machine with these settings.
     ///
     /// # Arguments
     /// * `machine` - The machine.
@@ -84,17 +124,65 @@ impl RunMode {
     /// The machine in its last state.
     ///
     /// # Errors
-    /// Fails if the debugger cannot be reached in the way that was chosen.
+    /// Fails if the debugger or the display cannot be started, or if the
+    /// machine cannot run at the speed that was chosen.
     pub fn run(
         self,
-        machine: Machine,
+        mut machine: Machine,
         tools: Vec<Box<dyn Tool>>,
     ) -> Result<Machine, Box<dyn Error>> {
-        match self {
-            Self::Limited(limit) => Ok(run_machine(machine, limit)),
-            Self::Debugged(mode) => debug_machine(machine, tools, mode),
+        let display = match self.display_port {
+            Some(port) => Some(LiveDisplay::start(&machine, port)?),
+            None => None,
+        };
+        observe_frames(&mut machine, display.clone(), self.speed)?;
+        match self.mode {
+            RunMode::Limited(limit) => Ok(run_machine(machine, limit)),
+            RunMode::Debugged(mode) => {
+                debug_machine(machine, tools, mode, display.as_ref())
+            }
         }
     }
+}
+
+/// Show each frame of a machine and keep its speed.
+///
+/// # Arguments
+/// * `machine` - The machine.
+/// * `display` - Where to show the frames, if anywhere.
+/// * `speed` - The speed.
+///
+/// # Errors
+/// Fails if real speed is wanted but the machine has no video device.
+///
+/// # Details
+/// Without display and at full speed there is nothing to do, and no picture
+/// is ever drawn. Real speed is kept by waiting after each frame.
+fn observe_frames(
+    machine: &mut Machine,
+    mut display: Option<LiveDisplay>,
+    speed: Speed,
+) -> Result<(), Box<dyn Error>> {
+    let mut pacer = match speed {
+        Speed::Real => Some(Pacer::new(machine.get_clock_rate())),
+        Speed::Full => None,
+    };
+    if pacer.is_some() && machine.get_frame().is_none() {
+        return Err("real speed needs a machine with a video device".into());
+    }
+    if pacer.is_none() && display.is_none() {
+        return Ok(());
+    }
+    machine.set_frame_observer(Box::new(move |machine| {
+        if let Some(display) = &mut display {
+            display.show_frame(machine);
+        }
+        if let Some(pacer) = &mut pacer {
+            let clock = machine.get_clock();
+            thread::sleep(pacer.compute_delay(clock, Instant::now()));
+        }
+    }));
+    Ok(())
 }
 
 /// Run the program of a machine and report errors.
@@ -127,32 +215,47 @@ pub fn run_program(
 mod tests {
     use super::*;
 
-    /// Take a run mode from a command line.
+    /// Take the settings from a command line.
     ///
     /// # Arguments
     /// * `line` - Options separated by spaces.
     ///
     /// # Returns
-    /// The mode; without a limit it runs for 7 T-states.
+    /// The settings; the default limit is 7 T-states.
     ///
     /// # Errors
-    /// Fails like `RunMode::take_from`.
-    fn take_mode(line: &str) -> Result<RunMode, UsageError> {
+    /// Fails like `RunSettings::take_from`.
+    fn take_settings(line: &str) -> Result<RunSettings, UsageError> {
         let arguments: Vec<String> =
             line.split_whitespace().map(String::from).collect();
         let mut options = Options::parse(&arguments)?;
-        RunMode::take_from(&mut options, RunLimit::Cycles(7))
+        RunSettings::take_from(&mut options, RunLimit::Cycles(7))
     }
 
-    /// Verify the default limit and that limits exclude the debugger.
+    /// Verify the default limits and that limits exclude the debugger.
     #[test]
-    fn verify_run_modes() {
-        let mode = RunMode::Limited(RunLimit::Cycles(7));
-        assert_eq!(take_mode(""), Ok(mode));
-        let mode = RunMode::Limited(RunLimit::Cycles(5));
-        assert_eq!(take_mode("--cycles 5"), Ok(mode));
-        let mode = RunMode::Debugged(DebugMode::Wait(5));
-        assert_eq!(take_mode("--debug wait --debug-port 5"), Ok(mode));
-        assert!(take_mode("--debug wait --cycles 5").is_err());
+    fn verify_run_settings() {
+        let limited = |limit| RunMode::Limited(limit);
+        let settings = take_settings("").unwrap();
+        assert_eq!(settings.mode, limited(RunLimit::Cycles(7)));
+        assert!(!settings.is_interactive());
+        let settings = take_settings("--cycles 5 --display web").unwrap();
+        assert_eq!(settings.mode, limited(RunLimit::Cycles(5)));
+        assert!(settings.is_interactive());
+        let settings = take_settings("--display web").unwrap();
+        assert_eq!(settings.mode, limited(RunLimit::Endless));
+        let settings = take_settings("--debug wait --debug-port 5").unwrap();
+        assert_eq!(settings.mode, RunMode::Debugged(DebugMode::Wait(5)));
+        assert!(settings.is_interactive());
+        assert!(take_settings("--debug wait --cycles 5").is_err());
+        for (line, speed) in [
+            ("", Speed::Full),
+            ("--display web", Speed::Real),
+            ("--speed real", Speed::Real),
+            ("--display web --speed full", Speed::Full),
+        ] {
+            assert_eq!(take_settings(line).unwrap().speed, speed, "{line}");
+        }
+        assert!(take_settings("--speed slow").is_err());
     }
 }

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Z80 display</title>
+<style>
+    html, body { height: 100%; margin: 0; }
+    body {
+        display: flex; flex-direction: column;
+        align-items: center; justify-content: center;
+        background: #222; color: #aaa; font: 14px sans-serif;
+    }
+    canvas { image-rendering: pixelated; }
+    p { margin: 8px; height: 20px; }
+</style>
+</head>
+<body>
+<canvas id="screen" width="320" height="240"></canvas>
+<p id="status">connecting</p>
+<script>
+"use strict";
+
+// See encode_frame in frame_format.rs for the format of a frame.
+const HEADER_SIZE = 10;
+const RETRY_MILLISECONDS = 1000;
+const STATUS_HEIGHT = 36;
+
+const canvas = document.getElementById("screen");
+const statusLine = document.getElementById("status");
+let pixelWidth = 1;
+let pixelHeight = 1;
+
+// Take the first complete frame from the bytes received, if there is one.
+function takeFrame(bytes) {
+    if (bytes.length < HEADER_SIZE) {
+        return null;
+    }
+    const view = new DataView(bytes.buffer, bytes.byteOffset);
+    const frame = {
+        width: view.getUint16(0, true),
+        height: view.getUint16(2, true),
+        pixelWidth: view.getUint16(4, true),
+        pixelHeight: view.getUint16(6, true),
+        bits: view.getUint8(8),
+    };
+    const paletteSize = 3 * (view.getUint8(9) + 1);
+    const pixelStart = HEADER_SIZE + paletteSize;
+    frame.rowSize = Math.ceil(frame.width * frame.bits / 8);
+    frame.size = pixelStart + frame.rowSize * frame.height;
+    if (bytes.length < frame.size) {
+        return null;
+    }
+    frame.palette = bytes.subarray(HEADER_SIZE, pixelStart);
+    frame.pixels = bytes.subarray(pixelStart, frame.size);
+    return frame;
+}
+
+// Make the picture as large as the window allows.
+function resizeCanvas() {
+    const width = canvas.width * pixelWidth;
+    const height = canvas.height * pixelHeight;
+    let scale = Math.min(
+        window.innerWidth / width,
+        (window.innerHeight - STATUS_HEIGHT) / height);
+    if (scale > 1) {
+        // Whole numbers make all pixels the same size.
+        scale = Math.floor(scale);
+    }
+    canvas.style.width = width * scale + "px";
+    canvas.style.height = height * scale + "px";
+}
+
+function drawFrame(frame) {
+    if (canvas.width !== frame.width || canvas.height !== frame.height
+        || pixelWidth !== frame.pixelWidth
+        || pixelHeight !== frame.pixelHeight) {
+        canvas.width = frame.width;
+        canvas.height = frame.height;
+        pixelWidth = frame.pixelWidth;
+        pixelHeight = frame.pixelHeight;
+        resizeCanvas();
+    }
+    const context = canvas.getContext("2d");
+    const image = context.createImageData(frame.width, frame.height);
+    const perByte = 8 / frame.bits;
+    const mask = (1 << frame.bits) - 1;
+    let target = 0;
+    for (let y = 0; y < frame.height; y++) {
+        const row = y * frame.rowSize;
+        for (let x = 0; x < frame.width; x++) {
+            const byte = frame.pixels[row + Math.floor(x / perByte)];
+            const shift = 8 - frame.bits * (x % perByte + 1);
+            const colour = 3 * ((byte >> shift) & mask);
+            image.data[target] = frame.palette[colour];
+            image.data[target + 1] = frame.palette[colour + 1];
+            image.data[target + 2] = frame.palette[colour + 2];
+            image.data[target + 3] = 255;
+            target += 4;
+        }
+    }
+    context.putImageData(image, 0, 0);
+}
+
+// Draw frames until the emulator ends.
+async function showFrames() {
+    const response = await fetch("/frames", { cache: "no-store" });
+    if (!response.ok) {
+        throw new Error("the emulator answered " + response.status);
+    }
+    statusLine.textContent = "connected";
+    const reader = response.body.getReader();
+    let bytes = new Uint8Array(0);
+    while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+            return;
+        }
+        const joined = new Uint8Array(bytes.length + value.length);
+        joined.set(bytes);
+        joined.set(value, bytes.length);
+        bytes = joined;
+        // Draw only the newest of several frames.
+        let newest = null;
+        let frame = takeFrame(bytes);
+        while (frame !== null) {
+            newest = frame;
+            bytes = bytes.subarray(frame.size);
+            frame = takeFrame(bytes);
+        }
+        if (newest !== null) {
+            drawFrame(newest);
+        }
+    }
+}
+
+// Connect, and again whenever the emulator was restarted.
+async function run() {
+    while (true) {
+        try {
+            await showFrames();
+        } catch (error) {
+            console.log(error);
+        }
+        statusLine.textContent = "not connected, trying again";
+        await new Promise(
+            (resolve) => setTimeout(resolve, RETRY_MILLISECONDS));
+    }
+}
+
+window.addEventListener("resize", resizeCanvas);
+resizeCanvas();
+run();
+</script>
+</body>
+</html>

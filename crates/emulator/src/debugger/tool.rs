@@ -42,6 +42,8 @@ pub trait Tool {
     /// # Arguments
     /// * `debugger` - Debugger with the paused machine.
     /// * `arguments` - Words that follow the name.
+    /// * `is_pausing` - Function to ask regularly whether the user wants to
+    ///   pause, if the tool runs the machine.
     ///
     /// # Returns
     /// Text to show to the user.
@@ -52,5 +54,6 @@ pub trait Tool {
         &mut self,
         debugger: &mut Debugger,
         arguments: &[&str],
+        is_pausing: &mut dyn FnMut() -> bool,
     ) -> Result<String, ToolError>;
 }

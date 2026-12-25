@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use emulator::debugger::{Debugger, Goal, Tool};
 use emulator::machine::Machine;
 
+use crate::display::LiveDisplay;
 use crate::options::{Options, UsageError};
 use console::Console;
 pub use keys::hold_keys;
@@ -89,6 +90,7 @@ impl DebugMode {
 /// * `machine` - The machine.
 /// * `tools` - Commands that this machine adds.
 /// * `mode` - How the user reaches the debugger.
+/// * `display` - Live display of the machine, if there is one.
 ///
 /// # Returns
 /// The machine in its last state.
@@ -99,6 +101,7 @@ pub fn debug_machine(
     machine: Machine,
     mut tools: Vec<Box<dyn Tool>>,
     mode: DebugMode,
+    display: Option<&LiveDisplay>,
 ) -> Result<Machine, Box<dyn Error>> {
     let mut debugger = Debugger::new(machine);
     match mode {
@@ -108,13 +111,14 @@ pub fn debug_machine(
             } else {
                 Console::open_script()
             };
-            Session::new(&mut debugger, &mut tools, &mut console).run();
+            Session::new(&mut debugger, &mut tools, &mut console, display)
+                .run();
         }
         DebugMode::Wait(port) => {
-            serve_debugger(&mut debugger, &mut tools, port, true)?;
+            serve_debugger(&mut debugger, &mut tools, port, true, display)?;
         }
         DebugMode::Listen(port) => {
-            serve_debugger(&mut debugger, &mut tools, port, false)?;
+            serve_debugger(&mut debugger, &mut tools, port, false, display)?;
         }
     }
     Ok(debugger.into_machine())
@@ -127,6 +131,7 @@ pub fn debug_machine(
 /// * `tools` - Commands that the machine adds.
 /// * `port` - Port to use, or 0 for any free one.
 /// * `is_paused` - True to wait for the first connection.
+/// * `display` - Live display of the machine, if there is one.
 ///
 /// # Errors
 /// Fails if the port cannot be used.
@@ -139,6 +144,7 @@ fn serve_debugger(
     tools: &mut [Box<dyn Tool>],
     port: u16,
     mut is_paused: bool,
+    display: Option<&LiveDisplay>,
 ) -> Result<(), Box<dyn Error>> {
     let listener = TcpListener::bind(("127.0.0.1", port))
         .map_err(|error| format!("port {port}: {error}"))?;
@@ -156,7 +162,7 @@ fn serve_debugger(
         }
         println!("debugger attached");
         let mut console = Console::open_connection(stream.try_clone()?)?;
-        let ending = Session::new(debugger, tools, &mut console).run();
+        let ending = Session::new(debugger, tools, &mut console, display).run();
         // The other side may be gone already, so errors do not matter.
         let _ = stream.shutdown(Shutdown::Both);
         match ending {

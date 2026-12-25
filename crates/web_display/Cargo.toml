@@ -1,0 +1,10 @@
+[package]
+name = "web_display"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+emulator = { path = "../emulator" }
+
+[lints]
+workspace = true

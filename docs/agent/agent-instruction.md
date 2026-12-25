@@ -7,7 +7,7 @@ cross compiler for a simplified C (ZC).
 ## Rules from the owner
 
 - Code: allowed since 2026-12-25 for the emulator and its debugger (phases 1 and 2), and for the
-  ULA and keyboard (steps 1 and 2 of `display.md`). Ask before starting on another step or phase.
+  ULA, keyboard and web display (steps 1 to 3 of `display.md`). Ask before starting on another step or phase.
 - Do not read or write anything outside `/home/dobos/project/zedex`. This includes
   temporary files and agent memory. Exceptions: Cargo and rustup may use `~/.cargo`
   and `~/.rustup`, and the conda environment may be used.
@@ -29,7 +29,7 @@ cross compiler for a simplified C (ZC).
 - The emulator runs in virtual time: count T-states as documented, interrupts included.
   With a live display it waits after each frame to keep real speed; results stay the same.
 - The emulator is controlled from the command line; the owner's machine has no screen. Screen
-  dumps to PNG are needed. A live display in a web browser is planned, without big libraries and
+  dumps to PNG are needed. A live display runs in a web browser, without big libraries and
   not tied to the Spectrum; a GPU window may follow. The debugger is reached over a TCP port.
 - The emulator and cross compiler need unit tests that the owner can run from VS Code's
   Testing panel.

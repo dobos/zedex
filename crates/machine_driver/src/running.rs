@@ -12,6 +12,8 @@ use crate::options::{Options, UsageError};
 /// A run limit tells when to stop a machine.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RunLimit {
+    /// Never; the user ends the program.
+    Endless,
     /// After a number of T-states.
     Cycles(u64),
     /// After a time on the clock of the host.
@@ -74,6 +76,7 @@ pub fn run_machine(machine: Machine, limit: RunLimit) -> Machine {
     let start_clock = machine.get_clock();
     let start_time = Instant::now();
     let machine = match limit {
+        RunLimit::Endless => Runner::start(machine, None).wait(),
         RunLimit::Cycles(cycles) => Runner::start(machine, Some(cycles)).wait(),
         RunLimit::WallClock(duration) => {
             let runner = Runner::start(machine, None);
