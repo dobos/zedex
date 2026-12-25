@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
+use std::process::ExitCode;
 
 /// A usage error reports a mistake on the command line.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,6 +108,23 @@ impl Options {
             None => Ok(()),
         }
     }
+}
+
+/// Print an error of a program and choose its exit status.
+///
+/// # Arguments
+/// * `name` - Name of the program.
+/// * `error` - What went wrong.
+///
+/// # Returns
+/// 2 for a mistake on the command line, otherwise 1.
+pub fn report_error(name: &str, error: &(dyn Error + 'static)) -> ExitCode {
+    eprintln!("{name}: {error}");
+    if error.is::<UsageError>() {
+        eprintln!("Try {name} --help.");
+        return ExitCode::from(2);
+    }
+    ExitCode::FAILURE
 }
 
 #[cfg(test)]

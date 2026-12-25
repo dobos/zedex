@@ -4,8 +4,9 @@
 //! leaves the rest to this library, so that every machine can be debugged.
 
 pub mod debugging;
-pub mod options;
 pub mod running;
+
+pub use terminal::options;
 
 use std::env;
 use std::error::Error;
@@ -15,7 +16,7 @@ use emulator::debugger::Tool;
 use emulator::machine::Machine;
 
 use debugging::{DebugMode, debug_machine};
-use options::{Options, UsageError};
+use options::{Options, UsageError, report_error};
 use running::{RunLimit, run_machine};
 
 /// Description of the options that all machines share.
@@ -117,14 +118,7 @@ pub fn run_program(
     let result = Options::parse(&arguments).map_err(Box::from).and_then(run);
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("{name}: {error}");
-            if error.is::<UsageError>() {
-                eprintln!("Try {name} --help.");
-                return ExitCode::from(2);
-            }
-            ExitCode::FAILURE
-        }
+        Err(error) => report_error(name, error.as_ref()),
     }
 }
 

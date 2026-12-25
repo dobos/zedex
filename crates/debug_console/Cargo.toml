@@ -1,0 +1,19 @@
+[package]
+name = "debug_console"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "zdb"
+path = "src/main.rs"
+
+[dependencies]
+terminal = { path = "../terminal" }
+
+# Only the tests know an emulator; zdb itself works with every machine.
+[dev-dependencies]
+machine_driver = { path = "../machine_driver" }
+spectrum = { path = "../spectrum" }
+
+[lints]
+workspace = true

@@ -35,7 +35,7 @@ The addresses belong to the original 48K ROM.
 | Up, Down | recalls earlier commands |
 | `Ctrl+R` | searches the history |
 | `Ctrl+C` | pauses the running machine; at the prompt, discards the line |
-| `Ctrl+D` | ends the emulator, like `quit` |
+| `Ctrl+D` | ends the emulator, like `quit`; in `zdb`, leaves like `detach` |
 
 The history is kept in `.zxemu_history` in the current directory, up to 1000 commands. Use
 `--debug-history FILE` for another file.
@@ -64,15 +64,23 @@ never ends. `cycles` always ends.
 In one terminal, start the emulator with `--debug wait` (stops before the first instruction)
 or `--debug listen` (runs at once). In another one, connect:
 
-    nc 127.0.0.1 4848
+    target/release/zdb
 
-Here, enter `pause` to stop the running machine; other commands wait until it stops. The
-history keys do not work in `nc`. If `rlwrap` is installed, `rlwrap nc 127.0.0.1 4848` adds
-them.
+`zdb` works like the console in the emulator, with the same keys and the same history file.
 
-`--debug-port N` selects another port. `detach` leaves the machine running, `quit` ends the
-emulator. If the connection is lost, the machine pauses. Both keep the port open for the next
-connection. One debugger can be connected at a time, only from the same computer.
+- `Ctrl+D` or `detach` leaves the machine running. `quit` ends the emulator.
+- The commands are carried out in the emulator, so **file names are relative to the directory in
+  which the emulator was started**.
+- `--port N` connects to another port, chosen with `--debug-port N` in the emulator. `--history
+  FILE` selects another history file.
+- `zdb < script.txt` executes a script. At its end the machine runs on.
+- `zdb` works with every machine; `help` also lists the commands that only this machine has.
+
+If the connection is lost, the machine pauses. The port stays open for the next connection. One
+debugger can be attached at a time, only from the same computer; a second `zdb` waits for its
+turn, and `Ctrl+C` gives up.
+
+`nc 127.0.0.1 4848` works too, without the keys. There, enter `pause` to stop the machine.
 
 ## Limits
 

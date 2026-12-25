@@ -12,6 +12,7 @@ questions), [emulator](emulator.md), [debugger](debugger.md),
 | Name (working) | What | Written in | Runs on |
 |---|---|---|---|
 | `spectrum48` | ZX Spectrum 48K emulator with TCP debugger; other machines get programs of their own | Rust | host |
+| `zdb` | Console for the debugger in a running emulator | Rust | host |
 | `zxasm` | Z80 assembler | Rust | host |
 | `zcc` | Cross compiler for ZC, our simplified C | Rust | host |
 | ROM | 16K image: hardware drivers and the language | ZC + inline asm | Spectrum |
@@ -146,7 +147,8 @@ the command line with the same results.
 
     Cargo.toml            workspace
     crates/emulator/      CPU, bus, devices, debugger core; no files, no command line
-    crates/terminal/      line editing and command history
+    crates/terminal/      command-line options, line editing and history
+    crates/debug_console/ zdb, the console for a running emulator
     crates/machine_driver/  options, running, debugger commands, TCP
     crates/spectrum/      Spectrum hardware and tools; one program per model
     crates/assembler/     assembler

@@ -108,7 +108,9 @@ impl Console {
         match self.source {
             InputSource::Terminal(_) => "running, press Ctrl+C to pause\n",
             InputSource::Script(_) => "",
-            InputSource::Connection(_) => "running, enter pause to stop\n",
+            InputSource::Connection(_) => {
+                "running, pause with Ctrl+C in zdb, or enter pause\n"
+            }
         }
     }
 

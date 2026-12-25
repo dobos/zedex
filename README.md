@@ -12,6 +12,10 @@ Start it with the debugger ([manual](docs/debugger.md)):
 
     cargo run --release --bin spectrum48 -- --rom third_party/spectrum-roms/48.rom --debug console
 
+Or start it with `--debug wait` and connect from another terminal:
+
+    cargo run --release --bin zdb
+
 Run the tests:
 
     cargo test

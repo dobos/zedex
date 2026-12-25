@@ -16,12 +16,12 @@ MAX_WIDTH = 80
 VERBS = set(
     """accept acknowledge add adjust advance apply assert begin build call
     change check combine complement compute connect copy correct create decode
-    debug decrement delete describe detach disassemble dump encode end
+    debug decrement delete describe detach disassemble discard dump encode end
     exchange execute fetch fill find finish format get handle
     increment input insert jump leave list load notice open output parse peek
-    poke pop print push quit read record refresh remove repeat report request
+    poke pop print push quit read receive record refresh remove repeat report request
     reset resolve restart restore return rotate run save search select send serve
-    set shift show split start step store subtract switch take test update
+    set shift show split start step store subtract switch take talk test update
     verify wait write""".split()
 )
 # Questions that return true or false.
@@ -136,7 +136,7 @@ def check_sections(name, documentation, arguments, result):
     ]
     if listed != arguments:
         yield f"{name}: documents arguments {listed}, not {arguments}"
-    result = (result or "").strip()
+    result = (result or "").strip().removeprefix("io::")
     is_empty_result = result.startswith("Result<()")
     has_value = bool(result) and not is_empty_result
     if has_value != ("Returns" in sections):

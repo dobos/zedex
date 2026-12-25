@@ -78,7 +78,7 @@ pub const COMMANDS: &[Command] = &[
     build_command("cycles", "", "COUNT",
         "run for a number of T-states", run_cycles),
     build_command("pause", "", "",
-        "stop the running machine (over TCP; otherwise Ctrl+C)", report_pause),
+        "stop the running machine; Ctrl+C does the same", report_pause),
     build_command("reset", "", "",
         "reset the machine", reset_machine),
     build_command("break", "b", "[ADDRESS]",

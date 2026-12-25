@@ -67,6 +67,10 @@ because there is no authentication. One client at a time.
 In a terminal, `rustyline` reads the commands and nothing reads the keyboard while the machine
 runs; Ctrl+C sets a flag that the machine checks. Scripts and connections are read by a thread.
 
+`zdb` knows no commands except `pause` and `detach`. For it, a reply ends at a prompt with nothing
+behind it. If the machine stops just before `pause` arrives, there is one reply too many; `zdb`
+discards it before it sends the next command.
+
 ## Code
 
 All paths are below `crates/`.
@@ -77,6 +81,7 @@ All paths are below `crates/`.
 | `emulator/src/disassembler.rs` | Disassembler; uses the instruction decoder of the CPU |
 | `machine_driver/src/debugging/` | Console, TCP, commands and their text |
 | `terminal` | Line editing, history and Ctrl+C |
+| `debug_console` | The program `zdb`: sends lines, prints replies, sends `pause` on Ctrl+C |
 | `spectrum/src/tools.rs` | Tools of the Spectrum |
 
 **Tools** are commands that only some machines have. A tool implements the trait

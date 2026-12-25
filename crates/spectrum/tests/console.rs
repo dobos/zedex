@@ -224,6 +224,27 @@ fn verify_connections() {
     assert!(child.wait().unwrap().success());
 }
 
+/// Verify that someone who gave up waiting does not pause the machine.
+#[test]
+fn verify_abandoned_connection() {
+    let mut child = start_driver(&["--debug", "wait", "--debug-port", "0"]);
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let line = wait_for_line(&mut output, "listens on");
+    let address = line.rsplit(' ').next().unwrap().to_string();
+    let mut client = Client::connect(&address);
+    drop(TcpStream::connect(&address).unwrap());
+    client.send_line("detach");
+    wait_for_line(&mut output, "debugger detached");
+    for _ in 0..2 {
+        let mut line = String::new();
+        output.read_line(&mut line).unwrap();
+        assert_eq!(line, "machine is running\n");
+    }
+    let mut client = Client::connect(&address);
+    client.send_line("quit");
+    assert!(child.wait().unwrap().success());
+}
+
 /// Verify that `listen` runs at once and stops when someone connects.
 #[test]
 fn verify_listening() {

@@ -16,12 +16,10 @@ use emulator::machine::Machine;
 use crate::options::{Options, UsageError};
 use console::Console;
 use session::{Ending, Session};
-use terminal::Terminal;
+use terminal::{DEFAULT_HISTORY, Terminal};
 
 /// TCP port if none is given.
 const DEFAULT_PORT: u16 = 4848;
-/// History file if none is given, in the current directory.
-const DEFAULT_HISTORY: &str = ".zxemu_history";
 
 /// A debug mode tells how the user reaches the debugger.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -149,6 +147,9 @@ fn serve_debugger(
             println!("machine is running");
             run_until_connected(debugger, &listener)?
         };
+        if is_abandoned(&stream)? {
+            continue;
+        }
         println!("debugger attached");
         let mut console = Console::open_connection(stream.try_clone()?)?;
         let ending = Session::new(debugger, tools, &mut console).run();
@@ -161,6 +162,26 @@ fn serve_debugger(
         }
         println!("debugger detached");
     }
+}
+
+/// Check whether the other side left before it was served.
+///
+/// # Arguments
+/// * `stream` - The connection.
+///
+/// # Returns
+/// True if the connection is already closed.
+///
+/// # Errors
+/// Fails if the mode of the connection cannot be changed.
+fn is_abandoned(stream: &TcpStream) -> io::Result<bool> {
+    stream.set_nonblocking(true)?;
+    let is_closed = match stream.peek(&mut [0]) {
+        Ok(size) => size == 0,
+        Err(error) => error.kind() != io::ErrorKind::WouldBlock,
+    };
+    stream.set_nonblocking(false)?;
+    Ok(is_closed)
 }
 
 /// Run the machine until someone connects.

@@ -65,8 +65,9 @@ program of its own, such as `spectrum48`, with everything linked in.
 | Crate | Contents |
 |---|---|
 | `emulator` | CPU, bus, device interface, common devices, debugger core, the thread that runs a machine. Gets ROM images as bytes; never reads the command line or opens files |
-| `terminal` | Line editing, command history, Ctrl+C |
-| `machine_driver` | What all programs share: options, run limits, files, debugger commands, TCP |
+| `terminal` | Command-line options, line editing, command history, Ctrl+C |
+| `debug_console` | The program `zdb`, which knows no machine |
+| `machine_driver` | What all machines share: run limits, debug modes, files, debugger commands, TCP |
 | `spectrum` | Spectrum hardware, screen decoding, debugger tools, and one program per model in `src/bin` |
 
 To add a machine, write a function that builds it and a `main` that passes its name, usage
