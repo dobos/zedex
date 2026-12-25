@@ -12,7 +12,7 @@ Written in Rust. Libraries beyond the standard library are kept to a minimum.
   on Windows too; anything else host-specific stays in one place.
 - **Virtual time only.** Everything, interrupts included, happens at a T-state taken from
   the hardware documentation, never at a host time. The program runs as fast as the host
-  allows. Running at real speed is a later topic.
+  allows, except with a live display, where it waits after each frame.
 - **Optional fixed delay.** For slowing down a run by eye, the emulator can sleep for a
   fixed time after each frame. It is off by default and does not affect results. The delay
   is not per T-state: one lasts 286 ns, far shorter than an operating system can sleep.
@@ -108,8 +108,7 @@ behaviour, so a device only writes the functions it needs. See
   at the end of an instruction, as the real one does.
 - **Time:** the machine runs the CPU up to the nearest T-state named by any device, then
   calls that device. Devices are not called on every T-state.
-- **Screen:** the ULA reads display memory through a separate read-only path that costs no
-  CPU time.
+- **Screen:** a video device owns the memory it displays, so reading it costs no CPU time.
 
 ### Check of the design: Interface 1 (Microdrive)
 
@@ -132,7 +131,7 @@ A small invented plug-in ROM in the unit tests will prove this in the first sess
 The ZX80, ZX81 and Spectrum Next are excluded.
 
 - Code for one family of machines goes in a module of its own. `spectrum` holds the screen
-  decoder and later the ULA; a CP/M machine gets its own module. Everything else in the
+  decoder and the ULA; a CP/M machine gets its own crate. Everything else in the
   library, including the CPU and the debugger core, is free of Spectrum details.
 - Debugger addresses can carry an optional memory bank, for paged machines.
 
@@ -142,7 +141,7 @@ The ZX80, ZX81 and Spectrum Next are excluded.
   the first real program for our assembler.
 - The BIOS uses simple invented ports for the console and for reading and writing disk
   sectors in image files. It does not copy a historical computer.
-- The console is a byte stream on its own TCP port. The user's own terminal program
+- The console is a UART whose bytes go to a TCP port. The user's own terminal program
   does the display, so no terminal emulator has to be written at first. Programs that
   expect another terminal type may need translated control codes later.
 - Benefit to the project: CP/M assemblers can run on it as an independent check of ours.
@@ -184,31 +183,9 @@ See [debugger](debugger.md).
 - 256 x 192 pixels, with an option to add a border in the current border colour.
 - Use the `png` library with a colour palette, giving files of a few KB.
 
-### Later: real-time display tool
+### Next: live display
 
-A separate program that connects to the emulator, probably over TCP on its own port, and
-shows the screen live. It is not built now. To make room for it:
-
-- **Decoding is separate from output.** One module turns video memory into an image of
-  palette indexes. The PNG writer uses it now; the display tool uses it later.
-- **End-of-frame hook.** The machine announces each finished frame. Frames can then be
-  sent without changes to the CPU or ULA code.
-- **Optional pacing.** A run mode limited to the real rate, about 50.08 frames per second.
-  Off by default.
-- **The viewer cannot affect the machine.** A slow viewer misses frames; the emulator does
-  not wait for it. Runs stay deterministic.
-- **Input as timed events.** Key presses go through one queue stamped with a T-state, no
-  matter whether they come from a script, the debugger or a display tool.
-
-Hardware acceleration: the emulator only produces a small picture of palette indexes, so any
-graphics system can show it. For the display tool, the `wgpu` library is the first
-candidate: it uses Vulkan on Linux and DirectX 12 or Vulkan on Windows. Its shaders could
-also imitate a television tube. It belongs in a separate crate so that the emulator does not
-depend on it.
-
-Known limit: decoding memory once per frame misses effects made by changing attributes or
-the border while the picture is being drawn. If needed, the ULA model can later record
-the picture line by line behind the same interface.
+See [display](display.md).
 
 ## Testing
 

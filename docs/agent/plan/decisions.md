@@ -9,6 +9,13 @@ Move each item to "Settled", with the date, once agreed.
 |---|---|---|
 | D2b | Debugger transport | TCP on `127.0.0.1`, from the standard library, which also works on Windows |
 
+## Blocks phase 4 (hardware)
+
+| # | Question | Recommendation |
+|---|---|---|
+| D33 | Who holds the memory of the screen? | The video device; on the 48K, the ULA has `4000-7FFF` |
+| D34 | Characters or pixels for machines with a character generator? | Pixels, drawn with the character ROM |
+
 ## Blocks phase 5 (compiler)
 
 | # | Question | Recommendation |
@@ -58,4 +65,6 @@ Move each item to "Settled", with the date, once agreed.
 | D17 | The emulator and cross compiler have unit tests that run from VS Code's Testing panel | 2026-12-25 |
 | D29 | Every machine is a program of its own; `machine_driver` holds what they share | 2026-12-25 |
 | D30 | Debugger tools run inside the emulator. The console program `zdb` is independent of the machines; it sends lines as typed | 2026-12-25 |
-| D16 | No user interface now. The paused machine can write its screen to a PNG file. The design leaves room for a separate real-time display tool, possibly over TCP | 2026-12-25 |
+| D31 | Live display in a web browser, served by a small HTTP server of our own without external libraries. Any video device can use it. A GPU window comes later | 2026-12-25 |
+| D32 | Terminal machines have an emulated UART; the user's own terminal program does the display. `xterm.js` from a CDN is optional | 2026-12-25 |
+| D16 | Replaced by D31. No user interface now. The paused machine can write its screen to a PNG file. The design leaves room for a separate real-time display tool, possibly over TCP | 2026-12-25 |

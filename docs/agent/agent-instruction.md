@@ -27,10 +27,10 @@ cross compiler for a simplified C (ZC).
   or Spectrum Next.
 - All emulated hardware, built-in or added later, plugs in through one device interface.
 - The emulator runs in virtual time: count T-states as documented, interrupts included.
-  No real-time running for now.
-- The emulator is command-line only, with no real-time video. Screen dumps to PNG are
-  needed; leave room for a later live display tool. Its debugger is reached
-  over a TCP port.
+  With a live display it waits after each frame to keep real speed; results stay the same.
+- The emulator is controlled from the command line; the owner's machine has no screen. Screen
+  dumps to PNG are needed. A live display in a web browser is planned, without big libraries and
+  not tied to the Spectrum; a GPU window may follow. The debugger is reached over a TCP port.
 - The emulator and cross compiler need unit tests that the owner can run from VS Code's
   Testing panel.
 - Helper scripts are written in Python and go in `scripts/`. Coding style is to be
@@ -60,7 +60,7 @@ Run from the project root, in the conda environment, before handing over code:
 - `docs/agent/plan/session-1.md`: scope of the first coding session.
 - `docs/agent/plan/decisions.md`: open and settled questions. Recommendations there
   are proposals until the owner agrees.
-- `docs/agent/plan/{emulator,debugger,hardware-tricks,toolchain,rom}.md`: component designs.
+- `docs/agent/plan/{emulator,display,debugger,hardware-tricks,toolchain,rom}.md`: component designs.
 - `docs/agent/coding-style-{rust,zc,zx}.md`: coding styles. Read before writing code;
   ask the owner if the one you need is empty.
 

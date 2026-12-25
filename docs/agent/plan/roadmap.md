@@ -3,7 +3,7 @@
 Status: phase 1 and the first version of the debugger (phase 2) are done.
 
 Related: [overview](overview.md) (the brief), [decisions](decisions.md) (open
-questions), [emulator](emulator.md), [debugger](debugger.md),
+questions), [emulator](emulator.md), [display](display.md), [debugger](debugger.md),
 [hardware tricks](hardware-tricks.md), [toolchain](toolchain.md),
 [rom](rom.md).
 
@@ -27,8 +27,8 @@ by running it, so the emulator has to exist before the compiler does.
 | 0 | Plan | Done |
 | 1 | CPU, device interface, driver, screen to PNG | **Done** |
 | 2 | Debugger | **First version done**, being tested by the owner |
-| 3 | Assembler | Next, or phase 4 |
-| 4 | Spectrum hardware: ULA, keyboard, tape, sound | |
+| 3 | Assembler | After the first steps of phase 4 |
+| 4 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | **Next**, steps in [display](display.md) |
 | 5 | ZC compiler; needs 2 and 3 | |
 | 6 | ROM kernel; needs 4 and 5 | |
 | 7 | Language design, on paper; any time | |
@@ -42,7 +42,7 @@ language needs decides what ZC must be good at.
 
 ## Phases
 
-Current focus: testing the debugger. ROM size is not a concern for now.
+Current focus: ULA, keyboard and web display. ROM size is not a concern for now.
 
 Each phase ends when its exit test passes, not when the code is written.
 
@@ -75,7 +75,7 @@ Each phase ends when its exit test passes, not when the code is written.
 ### 4. Spectrum hardware
 - ULA port, frame interrupt, border, keyboard, beeper. ROM and RAM exist already.
 - Contention, tape at pulse level, TAP files.
-- Screen output as text and as PNG files, with room left for a live display tool.
+- Screen output as PNG files and live in a web browser, for any machine with a video device.
 - **Exit:** the original 48K ROM, if supplied by the owner, boots, accepts typed
   BASIC, and saves and reloads a program by tape.
 
@@ -150,6 +150,7 @@ the command line with the same results.
     crates/terminal/      command-line options, line editing and history
     crates/debug_console/ zdb, the console for a running emulator
     crates/machine_driver/  options, running, debugger commands, TCP
+    crates/web_display/   picture and keyboard in a browser (planned)
     crates/spectrum/      Spectrum hardware and tools; one program per model
     crates/assembler/     assembler
     crates/compiler/      ZC compiler
