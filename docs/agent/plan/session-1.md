@@ -1,6 +1,7 @@
 # First session: boot the 48K ROM
 
-Status: in progress since 2026-12-25.
+Status: goal reached on 2026-12-25. The basic ULA was moved to phase 4, because the owner
+prefers to do the debugger first.
 
 | Step | State |
 |---|---|
@@ -8,7 +9,7 @@ Status: in progress since 2026-12-25.
 | CPU | Done. ZEXDOC and ZEXALL pass completely, as do 16040 single-instruction cases that also check the timing and the bus address in every T-state |
 | Device interface, ROM, RAM, runner thread | Done. Tested with an invented timer, plug-in ROM and port devices |
 | Driver, PNG, copyright screen | Done, with only ROM and RAM plugged in |
-| Basic ULA: border, frame interrupt | **Next** |
+| Basic ULA: border, frame interrupt | Moved to phase 4 |
 
 ## Goal
 

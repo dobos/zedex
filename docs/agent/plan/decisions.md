@@ -54,5 +54,6 @@ Move each item to "Settled", with the date, once agreed.
 | D26 | Devices show their registers and memory to the debugger. The debugger is designed for later use with ZC symbols and VS Code | 2026-12-25 |
 | D27 | The bus leaves room for DMA devices, to be added later | 2026-12-25 |
 | D24 | The first session ends with the 48K ROM booted and its copyright screen saved as PNG | 2026-12-25 |
+| D28 | The debugger comes before the ULA | 2026-12-25 |
 | D17 | The emulator and cross compiler have unit tests that run from VS Code's Testing panel | 2026-12-25 |
 | D16 | No user interface now. The paused machine can write its screen to a PNG file. The design leaves room for a separate real-time display tool, possibly over TCP | 2026-12-25 |
