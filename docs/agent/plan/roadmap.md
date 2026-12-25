@@ -1,0 +1,165 @@
+# Roadmap
+
+Status: draft for discussion. No code is written until the project owner says so.
+
+Related: [overview](overview.md) (the brief), [decisions](decisions.md) (open
+questions), [emulator](emulator.md), [debugger](debugger.md),
+[hardware tricks](hardware-tricks.md), [toolchain](toolchain.md),
+[rom](rom.md).
+
+## Deliverables
+
+| Name (working) | What | Written in | Runs on |
+|---|---|---|---|
+| `zxemu` | Z80 + ZX Spectrum 48K emulator with TCP debugger | Rust | host |
+| `zxasm` | Z80 assembler | Rust | host |
+| `zcc` | Cross compiler for ZC, our simplified C | Rust | host |
+| ROM | 16K image: hardware drivers and the language | ZC + inline asm | Spectrum |
+
+## Order of work
+
+The emulator comes first, then the assembler, then the compiler. Compiler output can only be tested
+by running it, so the emulator has to exist before the compiler does.
+
+    1 CPU core -> 2 debugger -> 4 Spectrum hardware ----+
+                       |                                |
+    3 assembler -------+-----> 5 ZC compiler -----------+-> 6 ROM kernel -> 8 language -> 9 release
+                                                            7 language design (paper) ---^
+
+Phase 7 is design only and should start early, alongside phases 1-5: what the
+language needs decides what ZC must be good at.
+
+## Phases
+
+Current focus: the emulator. ROM size is not a concern for now. The [first
+session](session-1.md) covers phase 1 and the part of phase 4 needed to boot the 48K ROM
+and save its screen. The debugger and the rest of phase 4 follow.
+
+Each phase ends when its exit test passes, not when the code is written.
+
+### 0. Agree the plan
+- Settle the "blocks phase 1" items in [decisions](decisions.md).
+- Agree the coding style; the Rust style is done except for new-line rules.
+- **Exit:** owner approves this roadmap and permits code.
+
+### 1. Z80 CPU core
+- All documented and undocumented instructions, flags and T-state counts.
+- The device interface, and a flat 64K test machine without Spectrum hardware.
+- Batch mode with exit status.
+- Cargo workspace, style checks and host tests.
+- **Exit:** passes external CPU test suites (ZEXDOC, then ZEXALL).
+
+### 2. Debugger
+- The first version described in [debugger](debugger.md), over TCP and from a script file.
+- The second version follows in steps, as the assembler and Spectrum hardware need it.
+- **Exit:** a scripted session debugs a small program with no human input.
+
+### 3. Assembler
+- Full instruction set, expressions, sections, includes, macros.
+- Emits binary, symbol file and listing; the debugger reads the symbols.
+- **Exit:** every opcode encodes correctly against an independent reference;
+  assemble, disassemble, reassemble is byte-identical.
+
+### 4. Spectrum hardware
+- 16K ROM / 48K RAM map, ULA port, frame interrupt, keyboard, border, beeper.
+- Contention, tape at pulse level, TAP files.
+- Screen output as text and as PNG files, with room left for a live display tool.
+- **Exit:** the original 48K ROM, if supplied by the owner, boots, accepts typed
+  BASIC, and saves and reloads a program by tape.
+
+### 5. ZC compiler
+Built in slices, each one tested by running compiled code in the emulator:
+1. `u8`/`u16`, globals, functions, `if`/`while`, inline asm.
+2. Pointers, arrays, structs, `const` data in ROM.
+3. Signed types, `switch`, multiply/divide helpers.
+4. Size optimisation: dead function removal, peephole pass, size report.
+- **Exit:** the test suite passes, and a trial driver (print a string, scan the
+  keyboard) written in ZC is acceptably close in size to hand-written assembly.
+  The trial is a go/no-go check on the 16K budget before phase 6.
+
+### 6. ROM kernel
+- Reset, RAM test, interrupts, screen console, font, keyboard, line editor, tape,
+  beeper, error handling.
+- **Exit:** boots to a prompt in the emulator; edits a line; saves and loads a
+  memory block by tape.
+
+### 7. Language design (paper)
+- Data types, syntax, editing model, error model, memory layout, bytecode.
+- **Exit:** a language reference plus about ten sample programs the owner likes.
+
+### 8. Language implementation
+Slices: expressions at the prompt; variables and control flow; stored programs and
+editing; procedures; strings and arrays; graphics, sound and tape commands.
+- **Exit:** all sample programs run; the image fits 16K.
+
+### 9. Hardening and release
+- Tests on a second, independent emulator, then real hardware.
+- Profiling and size reduction; user manual.
+- **Exit:** runs from EPROM or a ROM cartridge interface on a real 48K machine.
+
+## Further machines (optional)
+
+Not needed for the ROM, so they never hold up the phases above. Each can be added at any
+time after the phase given. Details in [emulator](emulator.md).
+
+| Machine | After |
+|---|---|
+| CP/M with a terminal | Phase 3, because its BIOS needs our assembler |
+| Spectrum 128K, +2 | Phase 4. For ROM code, paged memory is a matter for the ZC design (D22) |
+
+## Unit tests
+
+Tests for the emulator, assembler and compiler run from VS Code's Testing panel and from
+the command line with the same results.
+
+- Rust's built-in test framework, run with `cargo test`. The `rust-analyzer` extension
+  shows the tests in the Testing panel.
+- Each tool is a library plus a small `main`, so that tests can call the code directly.
+- Long tests, such as ZEXALL, are marked `#[ignore]` and run only on request. Emulator
+  code is optimised in test builds too, or these tests would take far too long.
+- ZC programs are tested by compiling them and running the result in the emulator library,
+  without starting separate programs or using TCP.
+
+## Main risks
+
+| Risk | Response |
+|---|---|
+| Compiled code is too large for 16K | Trial at the end of phase 5; per-function size report on every build; hand-written asm where it pays; budget in [rom](rom.md) |
+| Our assembler and emulator share the same mistake and agree with each other | External test suites, an independent reference assembler, the original ROM as a test program |
+| Emulator timing is wrong, so tape works only in emulation | Model contention and pulses; check against a second emulator and hardware |
+| Further machines delay the ROM | They are optional and come after the 48K model |
+| ZC grows into full C | A feature is added only when the ROM needs it |
+| Language scope exceeds ROM | Decide number types early; ship slices in priority order |
+
+## Proposed repository layout
+
+    Cargo.toml            workspace
+    crates/emulator/      CPU, machine, debugger
+    crates/assembler/     assembler
+    crates/compiler/      ZC compiler
+    scripts/              Python helpers, such as style checks
+    rom/                  ZC and asm sources of the ROM
+    third_party/          externally supplied test data (not our code)
+    docs/agent/           plans, notes, specifications
+    target/               all generated files; git-ignored
+
+Unit tests sit next to the code they test; larger tests go in the `tests/` directory of
+each crate.
+
+## Development environment
+
+Present: gdb, nc, git, and GCC, whose linker Rust uses. Python is used for helper scripts
+and style checks, not to build the tools.
+
+Rust 1.99.1 (with `rustfmt`, `clippy`, `rust-analyzer`) and Python come from a conda
+environment and are used instead of the system versions:
+
+    source /opt/miniconda3/bin/activate rust
+
+Requested from the owner:
+- VS Code extensions: `rust-analyzer`, and CodeLLDB for debugging. VS Code must be started
+  from the activated environment, or be told where its `cargo` is.
+- A git repository in the project root.
+- Nothing further for test data: ZEXDOC, ZEXALL and the 48K ROM are in `third_party/`.
+- Optional packages: an independent Z80 assembler (such as `sjasmplus`) as a
+  reference, a second Spectrum emulator (such as FUSE) for phase 9.

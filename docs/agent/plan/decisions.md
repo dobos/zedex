@@ -1,0 +1,58 @@
+# Decisions
+
+Status: mostly open. Recommendations are proposals until the owner agrees.
+Move each item to "Settled", with the date, once agreed.
+
+## Blocks phase 1
+
+| # | Question | Recommendation |
+|---|---|---|
+| D2b | Debugger transport | TCP on `127.0.0.1`, from the standard library, which also works on Windows |
+
+## Blocks phase 5 (compiler)
+
+| # | Question | Recommendation |
+|---|---|---|
+| D5 | Static locals, with recursion only where marked | Yes; largest gain in size and speed |
+| D6 | 8-bit arithmetic without C's promotion to `int` | Yes, with a warning where a result may be cut off |
+| D7 | Whole-program compilation, no linker | Yes |
+| D22 | How ZC handles the paged memory of the 128K | Open; decide with the ZC design |
+
+## Blocks phase 6 (ROM kernel)
+
+| # | Question | Recommendation |
+|---|---|---|
+| D8 | Must existing Spectrum software that calls the original ROM work? | No. Compatible with the hardware, not with ROM entry points |
+| D9 | Original tape encoding | Yes |
+| D10 | Support 16K machines | No, but detect them and report clearly |
+
+## Blocks phase 8 (language)
+
+| # | Question | Recommendation |
+|---|---|---|
+| D11 | What is the language for: games, learning, general use? | Owner's choice; it drives D12-D15 |
+| D12 | Style: structured BASIC-like, C-like, Forth-like, Lisp-like | Structured BASIC-like, no line numbers |
+| D13 | Numbers: 16-bit integer, 32-bit, fixed point, floating point | 16-bit integer first; reconsider when real ROM sizes are known |
+| D14 | Execution: bytecode or direct token interpretation | Bytecode |
+| D15 | Program editing: full-screen editor or line editor | Full-screen if the budget allows; the line editor comes first |
+
+## Settled
+
+| # | Decision | Date |
+|---|---|---|
+| D1 | Order of work: emulator, then assembler and cross compiler, then ROM | 2026-12-25 |
+| D2 | The emulator, assembler and cross compiler are written in Rust. Replaces the earlier choices of C and C++20 | 2026-12-25 |
+| D3 | Cargo builds and tests the host tools | 2026-12-25 |
+| D21 | The emulator design allows for other Z80 machines, including CP/M with a terminal; the 48K Spectrum comes first | 2026-12-25 |
+| D4 | Rust coding style as in [coding-style-rust](../coding-style-rust.md); new-line rules still to come from the owner | 2026-12-25 |
+| D18 | Cargo and rustup may use `~/.cargo` and `~/.rustup` | 2026-12-25 |
+| D19 | As few external libraries as possible; only `png` for now | 2026-12-25 |
+| D2c | Exact T-state counting in virtual time, following the timing documentation. Real-time running comes later | 2026-12-25 |
+| D20 | Spectrum 16K and up, plain Z80 only: no ZX80, ZX81 or Spectrum Next. +2A and +3 are put aside | 2026-12-25 |
+| D23 | All hardware, built-in or added later, plugs in through one device interface: interrupts, ports, and memory that can cover ROM or RAM | 2026-12-25 |
+| D25 | A machine is defined in a Rust file; changing hardware means recompiling | 2026-12-25 |
+| D26 | Devices show their registers and memory to the debugger. The debugger is designed for later use with ZC symbols and VS Code | 2026-12-25 |
+| D27 | The bus leaves room for DMA devices, to be added later | 2026-12-25 |
+| D24 | The first session ends with the 48K ROM booted and its copyright screen saved as PNG | 2026-12-25 |
+| D17 | The emulator and cross compiler have unit tests that run from VS Code's Testing panel | 2026-12-25 |
+| D16 | No user interface now. The paused machine can write its screen to a PNG file. The design leaves room for a separate real-time display tool, possibly over TCP | 2026-12-25 |
