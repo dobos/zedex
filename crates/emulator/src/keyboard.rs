@@ -27,6 +27,17 @@ pub enum Key {
     Up,
     /// Cursor down.
     Down,
+    /// One of the keys F1 to F12.
+    Function(u8),
+}
+
+/// A key event is something that the user does with a key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyEvent {
+    /// The key goes down.
+    Press(Key),
+    /// The key goes up.
+    Release(Key),
 }
 
 /// Names of the keys that do not enter a visible character.
@@ -48,7 +59,7 @@ impl Key {
     /// Find a key by its name.
     ///
     /// # Arguments
-    /// * `name` - A single character, or a name such as `enter`.
+    /// * `name` - A single character, or a name such as `enter` or `f1`.
     ///
     /// # Returns
     /// The key, or nothing if there is none with this name.
@@ -57,6 +68,11 @@ impl Key {
         if let (Some(character), None) = (characters.next(), characters.next())
         {
             return Some(Self::Character(character));
+        }
+        if let Some(number) = name.strip_prefix(['f', 'F'])
+            && let Ok(number @ 1..=12) = number.parse()
+        {
+            return Some(Self::Function(number));
         }
         KEY_NAMES
             .iter()
@@ -76,6 +92,9 @@ mod tests {
         assert_eq!(Key::from_name("£"), Some(Key::Character('£')));
         assert_eq!(Key::from_name("Enter"), Some(Key::Enter));
         assert_eq!(Key::from_name("space"), Some(Key::Character(' ')));
+        assert_eq!(Key::from_name("f12"), Some(Key::Function(12)));
+        assert_eq!(Key::from_name("f"), Some(Key::Character('f')));
+        assert_eq!(Key::from_name("f13"), None);
         assert_eq!(Key::from_name("ab"), None);
         assert_eq!(Key::from_name(""), None);
     }

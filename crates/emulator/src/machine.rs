@@ -13,7 +13,7 @@ const PAGE_COUNT: usize = 256;
 type PageTable = [Option<usize>; PAGE_COUNT];
 
 /// A frame observer is called whenever a frame is complete.
-pub type FrameObserver = Box<dyn FnMut(&Machine) + Send>;
+pub type FrameObserver = Box<dyn FnMut(&mut Machine) + Send>;
 
 /// A machine is a CPU connected to a list of devices.
 pub struct Machine {

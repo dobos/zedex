@@ -68,7 +68,7 @@ program of its own, such as `spectrum48`, with everything linked in.
 | `terminal` | Command-line options, line editing, command history, Ctrl+C |
 | `debug_console` | The program `zdb`, which knows no machine |
 | `machine_driver` | What all machines share: run limits, debug modes, files, debugger commands, TCP |
-| `web_display` | HTTP server that shows frames in a browser |
+| `web_display` | HTTP server for picture and keyboard in a browser |
 | `spectrum` | Spectrum hardware, screen decoding, debugger tools, and one program per model in `src/bin` |
 
 To add a machine, write a function that builds it and a `main` that passes its name, usage

@@ -27,6 +27,7 @@ const STATUS_HEIGHT = 36;
 
 const canvas = document.getElementById("screen");
 const statusLine = document.getElementById("status");
+let status = "connecting";
 let pixelWidth = 1;
 let pixelHeight = 1;
 
@@ -101,13 +102,20 @@ function drawFrame(frame) {
     context.putImageData(image, 0, 0);
 }
 
+// Show the state of the connection and where the keys go.
+function showStatus(text) {
+    status = text;
+    const hint = document.hasFocus() ? "" : ", click here to type";
+    statusLine.textContent = status + hint;
+}
+
 // Draw frames until the emulator ends.
 async function showFrames() {
     const response = await fetch("/frames", { cache: "no-store" });
     if (!response.ok) {
         throw new Error("the emulator answered " + response.status);
     }
-    statusLine.textContent = "connected";
+    showStatus("connected");
     const reader = response.body.getReader();
     let bytes = new Uint8Array(0);
     while (true) {
@@ -141,12 +149,70 @@ async function run() {
         } catch (error) {
             console.log(error);
         }
-        statusLine.textContent = "not connected, trying again";
+        showStatus("not connected, trying again");
         await new Promise(
             (resolve) => setTimeout(resolve, RETRY_MILLISECONDS));
     }
 }
 
+// Keys without a character that the emulator knows. The others, such as F5,
+// keep their meaning in the browser. See browser_keys.rs for the events.
+const NAMED_KEYS = new Set([
+    "Enter", "Shift", "Control", "Alt", "Backspace", "Tab", "Escape",
+    "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
+    "F1", "F2", "F3", "F4", "F9",
+]);
+
+let waitingEvents = [];
+let isSending = false;
+
+// Send events in their order, one request at a time.
+async function sendEvent(text) {
+    waitingEvents.push(text);
+    if (isSending) {
+        return;
+    }
+    isSending = true;
+    try {
+        while (waitingEvents.length > 0) {
+            const body = waitingEvents.join("\n");
+            waitingEvents = [];
+            await fetch("/keys", { method: "POST", body: body });
+        }
+    } catch (error) {
+        console.log(error);
+        waitingEvents = [];
+    }
+    isSending = false;
+}
+
+function handleKeyDown(event) {
+    const isCharacter = Array.from(event.key).length === 1;
+    if (event.metaKey || !(isCharacter || NAMED_KEYS.has(event.key))) {
+        return;
+    }
+    event.preventDefault();
+    if (event.repeat) {
+        return;
+    }
+    // AltGr enters characters, although it can look like Control and Alt.
+    const isShortcut = (event.ctrlKey || event.altKey)
+        && !event.getModifierState("AltGraph");
+    const kind = isShortcut ? "shortcut" : "text";
+    sendEvent(["down", event.code, event.key, kind].join("\t"));
+}
+
+function handleKeyUp(event) {
+    sendEvent("up\t" + event.code);
+}
+
+window.addEventListener("keydown", handleKeyDown);
+window.addEventListener("keyup", handleKeyUp);
+window.addEventListener("focus", () => showStatus(status));
+window.addEventListener("blur", () => {
+    sendEvent("clear");
+    showStatus(status);
+});
 window.addEventListener("resize", resizeCanvas);
 resizeCanvas();
 run();

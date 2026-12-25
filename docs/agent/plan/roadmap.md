@@ -28,7 +28,7 @@ by running it, so the emulator has to exist before the compiler does.
 | 1 | CPU, device interface, driver, screen to PNG | **Done** |
 | 2 | Debugger | **First version done**, being tested by the owner |
 | 3 | Assembler | After the first steps of phase 4 |
-| 4 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA, keyboard and web display **done**; keyboard in the browser next, see [display](display.md) |
+| 4 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA, keyboard, web display and its keyboard **done**; contention, sound and tape are left, see [display](display.md) |
 | 5 | ZC compiler; needs 2 and 3 | |
 | 6 | ROM kernel; needs 4 and 5 | |
 | 7 | Language design, on paper; any time | |
@@ -42,7 +42,8 @@ language needs decides what ZC must be good at.
 
 ## Phases
 
-Current focus: keyboard in the browser. ROM size is not a concern for now.
+Current focus: the owner decides between the rest of phase 4 and the assembler. ROM size is not a
+concern for now.
 
 Each phase ends when its exit test passes, not when the code is written.
 
@@ -150,7 +151,7 @@ the command line with the same results.
     crates/terminal/      command-line options, line editing and history
     crates/debug_console/ zdb, the console for a running emulator
     crates/machine_driver/  options, running, debugger commands, TCP
-    crates/web_display/   HTTP server and page that show the picture
+    crates/web_display/   HTTP server and page for picture and keyboard
     crates/spectrum/      Spectrum hardware and tools; one program per model
     crates/assembler/     assembler
     crates/compiler/      ZC compiler

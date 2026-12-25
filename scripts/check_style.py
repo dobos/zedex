@@ -18,7 +18,7 @@ VERBS = set(
     change check combine complement compute connect copy count correct create decode
     debug decrement delete describe detach disassemble discard draw dump encode end enter
     exchange execute fetch fill find finish format get handle hold
-    increment input insert jump leave list load match measure notice notify observe open output pack parse peek
+    increment input insert jump leave list load match measure notice notify observe open output pack parse peek play
     poke pop prepare press print push quit read receive record refresh release remove repeat report request
     reset resolve restart restore return rotate run save search select send serve
     set shift show split start step store subtract switch take talk test translate type update
@@ -52,14 +52,17 @@ TYPE = re.compile(
 VARIABLE = re.compile(
     r"\b(?:let mut|let|for|const|static) \(?(?!mut\b|str\b|Err\()([a-zA-Z_]\w*)"
 )
-TRAIT_IMPLEMENTATION = re.compile(r"^impl\b[^{]*\bfor\b[^{]*\{", re.MULTILINE)
+TRAIT_IMPLEMENTATION = re.compile(
+    r"^(?P<indent> *)impl\b[^{]*\bfor\b[^{]*\{", re.MULTILINE
+)
 
 
 def find_trait_ranges(text):
     """Return the text ranges of all `impl Trait for Type` blocks."""
     ranges = []
     for match in TRAIT_IMPLEMENTATION.finditer(text):
-        ranges.append((match.start(), text.index("\n}", match.end())))
+        end = text.index("\n" + match["indent"] + "}", match.end() - 1)
+        ranges.append((match.start(), end))
     return ranges
 
 

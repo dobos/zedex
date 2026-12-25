@@ -169,6 +169,11 @@ fn translate_key(key: Key) -> Vec<SpectrumKey> {
         Key::Down => vec![CapsShift, Character('6')],
         Key::Up => vec![CapsShift, Character('7')],
         Key::Right => vec![CapsShift, Character('8')],
+        // EDIT, CAPS LOCK, TRUE VIDEO, INV. VIDEO and GRAPHICS.
+        Key::Function(number @ (1..=4 | 9)) => {
+            vec![CapsShift, Character(char::from(b'0' + number))]
+        }
+        Key::Function(_) => Vec::new(),
     }
 }
 
@@ -243,5 +248,7 @@ mod tests {
     fn verify_unknown_keys() {
         assert!(has_equivalent(Key::Character('£')));
         assert!(!has_equivalent(Key::Character('ä')));
+        assert!(has_equivalent(Key::Function(9)));
+        assert!(!has_equivalent(Key::Function(5)));
     }
 }

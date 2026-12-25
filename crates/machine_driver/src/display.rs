@@ -1,11 +1,13 @@
-//! The live display of a running machine.
+//! The live display of a running machine, and its keyboard.
 
 use std::error::Error;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use emulator::machine::Machine;
 use web_display::WebDisplay;
 
+use crate::key_player::KeyPlayer;
 use crate::options::{Options, UsageError};
 
 /// TCP port of the web page if none is given.
@@ -53,6 +55,7 @@ pub fn take_display_port(
 pub struct LiveDisplay {
     web: WebDisplay,
     last_time: Instant,
+    player: Arc<Mutex<KeyPlayer>>,
 }
 
 impl LiveDisplay {
@@ -77,6 +80,7 @@ impl LiveDisplay {
         let display = Self {
             web,
             last_time: Instant::now(),
+            player: Arc::default(),
         };
         display.show_current_picture(machine);
         Ok(display)
@@ -94,6 +98,28 @@ impl LiveDisplay {
         if let Some(frame) = machine.get_frame() {
             self.web.show_frame(frame);
         }
+    }
+
+    /// Pass on the keys pressed at the display, once per frame.
+    ///
+    /// # Arguments
+    /// * `machine` - The running machine.
+    pub fn play_keys(&self, machine: &mut Machine) {
+        let mut player =
+            self.player.lock().unwrap_or_else(PoisonError::into_inner);
+        player.add_events(self.web.take_key_events());
+        player.play_frame(machine);
+    }
+
+    /// Bring the keys of a paused machine up to date.
+    ///
+    /// # Arguments
+    /// * `machine` - The paused machine.
+    pub fn update_keys(&self, machine: &mut Machine) {
+        let mut player =
+            self.player.lock().unwrap_or_else(PoisonError::into_inner);
+        player.add_events(self.web.take_key_events());
+        player.play_all(machine);
     }
 
     /// Show the picture as it is now, in the middle of a frame.

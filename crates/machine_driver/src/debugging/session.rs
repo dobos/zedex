@@ -71,6 +71,9 @@ impl<'a> Session<'a> {
             let Some(line) = self.console.read_command() else {
                 return Ending::Closed;
             };
+            if let Some(display) = self.display {
+                display.update_keys(self.debugger.get_machine_mut());
+            }
             let result = self.execute_line(&line);
             let text = result.unwrap_or_else(|error| format!("! {error}\n"));
             self.console.print_text(&text);

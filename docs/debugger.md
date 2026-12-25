@@ -102,7 +102,26 @@ VS Code does this in its Ports panel, or use
   draw with `step`, or change the screen with `poke`.
 - After a restart of the emulator, the page connects again by itself.
 - `--display-port N` selects another port. Without a debugger, `Ctrl+C` ends the emulator.
-- The page shows only the picture. Keys in the browser come later.
+
+### Keyboard in the browser
+
+Click on the page and type. Each character gives the same character on the Spectrum, with the
+shift keys that it needs there. In the original ROM, the first letter of a command gives a
+keyword, as on the real machine.
+
+| Key | On the Spectrum |
+|---|---|
+| `Shift` | CAPS SHIFT; together with a character, only the character counts |
+| `Control` or `Alt` with a key | SYMBOL SHIFT with this key: `Alt`+`G` is `THEN` |
+| `Backspace`, arrows | DELETE, cursor keys |
+| `Escape` | BREAK |
+| `Tab` | extended mode |
+| `F1`, `F2`, `F3`, `F4`, `F9` | EDIT, CAPS LOCK, TRUE VIDEO, INV. VIDEO, GRAPHICS |
+
+- Browsers keep some combinations for themselves, such as `Ctrl+W`, `Ctrl+T` and `Ctrl+N`. Use
+  `Alt` for these.
+- All keys are released when the page loses the focus.
+- Use it at real speed. At full speed, a short press lasts for many seconds of emulated time.
 
 ## Speed
 

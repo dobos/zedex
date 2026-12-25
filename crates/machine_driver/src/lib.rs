@@ -5,6 +5,7 @@
 
 pub mod debugging;
 pub mod display;
+mod key_player;
 pub mod pictures;
 pub mod running;
 pub mod speed;
@@ -145,7 +146,7 @@ impl RunSettings {
     }
 }
 
-/// Show each frame of a machine and keep its speed.
+/// Show each frame of a machine, pass on keys and keep its speed.
 ///
 /// # Arguments
 /// * `machine` - The machine.
@@ -176,6 +177,7 @@ fn observe_frames(
     machine.set_frame_observer(Box::new(move |machine| {
         if let Some(display) = &mut display {
             display.show_frame(machine);
+            display.play_keys(machine);
         }
         if let Some(pacer) = &mut pacer {
             let clock = machine.get_clock();

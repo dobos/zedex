@@ -21,7 +21,8 @@ const SCREEN_START: usize = PIXEL_START + 24 * 160 + 16;
 /// An emulator is a running program with a live display.
 struct Emulator {
     child: Child,
-    input: ChildStdin,
+    /// Closed when it is taken out.
+    input: Option<ChildStdin>,
     output: BufReader<ChildStdout>,
 }
 
@@ -43,10 +44,21 @@ impl Emulator {
             .spawn()
             .expect("driver");
         Self {
-            input: child.stdin.take().unwrap(),
+            input: child.stdin.take(),
             output: BufReader::new(child.stdout.take().unwrap()),
             child,
         }
+    }
+
+    /// Read the address of the display from the output.
+    ///
+    /// # Returns
+    /// The address and port.
+    fn read_address(&mut self) -> String {
+        let mut line = String::new();
+        self.output.read_line(&mut line).unwrap();
+        let address = line.trim().rsplit("http://").next().unwrap();
+        address.trim_end_matches('/').to_string()
     }
 
     /// Open the endless response with the frames.
@@ -54,27 +66,60 @@ impl Emulator {
     /// # Returns
     /// The connection behind the head of the response.
     fn open_frames(&mut self) -> BufReader<TcpStream> {
-        let mut line = String::new();
-        self.output.read_line(&mut line).unwrap();
-        let address = line.trim().rsplit("http://").next().unwrap();
-        let mut stream =
-            TcpStream::connect(address.trim_end_matches('/')).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(20)))
-            .unwrap();
-        stream
-            .write_all(b"GET /frames HTTP/1.1\r\nHost: localhost\r\n\r\n")
-            .unwrap();
-        let mut reader = BufReader::new(stream);
-        let mut line = String::new();
-        reader.read_line(&mut line).unwrap();
-        assert_eq!(line, "HTTP/1.1 200 OK\r\n");
-        while line != "\r\n" {
-            line.clear();
-            reader.read_line(&mut line).unwrap();
-        }
-        reader
+        let address = self.read_address();
+        open_frames(&address)
     }
+}
+
+impl Drop for Emulator {
+    /// Stop the program, also when a test fails.
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Open the endless response with the frames.
+///
+/// # Arguments
+/// * `address` - Address and port of the display.
+///
+/// # Returns
+/// The connection behind the head of the response.
+fn open_frames(address: &str) -> BufReader<TcpStream> {
+    let mut stream = TcpStream::connect(address).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    stream
+        .write_all(b"GET /frames HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .unwrap();
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    assert_eq!(line, "HTTP/1.1 200 OK\r\n");
+    while line != "\r\n" {
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+    }
+    reader
+}
+/// Send key events as the page does.
+///
+/// # Arguments
+/// * `address` - Address and port of the display.
+/// * `events` - The events, one per line.
+fn send_keys(address: &str, events: &str) {
+    let mut stream = TcpStream::connect(address).unwrap();
+    let request = format!(
+        "POST /keys HTTP/1.1\r\nHost: {address}\r\n\
+         Origin: http://{address}\r\nContent-Length: {}\r\n\r\n{events}",
+        events.len()
+    );
+    stream.write_all(request.as_bytes()).unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"));
 }
 
 /// Read frames until one meets a condition.
@@ -110,13 +155,54 @@ fn verify_paused_machine() {
         Emulator::start(&["--debug", "console", "--speed", "full"]);
     let mut frames = emulator.open_frames();
     let commands = b"cycles #10500000\npoke 4000 F0\nset ula.border 1\n";
-    emulator.input.write_all(commands).unwrap();
+    let input = emulator.input.as_mut().unwrap();
+    input.write_all(commands).unwrap();
     wait_for_frame(&mut frames, &|frame| {
         frame[PIXEL_START] == 0x11
             && frame[SCREEN_START..SCREEN_START + 4] == [0, 0, 0x77, 0x77]
     });
-    drop(emulator.input);
+    drop(emulator.input.take());
     assert!(emulator.child.wait().unwrap().success());
+}
+
+/// Verify that the ROM executes what was typed in the browser.
+#[test]
+fn verify_browser_keyboard() {
+    let mut emulator = Emulator::start(&["--ula", "on"]);
+    let address = emulator.read_address();
+    let mut frames = open_frames(&address);
+    // The copyright message appears at the left of the last line.
+    let message_start = SCREEN_START + 184 * 160;
+    wait_for_frame(&mut frames, &|frame| {
+        // During the memory test the screen is not white.
+        frame[PIXEL_START..message_start]
+            .iter()
+            .all(|byte| *byte == 0x77)
+            && frame[message_start..message_start + 4 * 160]
+                .iter()
+                .any(|byte| *byte != 0x77)
+    });
+    thread::sleep(Duration::from_millis(100));
+    // BORDER 1: BORDER 2. The colon needs Shift in the browser.
+    for (place, name) in [
+        ("KeyB", "b"),
+        ("Digit1", "1"),
+        ("ShiftLeft", "Shift"),
+        ("Semicolon", ":"),
+        ("KeyB", "b"),
+        ("Digit2", "2"),
+        ("Enter", "Enter"),
+    ] {
+        send_keys(&address, &format!("down\t{place}\t{name}\ttext"));
+        if place != "ShiftLeft" {
+            send_keys(&address, &format!("up\t{place}"));
+        }
+        if place == "Semicolon" {
+            send_keys(&address, "up\tShiftLeft");
+        }
+        thread::sleep(Duration::from_millis(150));
+    }
+    wait_for_frame(&mut frames, &|frame| frame[PIXEL_START] == 0x22);
 }
 
 /// Verify the speed of the real machine without a debugger.

@@ -1,6 +1,6 @@
 # Display, keyboard and terminals
 
-Status: steps 1 to 3 are done. Steps 4 and 5 wait for the owner's go-ahead.
+Status: steps 1 to 4 are done. Step 5 waits for the owner's go-ahead.
 
 ## Two kinds of output
 
@@ -78,13 +78,14 @@ No external library. `machine_driver` connects it to the machine, so every machi
 
     browser <-- GET /        the page: a canvas and a little JavaScript
             <-- GET /frames  a response that never ends, one frame after another
-            --> POST /keys   key events (step 4)
+            --> POST /keys   key events
 
 - `--display web` starts it, `--display-port N` sets the port (default 8048).
 - Listens on `127.0.0.1` only. From another computer: port forwarding of VS Code, or
   `ssh -L 8048:127.0.0.1:8048 SERVER`.
 - Requests under a name other than `localhost`, `127.0.0.1` or `[::1]` are refused, so that a
-  foreign web site cannot read the picture. For step 4, the `Origin` has to be checked, too.
+  foreign web site cannot read the picture. If a request has an `Origin`, it must be the page
+  itself, so that no other page can press keys.
 - Pixels are packed to the fewest bits that the palette allows. A Spectrum frame of 320 x 240
   has 38 KB, so 50 per second need at most 2 MB/s. Unchanged frames are not sent, except every
   5 seconds to find out whether the browser is still there. Sending only changed rows can follow
@@ -97,6 +98,19 @@ No external library. `machine_driver` connects it to the machine, so every machi
 How the machine reaches it: `Machine` calls a frame observer after each frame. The observer, in
 `machine_driver/src/lib.rs` (`observe_frames`), passes on the frame and then waits to keep real
 speed. It passes on at most 100 frames per second of the host.
+
+### Keys
+
+- The page only passes on events: key down or up, its place on the keyboard, and its name. All
+  translation is in Rust, where it can be tested.
+- `web_display/src/browser_keys.rs` turns them into key events for any machine. While a character
+  is held, Shift and Control are not passed on: `:` needs Shift in the browser but only SYMBOL
+  SHIFT on the Spectrum.
+- `machine_driver/src/key_player.rs` presses the keys at the end of a frame. Each stays pressed for
+  at least 2 frames, because press and release can arrive together over a network.
+- A paused machine gets the keys that are held when the next command starts.
+- When a browser disconnects, its keys are released.
+- A mapping by position, for games, is not built.
 
 A later GPU window can use the frames in the same process, or read `/frames` from another
 computer.
@@ -135,7 +149,6 @@ Each step ends with something the owner can try.
    from the variables of the ROM and runs in the emulator, not in `zdb`.
 3. **Web display. Done.** Picture only, with real speed.
    *Test:* the copyright screen in the browser, together with `zdb`.
-4. **Keyboard in the browser.** To solve: a character such as `:` needs Shift on a modern keyboard
-   but SYMBOL SHIFT alone on the Spectrum, so Shift must not be passed on with it.
+4. **Keyboard in the browser. Done.** By character, not by position.
    *Test:* typing BASIC in the browser.
 5. **Contention**, and drawing in step with the beam. Then sound and tape.
