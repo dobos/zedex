@@ -38,6 +38,17 @@ cross compiler for a simplified C (ZC).
 - The coding style files are written together with the owner. Do not fill them in
   alone.
 
+## Checks
+
+Run from the project root, in the conda environment, before handing over code:
+
+    cargo fmt --check && cargo clippy --all-targets && cargo test
+    python scripts/check_style.py
+    cargo test --release --test exercisers -- --ignored    # after CPU changes
+
+- Use enums, not numbers, to select between operations. Raw opcode bits belong only in the
+  instruction decoder.
+
 ## Where to look
 
 - `docs/agent/plan/overview.md`: goal and parts of the project. Change it only when the owner asks.

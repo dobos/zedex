@@ -26,6 +26,9 @@ Written in Rust. Libraries beyond the standard library are kept to a minimum.
 - Includes undocumented opcodes, flag bits 3 and 5, MEMPTR (WZ), the R register,
   the interrupt delay after `EI`, and IM 0/1/2.
 - Has no knowledge of any particular machine.
+- Opcodes are decoded into a named `Instruction`; only `cpu/instruction.rs` knows bit
+  patterns. The decoder fills lookup tables at compile time. Decoding at run time instead
+  made the CPU about 40% slower.
 
 ## Machines and devices
 
@@ -35,13 +38,16 @@ A 48K Spectrum is only a particular list of devices.
 
 ### Choosing the hardware
 
-Each machine is one short Rust file that creates its devices, sets their priorities and
-connects them. Changing the hardware means editing the file and recompiling.
+A machine is built by a short piece of Rust that creates the devices and adds them in order
+of priority. Changing the hardware means editing it and recompiling. The driver, in
+`crates/emulator/src/bin/zxemu/`, has one module per machine, such as `spectrum_48k`, with
+the building code and the options of that machine. Choosing the machine, reading options,
+running with a limit and handling files are shared by all.
 
 ### Library and driver
 
-- The **library** holds the CPU, devices, machine definitions, screen decoding and debugger
-  core. It receives ROM images and other data as bytes, and never reads the command line
+- The **library** holds the CPU, devices, screen decoding, the thread that runs a machine,
+  and the debugger core. It receives ROM images and other data as bytes, and never reads the command line
   or opens files by itself.
 - The **driver** is the small command-line program around it. It reads the arguments,
   loads the files, builds the machine chosen by name, runs it, and writes results such as
@@ -104,7 +110,9 @@ A small invented plug-in ROM in the unit tests will prove this in the first sess
 
 The ZX80, ZX81 and Spectrum Next are excluded.
 
-- No Spectrum constants in the CPU or the debugger core.
+- Code for one family of machines goes in a module of its own. `spectrum` holds the screen
+  decoder and later the ULA; a CP/M machine gets its own module. Everything else in the
+  library, including the CPU and the debugger core, is free of Spectrum details.
 - Debugger addresses can carry an optional memory bank, for paged machines.
 
 ### CP/M machine
@@ -170,6 +178,12 @@ shows the screen live. It is not built now. To make room for it:
   not wait for it. Runs stay deterministic.
 - **Input as timed events.** Key presses go through one queue stamped with a T-state, no
   matter whether they come from a script, the debugger or a display tool.
+
+Hardware acceleration: the emulator only produces a small picture of palette indexes, so any
+graphics system can show it. For the display tool, the `wgpu` library is the first
+candidate: it uses Vulkan on Linux and DirectX 12 or Vulkan on Windows. Its shaders could
+also imitate a television tube. It belongs in a separate crate so that the emulator does not
+depend on it.
 
 Known limit: decoding memory once per frame misses effects made by changing attributes or
 the border while the picture is being drawn. If needed, the ULA model can later record

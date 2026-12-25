@@ -1,0 +1,60 @@
+//! Running a machine in a thread of its own.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::{self, JoinHandle};
+
+use crate::machine::Machine;
+
+/// T-states between two checks for a stop request.
+const SLICE: u64 = 10_000;
+
+/// A runner owns a machine while it runs in the background.
+pub struct Runner {
+    is_stopping: Arc<AtomicBool>,
+    thread: JoinHandle<Machine>,
+}
+
+impl Runner {
+    /// Start a machine in a new thread.
+    ///
+    /// # Arguments
+    /// * `machine` - Machine to run.
+    /// * `cycle_limit` - T-states to run, or nothing to run until stopped.
+    ///
+    /// # Returns
+    /// The runner that controls the thread.
+    pub fn start(mut machine: Machine, cycle_limit: Option<u64>) -> Self {
+        let is_stopping = Arc::new(AtomicBool::new(false));
+        let stop_signal = Arc::clone(&is_stopping);
+        let thread = thread::spawn(move || {
+            let limit = cycle_limit.unwrap_or(u64::MAX);
+            let end = machine.get_clock().saturating_add(limit);
+            while !stop_signal.load(Ordering::Relaxed) {
+                let remaining = end.saturating_sub(machine.get_clock());
+                if remaining == 0 {
+                    break;
+                }
+                machine.run_cycles(remaining.min(SLICE));
+            }
+            machine
+        });
+        Self {
+            is_stopping,
+            thread,
+        }
+    }
+
+    /// Ask the machine to stop soon. Does not wait for it.
+    pub fn request_stop(&self) {
+        self.is_stopping.store(true, Ordering::Relaxed);
+    }
+
+    /// Wait until the machine has stopped.
+    ///
+    /// # Returns
+    /// The machine, in the state in which it stopped.
+    pub fn wait(self) -> Machine {
+        self.thread.join().expect("the machine thread panicked")
+    }
+}

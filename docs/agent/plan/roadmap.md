@@ -115,8 +115,8 @@ the command line with the same results.
 - Rust's built-in test framework, run with `cargo test`. The `rust-analyzer` extension
   shows the tests in the Testing panel.
 - Each tool is a library plus a small `main`, so that tests can call the code directly.
-- Long tests, such as ZEXALL, are marked `#[ignore]` and run only on request. Emulator
-  code is optimised in test builds too, or these tests would take far too long.
+- Long tests, such as ZEXALL, are marked `#[ignore]` and run only on request. They need
+  an optimised build (`--release`) and then take about 15 seconds.
 - ZC programs are tested by compiling them and running the result in the emulator library,
   without starting separate programs or using TCP.
 

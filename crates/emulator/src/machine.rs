@@ -1,0 +1,324 @@
+//! A computer made of a CPU and plugged-in devices.
+
+use crate::bus::Bus;
+use crate::cpu::Cpu;
+use crate::device::{Device, Effect};
+
+/// Number of 256-byte pages the CPU can address.
+const PAGE_COUNT: usize = 256;
+
+/// A page table names the device that answers each 256-byte page.
+type PageTable = [Option<usize>; PAGE_COUNT];
+
+/// A machine is a CPU connected to a list of devices.
+pub struct Machine {
+    /// The processor.
+    pub cpu: Cpu,
+    bus: DeviceBus,
+    clock_rate: u32,
+}
+
+impl Machine {
+    /// Create a machine without any devices.
+    ///
+    /// # Arguments
+    /// * `clock_rate` - T-states per second of the real machine.
+    ///
+    /// # Returns
+    /// The new machine.
+    pub fn new(clock_rate: u32) -> Self {
+        Self {
+            cpu: Cpu::new(),
+            bus: DeviceBus::new(),
+            clock_rate,
+        }
+    }
+
+    /// Plug in a device.
+    ///
+    /// # Arguments
+    /// * `device` - The device. It covers the memory of earlier devices.
+    pub fn add_device(&mut self, device: impl Device + 'static) {
+        self.bus.devices.push(Box::new(device));
+        self.bus.refresh_connections();
+    }
+
+    /// Reset the CPU and all devices. Time goes on.
+    pub fn reset(&mut self) {
+        self.cpu.reset();
+        for device in &mut self.bus.devices {
+            device.reset();
+        }
+        self.bus.refresh_connections();
+    }
+
+    /// Execute one instruction and all device events that are due.
+    pub fn step(&mut self) {
+        self.cpu.step(&mut self.bus);
+        if self.bus.clock >= self.bus.next_event {
+            self.bus.handle_events();
+        }
+    }
+
+    /// Run for a number of T-states.
+    ///
+    /// # Arguments
+    /// * `cycles` - T-states to run.
+    ///
+    /// # Details
+    /// The last instruction is completed, so slightly more time may pass.
+    pub fn run_cycles(&mut self, cycles: u64) {
+        let end = self.bus.clock.saturating_add(cycles);
+        while self.bus.clock < end {
+            self.step();
+        }
+    }
+
+    /// Get the current time.
+    ///
+    /// # Returns
+    /// T-states since the machine was created.
+    pub fn get_clock(&self) -> u64 {
+        self.bus.clock
+    }
+
+    /// Get the clock rate of the real machine.
+    ///
+    /// # Returns
+    /// T-states per second.
+    pub fn get_clock_rate(&self) -> u32 {
+        self.clock_rate
+    }
+
+    /// Get the devices, for example to inspect them.
+    ///
+    /// # Returns
+    /// The devices in the order they were added.
+    pub fn get_devices(&self) -> &[Box<dyn Device>] {
+        &self.bus.devices
+    }
+
+    /// Look at memory without changing anything and without using time.
+    ///
+    /// # Arguments
+    /// * `address` - Address to look at.
+    ///
+    /// # Returns
+    /// The byte the CPU would read.
+    pub fn peek_memory(&self, address: u16) -> u8 {
+        match self.bus.readers[get_page(address)] {
+            Some(index) => self.bus.devices[index].peek_memory(address),
+            None => 0xFF,
+        }
+    }
+
+    /// Copy a range of memory without changing anything.
+    ///
+    /// # Arguments
+    /// * `address` - First address.
+    /// * `size` - Number of bytes. Addresses continue at 0 after `FFFF`.
+    ///
+    /// # Returns
+    /// The bytes the CPU would read.
+    pub fn copy_memory(&self, address: u16, size: u16) -> Vec<u8> {
+        (0..size)
+            .map(|offset| self.peek_memory(address.wrapping_add(offset)))
+            .collect()
+    }
+}
+
+/// A device bus passes the accesses of the CPU to the devices.
+struct DeviceBus {
+    devices: Vec<Box<dyn Device>>,
+    clock: u64,
+    /// Device that answers reads in each page.
+    readers: PageTable,
+    /// Device that answers writes in each page.
+    writers: PageTable,
+    /// Devices that watch instruction fetches.
+    fetch_watchers: Vec<usize>,
+    /// Earliest time at which any device needs attention.
+    next_event: u64,
+    is_interrupt_requested: bool,
+    is_nonmaskable_pending: bool,
+}
+
+impl DeviceBus {
+    /// Create a bus without devices.
+    ///
+    /// # Returns
+    /// The new bus.
+    fn new() -> Self {
+        Self {
+            devices: Vec::new(),
+            clock: 0,
+            readers: [None; PAGE_COUNT],
+            writers: [None; PAGE_COUNT],
+            fetch_watchers: Vec::new(),
+            next_event: u64::MAX,
+            is_interrupt_requested: false,
+            is_nonmaskable_pending: false,
+        }
+    }
+
+    /// Ask all devices again how they are connected.
+    fn refresh_connections(&mut self) {
+        self.readers = [None; PAGE_COUNT];
+        self.writers = [None; PAGE_COUNT];
+        self.fetch_watchers.clear();
+        for (index, device) in self.devices.iter().enumerate() {
+            if device.is_watching_fetches() {
+                self.fetch_watchers.push(index);
+            }
+            for range in device.list_memory_ranges() {
+                for page in get_page(range.first)..=get_page(range.last) {
+                    if range.is_readable {
+                        self.readers[page] = Some(index);
+                    }
+                    if range.is_writable {
+                        self.writers[page] = Some(index);
+                    }
+                }
+            }
+        }
+        self.refresh_requests();
+    }
+
+    /// Ask all devices again for interrupts and their next event.
+    fn refresh_requests(&mut self) {
+        self.next_event = u64::MAX;
+        self.is_interrupt_requested = false;
+        for device in &mut self.devices {
+            let next_event = device.get_next_event().unwrap_or(u64::MAX);
+            self.next_event = self.next_event.min(next_event);
+            self.is_interrupt_requested |= device.is_requesting_interrupt();
+            self.is_nonmaskable_pending |= device.take_nonmaskable_interrupt();
+        }
+    }
+
+    /// Refresh the connections if a device reported a change.
+    ///
+    /// # Arguments
+    /// * `effect` - What the device reported.
+    fn apply_effect(&mut self, effect: Effect) {
+        if effect == Effect::Changed {
+            self.refresh_connections();
+        }
+    }
+
+    /// Let the devices do the work that is due.
+    fn handle_events(&mut self) {
+        let mut total = Effect::None;
+        for device in &mut self.devices {
+            let is_due = device
+                .get_next_event()
+                .is_some_and(|event| event <= self.clock);
+            if is_due && device.handle_event(self.clock) == Effect::Changed {
+                total = Effect::Changed;
+            }
+        }
+        self.apply_effect(total);
+        self.refresh_requests();
+    }
+
+    /// Read a byte from the device that answers an address.
+    ///
+    /// # Arguments
+    /// * `address` - Address to read.
+    ///
+    /// # Returns
+    /// The byte, or `FF` if no device answers.
+    fn read_byte(&mut self, address: u16) -> u8 {
+        match self.readers[get_page(address)] {
+            Some(index) => self.devices[index].read_memory(address, self.clock),
+            None => 0xFF,
+        }
+    }
+}
+
+impl Bus for DeviceBus {
+    fn fetch_opcode(&mut self, address: u16) -> u8 {
+        for position in 0..self.fetch_watchers.len() {
+            let index = self.fetch_watchers[position];
+            let effect = self.devices[index].begin_fetch(address);
+            self.apply_effect(effect);
+        }
+        let opcode = self.read_byte(address);
+        for position in 0..self.fetch_watchers.len() {
+            let index = self.fetch_watchers[position];
+            let effect = self.devices[index].end_fetch(address);
+            self.apply_effect(effect);
+        }
+        self.clock += 4;
+        opcode
+    }
+
+    fn read_memory(&mut self, address: u16) -> u8 {
+        let value = self.read_byte(address);
+        self.clock += 3;
+        value
+    }
+
+    fn write_memory(&mut self, address: u16, value: u8) {
+        if let Some(index) = self.writers[get_page(address)] {
+            let effect =
+                self.devices[index].write_memory(address, value, self.clock);
+            self.apply_effect(effect);
+        }
+        self.clock += 3;
+    }
+
+    fn read_port(&mut self, port: u16) -> u8 {
+        let mut value = 0xFF;
+        for device in &mut self.devices {
+            // Several devices may answer; a 0 bit wins over a 1 bit.
+            value &= device.read_port(port, self.clock).unwrap_or(0xFF);
+        }
+        self.refresh_requests();
+        self.clock += 4;
+        value
+    }
+
+    fn write_port(&mut self, port: u16, value: u8) {
+        for index in 0..self.devices.len() {
+            let effect =
+                self.devices[index].write_port(port, value, self.clock);
+            self.apply_effect(effect);
+        }
+        self.clock += 4;
+    }
+
+    fn wait(&mut self, _address: u16, cycles: u32) {
+        self.clock += u64::from(cycles);
+    }
+
+    fn is_interrupt_requested(&self) -> bool {
+        self.is_interrupt_requested
+    }
+
+    fn acknowledge_interrupt(&mut self) -> u8 {
+        self.clock += 6;
+        let source = self
+            .devices
+            .iter_mut()
+            .find(|device| device.is_requesting_interrupt());
+        let data = source.map_or(0xFF, |device| device.acknowledge_interrupt());
+        self.refresh_requests();
+        data
+    }
+
+    fn take_nonmaskable_interrupt(&mut self) -> bool {
+        std::mem::take(&mut self.is_nonmaskable_pending)
+    }
+}
+
+/// Get the number of the 256-byte page that holds an address.
+///
+/// # Arguments
+/// * `address` - The address.
+///
+/// # Returns
+/// The page number.
+fn get_page(address: u16) -> usize {
+    usize::from(address >> 8)
+}

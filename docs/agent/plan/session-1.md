@@ -1,6 +1,14 @@
 # First session: boot the 48K ROM
 
-Status: planned. Starts when the owner permits code.
+Status: in progress since 2026-12-25.
+
+| Step | State |
+|---|---|
+| Workspace, style checks, tests | Done |
+| CPU | Done. ZEXDOC and ZEXALL pass completely, as do 16040 single-instruction cases that also check the timing and the bus address in every T-state |
+| Device interface, ROM, RAM, runner thread | Done. Tested with an invented timer, plug-in ROM and port devices |
+| Driver, PNG, copyright screen | Done, with only ROM and RAM plugged in |
+| Basic ULA: border, frame interrupt | **Next** |
 
 ## Goal
 

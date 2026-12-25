@@ -1,0 +1,14 @@
+# zedex
+
+A new ROM for the ZX Spectrum and the tools to build it. Work has started with the emulator;
+see [the overview](docs/agent/plan/overview.md).
+
+Boot the original 48K ROM and save its screen:
+
+    source /opt/miniconda3/bin/activate rust
+    cargo run --release -- --rom third_party/spectrum-roms/48.rom --screenshot boot.png
+
+Run the tests:
+
+    cargo test
+    cargo test --release --test exercisers -- --ignored
