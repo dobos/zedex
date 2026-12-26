@@ -15,6 +15,8 @@
 //! 5. `program` is the result. `listing`, `tape`, `header`, `debug_file` and
 //!    `sizes` write it, with times from `timing` and registers from
 //!    `interface`.
+//!
+//! `messages` has the numbers of all errors and warnings.
 
 pub mod assembler;
 mod blocks;
@@ -26,6 +28,7 @@ pub mod interface;
 mod lexer;
 pub mod listing;
 mod macros;
+pub mod messages;
 pub mod names;
 mod operand;
 pub mod program;

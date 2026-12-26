@@ -100,3 +100,4 @@ Move each item to "Settled", with the date, once agreed.
 | D60 | `jump` gives a warning when the target is too far for `JR` | 2026-12-26 |
 | D61 | `relocate` is a step of the assembler of its own, after step 3 | 2026-12-26 |
 | D62 | Statements that describe variables and types for the debugger are designed with the ZC compiler, not before | 2026-12-26 |
+| D63 | Each error and warning has a fixed number: `Z0203` for `zasm`, `C0203` for `zc`. See [assembler](assembler.md) and [toolchain](toolchain.md) | 2026-12-26 |

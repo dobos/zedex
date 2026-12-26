@@ -7,6 +7,7 @@ use super::{Assembler, USE_SEPARATOR};
 use crate::blocks::BlockKind;
 use crate::lexer::Token;
 use crate::macros::{Macro, MacroValues, SourceLine, insert_values};
+use crate::messages::{MessageKind, Problem};
 use crate::names::USE_MARK;
 
 /// How deep macros and repetitions can be inside each other. More is probably
@@ -49,9 +50,10 @@ impl Assembler<'_> {
         name: String,
         parameters: Vec<String>,
         line: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Problem> {
         if self.macros.contains_key(&name) {
-            return Err(format!("there is already a macro {name}"));
+            return Err(MessageKind::RepeatedName
+                .describe(format!("there is already a macro {name}")));
         }
         let kind = CollectionKind::Macro(name, parameters);
         self.begin_collection(kind, "macro", line);
@@ -72,9 +74,10 @@ impl Assembler<'_> {
         count: i32,
         index: Option<String>,
         line: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Problem> {
         if !(0..=REPEAT_LIMIT).contains(&count) {
-            return Err(format!("repeat cannot use {count}"));
+            return Err(MessageKind::WrongRepetition
+                .describe(format!("repeat cannot use {count}")));
         }
         let kind = CollectionKind::Repetition(count, index);
         self.begin_collection(kind, "repeat", line);
@@ -114,7 +117,7 @@ impl Assembler<'_> {
         &mut self,
         mut line: SourceLine,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Problem> {
         // An error is reported here, and not again for each use.
         let tokens = std::mem::replace(&mut line.tokens, Ok(Vec::new()));
         let tokens = tokens?;
@@ -172,9 +175,10 @@ impl Assembler<'_> {
         name: &str,
         values: Vec<Vec<Token>>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Problem> {
         let Some(inserted) = self.macros.get(name).cloned() else {
-            return Err(format!("there is no macro {name}"));
+            return Err(MessageKind::UnknownWord
+                .describe(format!("there is no macro {name}")));
         };
         let values = inserted.assign_values(name, values, &self.scope)?;
         let mut used_in = format!("used in {}:{line}", path.display());
@@ -206,18 +210,18 @@ impl Assembler<'_> {
         lines: &[SourceLine],
         values: &MacroValues,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Problem> {
         if self.nesting == NESTING_LIMIT {
-            return Err(format!(
+            return Err(MessageKind::NestedTooDeep.describe(format!(
                 "macros and repetitions are more than {NESTING_LIMIT} levels \
                  deep; does a macro use itself?"
-            ));
+            )));
         }
         self.insertion_count += 1;
         if self.lines.len() + self.insertion_count > LINE_LIMIT {
-            return Err(format!(
+            return Err(MessageKind::TooManyLines.describe(format!(
                 "the program has more than {LINE_LIMIT} lines and insertions"
-            ));
+            )));
         }
         let count = self.use_counts.entry(self.scope.clone()).or_insert(0);
         *count += 1;
@@ -229,8 +233,8 @@ impl Assembler<'_> {
             let mut line = line.clone();
             line.tokens = line.tokens.map(|line| insert_values(&line, values));
             let (path, number) = (line.path.clone(), line.number);
-            if let Err(message) = self.place_line(line, depth) {
-                self.report_error(&path, number, message);
+            if let Err(problem) = self.place_line(line, depth) {
+                self.report_error(&path, number, problem);
             }
         }
         // All blocks are complete, or the lines would not have been collected.

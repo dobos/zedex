@@ -1,5 +1,7 @@
 //! Ways to show where a text ends.
 
+use crate::messages::{MessageKind, Problem};
+
 /// A text form tells how a program can find the end of a text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextForm {
@@ -57,27 +59,32 @@ impl TextForm {
     ///
     /// # Errors
     /// Fails if the text does not suit the form.
-    pub fn build_text(self, text: &[u8]) -> Result<Vec<u8>, String> {
+    pub fn build_text(self, text: &[u8]) -> Result<Vec<u8>, Problem> {
         let mut bytes = text.to_vec();
         match self {
             Self::Plain => {}
             Self::Zero => {
                 if bytes.contains(&0) {
-                    return Err("this text would end at the 0 inside".into());
+                    return Err(MessageKind::ZeroInText
+                        .describe("this text would end at the 0 inside"));
                 }
                 bytes.push(0);
             }
             Self::Counted => {
                 let size = u8::try_from(bytes.len()).map_err(|_| {
-                    "the text has more than 255 characters".to_string()
+                    MessageKind::TextTooLong
+                        .describe("the text has more than 255 characters")
                 })?;
                 bytes.insert(0, size);
             }
             Self::Marked => {
                 if !bytes.is_ascii() {
-                    return Err("bit 7 is already set in this text".into());
+                    return Err(MessageKind::MarkedCharacter
+                        .describe("bit 7 is already set in this text"));
                 }
-                let last = bytes.last_mut().ok_or("the text is empty")?;
+                let last = bytes.last_mut().ok_or_else(|| {
+                    MessageKind::EmptyText.describe("the text is empty")
+                })?;
                 *last |= 0x80;
             }
         }

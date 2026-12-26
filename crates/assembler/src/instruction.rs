@@ -1,6 +1,7 @@
 //! Machine code of all instructions.
 
 use crate::expression::Expression;
+use crate::messages::{MessageKind, Problem};
 use crate::operand::{
     ByteRegister, Condition, IndexRegister, Operand, RegisterPair,
 };
@@ -736,12 +737,13 @@ impl ValueKind {
         self,
         value: i32,
         address: i32,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<Vec<u8>, Problem> {
         let check = |first: i32, last: i32, what: &str| {
             if (first..=last).contains(&value) {
                 return Ok(value);
             }
-            Err(format!("{value} is not {what}, {first} to {last}"))
+            Err(MessageKind::ValueOutOfRange
+                .describe(format!("{value} is not {what}, {first} to {last}")))
         };
         let byte = match self {
             Self::Word => {
@@ -754,10 +756,10 @@ impl ValueKind {
                 // The CPU counts from the end of the instruction.
                 let distance = value - (address + 2);
                 i8::try_from(distance).map_err(|_| {
-                    format!(
+                    MessageKind::JumpTooFar.describe(format!(
                         "the jump is too far: {distance} bytes, possible \
                          are -128 to 127"
-                    )
+                    ))
                 })? as u8
             }
             Self::BitNumber(code) => {
@@ -766,10 +768,10 @@ impl ValueKind {
             Self::Restart => match value {
                 0..=0x38 if value % 8 == 0 => 0xC7 | value as u8,
                 _ => {
-                    return Err(format!(
+                    return Err(MessageKind::WrongRestart.describe(format!(
                         "RST cannot call 0x{value:X}, only 0, 8, 0x10 to \
                          0x38 in steps of 8"
-                    ));
+                    )));
                 }
             },
             Self::InterruptMode => {
@@ -777,7 +779,10 @@ impl ValueKind {
             }
             Self::Zero => match value {
                 0 => 0x71,
-                _ => return Err("OUT (C) can only send 0".to_string()),
+                _ => {
+                    return Err(MessageKind::WrongPortValue
+                        .describe("OUT (C) can only send 0"));
+                }
             },
         };
         Ok(vec![byte])

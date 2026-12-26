@@ -285,7 +285,7 @@ one, write `space sizeof(Note)`. A structure can contain `if`, but no other stat
 - Local labels in a macro or repetition are new each time. The local labels around it can also be used.
 - Macros can use other macros, up to 16 levels deep.
 - An error in a macro shows the line in the macro, and then the line that uses it:
-  `demo.asm:42: error: 300 is not a byte, -128 to 255 (used in demo.asm:79)`.
+  `demo.asm:42: error Z0204: 300 is not a byte, -128 to 255 (used in demo.asm:79)`.
 - The number behind `repeat` must be known at this place. 0 leaves the lines out.
 - Each use inserts the code again. For longer code, a routine saves memory.
 
@@ -298,7 +298,7 @@ one, write `space sizeof(Note)`. A structure can contain `if`, but no other stat
 
 If the target is too far for `JR`, there is a warning, because the jump is longer than you may expect:
 
-    hello.asm:12: warning: the target is too far for JR, so this jump is a JP; write JP if that is intended
+    hello.asm:12: warning Z1001: the target is too far for JR, so this jump is a JP; write JP if that is intended
 
 There is no warning for the conditions `PO`, `PE`, `P` and `M`, which `JR` does not have.
 
@@ -351,14 +351,16 @@ To offer your own routines and constants to other programs, write `export` in fr
 
 ## Errors
 
-    hello.asm:12: error: the jump is too far: 140 bytes, possible are -128 to 127
+    hello.asm:12: error Z0203: the jump is too far: 140 bytes, possible are -128 to 127
+
+Each error and warning has a number that never changes. [messages.md](messages.md) lists all of them.
 
 The assembler reports as many errors as possible in one run. It writes no files if there are any.
 
 A **warning** does not stop it: the files are written. There are two:
 
-- a `jump` that is too far for `JR`
-- a text of an instruction that is stored in a section with a file of its own, but also used from elsewhere,
+- `Z1001`: a `jump` that is too far for `JR`
+- `Z1002`: a text of an instruction that is stored in a section with a file of its own, but also used from elsewhere,
   because this file may not be loaded. `strings` puts all texts into a section of your choice.
 
 The assembler never changes or removes instructions that you wrote. The only exceptions are the ones

@@ -1,5 +1,6 @@
 //! Tape files for the ZX Spectrum, with a BASIC program that loads the code.
 
+use crate::messages::{MessageKind, Problem};
 use crate::program::{Image, Program};
 
 /// Lowest address of a program. The BASIC loader and its variables are below.
@@ -28,12 +29,18 @@ const USR: u8 = 0xC0;
 /// # Details
 /// The parts that are loaded later follow as single blocks without a header,
 /// as the ROM routine at 0556 reads them.
-pub fn build_tape(name: &str, program: &Program) -> Result<Vec<u8>, String> {
-    let image = program.image.as_ref().ok_or("there is no machine code")?;
+pub fn build_tape(name: &str, program: &Program) -> Result<Vec<u8>, Problem> {
+    let image = program.image.as_ref().ok_or_else(|| {
+        MessageKind::MissingCode.describe("there is no machine code")
+    })?;
     let main = program
         .names
         .get("main")
-        .ok_or("a tape needs the label main, where the program starts")?
+        .ok_or_else(|| {
+            MessageKind::MissingStart.describe(
+                "a tape needs the label main, where the program starts",
+            )
+        })?
         .value;
     check_image(image, main)?;
     let loader = build_loader(image.start, main as u16);
@@ -58,17 +65,18 @@ pub fn build_tape(name: &str, program: &Program) -> Result<Vec<u8>, String> {
 /// # Errors
 /// Fails if the code would overwrite the loader, or does not contain the
 /// start.
-fn check_image(image: &Image, main: i32) -> Result<(), String> {
+fn check_image(image: &Image, main: i32) -> Result<(), Problem> {
     if image.start < LOWEST_ADDRESS {
-        return Err(format!(
+        return Err(MessageKind::TapeAddressTooLow.describe(format!(
             "a program on tape must begin at 0x{LOWEST_ADDRESS:X} or higher, \
              not at 0x{:X}",
             image.start
-        ));
+        )));
     }
     let offset = main - i32::from(image.start);
     if !(0..image.bytes.len() as i32).contains(&offset) {
-        return Err("main is outside of the program".to_string());
+        return Err(MessageKind::StartOutside
+            .describe("main is outside of the program"));
     }
     Ok(())
 }

@@ -5,17 +5,9 @@ use std::fmt;
 use std::path::PathBuf;
 
 use crate::interface::Interface;
+use crate::messages::Problem;
 use crate::names::NameKind;
 use crate::timing::Time;
-
-/// A severity tells what a message means for the program.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Severity {
-    /// There is no program.
-    Error,
-    /// The program is complete, but perhaps not what was meant.
-    Warning,
-}
 
 /// A source message tells what is wrong in which line.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -24,24 +16,16 @@ pub struct SourceMessage {
     pub path: PathBuf,
     /// The line, counted from 1, or 0 for the file as a whole.
     pub line: usize,
-    /// What is wrong.
-    pub message: String,
-    /// How bad it is.
-    pub severity: Severity,
+    /// What is wrong, with its number.
+    pub problem: Problem,
 }
 
 impl fmt::Display for SourceMessage {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let path = self.path.display();
-        let kind = match self.severity {
-            Severity::Error => "error",
-            Severity::Warning => "warning",
-        };
         match self.line {
-            0 => write!(formatter, "{path}: {kind}: {}", self.message),
-            line => {
-                write!(formatter, "{path}:{line}: {kind}: {}", self.message)
-            }
+            0 => write!(formatter, "{path}: {}", self.problem),
+            line => write!(formatter, "{path}:{line}: {}", self.problem),
         }
     }
 }

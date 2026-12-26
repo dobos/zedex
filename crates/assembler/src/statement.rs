@@ -4,6 +4,7 @@ use crate::expression::{Expression, describe_token};
 use crate::instruction::{Part, ValueKind, encode, is_instruction};
 use crate::interface::{Interface, is_interface_start};
 use crate::lexer::Token;
+use crate::messages::{MessageKind, Problem};
 use crate::operand::{Operand, is_reserved};
 use crate::text::TextForm;
 
@@ -85,7 +86,7 @@ pub struct Line {
     /// The label, also if the statement is wrong.
     pub label: Option<String>,
     /// The statement, or what is wrong with it.
-    pub statement: Result<Statement, String>,
+    pub statement: Result<Statement, Problem>,
 }
 
 /// A section setting is what the first line for a section says.
@@ -189,7 +190,7 @@ pub fn find_end_word(tokens: &[Token]) -> Option<String> {
 ///
 /// # Errors
 /// Fails if the line is not a field.
-pub fn parse_field(tokens: &[Token]) -> Result<Option<Field>, String> {
+pub fn parse_field(tokens: &[Token]) -> Result<Option<Field>, Problem> {
     let name = match tokens {
         [] => return Ok(None),
         [Token::Name(name), Token::Sign(":"), ..] if !name.contains('.') => {
@@ -213,9 +214,10 @@ pub fn parse_field(tokens: &[Token]) -> Result<Option<Field>, String> {
     };
     match size {
         Some(size) => Ok(Some(Field { name, size })),
-        None => Err("a structure consists of fields such as x: byte, \
-                     y: word or z: space 5"
-            .to_string()),
+        None => Err(MessageKind::WrongField.describe(
+            "a structure consists of fields such as x: byte, \
+             y: word or z: space 5",
+        )),
     }
 }
 
@@ -241,9 +243,9 @@ pub fn parse_line(tokens: &[Token]) -> Line {
                 label: Some(name.clone()),
                 statement: parse_statement(rest),
             },
-            Err(message) => Line {
+            Err(problem) => Line {
                 label: None,
-                statement: Err(message),
+                statement: Err(problem),
             },
         };
     }
@@ -260,15 +262,20 @@ pub fn parse_line(tokens: &[Token]) -> Line {
 ///
 /// # Errors
 /// Fails if it has another meaning.
-fn check_name(name: &str) -> Result<(), String> {
+fn check_name(name: &str) -> Result<(), Problem> {
     if is_reserved(name) {
-        return Err(format!("{name} has a meaning and cannot be a name"));
+        return Err(MessageKind::ReservedName
+            .describe(format!("{name} has a meaning and cannot be a name")));
     }
     if name == "." {
-        return Err("a name is missing behind the dot".to_string());
+        return Err(
+            MessageKind::WrongDot.describe("a name is missing behind the dot")
+        );
     }
     if name.rfind('.').is_some_and(|position| position > 0) {
-        return Err(format!("{name}: a new name can only begin with a dot"));
+        return Err(MessageKind::WrongDot.describe(format!(
+            "{name}: a new name can only begin with a dot"
+        )));
     }
     Ok(())
 }
@@ -284,7 +291,7 @@ fn check_name(name: &str) -> Result<(), String> {
 ///
 /// # Errors
 /// Fails if the name or the value is wrong.
-fn parse_constant(name: &str, value: &[Token]) -> Result<Statement, String> {
+fn parse_constant(name: &str, value: &[Token]) -> Result<Statement, Problem> {
     check_name(name)?;
     let value = Expression::parse(value)?;
     Ok(Statement::Constant(name.to_string(), value))
@@ -300,15 +307,15 @@ fn parse_constant(name: &str, value: &[Token]) -> Result<Statement, String> {
 ///
 /// # Errors
 /// Fails if there is no such statement or its values are wrong.
-fn parse_statement(tokens: &[Token]) -> Result<Statement, String> {
+fn parse_statement(tokens: &[Token]) -> Result<Statement, Problem> {
     let (word, rest) = match tokens {
         [] => return Ok(Statement::Empty),
         [Token::Name(word), rest @ ..] => (word, rest),
         [token, ..] => {
-            return Err(format!(
+            return Err(MessageKind::WrongLineStart.describe(format!(
                 "a line cannot begin with {}",
                 describe_token(token)
-            ));
+            )));
         }
     };
     if let [Token::Name(second), value @ ..] = rest
@@ -322,7 +329,8 @@ fn parse_statement(tokens: &[Token]) -> Result<Statement, String> {
             [Token::Name(name), Token::Sign("="), value @ ..] => {
                 parse_constant(name, value)
             }
-            _ => Err("const needs a name, = and a value".to_string()),
+            _ => Err(MessageKind::IncompleteStatement
+                .describe("const needs a name, = and a value")),
         },
         "ORG" => Expression::parse(rest).map(Statement::Origin),
         "ALIGN" => Expression::parse(rest).map(Statement::Align),
@@ -351,7 +359,8 @@ fn parse_statement(tokens: &[Token]) -> Result<Statement, String> {
                 let routine = Statement::Routine(name.clone(), interface);
                 Ok(Statement::Optional(name, Box::new(routine)))
             }
-            _ => Err("optional needs a proc behind it".to_string()),
+            _ => Err(MessageKind::IncompleteStatement
+                .describe("optional needs a proc behind it")),
         },
         "MACRO" => parse_macro(rest),
         "REPEAT" => parse_repeat(rest),
@@ -360,7 +369,8 @@ fn parse_statement(tokens: &[Token]) -> Result<Statement, String> {
                 parse_file_name(word, file)?,
                 Expression::parse(line)?,
             )),
-            _ => Err("line needs a file name and a number".to_string()),
+            _ => Err(MessageKind::IncompleteStatement
+                .describe("line needs a file name and a number")),
         },
         "INCLUDE" => parse_file_name(word, rest).map(Statement::Include),
         "INCLUDE_BINARY" | "INCBIN" => {
@@ -376,7 +386,8 @@ fn parse_statement(tokens: &[Token]) -> Result<Statement, String> {
         "MARKED_TEXT" | ".ASCIM" => parse_texts(word, TextForm::Marked, rest),
         _ if is_instruction(&name) => parse_instruction(&name, rest),
         _ if LATER_STATEMENTS.contains(&name.as_str()) => {
-            Err(format!("{word} is not available yet"))
+            Err(MessageKind::NotAvailable
+                .describe(format!("{word} is not available yet")))
         }
         _ => {
             let operands = split_list(rest);
@@ -394,13 +405,13 @@ fn parse_statement(tokens: &[Token]) -> Result<Statement, String> {
 ///
 /// # Errors
 /// Fails if there are any.
-fn check_line_end(word: &str, rest: &[Token]) -> Result<(), String> {
+fn check_line_end(word: &str, rest: &[Token]) -> Result<(), Problem> {
     match rest.first() {
         None => Ok(()),
-        Some(token) => Err(format!(
+        Some(token) => Err(MessageKind::UnexpectedToken.describe(format!(
             "{} is not expected behind {word}",
             describe_token(token)
-        )),
+        ))),
     }
 }
 
@@ -418,13 +429,16 @@ fn check_line_end(word: &str, rest: &[Token]) -> Result<(), String> {
 fn split_name<'a>(
     word: &str,
     tokens: &'a [Token],
-) -> Result<(String, &'a [Token]), String> {
+) -> Result<(String, &'a [Token]), Problem> {
     let Some((Token::Name(name), rest)) = tokens.split_first() else {
-        return Err(format!("{word} needs a name"));
+        return Err(
+            MessageKind::MissingName.describe(format!("{word} needs a name"))
+        );
     };
     check_name(name)?;
     if name.starts_with('.') {
-        return Err(format!("{word} needs a name without a dot"));
+        return Err(MessageKind::WrongDot
+            .describe(format!("{word} needs a name without a dot")));
     }
     Ok((name.clone(), rest))
 }
@@ -439,12 +453,13 @@ fn split_name<'a>(
 ///
 /// # Errors
 /// Fails if a setting is wrong or missing.
-fn parse_section(tokens: &[Token]) -> Result<Statement, String> {
+fn parse_section(tokens: &[Token]) -> Result<Statement, Problem> {
     let mut items = split_list(tokens).into_iter();
     let (name, rest) = split_name("section", items.next().unwrap_or(&[]))?;
     if let Some(token) = rest.first() {
         let token = describe_token(token);
-        return Err(format!("a comma is expected before {token}"));
+        return Err(MessageKind::UnexpectedToken
+            .describe(format!("a comma is expected before {token}")));
     }
     let mut start = None;
     let mut size = None;
@@ -467,32 +482,41 @@ fn parse_section(tokens: &[Token]) -> Result<Statement, String> {
             ("file", [Token::Sign("="), value @ ..]) => {
                 let name = parse_file_name("file", value)?;
                 if name.is_empty() || name.contains(['/', '\\', ':']) {
-                    return Err("the file of a section needs a name without \
-                                a directory"
-                        .to_string());
+                    return Err(MessageKind::WrongSection.describe(
+                        "the file of a section needs a name without \
+                         a directory",
+                    ));
                 }
                 file.replace(name).is_some()
             }
             ("reserve", []) => std::mem::replace(&mut is_reserved, true),
             _ => {
-                return Err("a section has the settings start = ADDRESS, \
-                            size = BYTES, reserve and file = \"NAME\""
-                    .to_string());
+                return Err(MessageKind::WrongSection.describe(
+                    "a section has the settings start = ADDRESS, \
+                     size = BYTES, reserve and file = \"NAME\"",
+                ));
             }
         };
         if is_repeated {
-            return Err(format!("{word} is given twice"));
+            return Err(MessageKind::WrongSection
+                .describe(format!("{word} is given twice")));
         }
     }
     if !has_settings {
         return Ok(Statement::Section(name, None));
     }
     if is_reserved && file.is_some() {
-        return Err("a section with reserve has no bytes for a file".into());
+        return Err(MessageKind::WrongSection
+            .describe("a section with reserve has no bytes for a file"));
     }
     let settings = SectionSettings {
-        start: start.ok_or("the section needs start = ADDRESS")?,
-        size: size.ok_or("the section needs size = BYTES")?,
+        start: start.ok_or_else(|| {
+            MessageKind::WrongSection
+                .describe("the section needs start = ADDRESS")
+        })?,
+        size: size.ok_or_else(|| {
+            MessageKind::WrongSection.describe("the section needs size = BYTES")
+        })?,
         is_reserved,
         file,
     };
@@ -509,14 +533,15 @@ fn parse_section(tokens: &[Token]) -> Result<Statement, String> {
 ///
 /// # Errors
 /// Fails if the name or the first offset is wrong.
-fn parse_struct(tokens: &[Token]) -> Result<Statement, String> {
+fn parse_struct(tokens: &[Token]) -> Result<Statement, Problem> {
     let (name, rest) = split_name("struct", tokens)?;
     let start = match rest {
         [] => Expression::Number(0),
         [Token::Sign("="), value @ ..] => Expression::parse(value)?,
         [token, ..] => {
             let token = describe_token(token);
-            return Err(format!("{token} is not expected here"));
+            return Err(MessageKind::UnexpectedToken
+                .describe(format!("{token} is not expected here")));
         }
     };
     Ok(Statement::Struct(name, start))
@@ -536,10 +561,11 @@ fn parse_struct(tokens: &[Token]) -> Result<Statement, String> {
 /// # Details
 /// The address ends before the registers, so it cannot contain brackets
 /// itself.
-fn parse_external(tokens: &[Token]) -> Result<Statement, String> {
+fn parse_external(tokens: &[Token]) -> Result<Statement, Problem> {
     let (name, rest) = split_name("extern", tokens)?;
     let [Token::Sign("="), rest @ ..] = rest else {
-        return Err("extern needs a name, = and an address".to_string());
+        return Err(MessageKind::IncompleteStatement
+            .describe("extern needs a name, = and an address"));
     };
     let end = rest
         .iter()
@@ -562,7 +588,7 @@ fn parse_external(tokens: &[Token]) -> Result<Statement, String> {
 ///
 /// # Errors
 /// Fails if an operand is wrong or there is no such jump.
-fn parse_jump(tokens: &[Token]) -> Result<Jump, String> {
+fn parse_jump(tokens: &[Token]) -> Result<Jump, Problem> {
     let operands = parse_operands(tokens)?;
     match (operands.last(), encode("JP", &operands)) {
         (Some(Operand::Value(target)), Some(far)) => Ok(Jump {
@@ -570,9 +596,10 @@ fn parse_jump(tokens: &[Token]) -> Result<Jump, String> {
             far,
             target: target.clone(),
         }),
-        _ => Err("jump needs a target, and can have a condition before it, \
-                  as in jump NZ,loop"
-            .to_string()),
+        _ => Err(MessageKind::IncompleteStatement.describe(
+            "jump needs a target, and can have a condition before it, \
+             as in jump NZ,loop",
+        )),
     }
 }
 
@@ -586,13 +613,14 @@ fn parse_jump(tokens: &[Token]) -> Result<Jump, String> {
 ///
 /// # Errors
 /// Fails if there is no such form.
-fn parse_text_form(tokens: &[Token]) -> Result<TextForm, String> {
+fn parse_text_form(tokens: &[Token]) -> Result<TextForm, Problem> {
     match tokens {
         [Token::Name(name)] => TextForm::from_name(name),
         _ => None,
     }
     .ok_or_else(|| {
-        "default_text needs plain, zero, counted or marked".to_string()
+        MessageKind::IncompleteStatement
+            .describe("default_text needs plain, zero, counted or marked")
     })
 }
 
@@ -606,20 +634,21 @@ fn parse_text_form(tokens: &[Token]) -> Result<TextForm, String> {
 ///
 /// # Errors
 /// Fails if the name is taken by a statement, or a parameter is wrong.
-fn parse_macro(tokens: &[Token]) -> Result<Statement, String> {
+fn parse_macro(tokens: &[Token]) -> Result<Statement, Problem> {
     let (name, rest) = split_name("macro", tokens)?;
     let word = [Token::Name(name.clone())];
     if !matches!(parse_statement(&word), Ok(Statement::Unknown(..))) {
-        return Err(format!(
+        return Err(MessageKind::WrongMacroName.describe(format!(
             "{name} is an instruction or statement and cannot be a macro"
-        ));
+        )));
     }
     let mut parameters = Vec::new();
     for parameter in split_list(rest) {
         let (parameter, rest) = split_name("each parameter", parameter)?;
         check_line_end(&parameter, rest)?;
         if parameters.contains(&parameter) {
-            return Err(format!("{parameter} is given twice"));
+            return Err(MessageKind::RepeatedParameter
+                .describe(format!("{parameter} is given twice")));
         }
         parameters.push(parameter);
     }
@@ -636,7 +665,7 @@ fn parse_macro(tokens: &[Token]) -> Result<Statement, String> {
 ///
 /// # Errors
 /// Fails if the number or the name of the counter is wrong.
-fn parse_repeat(tokens: &[Token]) -> Result<Statement, String> {
+fn parse_repeat(tokens: &[Token]) -> Result<Statement, Problem> {
     let (count, index) = match split_list(tokens)[..] {
         [count] => (count, None),
         [count, index] => {
@@ -645,9 +674,10 @@ fn parse_repeat(tokens: &[Token]) -> Result<Statement, String> {
             (count, Some(index))
         }
         _ => {
-            return Err("repeat needs a number, and can have the name of a \
-                        counter"
-                .to_string());
+            return Err(MessageKind::IncompleteStatement.describe(
+                "repeat needs a number, and can have the name of a \
+                 counter",
+            ));
         }
     };
     Ok(Statement::Repeat(Expression::parse(count)?, index))
@@ -664,7 +694,7 @@ fn parse_repeat(tokens: &[Token]) -> Result<Statement, String> {
 ///
 /// # Errors
 /// Fails if anything else is exported.
-fn parse_export(tokens: &[Token]) -> Result<Statement, String> {
+fn parse_export(tokens: &[Token]) -> Result<Statement, Problem> {
     if let [Token::Name(_)] = tokens {
         let (name, _) = split_name("export", tokens)?;
         return Ok(Statement::Export(name, None));
@@ -678,7 +708,8 @@ fn parse_export(tokens: &[Token]) -> Result<Statement, String> {
         {
             Ok(Statement::Export(name.clone(), Some(Box::new(statement))))
         }
-        _ => Err("export needs a name, a proc or a constant".to_string()),
+        _ => Err(MessageKind::IncompleteStatement
+            .describe("export needs a name, a proc or a constant")),
     }
 }
 
@@ -716,7 +747,7 @@ fn split_list(tokens: &[Token]) -> Vec<&[Token]> {
 ///
 /// # Errors
 /// Fails if an operand is wrong.
-fn parse_operands(tokens: &[Token]) -> Result<Vec<Operand>, String> {
+fn parse_operands(tokens: &[Token]) -> Result<Vec<Operand>, Problem> {
     split_list(tokens).into_iter().map(Operand::parse).collect()
 }
 
@@ -734,7 +765,7 @@ fn parse_operands(tokens: &[Token]) -> Result<Vec<Operand>, String> {
 fn parse_instruction(
     name: &str,
     tokens: &[Token],
-) -> Result<Statement, String> {
+) -> Result<Statement, Problem> {
     let operands = parse_operands(tokens)?;
     let is_stack = matches!(name, "PUSH" | "POP");
     let instructions = if is_stack && operands.len() > 1 {
@@ -745,8 +776,10 @@ fn parse_instruction(
     } else {
         encode(name, &operands).map(|parts| vec![parts])
     };
-    let instructions = instructions
-        .ok_or_else(|| format!("the Z80 has no {name} with these operands"))?;
+    let instructions = instructions.ok_or_else(|| {
+        MessageKind::UnknownInstruction
+            .describe(format!("the Z80 has no {name} with these operands"))
+    })?;
     let is_text = |operand: &Operand| {
         matches!(operand, Operand::Value(Expression::Text(..)))
     };
@@ -756,9 +789,10 @@ fn parse_instruction(
     if operands.iter().any(is_text)
         && !(name == "LD" && instructions.iter().flatten().any(is_address))
     {
-        return Err("a text is only possible with LD and 16 bits, as in \
-                    LD HL,\"text\"; a character has single quotes"
-            .to_string());
+        return Err(MessageKind::WrongTextOperand.describe(
+            "a text is only possible with LD and 16 bits, as in \
+             LD HL,\"text\"; a character has single quotes",
+        ));
     }
     Ok(Statement::Code(instructions))
 }
@@ -774,9 +808,9 @@ fn parse_instruction(
 ///
 /// # Errors
 /// Fails if the list is empty or a value is wrong.
-fn parse_data(tokens: &[Token], kind: ValueKind) -> Result<Statement, String> {
+fn parse_data(tokens: &[Token], kind: ValueKind) -> Result<Statement, Problem> {
     if tokens.is_empty() {
-        return Err("a value is missing".to_string());
+        return Err(MessageKind::MissingValue.describe("a value is missing"));
     }
     let mut parts = Vec::new();
     for item in split_list(tokens) {
@@ -787,7 +821,8 @@ fn parse_data(tokens: &[Token], kind: ValueKind) -> Result<Statement, String> {
                 parts.extend(bytes.into_iter().map(Part::Code));
             }
             [Token::Text(..)] => {
-                return Err("a text consists of bytes, not words".to_string());
+                return Err(MessageKind::TextInWords
+                    .describe("a text consists of bytes, not words"));
             }
             _ => parts.push(Part::Value(kind, Expression::parse(item)?)),
         }
@@ -805,7 +840,7 @@ fn parse_data(tokens: &[Token], kind: ValueKind) -> Result<Statement, String> {
 ///
 /// # Errors
 /// Fails if there are not one or two values.
-fn parse_space(tokens: &[Token]) -> Result<Statement, String> {
+fn parse_space(tokens: &[Token]) -> Result<Statement, Problem> {
     match split_list(tokens)[..] {
         [size] => {
             let size = Expression::parse(size)?;
@@ -815,7 +850,8 @@ fn parse_space(tokens: &[Token]) -> Result<Statement, String> {
             Expression::parse(size)?,
             Some(Expression::parse(value)?),
         )),
-        _ => Err("space needs a size, and can have a value".to_string()),
+        _ => Err(MessageKind::IncompleteStatement
+            .describe("space needs a size, and can have a value")),
     }
 }
 
@@ -835,19 +871,24 @@ fn parse_texts(
     word: &str,
     form: TextForm,
     tokens: &[Token],
-) -> Result<Statement, String> {
+) -> Result<Statement, Problem> {
     let mut bytes = Vec::new();
     for item in split_list(tokens) {
         match item {
             [Token::Text(None, text)] => bytes.extend(form.build_text(text)?),
             [Token::Text(Some(_), _)] => {
-                return Err(format!("{word} needs texts without a prefix"));
+                return Err(MessageKind::NotText
+                    .describe(format!("{word} needs texts without a prefix")));
             }
-            _ => return Err(format!("{word} accepts only texts")),
+            _ => {
+                return Err(MessageKind::NotText
+                    .describe(format!("{word} accepts only texts")));
+            }
         }
     }
     if tokens.is_empty() {
-        return Err(format!("{word} needs a text in double quotes"));
+        return Err(MessageKind::IncompleteStatement
+            .describe(format!("{word} needs a text in double quotes")));
     }
     let parts = bytes.into_iter().map(Part::Code).collect();
     Ok(Statement::Data(parts))
@@ -864,11 +905,12 @@ fn parse_texts(
 ///
 /// # Errors
 /// Fails if there is no text.
-fn parse_file_name(word: &str, tokens: &[Token]) -> Result<String, String> {
+fn parse_file_name(word: &str, tokens: &[Token]) -> Result<String, Problem> {
     match tokens {
         [Token::Text(None, name)] => {
             Ok(String::from_utf8_lossy(name).into_owned())
         }
-        _ => Err(format!("{word} needs a file name in double quotes")),
+        _ => Err(MessageKind::IncompleteStatement
+            .describe(format!("{word} needs a file name in double quotes"))),
     }
 }

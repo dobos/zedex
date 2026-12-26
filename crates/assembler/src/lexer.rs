@@ -1,5 +1,6 @@
 //! Splitting a line into tokens.
 
+use crate::messages::{MessageKind, Problem};
 use crate::text::TextForm;
 
 /// A token is the smallest unit of a line that has a meaning.
@@ -44,7 +45,7 @@ struct Lexer<'a> {
 ///
 /// # Errors
 /// Fails if a character has no meaning or a text does not end.
-pub fn read_tokens(line: &[u8]) -> Result<Vec<Token>, String> {
+pub fn read_tokens(line: &[u8]) -> Result<Vec<Token>, Problem> {
     let mut lexer = Lexer { rest: line };
     let mut tokens = Vec::new();
     while let Some(token) = lexer.read_token()? {
@@ -70,7 +71,7 @@ impl Lexer<'_> {
     ///
     /// # Errors
     /// Fails if a character has no meaning or a text does not end.
-    fn read_token(&mut self) -> Result<Option<Token>, String> {
+    fn read_token(&mut self) -> Result<Option<Token>, Problem> {
         let is_space = |byte: &u8| byte.is_ascii_whitespace() || *byte == 0x0B;
         let spaces = self.rest.iter().take_while(|byte| is_space(byte)).count();
         self.rest = &self.rest[spaces..];
@@ -139,7 +140,7 @@ impl Lexer<'_> {
     ///
     /// # Errors
     /// Fails if there is no such sign.
-    fn read_sign(&mut self) -> Result<Token, String> {
+    fn read_sign(&mut self) -> Result<Token, Problem> {
         let sign = SIGNS
             .iter()
             .find(|sign| self.rest.starts_with(sign.as_bytes()))
@@ -155,7 +156,7 @@ impl Lexer<'_> {
     ///
     /// # Errors
     /// Fails if there is not exactly one character.
-    fn read_character(&mut self) -> Result<Token, String> {
+    fn read_character(&mut self) -> Result<Token, Problem> {
         self.rest = &self.rest[1..];
         let character = self.read_text_byte()?;
         match (character, self.rest.first()) {
@@ -163,9 +164,10 @@ impl Lexer<'_> {
                 self.rest = &self.rest[1..];
                 Ok(Token::Character(character))
             }
-            _ => Err("single quotes need exactly one character; \
-                      a text has double quotes"
-                .to_string()),
+            _ => Err(MessageKind::WrongCharacterValue.describe(
+                "single quotes need exactly one character; \
+                 a text has double quotes",
+            )),
         }
     }
 
@@ -176,13 +178,13 @@ impl Lexer<'_> {
     ///
     /// # Errors
     /// Fails if the text does not end or has a wrong character.
-    fn read_text(&mut self) -> Result<Vec<u8>, String> {
+    fn read_text(&mut self) -> Result<Vec<u8>, Problem> {
         self.rest = &self.rest[1..];
         let mut text = Vec::new();
         while self.rest.first() != Some(&b'"') {
-            let byte = self
-                .read_text_byte()?
-                .ok_or("the text has no \" at its end")?;
+            let byte = self.read_text_byte()?.ok_or_else(|| {
+                MessageKind::OpenText.describe("the text has no \" at its end")
+            })?;
             text.push(byte);
         }
         self.rest = &self.rest[1..];
@@ -196,7 +198,7 @@ impl Lexer<'_> {
     ///
     /// # Errors
     /// Fails if it is not ASCII or if a backslash has no meaning.
-    fn read_text_byte(&mut self) -> Result<Option<u8>, String> {
+    fn read_text_byte(&mut self) -> Result<Option<u8>, Problem> {
         let (byte, size) = match self.rest {
             [] => return Ok(None),
             [b'\\', b'n', ..] => (b'\r', 2),
@@ -210,9 +212,10 @@ impl Lexer<'_> {
                 (value as u8, 4)
             }
             [b'\\', ..] => {
-                return Err("behind a \\ only n, \", ', \\ and x with two \
-                            hexadecimal digits have a meaning"
-                    .to_string());
+                return Err(MessageKind::WrongEscape.describe(
+                    "behind a \\ only n, \", ', \\ and x with two \
+                     hexadecimal digits have a meaning",
+                ));
             }
             [byte, ..] if byte.is_ascii() => (*byte, 1),
             _ => return Err(describe_character(self.rest)),
@@ -229,9 +232,9 @@ impl Lexer<'_> {
 ///
 /// # Returns
 /// The message.
-fn describe_character(rest: &[u8]) -> String {
+fn describe_character(rest: &[u8]) -> Problem {
     let text = String::from_utf8_lossy(&rest[..rest.len().min(4)]);
-    match text.chars().next() {
+    let text = match text.chars().next() {
         Some(char::REPLACEMENT_CHARACTER) | None => format!(
             "the byte 0x{:02X} is only allowed in comments",
             rest.first().copied().unwrap_or_default()
@@ -244,7 +247,8 @@ fn describe_character(rest: &[u8]) -> String {
              comments",
             u32::from(character)
         ),
-    }
+    };
+    MessageKind::WrongCharacter.describe(text)
 }
 
 #[cfg(test)]
@@ -307,9 +311,9 @@ mod tests {
     #[test]
     fn verify_special_characters() {
         let error = read_tokens("LD A,\u{201C}".as_bytes()).unwrap_err();
-        assert!(error.contains("201C"), "{error}");
+        assert!(error.text.contains("201C"), "{error}");
         let error = read_tokens(b"DB \"\xA3\"").unwrap_err();
-        assert!(error.contains("0xA3"), "{error}");
-        assert!(read_tokens(b"LD A,#5").unwrap_err().contains('#'));
+        assert!(error.text.contains("0xA3"), "{error}");
+        assert!(read_tokens(b"LD A,#5").unwrap_err().text.contains('#'));
     }
 }

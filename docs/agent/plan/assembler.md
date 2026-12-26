@@ -229,17 +229,18 @@ addresses depend on them. So `zasm` guesses, runs both passes, corrects the gues
 
 ## Numbers for messages
 
-Proposed by the owner (2026-12-26): each error and warning gets a fixed number, so that tools and people can
-identify it. Details to be agreed:
+Done (D63). Each error and warning has a fixed number: `demo.asm:12: error Z0203: the jump is too far: ...`
 
-- Form: `demo.asm:12: error Z0203: the jump is too far: ...`. One letter for the tool, `Z` for `zasm` and `C`
-  for `zc`; the word before it says error or warning.
-- Groups by hundreds: 01 lines and characters, 02 instructions and operands, 03 names, 04 expressions, 05 blocks and
-  routines, 06 placement and sections, 07 macros, 08 texts and data, 09 files and output, 10 warnings.
-- A number belongs to a kind of mistake, not to a wording. It never changes and is never used again.
-- In the code: one enum with all kinds in a file of its own. Functions return a kind with its text instead of
-  only a text. About 100 kinds.
-- Tests compare numbers, so the wording can change freely. Each number needs a test and a line in the manual.
+- The list for users is [messages.md](../../messages.md), and the one in the code is the enum in
+  `crates/assembler/src/messages.rs`.
+- `Z` stands for `zasm`. The first two digits are the group: 01 lines and statements, 02 instructions, 03 names,
+  04 expressions, 05 blocks, 06 addresses and sections, 07 macros, 08 texts and data, 09 files and results,
+  10 warnings.
+- A number stands for a kind of mistake, not for a wording. It never changes and is never used again. A new
+  kind gets the next free number of its group.
+- `crates/assembler/tests/messages.rs` has a wrong program for each number, and checks that each one is in the
+  manual. Tests compare numbers, and texts only where these contain a value.
+- Mistakes on the command line, such as an unknown option, have no number. All tools share that code.
 
 ## Debug information of ZC
 

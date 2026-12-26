@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use crate::expression::{Expression, NameSource};
 use crate::interface::Interface;
+use crate::messages::{MessageKind, Problem};
 
 /// Sign between a scope and the number of a macro use or repetition in it, as
 /// in `main#2.wait`. It cannot be written in a source, so nothing collides.
@@ -82,13 +83,13 @@ impl NameTable {
         &mut self,
         name: String,
         entry: NameEntry,
-    ) -> Result<(), String> {
+    ) -> Result<(), Problem> {
         if let Some(other) = self.entries.get(&name) {
-            return Err(format!(
+            return Err(MessageKind::RepeatedName.describe(format!(
                 "{name} is already defined in {}:{}",
                 other.path.display(),
                 other.line
-            ));
+            )));
         }
         self.check_optional_name(&name)?;
         self.entries.insert(name, entry);
@@ -107,14 +108,14 @@ impl NameTable {
         &mut self,
         name: String,
         routine: &str,
-    ) -> Result<(), String> {
+    ) -> Result<(), Problem> {
         if name == routine {
             if let Some(other) = self.entries.get(&name) {
-                return Err(format!(
+                return Err(MessageKind::RepeatedName.describe(format!(
                     "{name} is already defined in {}:{}",
                     other.path.display(),
                     other.line
-                ));
+                )));
             }
             self.check_optional_name(&name)?;
         }
@@ -129,13 +130,14 @@ impl NameTable {
     ///
     /// # Errors
     /// Fails if there is such a routine.
-    fn check_optional_name(&self, name: &str) -> Result<(), String> {
+    fn check_optional_name(&self, name: &str) -> Result<(), Problem> {
         if self
             .left_out
             .get(name)
             .is_some_and(|routine| routine == name)
         {
-            return Err(format!("{name} is already an optional proc"));
+            return Err(MessageKind::RepeatedName
+                .describe(format!("{name} is already an optional proc")));
         }
         Ok(())
     }
@@ -220,15 +222,18 @@ impl NameTable {
     ///
     /// # Errors
     /// Fails if the name has no value or its value needs itself.
-    pub fn find_full_name(&self, name: &str) -> Result<i32, String> {
+    pub fn find_full_name(&self, name: &str) -> Result<i32, Problem> {
         let Some(entry) = self.find_entry(name) else {
             return Err(self.describe_missing_name(name));
         };
         let Some(value) = &entry.value else {
-            return Err(format!("{name} has a size, but it is not a value"));
+            return Err(MessageKind::NameWithoutValue.describe(format!(
+                "{name} has a size, but it is not a value"
+            )));
         };
         if self.active.borrow().iter().any(|active| active == name) {
-            return Err(format!("the value of {name} depends on itself"));
+            return Err(MessageKind::CircularValue
+                .describe(format!("the value of {name} depends on itself")));
         }
         self.active.borrow_mut().push(name.to_string());
         let names = ScopedNames {
@@ -247,17 +252,18 @@ impl NameTable {
     ///
     /// # Returns
     /// The message. It mentions a name that differs only in its case.
-    pub fn describe_missing_name(&self, name: &str) -> String {
+    pub fn describe_missing_name(&self, name: &str) -> Problem {
         let similar = self
             .entries
             .keys()
             .find(|other| other.eq_ignore_ascii_case(name));
-        match similar {
+        let text = match similar {
             Some(other) => {
                 format!("{name} is not defined, but there is {other}")
             }
             None => format!("{name} is not defined"),
-        }
+        };
+        MessageKind::UndefinedName.describe(text)
     }
 }
 
@@ -270,15 +276,15 @@ pub struct ScopedNames<'a> {
 }
 
 impl NameSource for ScopedNames<'_> {
-    fn find_value(&self, name: &str) -> Result<i32, String> {
+    fn find_value(&self, name: &str) -> Result<i32, Problem> {
         if let Some((owner, _)) = name.rsplit_once('.')
             && !owner.is_empty()
             && !is_inside(self.scope, owner)
             && self.table.entries.get(name).is_some_and(|e| e.is_local)
         {
-            return Err(format!(
+            return Err(MessageKind::LocalNameOutside.describe(format!(
                 "{name} is a local name and cannot be used outside of {owner}"
-            ));
+            )));
         }
         // A macro or repetition has a scope of its own. What it does not
         // know belongs to the place of its use.
@@ -294,12 +300,14 @@ impl NameSource for ScopedNames<'_> {
         self.table.find_full_name(&full_name)
     }
 
-    fn find_text(&self, bytes: &[u8]) -> Result<i32, String> {
+    fn find_text(&self, bytes: &[u8]) -> Result<i32, Problem> {
         let address = self.table.texts.get(bytes).copied();
-        address.ok_or_else(|| "this text has no address".to_string())
+        address.ok_or_else(|| {
+            MessageKind::UnsettledAddresses.describe("this text has no address")
+        })
     }
 
-    fn find_size(&self, name: &str) -> Result<i32, String> {
+    fn find_size(&self, name: &str) -> Result<i32, Problem> {
         if let Some(size) = self.table.get_size(name) {
             return Ok(size);
         }
@@ -308,12 +316,13 @@ impl NameSource for ScopedNames<'_> {
         };
         match entry.kind {
             NameKind::Struct | NameKind::Routine | NameKind::Section => {
-                Err(format!("the size of {name} is not known yet"))
+                Err(MessageKind::UnknownSize
+                    .describe(format!("the size of {name} is not known yet")))
             }
-            _ => Err(format!(
+            _ => Err(MessageKind::NameWithoutSize.describe(format!(
                 "{name} has no size; only structures, procs and sections \
                  have one"
-            )),
+            ))),
         }
     }
 }

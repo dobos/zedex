@@ -1,6 +1,7 @@
 //! Calculations in the source, such as `table + 2 * 8`.
 
 use crate::lexer::Token;
+use crate::messages::{MessageKind, Problem};
 use crate::operand::is_reserved;
 use crate::text::TextForm;
 
@@ -128,7 +129,7 @@ pub trait NameSource {
     ///
     /// # Errors
     /// Fails if the name has no value.
-    fn find_value(&self, name: &str) -> Result<i32, String>;
+    fn find_value(&self, name: &str) -> Result<i32, Problem>;
 
     /// Find the size of a structure, routine or section.
     ///
@@ -140,7 +141,7 @@ pub trait NameSource {
     ///
     /// # Errors
     /// Fails if the name has no size.
-    fn find_size(&self, name: &str) -> Result<i32, String>;
+    fn find_size(&self, name: &str) -> Result<i32, Problem>;
 
     /// Find the address of a text.
     ///
@@ -152,7 +153,7 @@ pub trait NameSource {
     ///
     /// # Errors
     /// Fails if it was not stored.
-    fn find_text(&self, bytes: &[u8]) -> Result<i32, String>;
+    fn find_text(&self, bytes: &[u8]) -> Result<i32, Problem>;
 }
 
 impl Expression {
@@ -166,14 +167,15 @@ impl Expression {
     ///
     /// # Errors
     /// Fails if the tokens are not a complete expression.
-    pub fn parse(tokens: &[Token]) -> Result<Self, String> {
+    pub fn parse(tokens: &[Token]) -> Result<Self, Problem> {
         let mut parser = Parser { rest: tokens };
         let expression = parser.parse_rank(0)?;
         match parser.rest.first() {
             None => Ok(expression),
-            Some(token) => {
-                Err(format!("{} is not expected here", describe_token(token)))
-            }
+            Some(token) => Err(MessageKind::UnexpectedToken.describe(format!(
+                "{} is not expected here",
+                describe_token(token)
+            ))),
         }
     }
 
@@ -192,7 +194,7 @@ impl Expression {
         &self,
         names: &dyn NameSource,
         address: i32,
-    ) -> Result<i32, String> {
+    ) -> Result<i32, Problem> {
         match self {
             Self::Number(value) => Ok(*value),
             Self::CurrentAddress => Ok(address),
@@ -249,7 +251,7 @@ impl Expression {
 fn calculate_unary(
     operation: UnaryOperation,
     value: i32,
-) -> Result<i32, String> {
+) -> Result<i32, Problem> {
     let result = match operation {
         UnaryOperation::Negate => value.checked_neg(),
         UnaryOperation::Invert => Some(!value),
@@ -276,14 +278,15 @@ fn calculate_binary(
     operation: BinaryOperation,
     left: i32,
     right: i32,
-) -> Result<i32, String> {
+) -> Result<i32, Problem> {
     use BinaryOperation as B;
     if right == 0 && matches!(operation, B::Divide | B::Remainder) {
-        return Err("division by 0".to_string());
+        return Err(MessageKind::DivisionByZero.describe("division by 0"));
     }
     let is_shift = matches!(operation, B::ShiftLeft | B::ShiftRight);
     if is_shift && !(0..32).contains(&right) {
-        return Err(format!("a shift by {right} bits is not possible"));
+        return Err(MessageKind::WrongShift
+            .describe(format!("a shift by {right} bits is not possible")));
     }
     let result = match operation {
         B::Multiply => left.checked_mul(right),
@@ -312,8 +315,9 @@ fn calculate_binary(
 ///
 /// # Returns
 /// The message.
-fn describe_overflow() -> String {
-    "the result of the calculation has more than 32 bits".to_string()
+fn describe_overflow() -> Problem {
+    MessageKind::NumberTooLarge
+        .describe("the result of the calculation has more than 32 bits")
 }
 
 /// A parser builds the tree of an expression from its tokens.
@@ -336,7 +340,7 @@ impl Parser<'_> {
     /// # Details
     /// For `1 + 2 * 3`, the rank of `+` first asks the next rank for its left
     /// side, which is `1`, and then for its right side, which is `2 * 3`.
-    fn parse_rank(&mut self, rank: usize) -> Result<Expression, String> {
+    fn parse_rank(&mut self, rank: usize) -> Result<Expression, Problem> {
         let Some(operations) = BINARY_OPERATIONS.get(rank) else {
             return self.parse_value();
         };
@@ -361,9 +365,11 @@ impl Parser<'_> {
     ///
     /// # Errors
     /// Fails if a value is missing or wrong.
-    fn parse_value(&mut self) -> Result<Expression, String> {
+    fn parse_value(&mut self) -> Result<Expression, Problem> {
         let Some((token, rest)) = self.rest.split_first() else {
-            return Err("a value is missing".to_string());
+            return Err(
+                MessageKind::MissingValue.describe("a value is missing")
+            );
         };
         self.rest = rest;
         match token {
@@ -380,10 +386,10 @@ impl Parser<'_> {
             Token::Sign("!") => self.parse_unary(UnaryOperation::Not),
             Token::Sign("(") => self.parse_brackets(),
             Token::Name(name) => self.parse_name(name),
-            _ => Err(format!(
+            _ => Err(MessageKind::NotValue.describe(format!(
                 "a value is expected instead of {}",
                 describe_token(token)
-            )),
+            ))),
         }
     }
 
@@ -400,7 +406,7 @@ impl Parser<'_> {
     fn parse_unary(
         &mut self,
         operation: UnaryOperation,
-    ) -> Result<Expression, String> {
+    ) -> Result<Expression, Problem> {
         let operand = self.parse_value()?;
         Ok(Expression::Unary(operation, Box::new(operand)))
     }
@@ -412,9 +418,10 @@ impl Parser<'_> {
     ///
     /// # Errors
     /// Fails if these are not binary digits.
-    fn parse_binary_number(&mut self) -> Result<Expression, String> {
+    fn parse_binary_number(&mut self) -> Result<Expression, Problem> {
         let Some((Token::Number(text), rest)) = self.rest.split_first() else {
-            return Err("binary digits are missing behind %".to_string());
+            return Err(MessageKind::MissingValue
+                .describe("binary digits are missing behind %"));
         };
         self.rest = rest;
         parse_digits(text, 2).map(Expression::Number)
@@ -427,10 +434,11 @@ impl Parser<'_> {
     ///
     /// # Errors
     /// Fails if it is wrong or the closing bracket is missing.
-    fn parse_brackets(&mut self) -> Result<Expression, String> {
+    fn parse_brackets(&mut self) -> Result<Expression, Problem> {
         let expression = self.parse_rank(0)?;
         let Some((Token::Sign(")"), rest)) = self.rest.split_first() else {
-            return Err("a closing bracket is missing".to_string());
+            return Err(MessageKind::MissingBracket
+                .describe("a closing bracket is missing"));
         };
         self.rest = rest;
         Ok(expression)
@@ -443,7 +451,7 @@ impl Parser<'_> {
     ///
     /// # Errors
     /// Fails if there is anything but a name in brackets.
-    fn parse_size(&mut self) -> Result<Expression, String> {
+    fn parse_size(&mut self) -> Result<Expression, Problem> {
         let [
             Token::Sign("("),
             Token::Name(name),
@@ -451,7 +459,8 @@ impl Parser<'_> {
             rest @ ..,
         ] = self.rest
         else {
-            return Err("sizeof needs a name in brackets".to_string());
+            return Err(MessageKind::MissingBracket
+                .describe("sizeof needs a name in brackets"));
         };
         self.rest = rest;
         Ok(Expression::Size(name.clone()))
@@ -467,18 +476,20 @@ impl Parser<'_> {
     ///
     /// # Errors
     /// Fails if the name has another meaning.
-    fn parse_name(&mut self, name: &str) -> Result<Expression, String> {
+    fn parse_name(&mut self, name: &str) -> Result<Expression, Problem> {
         let operation = match name.to_ascii_lowercase().as_str() {
             "low" => UnaryOperation::LowByte,
             "high" => UnaryOperation::HighByte,
             "sizeof" => return self.parse_size(),
             _ if is_reserved(name) => {
-                return Err(format!("{name} is not a value"));
+                return Err(MessageKind::NotValue
+                    .describe(format!("{name} is not a value")));
             }
             _ => return Ok(Expression::Name(name.to_string())),
         };
         let Some((Token::Sign("("), rest)) = self.rest.split_first() else {
-            return Err(format!("{name} needs a value in brackets"));
+            return Err(MessageKind::MissingBracket
+                .describe(format!("{name} needs a value in brackets")));
         };
         self.rest = rest;
         let operand = self.parse_brackets()?;
@@ -496,7 +507,7 @@ impl Parser<'_> {
 ///
 /// # Errors
 /// Fails if a digit is wrong or the number is too large.
-fn parse_number(text: &str) -> Result<i32, String> {
+fn parse_number(text: &str) -> Result<i32, Problem> {
     let lower = text.to_ascii_lowercase();
     if let Some(digits) = lower.strip_prefix("0x") {
         parse_digits(digits, 16)
@@ -520,7 +531,7 @@ fn parse_number(text: &str) -> Result<i32, String> {
 ///
 /// # Errors
 /// Fails if a digit is wrong or the number is too large.
-fn parse_digits(digits: &str, base: u32) -> Result<i32, String> {
+fn parse_digits(digits: &str, base: u32) -> Result<i32, Problem> {
     let kind = match base {
         2 => "binary",
         16 => "hexadecimal",
@@ -529,10 +540,13 @@ fn parse_digits(digits: &str, base: u32) -> Result<i32, String> {
     let is_valid = !digits.is_empty()
         && digits.chars().all(|character| character.is_digit(base));
     if !is_valid {
-        return Err(format!("{digits} is not a {kind} number"));
+        return Err(MessageKind::WrongNumber
+            .describe(format!("{digits} is not a {kind} number")));
     }
-    i32::from_str_radix(digits, base)
-        .map_err(|_| format!("the number {digits} is too large"))
+    i32::from_str_radix(digits, base).map_err(|_| {
+        MessageKind::NumberTooLarge
+            .describe(format!("the number {digits} is too large"))
+    })
 }
 
 /// Describe a token for a message.
@@ -562,19 +576,21 @@ mod tests {
     struct TestNames;
 
     impl NameSource for TestNames {
-        fn find_value(&self, name: &str) -> Result<i32, String> {
+        fn find_value(&self, name: &str) -> Result<i32, Problem> {
             match name {
                 "table" => Ok(0x1234),
-                _ => Err(format!("{name} is not defined")),
+                _ => Err(MessageKind::UndefinedName
+                    .describe(format!("{name} is not defined"))),
             }
         }
 
-        fn find_size(&self, name: &str) -> Result<i32, String> {
-            Err(format!("{name} has no size"))
+        fn find_size(&self, name: &str) -> Result<i32, Problem> {
+            Err(MessageKind::NameWithoutSize
+                .describe(format!("{name} has no size")))
         }
 
-        fn find_text(&self, _bytes: &[u8]) -> Result<i32, String> {
-            Err("there are no texts".to_string())
+        fn find_text(&self, _bytes: &[u8]) -> Result<i32, Problem> {
+            Err(MessageKind::UnsettledAddresses.describe("there are no texts"))
         }
     }
 
@@ -588,7 +604,7 @@ mod tests {
     ///
     /// # Errors
     /// Fails if the expression is wrong.
-    fn calculate(text: &str) -> Result<i32, String> {
+    fn calculate(text: &str) -> Result<i32, Problem> {
         let tokens = read_tokens(text.as_bytes())?;
         Expression::parse(&tokens)?.calculate(&TestNames, 0x8000)
     }

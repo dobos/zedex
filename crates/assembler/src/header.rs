@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use crate::messages::{MessageKind, Problem};
 use crate::names::NameKind;
 use crate::program::Program;
 
@@ -16,7 +17,7 @@ use crate::program::Program;
 ///
 /// # Errors
 /// Fails if nothing is exported.
-pub fn build_header(program: &Program, path: &Path) -> Result<String, String> {
+pub fn build_header(program: &Program, path: &Path) -> Result<String, Problem> {
     let mut lines = String::new();
     for (name, symbol) in &program.names {
         if !symbol.is_exported {
@@ -33,7 +34,8 @@ pub fn build_header(program: &Program, path: &Path) -> Result<String, String> {
         };
     }
     if lines.is_empty() {
-        return Err("a header needs at least one export".to_string());
+        return Err(MessageKind::MissingExport
+            .describe("a header needs at least one export"));
     }
     Ok(format!(
         "; Made by zasm from {}. Do not change it by hand.\n\n{lines}",

@@ -1,5 +1,7 @@
 //! Blocks that begin with a word such as `proc` and end with `end`.
 
+use crate::messages::{MessageKind, Problem};
+
 /// A block kind tells what to do with the lines in a block and at its end.
 pub enum BlockKind {
     /// A routine.
@@ -71,13 +73,14 @@ impl BlockStack {
     ///
     /// # Errors
     /// Fails if this file has no open block.
-    pub fn close_block(&mut self) -> Result<Block, String> {
+    pub fn close_block(&mut self) -> Result<Block, Problem> {
         if self.blocks.len() <= self.outside {
-            return Err("there is no block that could end here".to_string());
+            return Err(MessageKind::UnexpectedEnd
+                .describe("there is no block that could end here"));
         }
-        self.blocks
-            .pop()
-            .ok_or_else(|| "there is no block".to_string())
+        self.blocks.pop().ok_or_else(|| {
+            MessageKind::UnexpectedEnd.describe("there is no block")
+        })
     }
 
     /// Check whether the word behind `end` fits the innermost block.
@@ -87,16 +90,16 @@ impl BlockStack {
     ///
     /// # Errors
     /// Fails if the block began with another word.
-    pub fn check_end(&self, word: Option<&str>) -> Result<(), String> {
+    pub fn check_end(&self, word: Option<&str>) -> Result<(), Problem> {
         match (word, self.blocks[self.outside..].last()) {
             (Some(word), Some(block))
                 if !word.eq_ignore_ascii_case(&block.word) =>
             {
-                Err(format!(
+                Err(MessageKind::WrongEnd.describe(format!(
                     "end {word} is not possible here: the {} in line {} has \
                      not ended yet",
                     block.word, block.line
-                ))
+                )))
             }
             _ => Ok(()),
         }
@@ -133,11 +136,12 @@ impl BlockStack {
     ///
     /// # Errors
     /// Fails if the innermost block is not an `if` or already had an `else`.
-    pub fn switch_condition(&mut self) -> Result<(), String> {
+    pub fn switch_condition(&mut self) -> Result<(), Problem> {
         let is_own = self.blocks.len() > self.outside;
         match self.blocks.last_mut().map(|block| &mut block.kind) {
             Some(BlockKind::Condition { has_else: true, .. }) if is_own => {
-                Err("this if already has an else".to_string())
+                Err(MessageKind::WrongElse
+                    .describe("this if already has an else"))
             }
             Some(BlockKind::Condition {
                 is_active,
@@ -149,7 +153,10 @@ impl BlockStack {
             }
             // An `if` inside of skipped lines.
             Some(BlockKind::Skipped) => Ok(()),
-            _ => Err("else needs an if before it".to_string()),
+            _ => {
+                Err(MessageKind::WrongElse
+                    .describe("else needs an if before it"))
+            }
         }
     }
 

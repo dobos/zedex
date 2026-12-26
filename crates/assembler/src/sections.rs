@@ -1,5 +1,6 @@
 //! Areas of memory with a limit.
 
+use crate::messages::{MessageKind, Problem};
 use std::path::{Path, PathBuf};
 
 /// Size of the memory of a Z80.
@@ -82,18 +83,19 @@ impl Section {
     ///
     /// # Errors
     /// Fails if the address does not belong to the section.
-    pub fn set_address(&mut self, address: i32) -> Result<(), String> {
+    pub fn set_address(&mut self, address: i32) -> Result<(), Problem> {
         if !(0..MEMORY_SIZE).contains(&address) {
-            return Err(format!("{address} is not an address"));
+            return Err(MessageKind::NotAddress
+                .describe(format!("{address} is not an address")));
         }
         if !(self.start..self.limit).contains(&address) {
-            return Err(format!(
+            return Err(MessageKind::AddressOutsideSection.describe(format!(
                 "0x{address:04X} is outside of section {}, 0x{:04X} to \
                  0x{:04X}",
                 self.name,
                 self.start,
                 self.limit - 1
-            ));
+            )));
         }
         self.address = address;
         Ok(())
@@ -103,15 +105,16 @@ impl Section {
     ///
     /// # Returns
     /// The message.
-    pub fn describe_overflow(&self) -> String {
+    pub fn describe_overflow(&self) -> Problem {
         if self.name.is_empty() {
-            return "this goes beyond address 0xFFFF".to_string();
+            return MessageKind::SectionFull
+                .describe("this goes beyond address 0xFFFF");
         }
-        format!(
+        MessageKind::SectionFull.describe(format!(
             "section {} is full: it has room for {} bytes, but needs {}",
             self.name,
             self.limit - self.start,
             self.end - self.start
-        )
+        ))
     }
 }

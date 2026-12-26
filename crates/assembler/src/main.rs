@@ -10,6 +10,7 @@ use assembler::assembler::assemble;
 use assembler::debug_file::build_debug_file;
 use assembler::header::build_header;
 use assembler::listing::write_listing;
+use assembler::messages::MessageKind;
 use assembler::program::{Image, Program};
 use assembler::sizes::build_size_report;
 use assembler::tape::build_tape;
@@ -125,7 +126,8 @@ fn run_assembler(
     check_results(&program, &results)?;
     for (path, contents) in results {
         fs::write(&path, contents).map_err(|error| {
-            format!("cannot write {}: {error}", path.display())
+            MessageKind::UnwritableFile
+                .describe(format!("cannot write {}: {error}", path.display()))
         })?;
     }
     print!("{}", describe_program(&program));
@@ -150,15 +152,17 @@ fn check_results(
     for (index, (path, _)) in results.iter().enumerate() {
         let name = path.display();
         if program.files.iter().any(|file| is_same_file(path, file)) {
-            let message = format!("{name} is a source file");
-            return Err(UsageError::new(message));
+            let message = MessageKind::ResultIsSource
+                .describe(format!("{name} is a source file"));
+            return Err(UsageError::new(message.to_string()));
         }
         let is_repeated = results[..index]
             .iter()
             .any(|(other, _)| other == path || is_same_file(path, other));
         if is_repeated {
-            let message = format!("{name} is used for two results");
-            return Err(UsageError::new(message));
+            let message = MessageKind::RepeatedResult
+                .describe(format!("{name} is used for two results"));
+            return Err(UsageError::new(message.to_string()));
         }
     }
     Ok(())

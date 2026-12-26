@@ -125,103 +125,76 @@ fn verify_bytes() {
 fn verify_errors() {
     let section = "section s1, start = 4, size = 2\n";
     let cases = [
-        ("end", "1: error: there is no block"),
-        ("else", "1: error: else needs an if"),
+        ("end", "1: error Z0502"),
+        ("else", "1: error Z0504"),
+        ("if 1\nelse\nelse\nend", "3: error Z0504"),
+        ("\nif 1", "2: error Z0501"),
+        ("if 0\nif 1\nend", "1: error Z0501"),
+        ("proc foo\nif 1\nend", "1: error Z0501"),
         (
-            "if 1\nelse\nelse\nend",
-            "3: error: this if already has an else",
+            "proc foo\nproc g\nend\nend",
+            "2: error Z0505: the proc in line 1",
         ),
-        ("\nif 1", "2: error: this if has no end"),
-        ("if 0\nif 1\nend", "1: error: this if has no end"),
-        ("proc foo\nif 1\nend", "1: error: this proc has no end"),
-        ("proc foo\nproc g\nend\nend", "2: error: the proc in line 1"),
-        (
-            "proc foo\n.x: RET\nend\nJP .x",
-            "4: error: .x is not defined",
-        ),
-        (
-            "proc foo\n.x: RET\nend\nJP foo.x",
-            "4: error: foo.x is a local name",
-        ),
+        ("proc foo\n.x: RET\nend\nJP .x", "4: error Z0301"),
+        ("proc foo\n.x: RET\nend\nJP foo.x", "4: error Z0306"),
         (
             "proc foo\nif 1\nNOP\nend proc",
-            "4: error: end proc is not possible here: the if in line 2",
+            "4: error Z0503: end proc is not possible here: the if in line 2",
         ),
         (
             "proc foo\nif 0\nif 1\nend proc",
-            "4: error: end proc is not possible here: the if in line 3",
+            "4: error Z0503: end proc is not possible here: the if in line 3",
         ),
-        ("if 1\nend foo", "2: error: end foo is not possible here"),
+        ("if 1\nend foo", "2: error Z0503"),
         (
             "if 1\nend if 5\nend",
-            "2: error: 5 is not expected behind end",
+            "2: error Z0106: 5 is not expected behind end",
         ),
-        ("end if", "1: error: there is no block"),
-        ("x: NOP\nproc x\nend", "2: error: x is already defined"),
-        ("a.b: NOP", "1: error: a.b: a new name can only begin with"),
-        ("if later\nend\nlater:", "1: error: later is not defined"),
-        ("struct S\nNOP\nend", "2: error: a structure consists of"),
-        (
-            "struct S\nx: byte 1\nend",
-            "2: error: a structure consists of",
-        ),
-        (
-            "struct S\nx: byte\nx: byte\nend",
-            "3: error: S.x is already",
-        ),
-        ("struct S\nend\nbyte S", "3: error: S has a size, but"),
-        ("x: byte sizeof(x)", "1: error: x has no size"),
-        (
-            "proc foo\nspace sizeof(foo)\nend",
-            "2: error: the size of foo is not",
-        ),
-        ("byte sizeof(foo)", "1: error: foo is not defined"),
+        ("end if", "1: error Z0502"),
+        ("x: NOP\nproc x\nend", "2: error Z0302"),
+        ("a.b: NOP", "1: error Z0304"),
+        ("if later\nend\nlater:", "1: error Z0301"),
+        ("struct S\nNOP\nend", "2: error Z0507"),
+        ("struct S\nx: byte 1\nend", "2: error Z0507"),
+        ("struct S\nx: byte\nx: byte\nend", "3: error Z0302"),
+        ("struct S\nend\nbyte S", "3: error Z0308"),
+        ("x: byte sizeof(x)", "1: error Z0309"),
+        ("proc foo\nspace sizeof(foo)\nend", "2: error Z0310"),
+        ("byte sizeof(foo)", "1: error Z0301"),
         (
             "byte 1\npad_to 0",
-            "2: error: the code already goes to 0x0001, 1",
+            "2: error Z0603: the code already goes to 0x0001, 1",
         ),
-        ("align 0", "1: error: align cannot use 0"),
+        ("align 0", "1: error Z0604: align cannot use 0"),
         (
             "assert $ == 1",
-            "1: error: the condition is not true: 0 == 1",
+            "1: error Z0509: the condition is not true: 0 == 1",
         ),
         (
             "section s1",
-            "1: error: the first line for section s1 needs",
+            "1: error Z0608: the first line for section s1 needs",
         ),
-        ("section s1, start = 1", "1: error: the section needs size"),
-        (
-            "section s1, start = 1, start = 2",
-            "1: error: start is given twice",
-        ),
-        (
-            "section s1, begin = 1",
-            "1: error: a section has the settings",
-        ),
-        (
-            "section s1, start = 0xFFFF, size = 2",
-            "1: error: a section must be",
-        ),
+        ("section s1, start = 1", "1: error Z0608"),
+        ("section s1, start = 1, start = 2", "1: error Z0608"),
+        ("section s1, begin = 1", "1: error Z0608"),
+        ("section s1, start = 0xFFFF, size = 2", "1: error Z0608"),
         (
             "section s1, start=0, size=1, file=\"../x\"",
-            "1: error: the file of",
+            "1: error Z0608",
         ),
         (
             "section s1, start=0, size=1, file=\"x\", reserve",
-            "1: error: a sec",
+            "1: error Z0608",
         ),
-        ("extern foo = 1 (Q x)", "1: error: the name of a register"),
-        (
-            "extern foo = 1 returns changes AF",
-            "1: error: each value needs a register",
-        ),
-        ("extern foo = 1 returns 5", "1: error: each value needs"),
-        ("extern foo = 1 changes", "1: error: the name of a register"),
-        ("extern foo", "1: error: extern needs a name, ="),
-        ("export foo", "1: error: foo is not defined"),
-        ("export NOP", "1: error: NOP is not defined"),
-        ("export LD A,1", "1: error: export needs a name"),
-        ("struct S\nend\nexport S", "3: error: S has no value"),
+        ("extern foo = 1 (Q x)", "1: error Z0508"),
+        ("extern foo = 1 returns changes AF", "1: error Z0508"),
+        ("extern foo = 1 returns 5", "1: error Z0508"),
+        ("extern foo = 1 changes", "1: error Z0508"),
+        ("extern foo", "1: error Z0109"),
+        ("export foo", "1: error Z0301"),
+        ("export NOP", "1: error Z0301"),
+        ("export LD A,1", "1: error Z0109"),
+        ("struct S\nend\nexport S", "3: error Z0308"),
     ];
     for (source, expected) in cases {
         let errors = assemble_files(source, "").expect_err(source);
@@ -233,45 +206,40 @@ fn verify_errors() {
     let cases = [
         (
             "byte 1\nbyte 2,3\nbyte 4",
-            "3: error: section s1 is full: it has room \
-          for 2 bytes, but needs 4",
+            "4: error Z0606: section s1 is full: it has room for 2 bytes, but \
+             needs 4",
         ),
-        (section, "3: error: s1 is already defined in test.asm:2"),
+        (section, "3: error Z0302"),
         (
             "org 6",
-            "3: error: 0x0006 is outside of section s1, 0x0004 to 0x0005",
+            "3: error Z0602: 0x0006 is outside of section s1, 0x0004 to 0x0005",
         ),
         (
             "pad_to 7",
-            "3: error: 0x0007 is beyond the end of the section",
+            "3: error Z0602: 0x0007 is beyond the end of the section",
         ),
         (
             "org 5\nsection s2, start = 5, size = 1\nNOP\nsection s1\nNOP",
-            "7: error: this needs the same memory as test.asm:5",
+            "7: error Z0607: this needs the same memory as test.asm:5",
         ),
         (
             "section s4, start = 9, size = 9, reserve\nbyte 1",
-            "4: error: sec",
+            "4: error Z0609",
         ),
         (
             "section s4, start = 9, size = 9, reserve\nspace 1, 2",
-            "4: error: ",
+            "4: error Z0609",
         ),
         (
             "proc foo\nsection s2, start = 9, size = 1\nend",
-            "5: error: proc",
+            "5: error Z0506",
         ),
     ];
     for (source, expected) in cases {
         let source = format!("\n{section}{source}");
         let errors = assemble_files(&source, "").expect_err(&source);
         let text = errors[0].to_string();
-        let line = expected.replace(
-            "3: error: section s1 is full",
-            "4: error: \
-                                     section s1 is full",
-        );
-        assert!(text.starts_with(&format!("test.asm:{line}")), "{text}");
+        assert!(text.starts_with(&format!("test.asm:{expected}")), "{text}");
     }
 }
 
@@ -294,14 +262,14 @@ fn verify_blocks_in_files() {
     assert!(
         errors[0]
             .to_string()
-            .starts_with("other.asm:2: error: there is")
+            .starts_with("other.asm:2: error Z0502: ")
     );
     let errors = assemble_files(source, "\nproc foo").unwrap_err();
     assert_eq!(errors.len(), 1);
     assert!(
         errors[0]
             .to_string()
-            .starts_with("other.asm:2: error: this proc has")
+            .starts_with("other.asm:2: error Z0501: ")
     );
     assert!(assemble_files(source, "proc foo\nend").is_ok());
 }

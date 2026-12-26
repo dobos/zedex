@@ -27,10 +27,11 @@ use crate::instruction::Part;
 use crate::interface::Interface;
 use crate::lexer::{Token, read_tokens};
 use crate::macros::{Macro, SourceLine};
+use crate::messages::{MessageKind, Problem};
 use crate::names::{
     NameEntry, NameKind, NameTable, ScopedNames, get_full_name,
 };
-use crate::program::{Program, Severity, SourceMessage};
+use crate::program::{Program, SourceMessage};
 use crate::sections::{MEMORY_SIZE, Section};
 use crate::source::split_lines;
 use crate::statement::{
@@ -72,12 +73,11 @@ pub fn assemble(
     path: &Path,
     read_file: FileReader,
 ) -> Result<Program, Vec<SourceMessage>> {
-    let describe_error = |message| {
+    let describe_error = |problem| {
         vec![SourceMessage {
             path: path.to_path_buf(),
             line: 0,
-            message,
-            severity: Severity::Error,
+            problem,
         }]
     };
     let known: RefCell<BTreeMap<PathBuf, Vec<u8>>> = RefCell::default();
@@ -91,7 +91,10 @@ pub fn assemble(
         Ok(contents)
     };
     let contents = read_once(path).map_err(|error| {
-        describe_error(format!("the file cannot be read: {error}"))
+        describe_error(
+            MessageKind::UnreadableFile
+                .describe(format!("the file cannot be read: {error}")),
+        )
     })?;
     let mut choices = Choices::default();
     for _ in 0..ATTEMPT_LIMIT {
@@ -102,9 +105,9 @@ pub fn assemble(
             Attempt::Repeat(choices) => choices,
         };
     }
-    Err(describe_error(
-        "the addresses do not settle; does an if depend on them?".to_string(),
-    ))
+    Err(describe_error(MessageKind::UnsettledAddresses.describe(
+        "the addresses do not settle; does an if depend on them?",
+    )))
 }
 
 /// A placed line has an address, but perhaps names without a value.
@@ -222,8 +225,7 @@ struct Assembler<'a> {
 /// * `path` - The file.
 /// * `line` - The line.
 /// * `used_in` - Uses of macros that led to this line, or an empty text.
-/// * `message` - What is wrong.
-/// * `severity` - How bad it is.
+/// * `problem` - What is wrong.
 ///
 /// # Returns
 /// The message, with the uses at its end.
@@ -231,21 +233,19 @@ fn build_message(
     path: &Path,
     line: usize,
     used_in: &str,
-    mut message: String,
-    severity: Severity,
+    mut problem: Problem,
 ) -> SourceMessage {
     let uses: Vec<&str> = used_in.split(USE_SEPARATOR).collect();
     if let [first, second, _, .., last] = uses[..] {
         // A macro that uses itself would fill the screen.
-        message += &format!(" ({first}, {second}, ..., {last})");
+        problem.text += &format!(" ({first}, {second}, ..., {last})");
     } else if !used_in.is_empty() {
-        message += &format!(" ({used_in})");
+        problem.text += &format!(" ({used_in})");
     }
     SourceMessage {
         path: path.to_path_buf(),
         line,
-        message,
-        severity,
+        problem,
     }
 }
 
@@ -294,12 +294,10 @@ impl<'a> Assembler<'a> {
     /// # Arguments
     /// * `path` - The file.
     /// * `line` - The line.
-    /// * `message` - What is wrong.
-    fn report_error(&mut self, path: &Path, line: usize, message: String) {
-        let severity = Severity::Error;
-        let message =
-            build_message(path, line, &self.used_in, message, severity);
-        self.errors.push(message);
+    /// * `problem` - What is wrong.
+    fn report_error(&mut self, path: &Path, line: usize, problem: Problem) {
+        self.errors
+            .push(build_message(path, line, &self.used_in, problem));
     }
 
     /// Get the address of the next byte.
@@ -327,13 +325,14 @@ impl<'a> Assembler<'a> {
                 text: text.to_vec(),
                 tokens: read_tokens(text),
             };
-            if let Err(message) = self.place_line(line, depth) {
-                self.report_error(path, index + 1, message);
+            if let Err(problem) = self.place_line(line, depth) {
+                self.report_error(path, index + 1, problem);
             }
         }
         for block in self.blocks.close_file(outside) {
-            let message = format!("this {} has no end", block.word);
-            self.report_error(path, block.line, message);
+            let problem = MessageKind::MissingEnd
+                .describe(format!("this {} has no end", block.word));
+            self.report_error(path, block.line, problem);
         }
         // They can only belong to this file.
         self.collection = None;
@@ -354,7 +353,7 @@ impl<'a> Assembler<'a> {
         &mut self,
         line: SourceLine,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Problem> {
         let placed = PlacedLine {
             path: line.path.clone(),
             number: line.number,
@@ -402,7 +401,7 @@ impl<'a> Assembler<'a> {
         &mut self,
         tokens: &[Token],
         line: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Problem> {
         if let Some((routine, _)) = &self.left_out
             && let [Token::Name(label), Token::Sign(":"), ..] = tokens
             && !label.starts_with('.')
@@ -441,7 +440,7 @@ impl<'a> Assembler<'a> {
         &mut self,
         mut placed: PlacedLine,
         tokens: &[Token],
-    ) -> Result<(), String> {
+    ) -> Result<(), Problem> {
         let field = parse_field(tokens)?;
         if let Some(field) = field {
             let size = self.calculate_now(&field.size)?;
@@ -479,7 +478,7 @@ impl<'a> Assembler<'a> {
         mut placed: PlacedLine,
         tokens: &[Token],
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Problem> {
         let line = parse_line(tokens);
         let label = match &line.label {
             Some(label) => self.place_label(&mut placed, label),
@@ -542,7 +541,7 @@ impl<'a> Assembler<'a> {
         &mut self,
         placed: &mut PlacedLine,
         label: &str,
-    ) -> Result<(), String> {
+    ) -> Result<(), Problem> {
         let is_local = label.starts_with('.');
         if !is_local && self.blocks.find_routine().is_none() {
             self.scope = label.to_string();
@@ -568,7 +567,7 @@ impl<'a> Assembler<'a> {
         name: &str,
         kind: NameKind,
         value: Expression,
-    ) -> Result<(), String> {
+    ) -> Result<(), Problem> {
         let entry = self.build_entry(placed, name, kind, Some(value));
         self.names.add_name(get_full_name(&self.scope, name), entry)
     }
@@ -621,7 +620,7 @@ impl<'a> Assembler<'a> {
         statement: Statement,
         depth: usize,
         insertion: &mut Option<Insertion>,
-    ) -> Result<Content, String> {
+    ) -> Result<Content, Problem> {
         let content = match statement {
             Statement::Empty => Content::Empty,
             Statement::Code(mut instructions) => {
@@ -646,18 +645,21 @@ impl<'a> Assembler<'a> {
             }
             Statement::SourcePlace(file, line) => {
                 let line = usize::try_from(self.calculate_now(&line)?)
-                    .map_err(|_| "a line number cannot be negative")?;
+                    .map_err(|_| {
+                        MessageKind::WrongLineNumber
+                            .describe("a line number cannot be negative")
+                    })?;
                 let path = placed.path.with_file_name("").join(file);
                 self.origin = Some((path, line));
                 Content::Empty
             }
             Statement::Unknown(word, values) => {
                 if !self.macros.contains_key(&word) {
-                    return Err(format!(
+                    return Err(MessageKind::UnknownWord.describe(format!(
                         "there is no instruction, statement or macro {word}; \
                          a label needs a colon, and a macro must be defined \
                          before its first use"
-                    ));
+                    )));
                 }
                 *insertion = Some(Insertion::Macro(word, values));
                 Content::Empty
@@ -687,7 +689,8 @@ impl<'a> Assembler<'a> {
             Statement::Align(step) => {
                 let step = self.calculate_now(&step)?;
                 if !(1..=MEMORY_SIZE).contains(&step) {
-                    return Err(format!("align cannot use {step}"));
+                    return Err(MessageKind::WrongAlignment
+                        .describe(format!("align cannot use {step}")));
                 }
                 build_space((-self.get_address()).rem_euclid(step), None)
             }
@@ -754,7 +757,8 @@ impl<'a> Assembler<'a> {
             }
             Statement::Include(name) => {
                 if depth == INCLUDE_LIMIT {
-                    return Err("too many files include each other".to_string());
+                    return Err(MessageKind::IncludedTooDeep
+                        .describe("too many files include each other"));
                 }
                 let (path, contents) =
                     self.read_other_file(&placed.path, &name)?;
@@ -801,10 +805,10 @@ impl<'a> Assembler<'a> {
                 &placed.path,
                 placed.number,
                 &placed.used_in,
-                "the target is too far for JR, so this jump is a JP; write JP \
-                 if that is intended"
-                    .to_string(),
-                Severity::Warning,
+                MessageKind::FarJump.describe(
+                    "the target is too far for JR, so this jump is a JP; \
+                     write JP if that is intended",
+                ),
             ));
             return Content::Code(vec![jump.far]);
         }
@@ -821,11 +825,11 @@ impl<'a> Assembler<'a> {
     ///
     /// # Returns
     /// The message.
-    fn describe_reserved_section(&self) -> String {
-        format!(
+    fn describe_reserved_section(&self) -> Problem {
+        MessageKind::BytesInReservedSection.describe(format!(
             "section {} only reserves memory; use space without a value",
             self.sections[self.section].name
-        )
+        ))
     }
 
     /// Build the bytes up to an address.
@@ -838,20 +842,20 @@ impl<'a> Assembler<'a> {
     ///
     /// # Errors
     /// Fails if the address is not in this section or already behind.
-    fn build_padding(&self, address: i32) -> Result<Content, String> {
+    fn build_padding(&self, address: i32) -> Result<Content, Problem> {
         let section = &self.sections[self.section];
         if address > section.limit {
-            return Err(format!(
+            return Err(MessageKind::AddressOutsideSection.describe(format!(
                 "0x{address:04X} is beyond the end of the section"
-            ));
+            )));
         }
         let size = address - section.address;
         if size < 0 {
-            return Err(format!(
+            return Err(MessageKind::AddressBehind.describe(format!(
                 "the code already goes to 0x{:04X}, {} bytes beyond \
                  0x{address:04X}",
                 section.address, -size
-            ));
+            )));
         }
         Ok(build_space(size, None))
     }
@@ -871,15 +875,15 @@ impl<'a> Assembler<'a> {
         placed: &mut PlacedLine,
         name: String,
         settings: Option<SectionSettings>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Problem> {
         let index = self.sections.iter().position(|other| other.name == name);
         self.section = match (index, settings) {
             (Some(index), None) => index,
             (None, None) => {
-                return Err(format!(
+                return Err(MessageKind::WrongSection.describe(format!(
                     "the first line for section {name} needs start = ADDRESS \
                      and size = BYTES"
-                ));
+                )));
             }
             (_, Some(settings)) => {
                 let start = self.calculate_now(&settings.start)?;
@@ -887,9 +891,10 @@ impl<'a> Assembler<'a> {
                 let is_possible = (0..MEMORY_SIZE).contains(&start)
                     && (1..=MEMORY_SIZE - start).contains(&size);
                 if !is_possible {
-                    return Err("a section must be between 0 and 0xFFFF and \
-                                have a size"
-                        .to_string());
+                    return Err(MessageKind::WrongSection.describe(
+                        "a section must be between 0 and 0xFFFF and \
+                         have a size",
+                    ));
                 }
                 let kind = NameKind::Section;
                 let entry = self.build_entry(placed, &name, kind, None);
@@ -920,12 +925,12 @@ impl<'a> Assembler<'a> {
         placed: &mut PlacedLine,
         name: String,
         interface: Interface,
-    ) -> Result<(), String> {
+    ) -> Result<(), Problem> {
         if let Some(other) = self.blocks.find_routine() {
-            return Err(format!(
+            return Err(MessageKind::NestedRoutine.describe(format!(
                 "the proc in line {} has not ended yet",
                 other.line
-            ));
+            )));
         }
         let previous_scope = std::mem::replace(&mut self.scope, name.clone());
         let kind = BlockKind::Routine {
@@ -958,7 +963,7 @@ impl<'a> Assembler<'a> {
         placed: &PlacedLine,
         name: String,
         start: &Expression,
-    ) -> Result<(), String> {
+    ) -> Result<(), Problem> {
         let start = self.calculate_now(start)?;
         let entry = self.build_entry(placed, &name, NameKind::Struct, None);
         self.names.add_name(name.clone(), entry)?;
@@ -983,7 +988,7 @@ impl<'a> Assembler<'a> {
     /// # Details
     /// If the word belongs to a block further outside, that block ends too.
     /// So a missing `end` is reported once, where it is noticed.
-    fn end_block(&mut self, word: Option<&str>) -> Result<(), String> {
+    fn end_block(&mut self, word: Option<&str>) -> Result<(), Problem> {
         let check = self.blocks.check_end(word);
         for _ in 0..self.blocks.count_ending(word) {
             let result = self.end_innermost_block();
@@ -998,7 +1003,7 @@ impl<'a> Assembler<'a> {
     ///
     /// # Errors
     /// Fails if there is no block, or if a routine ends in another section.
-    fn end_innermost_block(&mut self) -> Result<(), String> {
+    fn end_innermost_block(&mut self) -> Result<(), Problem> {
         match self.blocks.close_block()?.kind {
             BlockKind::Routine {
                 name,
@@ -1010,9 +1015,11 @@ impl<'a> Assembler<'a> {
                 self.origin = None;
                 let size = self.get_address() - start;
                 if section != self.section || size < 0 {
-                    return Err(format!(
-                        "proc {name} must end in the section where it \
-                         begins, behind its first address"
+                    return Err(MessageKind::RoutineOutsideSection.describe(
+                        format!(
+                            "proc {name} must end in the section where it \
+                             begins, behind its first address"
+                        ),
                     ));
                 }
                 self.names.set_size(&name, size);
@@ -1042,10 +1049,11 @@ impl<'a> Assembler<'a> {
         &mut self,
         path: &Path,
         name: &str,
-    ) -> Result<(PathBuf, Vec<u8>), String> {
+    ) -> Result<(PathBuf, Vec<u8>), Problem> {
         let path = path.with_file_name("").join(name);
         let contents = (self.read_file)(&path).map_err(|error| {
-            format!("{} cannot be read: {error}", path.display())
+            MessageKind::UnreadableFile
+                .describe(format!("{} cannot be read: {error}", path.display()))
         })?;
         self.files.insert(path.clone());
         Ok((path, contents))
@@ -1061,16 +1069,17 @@ impl<'a> Assembler<'a> {
     ///
     /// # Errors
     /// Fails if it needs a name that is defined later.
-    fn calculate_now(&self, expression: &Expression) -> Result<i32, String> {
+    fn calculate_now(&self, expression: &Expression) -> Result<i32, Problem> {
         let names = ScopedNames {
             table: &self.names,
             scope: &self.scope,
         };
-        expression
-            .calculate(&names, self.get_address())
-            .map_err(|message| {
-                format!("{message} (this value is needed before later lines)")
-            })
+        expression.calculate(&names, self.get_address()).map_err(
+            |mut problem| {
+                problem.text += " (this value is needed before later lines)";
+                problem
+            },
+        )
     }
 }
 
@@ -1081,11 +1090,12 @@ impl<'a> Assembler<'a> {
 ///
 /// # Errors
 /// Fails if it is negative or larger than the memory.
-fn check_size(size: i32) -> Result<(), String> {
+fn check_size(size: i32) -> Result<(), Problem> {
     if (0..=MEMORY_SIZE).contains(&size) {
         Ok(())
     } else {
-        Err(format!("{size} is not a possible size"))
+        Err(MessageKind::WrongSize
+            .describe(format!("{size} is not a possible size")))
     }
 }
 

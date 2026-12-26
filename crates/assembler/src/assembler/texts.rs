@@ -6,6 +6,7 @@ use std::rc::Rc;
 use super::{Assembler, Content, PlacedLine};
 use crate::expression::Expression;
 use crate::instruction::Part;
+use crate::messages::{MessageKind, Problem};
 
 /// A stored text is a text with the line that uses it first.
 struct StoredText {
@@ -69,7 +70,7 @@ impl Assembler<'_> {
         &mut self,
         placed: &PlacedLine,
         parts: impl Iterator<Item = &'p mut Part>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Problem> {
         for part in parts {
             let Part::Value(_, Expression::Text(form, text)) = part else {
                 continue;
@@ -106,9 +107,10 @@ impl Assembler<'_> {
     pub(super) fn place_texts(
         &mut self,
         line: usize,
-    ) -> Result<Content, String> {
+    ) -> Result<Content, Problem> {
         if let Some((_, other)) = self.texts.place {
-            return Err(format!("strings is already used in line {other}"));
+            return Err(MessageKind::RepeatedStrings
+                .describe(format!("strings is already used in line {other}")));
         }
         self.texts.place = Some((self.section, line));
         let mut bytes = Vec::new();

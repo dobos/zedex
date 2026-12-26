@@ -6,10 +6,10 @@ use super::choices::Choices;
 use super::{Assembler, Content, PlacedLine, build_message};
 use crate::expression::Expression;
 use crate::instruction::{Part, ValueKind};
+use crate::messages::{MessageKind, Problem};
 use crate::names::{NameTable, ScopedNames};
 use crate::program::{
-    Area, Image, Program, ProgramLine, ProgramPart, Severity, SourceMessage,
-    Symbol,
+    Area, Image, Program, ProgramLine, ProgramPart, SourceMessage, Symbol,
 };
 use crate::sections::MEMORY_SIZE;
 use crate::timing::measure_time;
@@ -42,7 +42,6 @@ impl Assembler<'_> {
                     *line,
                     "",
                     section.describe_overflow(),
-                    Severity::Error,
                 ));
             }
         }
@@ -50,9 +49,8 @@ impl Assembler<'_> {
         for placed in &self.lines {
             match placed.fill_values(&self.names) {
                 Ok(line) => lines.push(line),
-                Err(message) => {
-                    self.errors
-                        .push(placed.build_message(message, Severity::Error));
+                Err(problem) => {
+                    self.errors.push(placed.build_message(problem));
                 }
             }
         }
@@ -114,13 +112,12 @@ impl Assembler<'_> {
             owners[start..end].fill(Some(index));
             if let Some(owner) = owner {
                 let owner = &self.lines[owner];
-                let message = format!(
+                let problem = MessageKind::RepeatedAddress.describe(format!(
                     "this needs the same memory as {}:{}",
                     owner.path.display(),
                     owner.number
-                );
-                self.errors
-                    .push(placed.build_message(message, Severity::Error));
+                ));
+                self.errors.push(placed.build_message(problem));
             }
         }
     }
@@ -128,16 +125,16 @@ impl Assembler<'_> {
     /// Check that all exported names exist and can be exported.
     fn check_exports(&mut self) {
         for (name, path, line) in &self.exports {
-            let message = match self.names.find_entry(name) {
+            let problem = match self.names.find_entry(name) {
                 None => self.names.describe_missing_name(name),
                 Some(entry) if entry.value.is_none() => {
-                    format!("{name} has no value, so it cannot be exported")
+                    MessageKind::NameWithoutValue.describe(format!(
+                        "{name} has no value, so it cannot be exported"
+                    ))
                 }
                 Some(_) => continue,
             };
-            let severity = Severity::Error;
-            self.errors
-                .push(build_message(path, *line, "", message, severity));
+            self.errors.push(build_message(path, *line, "", problem));
         }
     }
 
@@ -161,14 +158,13 @@ impl Assembler<'_> {
                 let section = &self.sections[index];
                 let own_file = &self.sections[placed.section].file;
                 if section.file.is_some() && section.file != *own_file {
-                    let message = format!(
+                    let problem = MessageKind::TextInOtherFile.describe(format!(
                         "this text is stored in section {}, which has a file \
                          of its own and may not be loaded; the statement \
                          strings puts all texts into another section",
                         section.name
-                    );
-                    self.warnings
-                        .push(placed.build_message(message, Severity::Warning));
+                    ));
+                    self.warnings.push(placed.build_message(problem));
                 }
             }
         }
@@ -279,18 +275,13 @@ impl PlacedLine {
     /// Build a message about this line.
     ///
     /// # Arguments
-    /// * `message` - What is wrong.
-    /// * `severity` - How bad it is.
+    /// * `problem` - What is wrong.
     ///
     /// # Returns
     /// The message.
-    fn build_message(
-        &self,
-        message: String,
-        severity: Severity,
-    ) -> SourceMessage {
+    fn build_message(&self, problem: Problem) -> SourceMessage {
         let used_in = &self.used_in;
-        build_message(&self.path, self.number, used_in, message, severity)
+        build_message(&self.path, self.number, used_in, problem)
     }
 
     /// Fill in the values of all names.
@@ -304,7 +295,7 @@ impl PlacedLine {
     /// # Errors
     /// Fails if a name is not defined, a value does not fit or an assertion
     /// is wrong.
-    fn fill_values(&self, table: &NameTable) -> Result<ProgramLine, String> {
+    fn fill_values(&self, table: &NameTable) -> Result<ProgramLine, Problem> {
         let names = ScopedNames {
             table,
             scope: &self.scope,
@@ -347,10 +338,11 @@ impl PlacedLine {
                     let values =
                         condition.describe_comparison(&names, self.address);
                     return Err(match values {
-                        Some(values) => {
-                            format!("the condition is not true: {values}")
-                        }
-                        None => "the condition is not true".to_string(),
+                        Some(values) => MessageKind::FailedAssertion.describe(
+                            format!("the condition is not true: {values}"),
+                        ),
+                        None => MessageKind::FailedAssertion
+                            .describe("the condition is not true"),
                     });
                 }
             }
@@ -376,7 +368,7 @@ impl PlacedLine {
         &self,
         parts: &[Part],
         names: &ScopedNames,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<Vec<u8>, Problem> {
         let mut bytes = Vec::new();
         for part in parts {
             match part {

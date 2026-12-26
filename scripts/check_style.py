@@ -53,7 +53,7 @@ VARIABLE = re.compile(
     r"\b(?:let mut|let|for|const|static) \(?(?!mut\b|str\b|Err\()([a-zA-Z_]\w*)"
 )
 TRAIT_IMPLEMENTATION = re.compile(
-    r"^(?P<indent> *)impl\b[^{]*\bfor\b[^{]*\{", re.MULTILINE
+    r"^(?P<indent> *)impl\b[^{]*\bfor\b[^{]*\{(?!\})", re.MULTILINE
 )
 
 

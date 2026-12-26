@@ -2,6 +2,7 @@
 
 use crate::expression::Expression;
 use crate::lexer::Token;
+use crate::messages::{MessageKind, Problem};
 
 /// A byte register is one of the usual 8-bit registers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,7 +174,7 @@ impl Operand {
     ///
     /// # Errors
     /// Fails if it is neither a register nor a value.
-    pub fn parse(tokens: &[Token]) -> Result<Self, String> {
+    pub fn parse(tokens: &[Token]) -> Result<Self, Problem> {
         if let [Token::Name(name)] = tokens
             && let Some(operand) = find_named_operand(name)
         {
@@ -199,7 +200,7 @@ impl Operand {
     ///
     /// # Errors
     /// Fails if this is not possible in brackets.
-    fn parse_memory(tokens: &[Token]) -> Result<Self, String> {
+    fn parse_memory(tokens: &[Token]) -> Result<Self, Problem> {
         let named = match tokens.first() {
             Some(Token::Name(name)) => find_named_operand(name),
             _ => None,
@@ -223,7 +224,8 @@ impl Operand {
             Some(Self::Byte(ByteRegister::C)) if tokens.len() == 1 => {
                 Ok(Self::PortC)
             }
-            Some(_) => Err("the Z80 cannot calculate this address".to_string()),
+            Some(_) => Err(MessageKind::WrongMemoryOperand
+                .describe("the Z80 cannot calculate this address")),
         }
     }
 
@@ -281,7 +283,7 @@ mod tests {
     ///
     /// # Errors
     /// Fails if it is wrong.
-    fn parse(text: &str) -> Result<Operand, String> {
+    fn parse(text: &str) -> Result<Operand, Problem> {
         Operand::parse(&read_tokens(text.as_bytes()).unwrap())
     }
 

@@ -30,7 +30,7 @@ by running it, so the emulator has to exist before the compiler does.
 | 1 | CPU, device interface, driver, screen to PNG | **Done** |
 | 2 | Debugger | **First version done**, being tested by the owner |
 | 3 | Assembler | **In progress**: steps 1 to 3 of 5 done, with names in the debugger, see [assembler](assembler.md) |
-| 3a | Loading and saving through the ROM, with requests to the user, see [media](media.md) | Next; waits for the go-ahead |
+| 3a | Loading and saving through the ROM, with requests to the user, see [media](media.md) | Next; waits for the go-ahead of the owner |
 | 3b | Debugger with source lines, and T-states between two stops; then VS Code: disassembly, stepping, registers, memory, assembly source | After 3a |
 | 4 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA, keyboard, web display and its keyboard **done**, games load with the debugger command `tape`. Contention, sound and the tape signal are left; needed for phase 6. See [display](display.md) |
 | 5 | ZC compiler; needs 2 and 3 | |

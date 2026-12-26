@@ -138,7 +138,7 @@ fn verify_jump() {
     assert!(
         program.warnings[0]
             .to_string()
-            .starts_with("test.asm:1: warning: the target is too far for JR"),
+            .starts_with("test.asm:1: warning Z1001: "),
         "{}",
         program.warnings[0]
     );
@@ -223,45 +223,53 @@ fn verify_optional() {
 #[test]
 fn verify_errors() {
     let cases = [
-        ("macro m1", "1: error: this macro has no end"),
-        ("repeat 2\nif 1\nend", "1: error: this repeat has no end"),
-        ("m1\nmacro m1\nend", "1: error: there is no instruction"),
-        ("macro m1\nend\nmacro m1\nend", "3: error: there is already"),
-        ("macro m1 x\nend\nm1", "3: error: "),
-        ("macro m1\nend\nm1 1", "3: error: "),
-        ("macro m1 x, x\nend", "1: error: "),
-        ("macro m1\nend proc", "2: error: end proc is not possible"),
-        ("macro m1\nm1\nend\nm1", "2: error: macros and repetitions"),
+        ("macro m1", "1: error Z0501"),
+        ("repeat 2\nif 1\nend", "1: error Z0501"),
+        ("m1\nmacro m1\nend", "1: error Z0107"),
+        ("macro m1\nend\nmacro m1\nend", "3: error Z0302"),
+        ("macro m1 x\nend\nm1", "3: error Z0703"),
+        ("macro m1\nend\nm1 1", "3: error Z0703"),
+        ("macro m1 x, x\nend", "1: error Z0702"),
+        ("macro m1\nend proc", "2: error Z0503"),
+        ("macro m1\nm1\nend\nm1", "2: error Z0705"),
         (
             "macro m1 x\nLD A,x\nend\nm1 300",
-            "2: error: 300 is not a byte, -128 to 255 (used in test.asm:4)",
+            "2: error Z0204: 300 is not a byte, -128 to 255 \
+             (used in test.asm:4)",
         ),
         (
             "macro m1\nLD A,300\nend\nmacro m2\nm1\nend\nm2",
-            "2: error: 300 is not a byte, -128 to 255 (used in test.asm:5, \
+            "2: error Z0204: 300 is not a byte, -128 to 255 \
+             (used in test.asm:5, \
              used in test.asm:7)",
         ),
-        ("repeat 9\nLD A,300\nend", "2: error: 300 is not a byte"),
-        ("repeat -1\nend", "1: error: repeat cannot use -1"),
-        ("repeat x\nend\nx:", "1: error: x is not defined"),
-        ("repeat 2\nx:\nend", "2: error: x is already defined"),
-        ("jump x", "1: error: x is not defined"),
-        ("jump (HL)", "1: error: "),
-        ("strings\nstrings", "2: error: strings is already used"),
-        ("ADD HL,\"a\"", "1: error: "),
-        ("optional NOP", "1: error: "),
-        ("optional proc f1", "1: error: this proc has no end"),
+        (
+            "repeat 9\nLD A,300\nend",
+            "2: error Z0204: 300 is not a byte",
+        ),
+        ("repeat -1\nend", "1: error Z0704: repeat cannot use -1"),
+        ("repeat x\nend\nx:", "1: error Z0301"),
+        ("repeat 2\nx:\nend", "2: error Z0302"),
+        ("jump x", "1: error Z0301"),
+        ("jump (HL)", "1: error Z0109"),
+        ("strings\nstrings", "2: error Z0807"),
+        ("ADD HL,\"a\"", "1: error Z0201"),
+        ("optional NOP", "1: error Z0109"),
+        ("optional proc f1", "1: error Z0501"),
         (
             "optional proc f1\nend\nf1:",
-            "3: error: f1 is already an optional proc",
+            "3: error Z0302: f1 is already an optional proc",
         ),
         (
             "f1:\noptional proc f1\nend",
-            "2: error: f1 is already defined",
+            "2: error Z0302: f1 is already defined",
         ),
-        ("line 5", "1: error: "),
-        ("line \"x\", -1", "1: error: a line number cannot"),
-        ("CALL f1\noptional proc f1\nLD A,300\nend", "3: error: 300"),
+        ("line 5", "1: error Z0109"),
+        ("line \"x\", -1", "1: error Z0808"),
+        (
+            "CALL f1\noptional proc f1\nLD A,300\nend",
+            "3: error Z0204: 300",
+        ),
     ];
     for (source, expected) in cases {
         let errors = assemble_files(source, "").expect_err(source);
@@ -281,7 +289,7 @@ fn verify_limits() {
     assert!(assemble_files(source, "").is_ok());
     let source = "repeat 60000\nrepeat 60000\nend\nend";
     let errors = assemble_files(source, "").unwrap_err();
-    assert!(errors[0].message.contains("lines"), "{}", errors[0]);
+    assert!(errors[0].to_string().contains("Z0706"), "{}", errors[0]);
 }
 
 /// Verify how inserted lines look in the listing.
@@ -349,5 +357,5 @@ fn verify_sizes() {
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(text.contains(" bytes  proc\n"), "{text}");
     let text = String::from_utf8(output.stderr).unwrap();
-    assert!(text.contains("sizes.asm:10: warning: "), "{text}");
+    assert!(text.contains("sizes.asm:10: warning Z1001: "), "{text}");
 }

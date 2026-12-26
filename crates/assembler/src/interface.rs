@@ -3,6 +3,7 @@
 use std::fmt;
 
 use crate::lexer::Token;
+use crate::messages::{MessageKind, Problem};
 use crate::operand::is_register;
 
 /// An interface describes how a routine is called.
@@ -32,14 +33,17 @@ impl Interface {
     ///
     /// # Errors
     /// Fails if something else is written there.
-    pub fn parse(tokens: &[Token]) -> Result<Self, String> {
+    pub fn parse(tokens: &[Token]) -> Result<Self, Problem> {
         let mut interface = Self::default();
         let mut rest = tokens;
         if let [Token::Sign("("), inside @ ..] = rest {
             let end = inside
                 .iter()
                 .position(|token| *token == Token::Sign(")"))
-                .ok_or("a closing bracket is missing")?;
+                .ok_or_else(|| {
+                    MessageKind::MissingBracket
+                        .describe("a closing bracket is missing")
+                })?;
             interface.arguments = Some(if end == 0 {
                 Vec::new()
             } else {
@@ -67,9 +71,10 @@ impl Interface {
                 interface.changes = Some(names?);
             }
             _ => {
-                return Err("only registers are possible here, such as \
-                            (HL text) returns BC length changes AF, HL"
-                    .to_string());
+                return Err(MessageKind::WrongRegisterList.describe(
+                    "only registers are possible here, such as \
+                     (HL text) returns BC length changes AF, HL",
+                ));
             }
         }
         Ok(interface)
@@ -141,7 +146,7 @@ fn format_values(values: &[(String, String)]) -> String {
 ///
 /// # Errors
 /// Fails if a register or a meaning is missing.
-fn parse_values(tokens: &[Token]) -> Result<Vec<(String, String)>, String> {
+fn parse_values(tokens: &[Token]) -> Result<Vec<(String, String)>, Problem> {
     tokens
         .split(|token| *token == Token::Sign(","))
         .map(|value| match value {
@@ -149,9 +154,10 @@ fn parse_values(tokens: &[Token]) -> Result<Vec<(String, String)>, String> {
                 let register = std::slice::from_ref(register);
                 Ok((parse_register(register)?, meaning.clone()))
             }
-            _ => Err("each value needs a register and one word for its \
-                      meaning"
-                .to_string()),
+            _ => Err(MessageKind::WrongRegisterList.describe(
+                "each value needs a register and one word for its \
+                 meaning",
+            )),
         })
         .collect()
 }
@@ -166,11 +172,12 @@ fn parse_values(tokens: &[Token]) -> Result<Vec<(String, String)>, String> {
 ///
 /// # Errors
 /// Fails if it is not a register.
-fn parse_register(tokens: &[Token]) -> Result<String, String> {
+fn parse_register(tokens: &[Token]) -> Result<String, Problem> {
     match tokens {
         [Token::Name(name)] if is_register(name) => {
             Ok(name.to_ascii_uppercase())
         }
-        _ => Err("the name of a register is expected here".to_string()),
+        _ => Err(MessageKind::WrongRegisterList
+            .describe("the name of a register is expected here")),
     }
 }

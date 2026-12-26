@@ -100,12 +100,29 @@ Sources: the [manual of HiSoft C](https://worldofspectrum.org/pub/sinclair/games
   other function.
 - `RST` instructions can be assigned to chosen functions: one byte per call, not three.
 
+## Errors and warnings
+
+Each has a fixed number (D63), in the same form as for `zasm`:
+
+    demo.zc:12: error C0301: count is not defined
+    demo.zc:30: warning C1101: argument 4 of draw_row is passed on the stack
+
+- `C` stands for `zc`, `Z` for `zasm`. The two lists are independent: `C0203` and `Z0203` are different mistakes.
+- The hundreds of the number are the group: 01 characters and syntax, 02 types, 03 names, 04 expressions, 05 statements
+  and functions, 06 placement and data, 07 inline assembly, 08 limits of Small ZC, 09 files, 10 warnings,
+  11 warnings about slow code, 12 warnings about large code.
+- A number stands for a kind of mistake, not for a wording. It never changes and is never used again.
+- As in `zasm`: one enum with all numbers, a wrong program as a test for each, and a list in the manual that a
+  test compares with the enum. Numbers are given when the messages are written, not in advance.
+- `zasm` can report an error in an `asm` block. It keeps its `Z` number, and `line` leads to the place in the ZC
+  source. An error in code that `zc` itself wrote is a mistake of the compiler.
+
 ## Warnings about slow code
 
 Idea of the owner. A switch, for example `-Wslow`, reports where the source forces the compiler to
 generate slow code. Such code is correct, so the switch is off by default and never stops a build.
 
-    demo.zc:12: slow: argument 4 of draw_row is passed on the stack
+    demo.zc:12: warning C1101: argument 4 of draw_row is passed on the stack
                 reading it takes 38 T-states; HL, DE and BC are taken by arguments 1 to 3
 
 | Reported | Why it is slow | What helps |

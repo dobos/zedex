@@ -119,67 +119,63 @@ fn verify_code() {
 #[test]
 fn verify_errors() {
     let cases = [
-        ("LD HL,DE", 1, "the Z80 has no LD with these operands"),
-        ("LD (HL),(HL)", 1, "the Z80 has no LD with these operands"),
-        ("LD IXH,L", 1, "the Z80 has no LD with these operands"),
-        ("LD IXH,IYL", 1, "the Z80 has no LD with these operands"),
-        ("JR PO,0", 1, "the Z80 has no JR with these operands"),
-        ("ADD IX,HL", 1, "the Z80 has no ADD with these operands"),
-        ("PUSH SP", 1, "the Z80 has no PUSH with these operands"),
-        ("start NOP", 1, "a label needs a colon"),
-        ("HL: NOP", 1, "HL has a meaning"),
-        ("\nJP nowhere", 2, "nowhere is not defined"),
+        ("LD HL,DE", 1, "Z0201"),
+        ("LD (HL),(HL)", 1, "Z0201"),
+        ("LD IXH,L", 1, "Z0201"),
+        ("LD IXH,IYL", 1, "Z0201"),
+        ("JR PO,0", 1, "Z0201"),
+        ("ADD IX,HL", 1, "Z0201"),
+        ("PUSH SP", 1, "Z0201"),
+        ("start NOP", 1, "Z0107"),
+        ("HL: NOP", 1, "Z0303"),
+        ("\nJP nowhere", 2, "Z0301"),
+        ("Main:\nJP main", 2, "Z0301"),
+        ("x:\nx:", 2, "Z0302"),
+        ("LD A,256", 1, "Z0204: 256 is not a byte"),
+        ("LD HL,65536", 1, "Z0204: 65536 is not a word"),
+        ("LD A,(IX+128)", 1, "Z0204: 128 is not a possible offset"),
+        ("BIT 8,A", 1, "Z0204: 8 is not the number of a bit"),
+        ("RST 9", 1, "Z0205"),
+        ("IM 3", 1, "Z0204: 3 is not an interrupt mode"),
+        ("OUT (C),1", 1, "Z0206"),
+        ("JR $+130", 1, "Z0203"),
+        ("org x\nx:", 1, "Z0301"),
+        ("space -1", 1, "Z0605: -1 is not a possible size"),
+        ("org 0xFFFF\nword 1", 2, "Z0606"),
+        ("byte 1\norg 0\nbyte 2", 3, "Z0607"),
+        ("const X = Y\nconst Y = X", 1, "Z0307"),
+        ("relocate 5", 1, "Z0108"),
+        ("include \"test.asm\"", 1, "Z0903"),
         (
-            "Main:\nJP main",
-            2,
-            "main is not defined, but there is Main",
+            "include \"other.asm\"",
+            1,
+            "Z0901: other.asm cannot be read",
         ),
-        ("x:\nx:", 2, "x is already defined in test.asm:1"),
-        ("LD A,256", 1, "256 is not a byte"),
-        ("LD HL,65536", 1, "65536 is not a word"),
-        ("LD A,(IX+128)", 1, "128 is not a possible offset"),
-        ("BIT 8,A", 1, "8 is not the number of a bit"),
-        ("RST 9", 1, "RST cannot call 0x9"),
-        ("IM 3", 1, "3 is not an interrupt mode"),
-        ("OUT (C),1", 1, "OUT (C) can only send 0"),
-        ("JR $+130", 1, "the jump is too far: 128 bytes"),
-        ("org x\nx:", 1, "x is not defined"),
-        ("space -1", 1, "-1 is not a possible size"),
-        ("org 0xFFFF\nword 1", 2, "beyond address 0xFFFF"),
-        (
-            "byte 1\norg 0\nbyte 2",
-            3,
-            "needs the same memory as test.asm:1",
-        ),
-        ("const X = Y\nconst Y = X", 1, "depends on itself"),
-        ("relocate 5", 1, "relocate is not available yet"),
-        ("include \"test.asm\"", 1, "too many files"),
-        ("include \"other.asm\"", 1, "other.asm cannot be read"),
-        ("LD A,\u{201C}x", 1, "\u{201C}"),
-        ("byte \"open", 1, ""),
-        ("byte 1,", 1, ""),
-        ("byte 1/0", 1, ""),
-        ("text", 1, "a value is missing"),
-        ("word \"ab\"", 1, "a text consists of bytes"),
-        ("LD A,\"ab\"", 1, ""),
-        ("LD HL,m\"\"", 1, "the text is empty"),
-        ("byte z \"ab\"", 1, ""),
-        ("byte x\"ab\"", 1, ""),
-        ("byte m\"\"", 1, "the text is empty"),
-        (".asciz \"a\\x00b\"", 1, "would end at the 0"),
-        (".asciz m\"ab\"", 1, "needs texts without a prefix"),
-        (".asciz 5", 1, ".asciz accepts only texts"),
-        (".asciz", 1, ".asciz needs a text"),
-        ("word z\"ab\"", 1, "a text consists of bytes"),
-        ("default_text long", 1, ""),
-        (": NOP", 1, "a line cannot begin with"),
+        ("LD A,\u{201C}x", 1, "Z0101"),
+        ("byte \"open", 1, "Z0103"),
+        ("byte 1,", 1, "Z0401"),
+        ("byte 1/0", 1, "Z0406"),
+        ("text", 1, "Z0401"),
+        ("word \"ab\"", 1, "Z0801"),
+        ("LD A,\"ab\"", 1, "Z0207"),
+        ("LD HL,m\"\"", 1, "Z0805"),
+        ("byte z \"ab\"", 1, "Z0402"),
+        ("byte x\"ab\"", 1, "Z0106"),
+        ("byte m\"\"", 1, "Z0805"),
+        (".asciz \"a\\x00b\"", 1, "Z0802"),
+        (".asciz m\"ab\"", 1, "Z0806"),
+        (".asciz 5", 1, "Z0806"),
+        (".asciz", 1, "Z0109"),
+        ("word z\"ab\"", 1, "Z0801"),
+        ("default_text long", 1, "Z0109"),
+        (": NOP", 1, "Z0105"),
     ];
     for (source, line, expected) in cases {
         let result = assemble_files(&[("test.asm", source.as_bytes())]);
         let errors = result.expect_err(source);
         let error = &errors[0];
         assert_eq!(error.line, line, "{source}: {error}");
-        assert!(error.message.contains(expected), "{source}: {error}");
+        assert!(error.to_string().contains(expected), "{source}: {error}");
     }
 }
 
@@ -259,10 +255,7 @@ fn verify_failure() {
     fs::write(&result, "old").unwrap();
     let (status, text) = run_zasm(&[source_name, "--output", result_name]);
     assert_eq!(status, Some(1));
-    assert!(
-        text.contains("wrong.asm:2: error: the Z80 has no LD"),
-        "{text}"
-    );
+    assert!(text.contains("wrong.asm:2: error Z0201: "), "{text}");
     assert_eq!(fs::read(&result).unwrap(), b"old");
 
     // A program without main can be assembled, but not started from a tape.

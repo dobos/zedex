@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::lexer::Token;
+use crate::messages::{MessageKind, Problem};
 
 /// A source line is a line that has been split into tokens.
 #[derive(Clone)]
@@ -15,7 +16,7 @@ pub struct SourceLine {
     /// The line as it was written.
     pub text: Vec<u8>,
     /// The tokens, or what is wrong with them.
-    pub tokens: Result<Vec<Token>, String>,
+    pub tokens: Result<Vec<Token>, Problem>,
 }
 
 /// A macro is a list of lines with a name.
@@ -51,18 +52,20 @@ impl Macro {
         name: &str,
         values: Vec<Vec<Token>>,
         scope: &str,
-    ) -> Result<MacroValues, String> {
+    ) -> Result<MacroValues, Problem> {
         if values.len() != self.parameters.len() {
             return Err(match self.parameters.len() {
-                0 => format!("macro {name} has no parameters"),
-                _ => format!(
+                0 => MessageKind::WrongValueCount
+                    .describe(format!("macro {name} has no parameters")),
+                _ => MessageKind::WrongValueCount.describe(format!(
                     "macro {name} needs a value for each of: {}",
                     self.parameters.join(", ")
-                ),
+                )),
             });
         }
         if values.iter().any(Vec::is_empty) {
-            return Err("a value is missing between the commas".to_string());
+            return Err(MessageKind::MissingValue
+                .describe("a value is missing between the commas"));
         }
         let add_scope = |token| match token {
             Token::Name(local) if local.starts_with('.') => {
