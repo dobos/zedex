@@ -96,10 +96,48 @@ start; `Zedex: Open Display of the Emulator` opens it again.
 - **Stack** in the same place shows the values on the stack from the selected
   routine on, with names and return addresses. `<- sp` marks where a register
   points to.
+- **T-states** below the registers of the current routine tells how long the
+  machine has run since the last stop. After `F10`, this is the time of the line.
+- **Changing values:** double-click a register, a flag or a value on the stack.
+  Enter a name such as `main` or a number. Numbers are hexadecimal, as in `zdb`;
+  `#100` is decimal. Only the registers of the current routine can be changed.
+- **Watch** shows registers, names and numbers, also with an offset: `hl`,
+  `main+3`. In parentheses, it shows the byte and the word at this address:
+  `(hl)`, `(ix+5)`.
 - A breakpoint on a line without code moves to the next line with code.
 - Code without source, such as that of the ROM, is passed over by `F10` and
   `F11`. In the call stack it is grey.
-- If the program needs a tape, it stops with a message. `F5` goes on without one.
+- If the program needs a tape, it stops, and a window for the file opens. The
+  program goes on when you have chosen one. The same happens when it saves. If you
+  close the window, `F5` goes on without a tape.
+- If something starts or stops without a visible reason, look into the _Output_
+  panel under _Zedex_: it lists what VS Code has asked for.
+
+### Debug console
+
+The debug console takes [the commands of `zdb`](https://github.com/dobos/zedex/blob/master/docs/debugger.md). They also
+work while the program runs. Some examples:
+
+| Command                 | What it does                      |
+| ----------------------- | --------------------------------- |
+| `help`                  | list all commands                 |
+| `dump $hl 40`           | show memory                       |
+| `tape run game.tap`     | load and start another program    |
+| `tape record saved.tap` | the next `SAVE` goes to this file |
+| `basic LIST`            | enter a line of BASIC             |
+| `until main`            | run until this address            |
+| `screenshot a.png`      | save the screen as a picture      |
+
+- Files are those on the computer of the emulator, starting at the directory of
+  the project.
+- The commands use the routine that is selected in the call stack. This replaces
+  `up`, `down` and `frame`.
+- `break` sets breakpoints, also at addresses in the ROM. The editor does not
+  show them; `break` alone lists all, and `delete` removes them.
+- `!` for commands of the shell does not work here, because the debugger has no
+  password. Use the terminal.
+
+### Configurations
 
 `.vscode/launch.json` describes the ways to start. With one for each ROM, you
 choose the ROM in the list at the top of the _Run and Debug_ view:

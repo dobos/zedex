@@ -109,3 +109,4 @@ Move each item to "Settled", with the date, once agreed.
 | D69 | The VS Code support is a full extension in TypeScript: colours for all our files, a viewer for `.scr`, building and the debugger. It works locally and over SSH. Highlighting comes first | 2026-12-26 |
 | D70 | The extension is called *Zedex Studio*, in code `zedex` with the publisher `dobos`. It stays in this repository, in a directory that is not called `vscode` | 2026-12-26 |
 | D71 | The emulator speaks the Debug Adapter Protocol itself, in Rust. The text protocol of `zdb` is not used for VS Code. TypeScript follows the style of our Rust | 2026-12-26 |
+| D72 | VS Code opens its dialog for files when a program needs a tape, already before ZC. This replaces that part of D64 | 2026-12-26 |

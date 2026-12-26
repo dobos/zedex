@@ -386,6 +386,10 @@ fn finish_call(session: &mut Session, arguments: &[&str]) -> CommandResult {
 /// Fails if there are arguments.
 fn run_freely(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 0, 0)?;
+    if session.console.can_run_on() {
+        session.is_running_on = true;
+        return Ok(String::new());
+    }
     let hint = session.console.get_pause_hint();
     session.console.print_text(hint);
     Ok(describe_run(session, Goal::Endless))
@@ -1125,10 +1129,13 @@ fn show_help(session: &mut Session, _arguments: &[&str]) -> CommandResult {
              Write #31 for decimal and $hl for the value of a register.\n\
              An address can also be a name, such as main or main+5.\n\
              A source line is a file and a decimal number: demo.asm:84.\n\
-             --raw shows addresses without names.\n\
-             \n\
-             Files are on your computer, and remote:FILE on that of the\n\
-             emulator.\n\
-             !COMMAND runs a command of the shell on your computer.\n";
+             --raw shows addresses without names.\n\n";
+    text += if session.console.is_editor() {
+        "Files are on the computer of the emulator.\n"
+    } else {
+        "Files are on your computer, and remote:FILE on that of the\n\
+         emulator.\n\
+         !COMMAND runs a command of the shell on your computer.\n"
+    };
     Ok(text)
 }

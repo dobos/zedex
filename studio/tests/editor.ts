@@ -112,6 +112,14 @@ export interface AdapterFactory {
     ) => Promise<{ port: number; host: string }>;
 }
 
+/** The function that gives each session a logger. */
+export interface TrackerFactory {
+    createDebugAdapterTracker: (session: object) => {
+        onWillReceiveMessage: (message: object) => void;
+        onDidSendMessage: (message: object) => void;
+    };
+}
+
 /** The functions of the viewer that VS Code calls. */
 export interface Viewer {
     openCustomDocument: (uri: FakeUri) => Promise<{ dispose: () => void }>;
@@ -150,6 +158,16 @@ export const world = {
     configurationProviders: new Map<string, ConfigurationProvider>(),
     adapterFactories: new Map<string, AdapterFactory>(),
     endedSessions: new FakeEmitter<object>(),
+    sessionEvents: new FakeEmitter<object>(),
+    /** The buttons that the user presses in the next messages. */
+    pressedButtons: [] as string[],
+    /** What the user chooses in the next windows for files. */
+    chosenFiles: [] as (string | undefined)[],
+    /** The windows for files, and with which options they were opened. */
+    fileWindows: [] as [string, Record<string, unknown>][],
+    /** Text in the output of the extension. */
+    output: [] as string[],
+    trackerFactories: new Map<string, TrackerFactory>(),
     /** The tabs that the extension has opened itself. */
     panels: [] as FakePanel[],
     errors: [] as string[],
@@ -186,7 +204,14 @@ const replacement = {
         ) => {
             world.adapterFactories.set(type, factory);
         },
+        registerDebugAdapterTrackerFactory: (
+            type: string,
+            factory: TrackerFactory,
+        ) => {
+            world.trackerFactories.set(type, factory);
+        },
         onDidTerminateDebugSession: world.endedSessions.event,
+        onDidReceiveDebugSessionCustomEvent: world.sessionEvents.event,
     },
     env: {
         remoteName: "ssh-remote",
@@ -232,14 +257,27 @@ const replacement = {
         },
         createOutputChannel: () => ({
             append: () => undefined,
-            appendLine: () => undefined,
+            appendLine: (line: string) => {
+                world.output.push(line);
+            },
             dispose: () => undefined,
         }),
+        showOpenDialog: (options: Record<string, unknown>) => {
+            world.fileWindows.push(["open", options]);
+            const file = world.chosenFiles.shift();
+            return Promise.resolve(file && [new FakeUri(file)]);
+        },
+        showSaveDialog: (options: Record<string, unknown>) => {
+            world.fileWindows.push(["save", options]);
+            const file = world.chosenFiles.shift();
+            return Promise.resolve(file && new FakeUri(file));
+        },
         showErrorMessage: (message: string) => {
             world.errors.push(message);
         },
-        showInformationMessage: (message: string) => {
-            world.messages.push(message);
+        showInformationMessage: (message: string, ...buttons: string[]) => {
+            world.messages.push([message, ...buttons].join(" | "));
+            return Promise.resolve(world.pressedButtons.shift());
         },
         registerCustomEditorProvider: (type: string, viewer: Viewer) => {
             world.viewers.set(type, viewer);

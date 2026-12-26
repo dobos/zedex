@@ -9,6 +9,7 @@ import { locateTool } from "../building/job.ts";
 import type { LaunchConfiguration } from "./configurations.ts";
 import type { DisplayTab } from "./display.ts";
 import { findDebuggerPort, listEmulatorOptions } from "./launch.ts";
+import { SessionLogger } from "./log.ts";
 
 /** The emulator only listens on its own computer. */
 const HOST = "127.0.0.1";
@@ -21,7 +22,10 @@ const ENDING_TIME = 2000;
 
 /** An emulator starter gives each debugging session its emulator. */
 export class EmulatorStarter
-    implements vscode.DebugAdapterDescriptorFactory, vscode.Disposable
+    implements
+        vscode.DebugAdapterDescriptorFactory,
+        vscode.DebugAdapterTrackerFactory,
+        vscode.Disposable
 {
     private readonly output = vscode.window.createOutputChannel("Zedex");
     /** The running emulators with the identifiers of their sessions. */
@@ -72,6 +76,18 @@ export class EmulatorStarter
                   DEFAULT_DEBUG_PORT)
                 : await this.startEmulator(session);
         return new vscode.DebugAdapterServer(port, HOST);
+    }
+
+    /**
+     * Log what VS Code asks for.
+     *
+     * @param session - The session.
+     * @returns The logger.
+     */
+    createDebugAdapterTracker(
+        session: vscode.DebugSession,
+    ): vscode.DebugAdapterTracker {
+        return new SessionLogger(session.name, this.output);
     }
 
     /** Open the tab with the screen and select it. */

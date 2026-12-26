@@ -33,7 +33,7 @@ by running it, so the emulator has to exist before the compiler does.
 | 3a | Loading and saving through the ROM, with requests to the user, see [media](media.md) | **Done**; dialogs come later |
 | 3a+ | `!command` in `zdb` and the console; files on the computer of `zdb`, or with `remote:` on that of the emulator | **Done** |
 | 3b | Debugger with source lines, T-states between two stops, stepping by line and through macros | **Done**, being tested by the owner |
-| 4 | VS Code extension: colours, screen viewer, building, debugger; needs 3b. See [vscode](vscode.md) | **In progress**, 4a to 4c done, 4d waits for the test of the owner |
+| 4 | VS Code extension: colours, screen viewer, building, debugger; needs 3b. See [vscode](vscode.md) | **In progress**, 4a to 4d done, 4e waits for the test of the owner |
 | 5 | ZC compiler; needs 3 and 3b. ZC source then also appears in VS Code | After 4 |
 | 5b | Floating-point numbers: a discussion with the owner, then a plan for assembler, ZC and ROM | After 4 and 5 work with the original 48K ROM |
 | 6 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA, keyboard, web display and its keyboard **done**, games load through the ROM (3a). Contention, sound and the tape signal are left; needed for phase 7. See [display](display.md) |
@@ -118,6 +118,7 @@ The dialogs for tapes in [media](media.md) come after ZC. ZC source needs no new
   memory and T-states.
 
 ### 5. ZC compiler
+Plan the compiler as a library that a **language server** can use, too (wish of the owner), see step 4h in [vscode](vscode.md).
 Includes local variables in the debugger, see "Local variables of ZC" in [debugger](debugger.md).
 Built in slices, each one tested by running compiled code in the emulator:
 1. `u8`/`u16`, globals, functions, `if`/`while`, inline asm.

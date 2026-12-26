@@ -6,10 +6,12 @@ use debug_protocol::{Scope, SourceFrame, Variable};
 use emulator::cpu::Registers;
 use emulator::debugger::register_access::read_register;
 use emulator::debugger::symbols::{SourcePlace, Symbols};
-use emulator::debugger::{Debugger, StackFrame};
+use emulator::debugger::{Debugger, RunTime, StackFrame};
 
 use super::stack::{StackEntry, list_stack};
-use super::text::{format_flags, list_flags};
+use super::text::{
+    find_flag_bit, format_flags, list_flags, parse_number, parse_value,
+};
 
 /// Values below this one are not shown as names, because they are rarely
 /// addresses.
@@ -40,6 +42,22 @@ enum VariableGroup {
     Stack,
 }
 
+/// Name of the line with the time since the machine stopped before.
+const TIME_NAME: &str = "T-states";
+
+/// A target is something that the user can change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// The register with this name in lower case.
+    Register(String),
+    /// The flag with this bit.
+    Flag(u8),
+    /// The byte at an address.
+    Byte(u16),
+    /// The word at an address.
+    Word(u16),
+}
+
 /// Views are what an editor has seen since the machine stopped.
 ///
 /// The editor names frames and groups by numbers, which are places in the
@@ -53,6 +71,8 @@ pub struct Views {
     owners: Vec<usize>,
     /// The groups, with the stack frame to which each belongs.
     groups: Vec<(usize, VariableGroup)>,
+    /// Time since the machine stopped before.
+    time: RunTime,
 }
 
 impl Views {
@@ -63,11 +83,17 @@ impl Views {
     /// * `entered_macros` - Number of macros that begin at the next
     ///   instruction and are shown as entered, from the outermost one. For the
     ///   others, the machine still stands at the line that uses them.
+    /// * `time` - Time since the machine stopped before.
     ///
     /// # Returns
     /// The views.
-    pub fn new(debugger: &Debugger, entered_macros: usize) -> Self {
+    pub fn new(
+        debugger: &Debugger,
+        entered_macros: usize,
+        time: RunTime,
+    ) -> Self {
         let mut views = Self {
+            time,
             stack: debugger.list_frames(),
             ..Self::default()
         };
@@ -88,6 +114,121 @@ impl Views {
             }
         }
         views
+    }
+
+    /// Look at the registers again, after the user has changed some.
+    ///
+    /// # Arguments
+    /// * `debugger` - The debugger.
+    pub fn refresh(&mut self, debugger: &Debugger) {
+        self.stack = debugger.list_frames();
+    }
+
+    /// Find the stack frame to which a frame belongs.
+    ///
+    /// # Arguments
+    /// * `frame` - Number of the frame.
+    ///
+    /// # Returns
+    /// The number as in the command `calls`, or nothing if there is no such
+    /// frame.
+    pub fn find_owner(&self, frame: usize) -> Option<usize> {
+        self.owners.get(frame).copied()
+    }
+
+    /// Get the value of an expression.
+    ///
+    /// # Arguments
+    /// * `debugger` - The debugger.
+    /// * `text` - A register, a name or a number, with an offset if wanted.
+    ///   In parentheses, it is the address of a byte or word in memory.
+    /// * `frame` - Number of the frame whose registers are used.
+    ///
+    /// # Returns
+    /// The value as the user sees it.
+    ///
+    /// # Errors
+    /// Fails if this is no expression.
+    pub fn read_value(
+        &self,
+        debugger: &Debugger,
+        text: &str,
+        frame: usize,
+    ) -> Result<String, String> {
+        let owner = self.find_owner(frame).unwrap_or(0);
+        let registers = &self.stack[owner].registers;
+        let symbols = &debugger.symbols;
+        let text = text.trim();
+        let address = text
+            .strip_prefix('(')
+            .and_then(|text| text.strip_suffix(')'));
+        if let Some(address) = address {
+            let address = read_operand(debugger, registers, address.trim())?;
+            let machine = debugger.get_machine();
+            let low = machine.peek_memory(address);
+            let high = machine.peek_memory(address.wrapping_add(1));
+            let word = u16::from_le_bytes([low, high]);
+            return Ok(format!(
+                "0x{low:02X} ({low}), word 0x{word:04X} ({word})"
+            ));
+        }
+        let name = text.to_lowercase();
+        if symbols.find_value(text).is_none()
+            && read_register(registers, &name).is_some()
+        {
+            return Ok(format_register(symbols, registers, &name));
+        }
+        let value = read_operand(debugger, registers, text)?;
+        Ok(format!("0x{value:04X} ({value})"))
+    }
+
+    /// Find out what a variable is, to change it.
+    ///
+    /// # Arguments
+    /// * `debugger` - The debugger.
+    /// * `group` - Number of the group.
+    /// * `name` - Name of the variable.
+    ///
+    /// # Returns
+    /// The register, flag or place in memory.
+    ///
+    /// # Errors
+    /// Fails if it cannot be changed.
+    pub fn find_target(
+        &self,
+        debugger: &Debugger,
+        group: usize,
+        name: &str,
+    ) -> Result<Target, String> {
+        let place = group.checked_sub(1).and_then(|n| self.groups.get(n));
+        let (owner, group) = *place.ok_or("these values have gone")?;
+        if name == TIME_NAME {
+            return Err("the time cannot be changed".into());
+        }
+        if let VariableGroup::Stack = group {
+            let entries =
+                list_stack(debugger, &debugger.symbols, owner, STACK_SIZE);
+            let entry = entries
+                .iter()
+                .find(|entry| build_stack_value(entry).name == name)
+                .ok_or("this value has gone")?;
+            return Ok(if entry.is_single {
+                Target::Byte(entry.address)
+            } else {
+                Target::Word(entry.address)
+            });
+        }
+        if owner != 0 {
+            let reason = "only the registers of the current routine can be \
+                          changed; a caller gets them from it";
+            return Err(reason.into());
+        }
+        Ok(match group {
+            VariableGroup::Flags => {
+                Target::Flag(find_flag_bit(name).ok_or("no such flag")?)
+            }
+            _ => Target::Register(name.to_lowercase()),
+        })
     }
 
     /// Get all frames.
@@ -180,6 +321,13 @@ impl Views {
                 parts: parts.map(|parts| self.add_group(owner, parts)),
             });
         }
+        if owner == 0 && names == MAIN_REGISTERS {
+            variables.push(Variable {
+                name: TIME_NAME.to_string(),
+                value: describe_time(self.time),
+                parts: None,
+            });
+        }
         Some(variables)
     }
 
@@ -195,6 +343,65 @@ impl Views {
         self.groups.push((owner, group));
         self.groups.len()
     }
+}
+
+/// Read a number that can contain a register or a name.
+///
+/// # Arguments
+/// * `debugger` - The debugger.
+/// * `registers` - The registers.
+/// * `text` - A register, a name or a number, with an offset if wanted.
+///
+/// # Returns
+/// The value.
+///
+/// # Errors
+/// Fails if this is something else.
+fn read_operand(
+    debugger: &Debugger,
+    registers: &Registers,
+    text: &str,
+) -> Result<u16, String> {
+    let split = text.rfind(['+', '-']).filter(|index| *index > 0);
+    let (name, offset) = match split {
+        Some(index) => {
+            let number = parse_number(debugger, text[index + 1..].trim())?;
+            // Addresses begin again at 0 behind the last one.
+            let number = number as u16;
+            let is_negative = text[index..].starts_with('-');
+            let offset = match is_negative {
+                true => number.wrapping_neg(),
+                false => number,
+            };
+            (text[..index].trim_end(), offset)
+        }
+        None => (text, 0),
+    };
+    let register = match debugger.symbols.find_value(name) {
+        Some(_) => None,
+        None => read_register(registers, &name.to_lowercase()),
+    };
+    let value = match register {
+        Some(value) => value,
+        None => u16::try_from(parse_value(debugger, name)?)
+            .map_err(|_| format!("{name} is too large"))?,
+    };
+    Ok(value.wrapping_add(offset))
+}
+
+/// Describe the time since the machine stopped before.
+///
+/// # Arguments
+/// * `time` - The time.
+///
+/// # Returns
+/// A text such as `17 since the last stop`.
+fn describe_time(time: RunTime) -> String {
+    let interrupts = match time.interrupts {
+        0 => String::new(),
+        count => format!(", {count} of them in interrupts"),
+    };
+    format!("{} since the last stop{interrupts}", time.total)
 }
 
 /// Build what an editor shows for a value on the stack.

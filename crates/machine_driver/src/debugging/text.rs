@@ -3,7 +3,7 @@
 use emulator::cpu::Registers;
 use emulator::debugger::register_access::read_register;
 use emulator::debugger::symbols::{SourcePlace, Symbols};
-use emulator::debugger::{Debugger, RunTime};
+use emulator::debugger::{Debugger, RunTime, StopReason};
 use emulator::disassembler::Disassembly;
 use emulator::machine::Machine;
 
@@ -250,6 +250,33 @@ fn strip_control_characters(text: &str) -> String {
     let is_unsafe =
         |character: char| character.is_control() && character != '\t';
     text.trim_end().replace(is_unsafe, "?")
+}
+
+/// Find the bit of a flag.
+///
+/// # Arguments
+/// * `name` - Its name as in `list_flags`.
+///
+/// # Returns
+/// F with only this bit set, or nothing if there is no such flag.
+pub fn find_flag_bit(name: &str) -> Option<u8> {
+    let index = FLAG_NAMES.iter().position(|flag| *flag == name)?;
+    (!name.is_empty()).then_some(0x80 >> index)
+}
+
+/// Describe why a run has stopped.
+///
+/// # Arguments
+/// * `reason` - Why.
+///
+/// # Returns
+/// One line of text, or nothing if there is no need to tell.
+pub fn describe_reason(reason: StopReason) -> &'static str {
+    match reason {
+        StopReason::Breakpoint => "breakpoint reached\n",
+        StopReason::Pause => "paused\n",
+        StopReason::Goal | StopReason::Request => "",
+    }
 }
 
 /// Format the time that a command has taken.

@@ -1,5 +1,18 @@
 # Changes
 
+## 0.5.1
+
+- When a program needs a tape, a window for the file opens.
+- The output _Zedex_ tells what has started and stopped the machine.
+
+## 0.5.0
+
+- All commands of `zdb` in the debug console, with completion.
+- Registers, flags and values on the stack can be changed.
+- The T-states since the last stop, below the registers.
+- Values to watch: registers, names, and memory such as `(hl)`.
+- A message when a program needs a tape.
+
 ## 0.4.0
 
 - Debugging in the emulator with `F5`: breakpoints, stepping by line, calls and

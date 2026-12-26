@@ -302,6 +302,7 @@ fn run_example(name: &str, key: Option<Key>) -> Vec<String> {
     TapeTool::new(drive)
         .run(&mut debugger, &[&command], &mut is_pausing)
         .unwrap();
+    debugger.run(Goal::Endless, &mut is_pausing);
     if let Some(key) = key {
         let lines = read_screen(debugger.get_machine(), &rom);
         assert!(!lines[23].starts_with("0 OK"), "{}", lines[23]);

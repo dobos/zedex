@@ -1,6 +1,6 @@
 # VS Code extension
 
-Phase 4. The main decisions and the layout are agreed (D69 to D71). 4a is done; 4b and 4c, too; 4d is written and waits for the test of the owner. One extension for everything in this project: colours for our files, a viewer for
+Phase 4. The main decisions and the layout are agreed (D69 to D71). 4a is done; 4b and 4c, too; 4d is written and committed; 4e is written and waits for the test of the owner. One extension for everything in this project: colours for our files, a viewer for
 screens, building, and the debugger. ZC joins in phase 5.
 
 ## Wishes of the owner
@@ -218,9 +218,19 @@ The owner may want a full editor for screens later. The code has room for it:
 - **Exit:** the owner steps through the demo in the editor, also over SSH.
 
 ### 4e. Debugger, commands and time
+- **Written 2026-12-26** as 0.5.0; not tested in a window of VS Code yet.
+- The debug console uses the same `Session` as `zdb` (`debugging/evaluation.rs`), with a `Console` that sends its text as events.
+- **Running on:** `run` and `tape run` do not wait in the debug console; the adapter runs the machine as after `F5`. For this, a tool
+  only prepares the machine if `Tool::is_endless` is true. Other commands that take long can be paused.
+- After each command, breakpoints of the editor are looked up again, because the command may have loaded another program.
+- A request for a tape is an event of our own, `zedex.mediumWanted`. The extension opens the dialog of VS Code for the file
+  (`medium.ts`) and then enters the command with `run`.
+- `log.ts` writes what VS Code asks for into the output, to find out why a machine has started or stopped. A restart that the owner
+  saw was probably a game loaded over the running demo; the emulator did not do it with the same requests.
+- Not done: conditions at breakpoints (the owner has not asked for them); breakpoints of the console in the editor.
 - Every command of `zdb` in the debug console, with completion: `tape run`, `basic`, `stack` and so on.
 - T-states of the last step, changing registers, conditions at breakpoints if wanted.
-- Requests for a tape as a message; dialogs come after ZC (D64).
+- Requests for a tape as a message; the dialog for the file followed at once (D72).
 - **Exit:** a game loads and saves without leaving VS Code.
 
 ### 4f. Memory and disassembly
@@ -235,4 +245,8 @@ The owner may want a full editor for screens later. The code has room for it:
 
 ### 4h. Help while writing (to discuss)
 - Going to the definition of a name, its value and the T-states of an instruction under the mouse, outline of a file.
-- To decide: does the extension read the sources itself, or does `zasm` answer as a language server? This also matters for ZC.
+- **Wish of the owner, 2026-12-26: a language server** that runs behind VS Code and lets the user navigate in the code. It has to be
+  kept in mind from the beginning of ZC, and may come for the assembly files, too.
+- For ZC this means: the parser goes on after errors, keeps the place of every name, and is a library that `zc` and the server share.
+- To discuss: one server for both languages, since ZC contains inline assembly; the protocol in Rust, with the framing of
+  `debug_protocol`, which is the same; whether assembly comes first as a small trial.

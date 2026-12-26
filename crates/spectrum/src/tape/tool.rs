@@ -2,7 +2,9 @@
 
 use std::path::Path;
 
-use emulator::debugger::{Debugger, Goal, StopReason, Tool, ToolError};
+use emulator::debugger::{
+    Debugger, Goal, StopReason, Suggestion, Tool, ToolError,
+};
 use emulator::drive::{DriveAction, Request};
 use emulator::keyboard::Key;
 use machine_driver::debugging::load_matching_symbols;
@@ -15,6 +17,8 @@ use crate::basic::{prepare_line, run_until_address};
 const STOP_OPTION: &str = "--stop";
 /// Label where programs of our assembler start.
 const START_NAME: &str = "main";
+/// Option of `tape record` that overwrites a file.
+const REPLACE_OPTION: &str = "--replace";
 /// Ending of the names of tape files.
 const FILE_ENDING: &str = "tap";
 /// Name for a file without a usable name.
@@ -83,24 +87,38 @@ impl Tool for TapeTool {
 
     fn is_endless(&self, arguments: &[&str]) -> bool {
         let text = arguments.first().copied().unwrap_or("");
-        split_word(text).0 == "run"
+        let (word, rest) = split_word(text);
+        word == "run" && split_word(rest).0 != STOP_OPTION
     }
 
-    fn suggest_command(&self, request: &Request) -> Option<String> {
+    fn describe_state(&self) -> String {
+        self.drive.describe()
+    }
+
+    fn suggest_command(&self, request: &Request) -> Option<Suggestion> {
         if request.drive != DRIVE_NAME {
             return None;
         }
         let name = request.name.as_deref().map(build_file_name);
         if request.action == DriveAction::Save {
             let file = self.find_free_file(name.as_deref());
-            let name = self.files.describe(&file);
-            return Some(format!("tape record {name}"));
+            return Some(Suggestion {
+                command: "tape record ".to_string(),
+                replacing_command: format!("tape record {REPLACE_OPTION} "),
+                file: Some(self.files.describe(&file)),
+                ending: FILE_ENDING.to_string(),
+            });
         }
         let file = name
             .map(|name| self.propose_tape(&name))
             .filter(|file| matches!(self.files.check(file), Ok(Some(_))));
-        let name = file.map(|file| self.files.describe(&file));
-        Some(format!("tape play {}", name.unwrap_or_default()))
+        let command = "tape play ".to_string();
+        Some(Suggestion {
+            replacing_command: command.clone(),
+            command,
+            file: file.map(|file| self.files.describe(&file)),
+            ending: FILE_ENDING.to_string(),
+        })
     }
 
     /// Without a debug file with the label `main`, the beginning is where
@@ -120,7 +138,7 @@ impl Tool for TapeTool {
         let start = self.find_start(debugger).ok();
         self.load_program(debugger, is_pausing)?;
         if let Some(start) = start {
-            let state = self.run_program(debugger, Some(start), is_pausing);
+            let state = self.run_to_start(debugger, start, is_pausing);
             if debugger.get_pc() != start {
                 let error = format!("{START_NAME} was not reached: {state}");
                 return Err(error.into());
@@ -218,7 +236,8 @@ impl TapeTool {
     /// * `is_pausing` - Function that is asked regularly whether to pause.
     ///
     /// # Returns
-    /// Text that tells why and where the machine stopped.
+    /// Text to show. With `--stop`, it tells why and where the machine
+    /// stopped; otherwise the machine is ready to load the program.
     ///
     /// # Errors
     /// Fails if the file is no tape or cannot be started.
@@ -242,7 +261,12 @@ impl TapeTool {
             None
         };
         self.load_program(debugger, is_pausing)?;
-        Ok(names + &self.run_program(debugger, start, is_pausing))
+        Ok(match start {
+            Some(start) => {
+                names + &self.run_to_start(debugger, start, is_pausing)
+            }
+            None => names,
+        })
     }
 
     /// Insert the tape of a program instead of the last one.
@@ -341,9 +365,9 @@ impl TapeTool {
         while path.starts_with("--") {
             let (option, rest) = split_word(path);
             match (option, mode) {
-                ("--replace", RecordMode::New) => mode = RecordMode::Replace,
+                (REPLACE_OPTION, RecordMode::New) => mode = RecordMode::Replace,
                 ("--append", RecordMode::New) => mode = RecordMode::Append,
-                ("--replace" | "--append", _) => {
+                (REPLACE_OPTION | "--append", _) => {
                     let message = "use only one of --replace and --append";
                     return Err(message.into());
                 }
@@ -438,38 +462,35 @@ impl TapeTool {
         Ok(())
     }
 
-    /// Run the machine after the program has been asked for.
+    /// Run the machine until the program begins.
     ///
     /// # Arguments
     /// * `debugger` - Debugger with the machine.
-    /// * `start` - Address at which to stop once, or nothing.
+    /// * `start` - Address of the first instruction.
     /// * `is_pausing` - Function that is asked regularly whether to pause.
     ///
     /// # Returns
     /// Text that tells why and where the machine stopped.
-    fn run_program(
+    fn run_to_start(
         &self,
         debugger: &mut Debugger,
-        start: Option<u16>,
+        start: u16,
         is_pausing: &mut dyn FnMut() -> bool,
     ) -> String {
         // A breakpoint of the user at the same address has to stay.
-        let own_breakpoint = start
-            .filter(|address| !debugger.get_breakpoints().contains(address));
-        if let Some(address) = own_breakpoint {
-            debugger.add_breakpoint(address);
-        }
+        let is_new = !debugger.get_breakpoints().contains(&start);
+        debugger.add_breakpoint(start);
         let reason = debugger.run(Goal::Endless, is_pausing);
+        if is_new {
+            debugger.remove_breakpoint(start);
+        }
         let pc = debugger.get_pc();
         let reason = match reason {
-            _ if own_breakpoint == Some(pc) => "stopped",
+            _ if is_new && pc == start => "stopped",
             StopReason::Breakpoint => "breakpoint reached",
             StopReason::Pause => "paused",
             StopReason::Goal | StopReason::Request => "stopped",
         };
-        if let Some(address) = own_breakpoint {
-            debugger.remove_breakpoint(address);
-        }
         let place = match debugger.symbols.describe_address(pc) {
             Some(name) => format!("{pc:04X} {name}"),
             None => format!("{pc:04X}"),

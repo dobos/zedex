@@ -33,6 +33,8 @@ const REQUIRED_NAMES = new Set([
     "deactivate",
     "dispose",
     "provideTasks",
+    "onWillReceiveMessage",
+    "onDidSendMessage",
 ]);
 
 /**

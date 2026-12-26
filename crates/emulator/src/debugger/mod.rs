@@ -12,7 +12,7 @@ mod tool;
 
 pub use calls::{CallFrame, StackFrame};
 pub use history::{HistoryEntry, HistoryEvent};
-pub use tool::{Tool, ToolError};
+pub use tool::{Suggestion, Tool, ToolError};
 
 use std::collections::{BTreeSet, VecDeque};
 

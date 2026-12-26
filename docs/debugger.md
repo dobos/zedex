@@ -428,6 +428,7 @@ to an emulator that is waiting or running:
     target/release/spectrum48 --rom third_party/spectrum-roms/48.rom --debug wait --tape target/demo.tap
 
 - The port is the same as for `zdb`. The emulator recognizes VS Code by its first message, so no option is needed.
+- The debug console of VS Code takes the same commands. Files are those on the computer of the emulator there.
 - Only one of them can be connected at a time. When one leaves, the other can come; the breakpoints of `zdb` stay.
 - Other editors with the Debug Adapter Protocol can connect in the same way. They have to run on the computer of the
   emulator, because files are named by their paths.

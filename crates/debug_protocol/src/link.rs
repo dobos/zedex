@@ -70,16 +70,20 @@ impl ProtocolLink {
         self.is_closed || !self.waiting.is_empty()
     }
 
-    /// Check whether the editor wants to end the connection.
+    /// Check whether the user wants to stop what is going on.
     ///
     /// # Returns
-    /// True if it has said so or is gone.
-    pub fn is_ending(&mut self) -> bool {
+    /// True if the editor has asked for a pause or leaves. The request stays
+    /// and is taken later.
+    pub fn is_stopping(&mut self) -> bool {
         self.receive_requests();
-        let is_ending = |request: &Request| {
-            matches!(request.action, Ok(Action::Disconnect { .. }))
+        let is_stopping = |request: &Request| {
+            matches!(
+                request.action,
+                Ok(Action::Pause | Action::Disconnect { .. })
+            )
         };
-        self.is_closed || self.waiting.iter().any(is_ending)
+        self.is_closed || self.waiting.iter().any(is_stopping)
     }
 
     /// Take the next request and wait for it if necessary.

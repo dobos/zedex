@@ -1,15 +1,17 @@
 //! A conversation between a user and the debugger.
 
 use emulator::debugger::HistoryEvent;
-use emulator::debugger::{Debugger, RunTime, StopReason, Tool, ToolError};
+use emulator::debugger::{
+    Debugger, Goal, RunTime, StopReason, Tool, ToolError,
+};
 use emulator::drive::{DriveAction, Request};
 
 use super::commands::COMMANDS;
 use super::completion::complete_command;
 use super::console::Console;
 use super::text::{
-    format_instruction, format_main_registers, format_run_time,
-    format_source_lines,
+    describe_reason, format_address, format_instruction, format_main_registers,
+    format_run_time, format_source_lines,
 };
 use crate::display::LiveDisplay;
 use crate::files::FileAccess;
@@ -26,6 +28,20 @@ pub enum Ending {
     Closed,
 }
 
+/// Describe what happens if the user does not serve a request.
+///
+/// # Arguments
+/// * `request` - What the program wants.
+///
+/// # Returns
+/// The text, without a line end.
+pub fn describe_consequence(request: &Request) -> &'static str {
+    match request.action {
+        DriveAction::Load | DriveAction::Compare => "run goes on without",
+        DriveAction::Save => "run goes on, but nothing is stored",
+    }
+}
+
 /// A session carries out commands until the user leaves.
 pub struct Session<'a> {
     pub(super) debugger: &'a mut Debugger,
@@ -40,6 +56,9 @@ pub struct Session<'a> {
     start_time: RunTime,
     /// Number of the frame that the user looks at, 0 for the current routine.
     pub(super) frame: usize,
+    /// True if the machine has to run after the command. Only an editor lets
+    /// it run on while the user can do something else.
+    pub(super) is_running_on: bool,
 }
 
 impl<'a> Session<'a> {
@@ -71,6 +90,7 @@ impl<'a> Session<'a> {
             ending: None,
             argument_text: String::new(),
             frame: 0,
+            is_running_on: false,
         }
     }
 
@@ -139,10 +159,7 @@ impl<'a> Session<'a> {
     /// # Arguments
     /// * `request` - What the program wants.
     fn show_request(&mut self, request: &Request) {
-        let consequence = match request.action {
-            DriveAction::Load | DriveAction::Compare => "run goes on without",
-            DriveAction::Save => "run goes on, but nothing is stored",
-        };
+        let consequence = describe_consequence(request);
         self.console
             .print_text(&format!("{}\n{consequence}\n", request.describe()));
         let command = self
@@ -150,7 +167,7 @@ impl<'a> Session<'a> {
             .iter()
             .find_map(|tool| tool.suggest_command(request));
         if let Some(command) = command {
-            self.console.suggest_command(command);
+            self.console.suggest_command(command.build_line());
         }
     }
 
@@ -165,7 +182,10 @@ impl<'a> Session<'a> {
     ///
     /// # Errors
     /// Fails if the command is unknown or reports an error.
-    fn execute_line(&mut self, line: &str) -> Result<String, ToolError> {
+    pub(super) fn execute_line(
+        &mut self,
+        line: &str,
+    ) -> Result<String, ToolError> {
         if let Some(command) = line.trim_start().strip_prefix(SHELL_MARK) {
             // The port has no password, so nobody gets a shell through it.
             if self.console.can_detach() {
@@ -206,14 +226,26 @@ impl<'a> Session<'a> {
                 if is_endless {
                     console.print_text(console.get_pause_hint());
                 }
+                let is_pausing = &mut || console.is_pausing();
                 let mut text =
-                    tool.run(self.debugger, arguments, &mut || {
-                        console.is_pausing()
-                    })?;
-                if is_endless {
+                    tool.run(self.debugger, arguments, is_pausing)?;
+                if is_endless && self.console.can_run_on() {
+                    self.is_running_on = true;
+                } else if is_endless {
+                    let console = &mut *self.console;
+                    let is_pausing = &mut || console.is_pausing();
+                    let reason = self.debugger.run(Goal::Endless, is_pausing);
+                    let state = tool.describe_state();
                     let pc = self.debugger.get_pc();
+                    let symbols = &self.debugger.symbols;
+                    let place = format_address(symbols, pc);
+                    let reason = match describe_reason(reason).trim_end() {
+                        "" => "stopped",
+                        reason => reason,
+                    };
+                    text += &format!("{reason} at {place}\n{state}");
                     text += &self.describe_time();
-                    text += &format_source_lines(&self.debugger.symbols, pc);
+                    text += &format_source_lines(symbols, pc);
                 }
                 Ok(text)
             }
@@ -229,12 +261,7 @@ impl<'a> Session<'a> {
     /// # Returns
     /// The text.
     pub(super) fn describe_stop(&self, reason: StopReason) -> String {
-        let reason = match reason {
-            StopReason::Goal => "",
-            StopReason::Breakpoint => "breakpoint reached\n",
-            StopReason::Pause => "paused\n",
-            StopReason::Request => "",
-        };
+        let reason = describe_reason(reason);
         let last_event =
             self.debugger.get_history().back().map(|entry| entry.event);
         let served = match last_event {

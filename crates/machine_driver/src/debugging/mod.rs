@@ -4,6 +4,7 @@ mod adapter;
 mod commands;
 mod completion;
 mod console;
+mod evaluation;
 mod frames;
 mod keys;
 mod session;
@@ -210,7 +211,8 @@ fn serve_debugger(
         println!("debugger attached");
         if greeting == Greeting::Editor {
             let link = ProtocolLink::new(stream.try_clone()?)?;
-            let ending = Adapter::new(debugger, tools, display, link).serve();
+            let ending =
+                Adapter::new(debugger, tools, display, files, link).serve();
             let _ = stream.shutdown(Shutdown::Both);
             if ending == Ending::Quit {
                 return Ok(());

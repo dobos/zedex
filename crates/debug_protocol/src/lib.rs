@@ -13,7 +13,7 @@ mod link;
 mod requests;
 
 pub use answers::{
-    Breakpoint, Event, Reply, Scope, SourceFrame, StopCause, Variable,
+    Breakpoint, Ending, Event, Reply, Scope, SourceFrame, StopCause, Variable,
 };
 pub use link::ProtocolLink;
 pub use requests::{Action, Request};

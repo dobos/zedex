@@ -9,6 +9,7 @@ import {
 } from "./debugging/configurations.ts";
 import { DisplayTab } from "./debugging/display.ts";
 import { EmulatorStarter } from "./debugging/emulator.ts";
+import { observeMedia } from "./debugging/medium.ts";
 import { ScreenViewer, VIEWER_TYPES } from "./screen/viewer.ts";
 
 /**
@@ -53,12 +54,14 @@ function connectDebugger(
     const starter = new EmulatorStarter(display);
     return [
         display,
+        observeMedia(),
         starter,
         vscode.debug.registerDebugConfigurationProvider(
             DEBUG_TYPE,
             new ConfigurationProvider(builder),
         ),
         vscode.debug.registerDebugAdapterDescriptorFactory(DEBUG_TYPE, starter),
+        vscode.debug.registerDebugAdapterTrackerFactory(DEBUG_TYPE, starter),
         vscode.commands.registerCommand("zedex.openDisplay", () =>
             starter.openDisplay(),
         ),

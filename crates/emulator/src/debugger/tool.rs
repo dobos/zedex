@@ -8,6 +8,29 @@ use crate::drive::Request;
 /// A tool error is any error that a tool reports to the user.
 pub type ToolError = Box<dyn Error>;
 
+/// A suggestion is a command that serves a request, and the file for it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Suggestion {
+    /// The command in front of the file, with a space at its end.
+    pub command: String,
+    /// The same for a file that can exist and is replaced.
+    pub replacing_command: String,
+    /// The file, or nothing if the user has to choose one.
+    pub file: Option<String>,
+    /// Ending of the names of such files, without a dot.
+    pub ending: String,
+}
+
+impl Suggestion {
+    /// Build the line that the user can enter.
+    ///
+    /// # Returns
+    /// The command, or its beginning if there is no file.
+    pub fn build_line(&self) -> String {
+        format!("{}{}", self.command, self.file.as_deref().unwrap_or(""))
+    }
+}
+
 /// A tool is an additional debugger command.
 ///
 /// Tools serve what only some machines have, such as a display.
@@ -48,15 +71,24 @@ pub trait Tool {
         vec![self.get_arguments()]
     }
 
-    /// Check whether the command runs the machine until the user pauses it.
+    /// Check whether the machine runs on after the command.
     ///
     /// # Arguments
     /// * `arguments` - Words that follow the name.
     ///
     /// # Returns
-    /// True to tell the user how to pause.
+    /// True if `run` only prepares the machine. The debugger then lets it
+    /// run until a breakpoint or a pause.
     fn is_endless(&self, _arguments: &[&str]) -> bool {
         false
+    }
+
+    /// Describe the state of the tool after the machine has run on.
+    ///
+    /// # Returns
+    /// Text to show, or an empty one.
+    fn describe_state(&self) -> String {
+        String::new()
     }
 
     /// Suggest a command that serves a request of the machine.
@@ -65,9 +97,9 @@ pub trait Tool {
     /// * `request` - The request.
     ///
     /// # Returns
-    /// The command, or its beginning, which ends with a space. Nothing if
-    /// the tool cannot serve this request.
-    fn suggest_command(&self, _request: &Request) -> Option<String> {
+    /// The command and its file, or nothing if the tool cannot serve this
+    /// request.
+    fn suggest_command(&self, _request: &Request) -> Option<Suggestion> {
         None
     }
 

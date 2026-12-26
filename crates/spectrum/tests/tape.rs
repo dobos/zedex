@@ -183,7 +183,10 @@ fn verify_tape() {
     // Stop in the middle, at the call that loads the last block.
     debugger.add_breakpoint(0x800A);
     let text = run_command(&mut debugger, &mut tool, &format!("run {path}"));
-    assert!(text.contains("breakpoint reached at 800A\n"), "{text}");
+    assert_eq!(text, "", "the debugger lets the machine run on");
+    assert_eq!(run_on(&mut debugger), StopReason::Breakpoint);
+    assert_eq!(debugger.get_pc(), 0x800A);
+    let text = tool.describe_state();
     assert!(text.contains("4 of 5 blocks"), "{text}");
     assert_eq!(debugger.get_machine().peek_memory(0x9000), 0);
 
@@ -216,9 +219,12 @@ fn verify_names() {
 
     let text = load("named.tap", &mut debugger);
     assert!(text.starts_with("1 names loaded from "), "{text}");
-    assert!(text.contains("reached at 800A main+A\n"), "{text}");
+    assert_eq!(run_on(&mut debugger), StopReason::Breakpoint);
+    let place = debugger.symbols.describe_address(debugger.get_pc());
+    assert_eq!(place.as_deref(), Some("main+A"));
     let text = load("unnamed.tap", &mut debugger);
-    assert!(text.starts_with("breakpoint reached at 800A\n"), "{text}");
+    assert_eq!(text, "");
+    assert_eq!(debugger.symbols.describe_address(0x800A), None);
 
     // Stop at the first instruction, without a breakpoint that stays.
     let text = load("--stop named.tap", &mut debugger);
@@ -234,7 +240,7 @@ fn verify_names() {
     fs::write(get_path("named.dbg"), "damaged").unwrap();
     let text = load("named.tap", &mut debugger);
     assert!(text.starts_with("no names loaded: "), "{text}");
-    assert!(text.contains("reached at 800A\n"), "{text}");
+    assert_eq!(run_on(&mut debugger), StopReason::Breakpoint);
 
     // Without names, there is no place to stop, and the machine stays as it is.
     let argument = format!("run --stop {}", get_path("unnamed.tap"));
@@ -261,7 +267,10 @@ fn verify_two_tapes() {
     assert_eq!(request.action, DriveAction::Load);
     assert_eq!(request.reason, "no tape is inserted");
     assert_eq!(request.description, "Program, with any name");
-    assert_eq!(tool.suggest_command(&request).unwrap(), "tape play ");
+    assert_eq!(
+        tool.suggest_command(&request).unwrap().build_line(),
+        "tape play "
+    );
     assert!(debugger.take_new_request().is_none());
     // Nothing else is entered while the machine stands still.
     let clock = debugger.get_machine().get_clock();
@@ -296,7 +305,7 @@ fn verify_wanted_file() {
     enter_line(&mut debugger, "LOAD \"zedex test\"CODE");
     let request = debugger.take_new_request().unwrap();
     assert_eq!(request.description, "Bytes: zedex test");
-    let command = tool.suggest_command(&request).unwrap();
+    let command = tool.suggest_command(&request).unwrap().build_line();
     assert_eq!(command, format!("tape play {path}"));
 
     // Without a tape the ROM listens for a signal that never comes.
@@ -317,7 +326,7 @@ fn verify_saving() {
     assert_eq!(request.action, DriveAction::Save);
     let expected = "Program: save1, 14 bytes (decimal)";
     assert_eq!(request.description, expected);
-    let command = tool.suggest_command(&request).unwrap();
+    let command = tool.suggest_command(&request).unwrap().build_line();
     assert_eq!(command, "tape record save1.tap");
 
     // A file that cannot be written leaves the program waiting.
@@ -337,7 +346,7 @@ fn verify_saving() {
     enter_line(&mut debugger, "SAVE \"save1\"");
     assert_eq!(press_enter(&mut debugger), StopReason::Request);
     let request = debugger.take_new_request().unwrap();
-    let command = tool.suggest_command(&request).unwrap();
+    let command = tool.suggest_command(&request).unwrap().build_line();
     assert_eq!(command, format!("tape record {other_path}"));
 
     // LIST and PRINT would look alike, so compare the program in memory.

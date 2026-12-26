@@ -14,6 +14,7 @@ use emulator::machine::Machine;
 use machine_driver::debugging::{DebugMode, debug_machine};
 use machine_driver::files::FileAccess;
 use serde_json::{Value, json};
+use spectrum::basic::BasicTool;
 use spectrum::spectrum_48k::build_machine;
 use spectrum::tape::{TapeDrive, TapeTool};
 
@@ -74,7 +75,7 @@ impl Editor {
             let drive = TapeDrive::connect(&mut machine, &files);
             debug_machine(
                 machine,
-                vec![Box::new(TapeTool::new(drive))],
+                vec![Box::new(TapeTool::new(drive)), Box::new(BasicTool)],
                 &[],
                 DebugMode::Wait(port),
                 None,
@@ -299,6 +300,81 @@ impl Editor {
             .collect()
     }
 
+    /// Enter a command in the debug console.
+    ///
+    /// # Arguments
+    /// * `text` - The command.
+    ///
+    /// # Returns
+    /// The text that it shows, or the reason why it failed.
+    fn enter(&mut self, text: &str) -> String {
+        self.events.retain(|event| event["event"] != "output");
+        let reply = self.ask(
+            "evaluate",
+            json!({"expression": text, "context": "repl", "frameId": 0}),
+        );
+        if reply["success"] == false {
+            return reply["message"].as_str().unwrap().to_string();
+        }
+        let is_output = |event: &&Value| event["event"] == "output";
+        let outputs = self.events.iter().filter(is_output);
+        outputs
+            .map(|event| event["body"]["output"].as_str().unwrap())
+            .collect()
+    }
+
+    /// Get the value of a watched expression.
+    ///
+    /// # Arguments
+    /// * `text` - The expression.
+    /// * `frame` - Number of the frame.
+    ///
+    /// # Returns
+    /// The value, or the reason why there is none.
+    fn read_value(&mut self, text: &str, frame: usize) -> String {
+        let reply = self.ask(
+            "evaluate",
+            json!({"expression": text, "context": "watch", "frameId": frame}),
+        );
+        let result = if reply["success"] == true {
+            &reply["body"]["result"]
+        } else {
+            &reply["message"]
+        };
+        result.as_str().unwrap().to_string()
+    }
+
+    /// Change a variable.
+    ///
+    /// # Arguments
+    /// * `frame` - Number of the frame.
+    /// * `scope` - Number of the group in this frame.
+    /// * `name` - Name of the variable.
+    /// * `value` - The new value.
+    ///
+    /// # Returns
+    /// The value that is shown, or the reason why it cannot be changed.
+    fn change(
+        &mut self,
+        frame: usize,
+        scope: usize,
+        name: &str,
+        value: &str,
+    ) -> String {
+        let body = self.request("scopes", json!({"frameId": frame}));
+        let group = &body["scopes"][scope]["variablesReference"];
+        let reply = self.ask(
+            "setVariable",
+            json!({"variablesReference": group, "name": name, "value": value}),
+        );
+        let result = if reply["success"] == true {
+            &reply["body"]["value"]
+        } else {
+            &reply["message"]
+        };
+        result.as_str().unwrap().to_string()
+    }
+
     /// End the emulator.
     ///
     /// # Returns
@@ -423,7 +499,8 @@ fn verify_breakpoints() {
 
     // Line 5 has no code, so the next one with code is taken.
     let breakpoints = editor.set_breakpoints(&program, &[5, 99]);
-    assert_eq!(breakpoints[0], json!({"verified": true, "line": 7}));
+    assert_eq!(breakpoints[0]["verified"], true);
+    assert_eq!(breakpoints[0]["line"], 7);
     assert_eq!(breakpoints[1]["verified"], false);
 
     // A breakpoint in a macro stops there, and one at its use stops outside.
@@ -470,6 +547,199 @@ fn verify_interrupted_step() {
     let reply = editor.ask("evaluate", json!({"expression": "x"}));
     assert_eq!(reply["success"], false);
     editor.quit();
+}
+
+/// Verify commands in the console, and what the editor learns from them.
+#[test]
+fn verify_commands() {
+    let program = build_program("commands");
+    let mut editor = Editor::connect();
+    editor.request("initialize", json!({"supportsInvalidatedEvent": true}));
+    editor.request("launch", json!({"program": program.tape}));
+    editor.wait_for("initialized");
+    editor.set_breakpoints(&program, &[16]);
+    editor.request("configurationDone", json!({}));
+    let stop = editor.wait_for_stop();
+    assert_eq!(skip_rom(stop), build_stop("breakpoint", &[16, 8]));
+
+    let text = editor.enter("calls");
+    assert!(text.contains("work  called from 8003 main+3"), "{text}");
+    editor.wait_for("invalidated");
+    assert!(editor.enter("frobnicate").contains("unknown command"));
+    assert!(editor.enter("!ls").contains("only in zdb"));
+    assert!(editor.enter("up").contains("in the call stack"));
+    assert!(editor.enter("detach").contains("has started this emulator"));
+
+    // A command that runs the machine shows the editor the new place.
+    let text = editor.enter("step");
+    assert!(text.contains("+10 T-states"), "{text}");
+    assert_eq!(
+        skip_rom(editor.wait_for_stop()),
+        build_stop("step", &[18, 8])
+    );
+    let frame = editor.list_frames().remove(0);
+    let (_, registers) = editor.list_registers(&frame);
+    let time = "T-states=10 since the last stop".to_string();
+    assert!(registers.contains(&time), "{registers:?}");
+    let text = editor.enter("step\npeek main\nfrobnicate");
+    assert!(text.contains("> peek main\n8000: 21 (#33)\n"), "{text}");
+    assert!(text.contains("! unknown command"), "{text}");
+    assert_eq!(
+        skip_rom(editor.wait_for_stop()),
+        build_stop("step", &[19, 8])
+    );
+
+    // Breakpoints of the console work, but do not belong to the file.
+    editor.enter("break main+6");
+    editor.set_breakpoints(&program, &[]);
+    assert_eq!(editor.enter("run"), "");
+    editor.wait_for("continued");
+    let stop = editor.wait_for_stop();
+    assert_eq!(skip_rom(stop), build_stop("breakpoint", &[9]));
+    editor.enter("delete all");
+
+    // The running machine takes commands, too.
+    editor.enter("run");
+    editor.wait_for("continued");
+    assert!(editor.enter("peek main").contains("8000: 21"));
+    assert!(editor.enter("run").contains("running already"));
+    editor.enter("pause");
+    assert_eq!(editor.wait_for_stop().0, "pause");
+
+    editor.enter("quit");
+    editor.wait_for("terminated");
+    editor.emulator.join().unwrap();
+}
+
+/// Verify that `tape run` loads another program and moves the breakpoints.
+#[test]
+fn verify_another_program() {
+    let program = build_program("first");
+    let other = build_program("second");
+    let mut editor = Editor::connect();
+    editor.start_program(&program, &[], true);
+    editor.wait_for_stop();
+    let breakpoints = editor.set_breakpoints(&other, &[7]);
+    assert_eq!(breakpoints[0]["verified"], false);
+    let number = &breakpoints[0]["id"];
+
+    editor.enter(&format!("tape run {}", other.tape.display()));
+    let event = editor.wait_for("breakpoint");
+    assert_eq!(event["breakpoint"]["id"], *number);
+    assert_eq!(event["breakpoint"]["verified"], true);
+    editor.wait_for("continued");
+    let stop = editor.wait_for_stop();
+    assert_eq!(skip_rom(stop), build_stop("breakpoint", &[7]));
+    let frame = editor.list_frames().remove(0);
+    assert_eq!(frame["source"]["path"], json!(other.source));
+
+    // A pause ends a command that takes long.
+    editor.number += 1;
+    let command = json!({
+        "seq": editor.number, "type": "request", "command": "evaluate",
+        "arguments": {"expression": "until 1", "context": "repl"}
+    })
+    .to_string();
+    let size = command.len();
+    write!(editor.output, "Content-Length: {size}\r\n\r\n{command}").unwrap();
+    editor.wait_for("continued");
+    editor.number += 1;
+    let pause = json!({
+        "seq": editor.number, "type": "request", "command": "pause"
+    })
+    .to_string();
+    let size = pause.len();
+    write!(editor.output, "Content-Length: {size}\r\n\r\n{pause}").unwrap();
+    editor.wait_for("stopped");
+    assert_eq!(editor.read_message()["command"], "pause");
+    editor.quit();
+}
+
+/// Verify that the user learns when a program wants a tape.
+#[test]
+fn verify_medium() {
+    let program = build_program("medium");
+    let mut editor = Editor::connect();
+    editor.start_program(&program, &[], true);
+    editor.wait_for_stop();
+    editor.enter("tape eject\nreset\nbasic LOAD \"test\"");
+    let event = editor.wait_for("stopped");
+    let text = event["text"].as_str().unwrap();
+    assert!(text.contains("wants to load from tape"), "{text}");
+    let event = editor.wait_for("zedex.mediumWanted");
+    assert_eq!(event["text"], text);
+    // The tape with this name is next to the last one.
+    assert_eq!(event["command"], "tape play ");
+    assert_eq!(event["file"], json!(program.tape));
+    assert_eq!(event["isSaving"], false);
+    let command = format!("tape play {}", program.tape.display());
+
+    editor.set_breakpoints(&program, &[7]);
+    editor.enter("eject");
+    editor.enter(&format!("{command}\nrun"));
+    editor.wait_for("continued");
+    let stop = editor.wait_for_stop();
+    assert_eq!(skip_rom(stop), build_stop("breakpoint", &[7]));
+    editor.quit();
+}
+
+/// Verify completions, watched values and changes.
+#[test]
+fn verify_values() {
+    let program = build_program("values");
+    let mut editor = Editor::connect();
+    editor.start_program(&program, &[17], false);
+    editor.wait_for_stop();
+    let mut complete = |text: &str| -> Vec<String> {
+        let place = json!({"text": text, "column": text.len() + 1});
+        let body = editor.request("completions", place);
+        let targets = body["targets"].as_array().unwrap().iter();
+        let words = targets
+            .map(|target| format!("{} {}", target["label"], target["length"]));
+        words.collect()
+    };
+    assert_eq!(complete("tape ej"), ["\"eject\" 2"]);
+    assert_eq!(complete("break wo"), ["\"work\" 2"]);
+
+    assert_eq!(editor.read_value("hl", 0), "0x5678 (22136)");
+    assert_eq!(editor.read_value("HL", 1), "0x1234 (4660)");
+    assert_eq!(editor.read_value("main+3", 0), "0x8003 (32771)");
+    let value = "0x21 (33), word 0x3421 (13345)";
+    assert_eq!(editor.read_value("(main)", 0), value);
+    editor.enter("set ix 8001");
+    assert_eq!(editor.read_value("( ix - 1 )", 0), value);
+    assert!(editor.read_value("nothing", 0).contains("neither"));
+
+    assert_eq!(editor.change(0, 0, "HL", "work"), "0x800C (32780) work");
+    assert_eq!(editor.change(0, 0, "A", "0x41 (65) 'A'"), "0x41 (65) 'A'");
+    assert!(editor.change(0, 0, "A", "100").contains("too large"));
+    assert!(editor.change(0, 0, "T-states", "1").contains("cannot"));
+    assert!(editor.change(1, 0, "HL", "1").contains("current routine"));
+    let frames = editor.list_frames();
+    let stack = editor.list_stack(&frames[0]);
+    let name = stack[0].split('=').next().unwrap().to_string();
+    let value = editor.change(0, 1, &name, "main");
+    assert!(value.starts_with("0x8000 (32768) returns to"), "{value}");
+
+    let body = editor.request("scopes", json!({"frameId": 0}));
+    let group = &body["scopes"][0]["variablesReference"];
+    let body =
+        editor.request("variables", json!({"variablesReference": group}));
+    let flags = &body["variables"][1];
+    assert_eq!(flags["name"], "F");
+    let flags = &flags["variablesReference"];
+    for value in ["1", "0"] {
+        let reply = editor.request(
+            "setVariable",
+            json!({"variablesReference": flags, "name": "C", "value": value}),
+        );
+        assert_eq!(reply["value"], value);
+        assert_eq!(editor.read_value("f", 0).contains('C'), value == "1");
+    }
+    assert_eq!(editor.change(0, 0, "PC", "main"), "0x8000 main");
+    assert_eq!(editor.list_frames()[0]["line"], 7);
+    let machine = editor.quit();
+    assert_eq!(machine.cpu.registers.get_hl(), 0x800C);
 }
 
 /// Verify that an editor can leave the machine running and come back.

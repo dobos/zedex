@@ -29,17 +29,33 @@ pub enum Reply {
     Scopes(Vec<Scope>),
     /// Variables.
     Variables(Vec<Variable>),
+    /// The new value of a variable.
+    Changed(String),
+    /// The value of an expression, or an empty text after a command.
+    Value(String),
+    /// Endings for a command.
+    Endings(Vec<Ending>),
     /// The request was not carried out, for this reason.
     Failed(String),
 }
 
 /// A breakpoint tells what has become of one that was asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Breakpoint {
-    /// It is set at this line, which can be behind the one asked for.
-    Set(usize),
-    /// It has no effect, for this reason.
-    Unset(String),
+pub struct Breakpoint {
+    /// Number for later events.
+    pub number: usize,
+    /// The line at which it is set, which can be behind the one asked for.
+    /// Otherwise the reason why it has no effect.
+    pub line: Result<usize, String>,
+}
+
+/// An ending is what can stand at the end of an unfinished command.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ending {
+    /// The text.
+    pub text: String,
+    /// The part of the command, at its end, that the text replaces.
+    pub replaced: String,
 }
 
 /// A source frame is a line at which a routine stands.
@@ -98,6 +114,28 @@ pub enum Event {
         /// More about it for the user.
         text: Option<String>,
     },
+    /// The machine runs, although the editor has not asked for it.
+    Continued,
+    /// Registers, memory or names have changed while the machine stands.
+    Changed,
+    /// Something else has become of a breakpoint.
+    BreakpointChanged(Breakpoint),
+    /// The program needs a medium, such as a tape. This event is no part of
+    /// the protocol; the extension for VS Code knows it.
+    MediumWanted {
+        /// What the program wants.
+        text: String,
+        /// A command that serves it. The path of a file follows.
+        command: String,
+        /// The whole path of the file, if one is known.
+        file: Option<String>,
+        /// Ending of the names of such files, without a dot.
+        ending: String,
+        /// True if the file is written.
+        is_saving: bool,
+    },
+    /// The debugger leaves.
+    Terminated,
     /// Text for the console of the editor.
     Output(String),
 }
@@ -119,13 +157,15 @@ impl Reply {
             "success": !matches!(self, Self::Failed(_)),
         });
         if let Self::Failed(reason) = self {
+            // For these, the editor shows the reason where the user types.
+            let is_shown = ["evaluate", "completions"].contains(&name);
             message["message"] = json!(reason);
             message["body"] = json!({
                 "error": {
                     "id": 1,
                     // Braces would be taken for variables.
                     "format": reason.replace(['{', '}'], "|"),
-                    "showUser": true,
+                    "showUser": !is_shown,
                 }
             });
         } else {
@@ -144,19 +184,13 @@ impl Reply {
             Self::Capabilities => json!({
                 "supportsConfigurationDoneRequest": true,
                 "supportTerminateDebuggee": true,
+                "supportsSetVariable": true,
+                "supportsCompletionsRequest": true,
+                "completionTriggerCharacters": [" ", ".", "$"],
             }),
             Self::Breakpoints(breakpoints) => {
-                let breakpoints: Vec<Value> = breakpoints
-                    .iter()
-                    .map(|breakpoint| match breakpoint {
-                        Breakpoint::Set(line) => {
-                            json!({"verified": true, "line": line})
-                        }
-                        Breakpoint::Unset(reason) => {
-                            json!({"verified": false, "message": reason})
-                        }
-                    })
-                    .collect();
+                let breakpoints: Vec<Value> =
+                    breakpoints.iter().map(Breakpoint::build_body).collect();
                 json!({"breakpoints": breakpoints})
             }
             Self::Thread(name) => {
@@ -193,7 +227,50 @@ impl Reply {
                     .collect();
                 json!({"variables": variables})
             }
+            Self::Changed(value) => json!({"value": value}),
+            Self::Value(value) => {
+                json!({"result": value, "variablesReference": 0})
+            }
+            Self::Endings(endings) => {
+                let targets: Vec<Value> =
+                    endings.iter().map(Ending::build_body).collect();
+                json!({"targets": targets})
+            }
         }
+    }
+}
+
+impl Breakpoint {
+    /// Build the description of a breakpoint.
+    ///
+    /// # Returns
+    /// A JSON object.
+    fn build_body(&self) -> Value {
+        match &self.line {
+            Ok(line) => {
+                json!({"id": self.number, "verified": true, "line": line})
+            }
+            Err(reason) => json!({
+                "id": self.number, "verified": false, "message": reason
+            }),
+        }
+    }
+}
+
+impl Ending {
+    /// Build the description of an ending.
+    ///
+    /// # Returns
+    /// A JSON object.
+    ///
+    /// # Details
+    /// There is no `start`, because editors count it in different ways.
+    /// The end of the replaced part is where the user types.
+    fn build_body(&self) -> Value {
+        json!({
+            "label": self.text,
+            "length": self.replaced.encode_utf16().count(),
+        })
     }
 }
 
@@ -251,8 +328,34 @@ impl Event {
                 }
                 ("stopped", body)
             }
+            Self::Continued => (
+                "continued",
+                json!({"threadId": THREAD, "allThreadsContinued": true}),
+            ),
+            Self::Changed => ("invalidated", json!({"areas": ["all"]})),
+            Self::BreakpointChanged(breakpoint) => (
+                "breakpoint",
+                json!({
+                    "reason": "changed",
+                    "breakpoint": breakpoint.build_body(),
+                }),
+            ),
+            Self::MediumWanted {
+                text,
+                command,
+                file,
+                ending,
+                is_saving,
+            } => (
+                "zedex.mediumWanted",
+                json!({
+                    "text": text, "command": command, "file": file,
+                    "ending": ending, "isSaving": is_saving,
+                }),
+            ),
+            Self::Terminated => ("terminated", json!({})),
             Self::Output(text) => {
-                ("output", json!({"category": "console", "output": text}))
+                ("output", json!({"category": "stdout", "output": text}))
             }
         };
         json!({"type": "event", "event": name, "body": body})
@@ -275,6 +378,10 @@ mod tests {
         assert_eq!(message["success"], false);
         assert_eq!(message["message"], "no {x}");
         assert_eq!(message["body"]["error"]["format"], "no |x|");
+
+        assert_eq!(message["body"]["error"]["showUser"], true);
+        let message = Reply::Failed("x".into()).build_message(6, "evaluate");
+        assert_eq!(message["body"]["error"]["showUser"], false);
 
         let frame = |place| SourceFrame {
             number: 3,

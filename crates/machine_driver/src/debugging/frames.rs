@@ -134,6 +134,9 @@ fn select_frame(session: &mut Session, number: usize) -> CommandResult {
     let Some(frame) = frames.get(number) else {
         return Err(format!("the last frame is {last:X}").into());
     };
+    if number != session.frame && session.console.is_editor() {
+        return Err("select the routine in the call stack".into());
+    }
     session.frame = number;
     let symbols = &session.debugger.symbols;
     let state =

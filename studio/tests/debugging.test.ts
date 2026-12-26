@@ -17,7 +17,7 @@ import {
     findDebuggerPort,
     listEmulatorOptions,
 } from "../src/debugging/launch.ts";
-import { startExtension, world } from "./editor.ts";
+import { type FakeUri, startExtension, world } from "./editor.ts";
 import { EXTENSION_DIRECTORY, PROJECT_DIRECTORY } from "./tokenizer.ts";
 
 const locate = (path: string, base: URL): string =>
@@ -113,6 +113,83 @@ test("the display has one tab until the user closes it", async () => {
     open?.();
     await waitForPage(1);
     world.panels[1]?.dispose();
+});
+
+test("a program that needs a tape gets one", async () => {
+    const sent: unknown[] = [];
+    const session = {
+        type: "zedex",
+        configuration: { program: "/work/target/demo.tap" },
+        customRequest: (_name: string, body: { expression: string }) => {
+            sent.push(body.expression);
+            return Promise.reject(new Error("it runs already"));
+        },
+    };
+    const ask = async (request: object): Promise<void> => {
+        world.sessionEvents.fire({
+            session,
+            event: "zedex.mediumWanted",
+            body: {
+                text: "load it",
+                command: "tape play ",
+                file: null,
+                ending: "tap",
+                isSaving: false,
+                ...request,
+            },
+        });
+        await new Promise((resolve) => setTimeout(resolve, 5));
+    };
+    const getPlace = (index: number): string | undefined =>
+        (world.fileWindows[index]?.[1]["defaultUri"] as FakeUri | undefined)
+            ?.path;
+    // The window opens where the program is, then where the last file was.
+    world.chosenFiles.push("/games/my game.tap");
+    await ask({});
+    assert.equal(world.errors[0], "it runs already");
+    assert.equal(getPlace(0), "/work/target");
+    // After closing the window, the user can choose again or go on.
+    world.chosenFiles.push(undefined, undefined);
+    world.pressedButtons.push("Choose File...", "Go On Without");
+    await ask({});
+    assert.equal(getPlace(1), "/games");
+    // A file that the debugger knows is selected, but the user decides.
+    world.chosenFiles.push("/games/new.tap");
+    const command = "tape record --replace ";
+    await ask({ command, file: "/games/x.tap", isSaving: true });
+    assert.equal(getPlace(3), "/games/x.tap");
+    // Closing the message does nothing.
+    await ask({});
+    assert.deepEqual(sent, [
+        "tape play /games/my game.tap\nrun",
+        "run",
+        "tape record --replace /games/new.tap\nrun",
+    ]);
+    assert.deepEqual(
+        world.fileWindows.map(([kind]) => kind),
+        ["open", "open", "open", "save", "open"],
+    );
+});
+
+test("what starts and stops the machine is logged", () => {
+    const factory = world.trackerFactories.get("zedex");
+    const tracker = factory?.createDebugAdapterTracker({ name: "demo" });
+    world.output.length = 0;
+    tracker?.onWillReceiveMessage({ command: "threads" });
+    tracker?.onWillReceiveMessage({ command: "continue" });
+    tracker?.onWillReceiveMessage({
+        command: "evaluate",
+        arguments: { context: "repl", expression: "calls" },
+    });
+    tracker?.onDidSendMessage({ event: "stopped", body: { reason: "step" } });
+    assert.deepEqual(
+        world.output.map((line) => line.replace(/^\S+ /, "")),
+        [
+            "demo: VS Code: continue",
+            "demo: command: calls",
+            "demo: debugger: stopped step",
+        ],
+    );
 });
 
 test("the emulator gets its options", () => {

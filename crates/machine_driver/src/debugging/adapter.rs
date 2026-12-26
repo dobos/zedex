@@ -3,27 +3,32 @@
 //! While the machine runs, each request interrupts it for a moment. The run
 //! then goes on where it was, unless the request has ended it.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use debug_protocol::{
     Action, Breakpoint, Event, ProtocolLink, Reply, StopCause,
 };
 use emulator::debugger::symbols::SourcePlace;
-use emulator::debugger::{Debugger, Goal, LineMode, StopReason, Tool};
+use emulator::debugger::{Debugger, Goal, LineMode, RunTime, StopReason, Tool};
+use emulator::drive::{DriveAction, Request};
 
-use super::session::Ending;
-use super::views::Views;
+use super::console::SharedLink;
+use super::session::{Ending, describe_consequence};
+use super::views::{Views, resolve_path};
 use crate::display::LiveDisplay;
+use crate::files::FileAccess;
 
 /// Name of the only thread.
 const THREAD_NAME: &str = "Z80";
 
 /// A run is what the machine does until it stops.
 #[derive(Clone, Debug)]
-enum Run {
+pub(super) enum Run {
     /// It runs until a breakpoint.
     Endless,
     /// It goes to the next line, also in calls.
@@ -44,28 +49,50 @@ enum Run {
     },
 }
 
+/// A file breakpoint is a line at which the user wants to stop.
+#[derive(Clone, Debug)]
+struct FileBreakpoint {
+    /// The line that the user has chosen.
+    wanted_line: usize,
+    /// What has become of it, for the editor.
+    state: Breakpoint,
+    /// Addresses of its code.
+    addresses: Vec<u16>,
+}
+
 /// An adapter carries out the requests of an editor until it leaves.
+///
+/// What the user types is carried out in `evaluation.rs`.
 pub struct Adapter<'a> {
-    debugger: &'a mut Debugger,
-    tools: &'a mut [Box<dyn Tool>],
-    display: Option<&'a LiveDisplay>,
-    link: ProtocolLink,
+    pub(super) debugger: &'a mut Debugger,
+    pub(super) tools: &'a mut [Box<dyn Tool>],
+    pub(super) display: Option<&'a LiveDisplay>,
+    pub(super) files: &'a FileAccess,
+    pub(super) link: SharedLink,
     /// What the machine is doing, or nothing if it stands.
-    run: Option<Run>,
+    pub(super) run: Option<Run>,
     /// What the editor has seen since the machine stopped.
-    views: Option<Views>,
+    pub(super) views: Option<Views>,
+    /// Time of the machine when it began to run.
+    pub(super) start_time: RunTime,
+    /// What the program needs, until the user was told.
+    request: Option<Request>,
+    /// True if the editor can be told that something has changed.
+    pub(super) has_changed_event: bool,
     /// True if the editor has started the emulator for itself.
-    is_launched: bool,
+    pub(super) is_launched: bool,
     /// True to stay paused at the beginning.
     is_stopping: bool,
     /// Number of macros that begin at the next instruction and that the user
     /// has entered, from the outermost one.
-    entered_macros: usize,
-    /// Address and line of the breakpoints in each source file.
-    breakpoints: BTreeMap<PathBuf, Vec<(u16, usize)>>,
+    pub(super) entered_macros: usize,
+    /// The breakpoints in each source file.
+    breakpoints: BTreeMap<PathBuf, Vec<FileBreakpoint>>,
+    /// Number of the last breakpoint.
+    breakpoint_number: usize,
     /// Breakpoints that somebody else has set.
     foreign_breakpoints: BTreeSet<u16>,
-    ending: Option<Ending>,
+    pub(super) ending: Option<Ending>,
 }
 
 impl<'a> Adapter<'a> {
@@ -75,6 +102,7 @@ impl<'a> Adapter<'a> {
     /// * `debugger` - The debugger.
     /// * `tools` - Commands that the machine adds.
     /// * `display` - Live display of the machine, if there is one.
+    /// * `files` - Access to the files of the user.
     /// * `link` - The connection to the editor.
     ///
     /// # Returns
@@ -83,20 +111,26 @@ impl<'a> Adapter<'a> {
         debugger: &'a mut Debugger,
         tools: &'a mut [Box<dyn Tool>],
         display: Option<&'a LiveDisplay>,
+        files: &'a FileAccess,
         link: ProtocolLink,
     ) -> Self {
         Self {
             foreign_breakpoints: debugger.get_breakpoints().clone(),
+            start_time: debugger.get_run_time(),
             debugger,
             tools,
             display,
-            link,
+            files,
+            link: Rc::new(RefCell::new(link)),
+            request: None,
+            has_changed_event: false,
             run: None,
             views: None,
             is_launched: false,
             is_stopping: false,
             entered_macros: 0,
             breakpoints: BTreeMap::new(),
+            breakpoint_number: 0,
             ending: None,
         }
     }
@@ -115,7 +149,8 @@ impl<'a> Adapter<'a> {
             } else if let Some(display) = self.display {
                 display.show_current_picture(self.debugger.get_machine());
             }
-            let Some(request) = self.link.take_request() else {
+            let request = self.link.borrow_mut().take_request();
+            let Some(request) = request else {
                 break if self.is_launched {
                     Ending::Quit
                 } else {
@@ -128,10 +163,11 @@ impl<'a> Adapter<'a> {
                 Ok(answers) => answers,
                 Err(reason) => (Reply::Failed(reason), None),
             };
-            self.link.send_reply(&request, &reply);
+            self.link.borrow_mut().send_reply(&request, &reply);
             if let Some(event) = event {
-                self.link.send_event(&event);
+                self.send_event(&event);
             }
+            self.announce_request();
         };
         for path in self.breakpoints.keys().cloned().collect::<Vec<_>>() {
             self.remove_breakpoints(&path);
@@ -141,6 +177,7 @@ impl<'a> Adapter<'a> {
 
     /// Run the machine until it stops or a request arrives.
     fn go_on(&mut self) {
+        self.views = None;
         while let Some(run) = self.run.clone() {
             if let Some(display) = self.display {
                 display.update_keys(self.debugger.get_machine_mut());
@@ -155,9 +192,63 @@ impl<'a> Adapter<'a> {
                 display.show_current_picture(self.debugger.get_machine());
             }
             let event = self.describe_stop(reason);
-            self.link.send_event(&event);
+            self.send_event(&event);
+            self.announce_request();
         }
         // The caller waits for the next request now.
+    }
+
+    /// Tell the editor something.
+    ///
+    /// # Arguments
+    /// * `event` - What has happened.
+    pub(super) fn send_event(&self, event: &Event) {
+        self.link.borrow_mut().send_event(event);
+    }
+
+    /// Tell the user what the program needs, if this is new.
+    fn announce_request(&mut self) {
+        let Some(request) = self.request.take() else {
+            return;
+        };
+        let text = request.describe();
+        let suggestion = self
+            .tools
+            .iter()
+            .find_map(|tool| tool.suggest_command(&request));
+        let hint = match &suggestion {
+            Some(suggestion) => {
+                format!("a command for this: {}\n", suggestion.build_line())
+            }
+            None => String::new(),
+        };
+        let consequence = describe_consequence(&request);
+        self.send_event(&Event::Output(format!(
+            "{text}\n{consequence}\n{hint}"
+        )));
+        if let Some(suggestion) = suggestion {
+            let file = suggestion.file.map(|file| {
+                resolve_path(Path::new(&file)).display().to_string()
+            });
+            self.send_event(&Event::MediumWanted {
+                text,
+                // The editor asks before it replaces a file.
+                command: suggestion.replacing_command,
+                file,
+                ending: suggestion.ending,
+                is_saving: request.action == DriveAction::Save,
+            });
+        }
+    }
+
+    /// Stop the running machine.
+    ///
+    /// # Returns
+    /// The event for the editor, or nothing if the machine stands already.
+    pub(super) fn leave_run(&mut self) -> Option<Event> {
+        self.run
+            .take()
+            .map(|_| self.describe_stop(StopReason::Pause))
     }
 
     /// Run the machine a part of the way.
@@ -168,8 +259,8 @@ impl<'a> Adapter<'a> {
     /// # Returns
     /// Why the machine stopped; `Pause` if a request has arrived.
     fn advance(&mut self, run: &Run) -> StopReason {
-        let link = &mut self.link;
-        let is_pausing = &mut || link.has_work();
+        let link = &self.link;
+        let is_pausing = &mut || link.borrow_mut().has_work();
         let debugger = &mut *self.debugger;
         match run {
             Run::Endless => debugger.run(Goal::Endless, is_pausing),
@@ -237,7 +328,10 @@ impl<'a> Adapter<'a> {
         action: Action,
     ) -> Result<(Reply, Option<Event>), String> {
         let reply = match action {
-            Action::Initialize => Reply::Capabilities,
+            Action::Initialize { has_changed_event } => {
+                self.has_changed_event = has_changed_event;
+                Reply::Capabilities
+            }
             Action::Launch {
                 program,
                 is_stopping,
@@ -283,6 +377,16 @@ impl<'a> Adapter<'a> {
                     .and_then(|views| views.list_variables(debugger, group));
                 Reply::Variables(variables.ok_or("these values have gone")?)
             }
+            Action::SetVariable { group, name, value } => {
+                return self.set_variable(group, &name, &value);
+            }
+            Action::RunCommand { text, frame } => {
+                return self.run_command(&text, frame);
+            }
+            Action::Evaluate { text, frame } => {
+                Reply::Value(self.read_value(&text, frame)?)
+            }
+            Action::Complete { text } => Reply::Endings(self.complete(&text)),
             Action::Continue => self.start_run(Run::Endless)?,
             Action::StepIn => {
                 let pc = self.debugger.get_pc();
@@ -291,6 +395,7 @@ impl<'a> Adapter<'a> {
                     // Nothing runs: the user only looks into the macro.
                     self.entered_macros += 1;
                     self.views = None;
+                    self.start_time = self.debugger.get_run_time();
                     let cause = StopCause::Step;
                     let event = Event::Stopped { cause, text: None };
                     return Ok((Reply::Done, Some(event)));
@@ -312,9 +417,7 @@ impl<'a> Adapter<'a> {
                 depth => self.start_run(Run::StepOut { depth })?,
             },
             Action::Pause => {
-                let is_running = self.run.take().is_some();
-                let event = self.describe_stop(StopReason::Pause);
-                return Ok((Reply::Done, is_running.then_some(event)));
+                return Ok((Reply::Done, self.leave_run()));
             }
             Action::Disconnect { is_ending } => {
                 let is_ending = is_ending.unwrap_or(self.is_launched);
@@ -333,9 +436,11 @@ impl<'a> Adapter<'a> {
     ///
     /// # Returns
     /// The views. They are made when they are needed first.
-    fn get_views(&mut self) -> &mut Views {
+    pub(super) fn get_views(&mut self) -> &mut Views {
         self.views.get_or_insert_with(|| {
-            Views::new(self.debugger, self.entered_macros)
+            let time = self.debugger.get_run_time();
+            let time = time.subtract(self.start_time);
+            Views::new(self.debugger, self.entered_macros, time)
         })
     }
 
@@ -348,12 +453,13 @@ impl<'a> Adapter<'a> {
     /// Fails if the machine cannot start it.
     fn start_program(&mut self, path: &str) -> Result<(), String> {
         for tool in self.tools.iter_mut() {
-            let link = &mut self.link;
+            let link = &self.link;
+            let is_pausing = &mut || link.borrow_mut().is_stopping();
             let text = tool
-                .start_program(self.debugger, path, &mut || link.is_ending())
+                .start_program(self.debugger, path, is_pausing)
                 .map_err(|error| error.to_string())?;
             if let Some(text) = text {
-                self.link.send_event(&Event::Output(text));
+                self.send_event(&Event::Output(text));
                 return Ok(());
             }
         }
@@ -366,7 +472,16 @@ impl<'a> Adapter<'a> {
     /// An event if the machine stays paused.
     fn begin(&mut self) -> Option<Event> {
         let pc = self.debugger.get_pc();
-        let cause = if self.is_stopping {
+        self.start_time = self.debugger.get_run_time();
+        // An earlier user may have seen the request, but this one has not.
+        self.debugger.take_new_request();
+        self.request = self.debugger.get_machine().get_request().cloned();
+        let cause = if let Some(request) = &self.request {
+            return Some(Event::Stopped {
+                cause: StopCause::Pause,
+                text: Some(request.describe()),
+            });
+        } else if self.is_stopping {
             StopCause::Entry
         } else if self.debugger.get_breakpoints().contains(&pc) {
             return Some(self.describe_stop(StopReason::Breakpoint));
@@ -392,6 +507,7 @@ impl<'a> Adapter<'a> {
             return Err("the machine is running".to_string());
         }
         self.views = None;
+        self.start_time = self.debugger.get_run_time();
         self.run = Some(run);
         Ok(Reply::Done)
     }
@@ -403,7 +519,7 @@ impl<'a> Adapter<'a> {
     ///
     /// # Returns
     /// The event for the editor.
-    fn describe_stop(&mut self, reason: StopReason) -> Event {
+    pub(super) fn describe_stop(&mut self, reason: StopReason) -> Event {
         self.views = None;
         self.entered_macros = self.count_entered_macros(reason);
         let cause = match reason {
@@ -411,10 +527,10 @@ impl<'a> Adapter<'a> {
             StopReason::Breakpoint => StopCause::Breakpoint,
             StopReason::Pause | StopReason::Request => StopCause::Pause,
         };
-        let request = self.debugger.take_new_request();
+        self.request = self.debugger.take_new_request();
         Event::Stopped {
             cause,
-            text: request.map(|request| request.describe()),
+            text: self.request.as_ref().map(Request::describe),
         }
     }
 
@@ -437,7 +553,10 @@ impl<'a> Adapter<'a> {
             let location = place.file.location.as_deref();
             let breakpoints = location
                 .and_then(|path| self.breakpoints.get(&resolve_links(path)));
-            breakpoints.is_some_and(|all| all.contains(&(pc, place.line)))
+            breakpoints.into_iter().flatten().any(|breakpoint| {
+                breakpoint.addresses.contains(&pc)
+                    && breakpoint.state.line == Ok(place.line)
+            })
         };
         let place = symbols.find_place(pc);
         let mut places = place.into_iter().chain(symbols.list_macro_uses(pc));
@@ -460,24 +579,94 @@ impl<'a> Adapter<'a> {
     ) -> Vec<Breakpoint> {
         let path = resolve_links(Path::new(path));
         self.remove_breakpoints(&path);
-        let mut addresses = Vec::new();
         let mut breakpoints = Vec::new();
         for line in lines {
-            let found = self.find_code(&path, *line);
-            breakpoints.push(match found {
-                Ok((line, places)) => {
-                    let places = places.into_iter();
-                    addresses.extend(places.map(|place| (place, line)));
-                    Breakpoint::Set(line)
-                }
-                Err(reason) => Breakpoint::Unset(reason),
-            });
+            self.breakpoint_number += 1;
+            let number = self.breakpoint_number;
+            breakpoints.push(self.place_breakpoint(&path, *line, number));
         }
-        for (address, _) in &addresses {
+        let states = breakpoints
+            .iter()
+            .map(|breakpoint| breakpoint.state.clone());
+        let states = states.collect();
+        self.breakpoints.insert(path, breakpoints);
+        states
+    }
+
+    /// Set a breakpoint at a line, if it has code.
+    ///
+    /// # Arguments
+    /// * `path` - The file.
+    /// * `line` - The line.
+    /// * `number` - Number of the breakpoint.
+    ///
+    /// # Returns
+    /// The breakpoint.
+    fn place_breakpoint(
+        &mut self,
+        path: &Path,
+        line: usize,
+        number: usize,
+    ) -> FileBreakpoint {
+        let (state, addresses) = match self.find_code(path, line) {
+            Ok((line, addresses)) => (Ok(line), addresses),
+            Err(reason) => (Err(reason), Vec::new()),
+        };
+        for address in &addresses {
             self.debugger.add_breakpoint(*address);
         }
-        self.breakpoints.insert(path, addresses);
-        breakpoints
+        FileBreakpoint {
+            wanted_line: line,
+            state: Breakpoint {
+                number,
+                line: state,
+            },
+            addresses,
+        }
+    }
+
+    /// Bring the breakpoints up to date after a command.
+    ///
+    /// # Arguments
+    /// * `old` - Addresses of all breakpoints before the command.
+    ///
+    /// # Details
+    /// The command may have changed breakpoints itself; they belong to
+    /// nobody else then. It may also have loaded another program, in which
+    /// the lines are at other addresses.
+    pub(super) fn update_breakpoints(&mut self, old: &BTreeSet<u16>) {
+        let new = self.debugger.get_breakpoints();
+        self.foreign_breakpoints.extend(new.difference(old));
+        for address in old.difference(new) {
+            self.foreign_breakpoints.remove(address);
+        }
+        for path in self.breakpoints.keys().cloned().collect::<Vec<_>>() {
+            let breakpoints = &self.breakpoints[&path];
+            let is_moved = breakpoints.iter().any(|breakpoint| {
+                let found = self.find_code(&path, breakpoint.wanted_line);
+                found.map_or_else(
+                    |_| !breakpoint.addresses.is_empty(),
+                    |(_, addresses)| addresses != breakpoint.addresses,
+                )
+            });
+            if !is_moved {
+                continue;
+            }
+            let breakpoints = breakpoints.clone();
+            self.remove_breakpoints(&path);
+            let mut moved = Vec::new();
+            for breakpoint in breakpoints {
+                let number = breakpoint.state.number;
+                let line = breakpoint.wanted_line;
+                let placed = self.place_breakpoint(&path, line, number);
+                if placed.state != breakpoint.state {
+                    let state = placed.state.clone();
+                    self.send_event(&Event::BreakpointChanged(state));
+                }
+                moved.push(placed);
+            }
+            self.breakpoints.insert(path, moved);
+        }
     }
 
     /// Find the code of a line.
@@ -519,15 +708,19 @@ impl<'a> Adapter<'a> {
     /// Those that somebody else has set, or that another file has at the same
     /// address, stay.
     fn remove_breakpoints(&mut self, path: &Path) {
-        for (address, _) in self.breakpoints.remove(path).unwrap_or_default() {
-            let is_used = self.foreign_breakpoints.contains(&address)
-                || self
-                    .breakpoints
-                    .values()
-                    .flatten()
-                    .any(|(other, _)| *other == address);
-            if !is_used {
-                self.debugger.remove_breakpoint(address);
+        let removed = self.breakpoints.remove(path).unwrap_or_default();
+        let others: BTreeSet<u16> = self
+            .breakpoints
+            .values()
+            .flatten()
+            .flat_map(|breakpoint| breakpoint.addresses.iter().copied())
+            .chain(self.foreign_breakpoints.iter().copied())
+            .collect();
+        for breakpoint in removed {
+            for address in breakpoint.addresses {
+                if !others.contains(&address) {
+                    self.debugger.remove_breakpoint(address);
+                }
             }
         }
     }
