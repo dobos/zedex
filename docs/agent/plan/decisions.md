@@ -106,3 +106,6 @@ Move each item to "Settled", with the date, once agreed.
 | D66 | Phase 3b is the debugger with Tab completion, source lines, T-states and macros. VS Code is a phase of its own, 4, before ZC (5). The rest of the Spectrum hardware moves from 4 to 6, and the ROM and all after it move by one. Earlier entries use the old numbers | 2026-12-26 |
 | D67 | `step` and `next` stay with instructions; `line` and `nextline` step by source line. `zdb` may send the source and symbol files that belong to a debug file the user has loaded | 2026-12-26 |
 | D68 | The debugger gets `up`, `down`, `frame N` and a view of the stack now. Local variables follow with ZC | 2026-12-26 |
+| D69 | The VS Code support is a full extension in TypeScript: colours for all our files, a viewer for `.scr`, building and the debugger. It works locally and over SSH. Highlighting comes first | 2026-12-26 |
+| D70 | The extension is called *Zedex Studio*, in code `zedex` with the publisher `dobos`. It stays in this repository, in a directory that is not called `vscode` | 2026-12-26 |
+| D71 | The emulator speaks the Debug Adapter Protocol itself, in Rust. The text protocol of `zdb` is not used for VS Code. TypeScript follows the style of our Rust | 2026-12-26 |

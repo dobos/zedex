@@ -33,7 +33,7 @@ by running it, so the emulator has to exist before the compiler does.
 | 3a | Loading and saving through the ROM, with requests to the user, see [media](media.md) | **Done**; dialogs come later |
 | 3a+ | `!command` in `zdb` and the console; files on the computer of `zdb`, or with `remote:` on that of the emulator | **Done** |
 | 3b | Debugger with source lines, T-states between two stops, stepping by line and through macros | **Done**, being tested by the owner |
-| 4 | VS Code: debugging in the editor, first for assembly; needs 3b | Next |
+| 4 | VS Code extension: colours, screen viewer, building, debugger; needs 3b. See [vscode](vscode.md) | **Being planned** |
 | 5 | ZC compiler; needs 3 and 3b. ZC source then also appears in VS Code | After 4 |
 | 5b | Floating-point numbers: a discussion with the owner, then a plan for assembler, ZC and ROM | After 4 and 5 work with the original 48K ROM |
 | 6 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA, keyboard, web display and its keyboard **done**, games load through the ROM (3a). Contention, sound and the tape signal are left; needed for phase 7. See [display](display.md) |
@@ -52,7 +52,7 @@ language needs decides what ZC must be good at.
 
 ## Phases
 
-Next: phase 4, when the owner has tested 3b. ROM size is not a
+Current focus: phase 4, starting with syntax highlighting. ROM size is not a
 concern for now.
 
 Each phase ends when its exit test passes, not when the code is written.
@@ -103,9 +103,15 @@ Done, all in `zdb` and the console; details in "Source lines" in [debugger](debu
   T-states.
 
 ### 4. VS Code
-An extension that uses the same functions as `zdb`, see [debugger](debugger.md). Two steps:
-1. Basics: start and attach, breakpoints in the editor, stepping by line and by instruction, registers, call stack.
-2. The rest: memory, disassembly, the commands of the machine in the debug console of VS Code.
+A full extension in TypeScript, proposed in [vscode](vscode.md). Steps:
+1. **4a:** extension, syntax highlighting, installing and updating.
+2. **4b:** viewer for `.scr` files.
+3. **4c:** building, with errors in the editor.
+4. **4d:** debugger basics: start and attach, breakpoints, stepping by line, registers, call stack.
+5. **4e:** all commands of `zdb` in the debug console, T-states.
+6. **4f:** memory, disassembly, stepping by instruction.
+7. **4g:** the screen of the machine in a tab.
+8. **4h:** help while writing, to discuss.
 
 The dialogs for tapes in [media](media.md) come after ZC. ZC source needs no new functions, only the debug file of `zc`.
 - **Exit:** the owner steps through an assembled program in VS Code and sees source, registers,

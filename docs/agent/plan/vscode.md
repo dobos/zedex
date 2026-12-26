@@ -1,0 +1,186 @@
+# VS Code extension
+
+Phase 4. The main decisions are agreed (D69 to D71); the layout below waits for confirmation. One extension for everything in this project: colours for our files, a viewer for
+screens, building, and the debugger. ZC joins in phase 5.
+
+## Wishes of the owner
+
+- A full extension, not only the connection to the debugger. Written in TypeScript.
+- Syntax highlighting for all files that we write or generate: `.asm`, `.inc`, `.dbg`; later ZC.
+- A view for `.scr` files.
+- Settings in `settings.json` and `launch.json`.
+- It works locally and through remote connections, including SSH.
+- Highlighting comes first, because it is easy to test and shows how to install and update.
+
+## Decisions
+
+| Question | Answer |
+|---|---|
+| Repository | this one, directory `studio/` |
+| Name | *Zedex Studio*; in code and file names only `zedex`: identifier `dobos.zedex`, file `zedex.vsix`, settings `zedex.*` |
+| Debugger protocol | the emulator speaks the Debug Adapter Protocol itself, in Rust. The text of `zdb` is not used, because it will change with ZC |
+| JSON in Rust | the library `serde_json`, only in the crate that speaks this protocol |
+| Style of TypeScript | that of Rust where it fits; draft in `coding-style-typescript.md` for the owner to review |
+
+The name was free in the VS Code Marketplace and in Open VSX on 2026-12-26, and so was the publisher `dobos`. Nothing is reserved.
+
+### Why one repository
+Assembler, debug file, debugger protocol and extension change together. In one repository, one commit has a consistent
+state of all of them, and a test can compare the coloured words with those that `zasm` knows. The extension is built from
+its own directory and has its own version. It can become a repository of its own later, with its history, if others
+want to use it without the rest.
+
+### Why the protocol in Rust
+The core already returns data instead of text. In Rust, the adapter calls the same functions as `zdb`, can be tested with the other
+crates, and works with other editors, too. The alternative is TypeScript that sends `zdb` commands and reads the
+text of the replies; every change of a text could break it.
+
+## Where the parts run
+
+    PC of the owner                    Server
+    VS Code window    <--- SSH --->    extension (Node.js in the VS Code server)
+      colours, screen view               zasm, emulator, sources, files
+
+- `extensionKind` is `workspace`: the extension runs where the files are. Locally, both sides are the same computer.
+- The extension reads files only through `vscode.workspace.fs`, and connects only to ports of its own computer.
+- Pages such as the display go through `asExternalUri`, which forwards the port when it is remote.
+- The extension contains no programs. The setting `zedex.toolsDirectory` tells where `zasm` and the emulator are.
+
+## Layout
+
+Like the usual scaffolding of the generator of Microsoft (`yo code`), without its sample texts:
+
+    studio/
+      package.json                 what the extension offers: languages, commands, settings, later the debugger
+      package-lock.json            exact versions of the packages
+      tsconfig.json                options of TypeScript, strict
+      eslint.config.mjs            rules for the code
+      .prettierrc.json             layout of the code, 80 columns
+      .npmrc                       cache inside of this directory
+      .vscodeignore                what does not go into the .vsix
+      esbuild.mjs                  makes one file from all sources
+      README.md, CHANGELOG.md      shown in the Extensions panel
+      LICENSE                      copy of that of the project
+      icon.png                     drawn by us
+      languages/                   comments, brackets, folding for each language
+      syntaxes/                    colours for each language (TextMate grammars)
+      src/extension.ts             start of the extension
+      src/screen/                  4b: viewer
+      src/building/                4c: tasks and messages
+      src/debugging/               4d: starts the emulator and connects
+      tests/                       tests that run without VS Code
+      node_modules/, .npm-cache/   packages, not in git
+      build/                       extension.js and zedex.vsix, not in git
+
+The generator puts tests into `src/test/` and the result into `dist/`; we use the names of the rest of the project. It
+also makes a `.vscode/` of its own, which only counts if this directory is opened alone. The owner opens the whole project,
+so `launch.json` and `tasks.json` for developing the extension belong to the `.vscode/` of the project.
+
+## Development
+
+- Node.js 26 and npm 11 from `/opt/miniconda3/envs/node/bin`. Packages go to `studio/node_modules/`, and the cache of npm to
+  `studio/.npm-cache/` through `studio/.npmrc`. Both are ignored by git; `package-lock.json` is committed.
+- Packages for development only: `typescript`, `esbuild` (one file from all sources), `@types/vscode`, `@types/node`, `@vscode/vsce`
+  (packs the extension), `eslint`, `prettier`, `vscode-textmate` and `vscode-oniguruma` (test the colours without VS Code).
+  The finished extension contains none of them.
+- Tests run with the test runner of Node.js. What needs a window is kept thin and tested by the owner.
+- `npm run package` checks, tests, builds and writes `studio/build/zedex.vsix`.
+
+## Installing and updating
+
+In the terminal of VS Code, connected to the server:
+
+    code --install-extension studio/build/zedex.vsix --force
+
+Then run `Developer: Reload Window`. The same two steps install an update. In the terminal of VS Code, `code` belongs to
+the server, so the extension is installed there. The owner installs it, because that writes outside of the project.
+Each step below gets a new version number, which the Extensions panel shows.
+
+## Publishing, if the owner wants to
+
+- The Marketplace wants only the `.vsix`, which can be uploaded by hand on its page for publishers. It needs a Microsoft account
+  and a publisher, here `dobos`. The repository is not checked and can be private.
+- With a public repository, links and pictures in `README.md` can come from it. A repository on GitHub can also publish by itself.
+- Rules for the package: icon as PNG, no SVG pictures in `README.md`, pictures only through `https`, at most 30 keywords,
+  a new version number each time. MIT is fine; the licence is in `LICENSE`.
+- The package must not contain ROM, games or the disassembly. A test checks the list of its files.
+- Users also need `zasm` and the emulator for all but colours and screens. How they get them is open.
+
+## Settings and launch configurations
+
+Sketch; each step adds only what it needs.
+
+| Setting | Meaning |
+|---|---|
+| `zedex.toolsDirectory` | directory of `zasm` and the emulators, for example `target/release` |
+| `zedex.rom` | ROM of the emulated machine |
+| `zedex.assembler.arguments` | more options for `zasm` |
+| `zedex.screen.scale` | size of the pictures in the viewer |
+
+`.asm` and `.inc` are also claimed by other extensions. `files.associations` in the settings of the project makes the
+choice clear.
+
+    {
+        "type": "zedex",
+        "request": "launch",
+        "name": "Debug the demo",
+        "program": "${workspaceFolder}/examples/assembler/demo.asm",
+        "machine": "spectrum48",
+        "stopOnEntry": true,
+        "display": true
+    }
+
+- A `program` that is a source is assembled first; a tape is only loaded.
+- `"request": "attach"` with a `port` connects to an emulator that is running.
+- The names belong to the extension, not to the Spectrum: `machine` selects the emulator.
+
+## Steps
+
+Each step ends with a version that the owner installs and tests.
+
+### 4a. Extension, colours, installing
+- Directory, build, tests, `.vsix`. A command `Zedex: Show Version` tells whether an update has arrived.
+- Colours for `.asm` and `.inc`: instructions, registers, statements, numbers, texts, comments, labels, macros. Then
+  `.dbg` files and listings.
+- Comments with `Ctrl+/`, brackets, folding and indentation of blocks such as `proc` ... `end proc`.
+- A test takes the words from the sources of `zasm`, so that no instruction or statement is forgotten.
+- **Exit:** the owner has installed it over SSH, sees `demo.asm` in colours, and has installed one update.
+
+### 4b. Screen viewer
+- Opens `.scr` files as a picture with 256 x 192 points: zoom, FLASH, grid of the character cells, attributes under
+  the mouse. Follows changes of the file.
+- Also tape files with screens in them, as written by `SAVE "" SCREEN$`: a header of type CODE with start 16384 and
+  length 6912, and the block behind it. The content decides, not the ending: `test.scr` is such a tape.
+- A `.tap` with several screens shows a list. `.tap` files open in the viewer only on request (`Open With`), because most
+  of them are programs.
+- **Exit:** `test.scr` and the result of `dumpscreen` are shown correctly.
+
+### 4c. Building
+- Settings, a task that runs `zasm`, and its errors and warnings at their lines and in the Problems panel.
+- **Exit:** `Ctrl+Shift+B` assembles the demo, and an error can be clicked.
+
+### 4d. Debugger, basics
+- First, the registers of callers in the call frames, see "Local variables of ZC" in [debugger](debugger.md).
+- The protocol in Rust (`serde_json`), with tests that talk to it like VS Code.
+- `launch.json`, starting with `F5`, attaching; breakpoints in the editor; stepping by line, into and over; continue, pause;
+  call stack with the uses of macros; registers and flags.
+- **Exit:** the owner steps through the demo in the editor, also over SSH.
+
+### 4e. Debugger, commands and time
+- Every command of `zdb` in the debug console, with completion: `tape run`, `basic`, `stack` and so on.
+- T-states of the last step, changing registers, conditions at breakpoints if wanted.
+- Requests for a tape as a message; dialogs come after ZC (D64).
+- **Exit:** a game loads and saves without leaving VS Code.
+
+### 4f. Memory and disassembly
+- The memory view and the disassembly view of VS Code, stepping by instruction there, breakpoints at addresses, for example
+  in the ROM. A view of the stack like `stack`.
+- **Exit:** the owner steps through a routine of the ROM.
+
+### 4g. Screen of the machine in a tab
+- The web display with its keyboard next to the source.
+- **Exit:** the demo runs and takes keys in a tab of VS Code, also over SSH.
+
+### 4h. Help while writing (to discuss)
+- Going to the definition of a name, its value and the T-states of an instruction under the mouse, outline of a file.
+- To decide: does the extension read the sources itself, or does `zasm` answer as a language server? This also matters for ZC.
