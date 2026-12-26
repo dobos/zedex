@@ -276,7 +276,7 @@ impl<'a> Session<'a> {
         };
         format!(
             "{}{halted}{place}{}{}",
-            format_main_registers(machine),
+            format_main_registers(&machine.cpu.registers),
             format_source_lines(symbols, pc),
             format_instruction(symbols, &instruction)
         )

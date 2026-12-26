@@ -1,6 +1,6 @@
 # VS Code extension
 
-Phase 4. The main decisions and the layout are agreed (D69 to D71). 4a is done; 4b and 4c are written; 4c waits for the test of the owner. One extension for everything in this project: colours for our files, a viewer for
+Phase 4. The main decisions and the layout are agreed (D69 to D71). 4a is done; 4b and 4c, too; 4d is written and waits for the test of the owner. One extension for everything in this project: colours for our files, a viewer for
 screens, building, and the debugger. ZC joins in phase 5.
 
 ## Wishes of the owner
@@ -122,7 +122,7 @@ Sketch; each step adds only what it needs.
 | Setting | Meaning |
 |---|---|
 | `zedex.toolsDirectory` | directory of `zasm` and the emulators, for example `target/release` |
-| `zedex.rom` | ROM of the emulated machine |
+| `zedex.rom` | ROM for configurations in `launch.json` without `rom` |
 | `zedex.build.program`, `.outputDirectory`, `.results` | what is built, where it goes, and what is written |
 | `zedex.assembler.arguments` | more options for `zasm`; ZC gets `zedex.compiler.arguments` |
 | `zedex.screen.scale` | size of the pictures in the viewer |
@@ -135,6 +135,7 @@ choice clear.
         "request": "launch",
         "name": "Debug the demo",
         "program": "${workspaceFolder}/examples/assembler/demo.asm",
+        "rom": "${workspaceFolder}/third_party/spectrum-roms/48.rom",
         "machine": "spectrum48",
         "stopOnEntry": true,
         "display": true
@@ -194,6 +195,22 @@ The owner may want a full editor for screens later. The code has room for it:
 - **Exit:** `Ctrl+Shift+B` assembles the demo, and an error can be clicked.
 
 ### 4d. Debugger, basics
+- **Written 2026-12-26** as 0.4.0. Tested with the real emulator, but not in a window of VS Code. Manual: `studio/README.md`.
+- **One port for both.** The emulator recognizes the protocol by its first bytes (`client_link.rs`), so that `--debug wait` and
+  `listen` serve `zdb` and editors without an option.
+- `crates/debug_protocol`: messages as Rust types, the only crate with `serde_json`; it knows no emulator. `adapter.rs` and
+  `views.rs` in `machine_driver/src/debugging`: what the requests do.
+- **Requests while the machine runs** interrupt it for a moment; `Run` remembers how to go on, also for a step over a call.
+- **Macros** appear as with inlined functions in C debuggers: the machine first stands at the line that uses the macro, and
+  `F11` enters it without executing anything.
+- **Starting a program** is up to the tools of a machine: `Tool::start_program`. The adapter knows no tapes.
+- The registers of callers are in the call frames, also for `registers` in `zdb`. The debugger is some 11 % slower for it at full
+  speed, which is still more than five times as fast as the real machine.
+- **Wishes of the owner, 2026-12-26:** the ROM belongs into `launch.json`, to debug a program with several ROMs; the display in a
+  tab (`display.ts`, a page with the one of the emulator inside); the stack as a group below the registers (`stack.rs`, shared
+  with `zdb`).
+- To solve for our own ROM: starting a program needs the tape routines of the original ROM (`RomProfile`).
+- For ROM code of our own: a configuration without `program` starts only the ROM, with its debug file next to it.
 - First, the registers of callers in the call frames, see "Local variables of ZC" in [debugger](debugger.md).
 - The protocol in Rust (`serde_json`), with tests that talk to it like VS Code.
 - `launch.json`, starting with `F5`, attaching; breakpoints in the editor; stepping by line, into and over; continue, pause;
@@ -208,10 +225,11 @@ The owner may want a full editor for screens later. The code has room for it:
 
 ### 4f. Memory and disassembly
 - The memory view and the disassembly view of VS Code, stepping by instruction there, breakpoints at addresses, for example
-  in the ROM. A view of the stack like `stack`.
+  in the ROM. The stack is done in 4d.
 - **Exit:** the owner steps through a routine of the ROM.
 
 ### 4g. Screen of the machine in a tab
+- **Written with 4d**, as the owner wished; not tested in a window of VS Code yet.
 - The web display with its keyboard next to the source.
 - **Exit:** the demo runs and takes keys in a tab of VS Code, also over SSH.
 

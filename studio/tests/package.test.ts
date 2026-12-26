@@ -10,7 +10,7 @@ import { EXTENSION_DIRECTORY } from "./tokenizer.ts";
 
 /** Files that the extension consists of; nothing else may be in it. */
 const ALLOWED_FILES =
-    /^(package\.json|README\.md|CHANGELOG\.md|LICENSE|icon\.png|(languages|syntaxes|snippets)\/[\w.]+\.json|pages\/screen\.(html|css)|build\/(extension\.cjs|screen\.js))$/;
+    /^(package\.json|README\.md|CHANGELOG\.md|LICENSE|icon\.png|(languages|syntaxes|snippets)\/[\w.]+\.json|pages\/(screen\.(html|css)|display\.html)|build\/(extension\.cjs|screen\.js))$/;
 
 const manifestText = readFileSync(
     new URL("package.json", EXTENSION_DIRECTORY),

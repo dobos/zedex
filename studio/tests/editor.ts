@@ -18,6 +18,7 @@ export class FakeUri {
     get fsPath(): string {
         return this.path;
     }
+    static readonly parse = (text: string): URL => new URL(text);
     static readonly file = (path: string): FakeUri => new FakeUri(path);
     static readonly joinPath = (base: FakeUri, ...parts: string[]): FakeUri => {
         const url = new URL(parts.join("/"), `file://${base.path}/`);
@@ -92,10 +93,47 @@ export interface TaskProvider {
     resolveTask: (task: object) => FakeTask | undefined;
 }
 
+/** The functions that VS Code calls before it starts the debugger. */
+export interface ConfigurationProvider {
+    resolveDebugConfiguration: (
+        folder: undefined,
+        configuration: object,
+    ) => Record<string, unknown> | undefined;
+    resolveDebugConfigurationWithSubstitutedVariables: (
+        folder: undefined,
+        configuration: object,
+    ) => Promise<Record<string, unknown> | undefined>;
+}
+
+/** The function that tells VS Code where the debugger is. */
+export interface AdapterFactory {
+    createDebugAdapterDescriptor: (
+        session: object,
+    ) => Promise<{ port: number; host: string }>;
+}
+
 /** The functions of the viewer that VS Code calls. */
 export interface Viewer {
     openCustomDocument: (uri: FakeUri) => Promise<{ dispose: () => void }>;
     resolveCustomEditor: (document: object, panel: object) => Promise<void>;
+}
+
+/** A replacement for a tab with a page. */
+export class FakePanel {
+    readonly webview = { html: "" };
+    readonly closing = new FakeEmitter<undefined>();
+    readonly onDidDispose = this.closing.event;
+    readonly options: unknown;
+    revealCount = 0;
+    constructor(options: unknown) {
+        this.options = options;
+    }
+    readonly reveal = (): void => {
+        this.revealCount += 1;
+    };
+    readonly dispose = (): void => {
+        this.closing.fire(undefined);
+    };
 }
 
 const EXTENSION_PATH = fileURLToPath(EXTENSION_DIRECTORY).replace(/\/$/, "");
@@ -107,6 +145,14 @@ export const world = {
     viewers: new Map<string, Viewer>(),
     providers: new Map<string, TaskProvider>(),
     startedTasks: [] as FakeTask[],
+    /** True to run each task at once. */
+    isRunningTasks: false,
+    configurationProviders: new Map<string, ConfigurationProvider>(),
+    adapterFactories: new Map<string, AdapterFactory>(),
+    endedSessions: new FakeEmitter<object>(),
+    /** The tabs that the extension has opened itself. */
+    panels: [] as FakePanel[],
+    errors: [] as string[],
     messages: [] as string[],
     settings: new Map<string, unknown>(),
     /** Directory of the project, and the file in the active tab. */
@@ -119,7 +165,33 @@ const replacement = {
     Uri: FakeUri,
     EventEmitter: FakeEmitter,
     RelativePattern: Object,
-    env: { remoteName: "ssh-remote" },
+    DebugAdapterServer: class {
+        readonly port: number;
+        readonly host: string;
+        constructor(port: number, host: string) {
+            this.port = port;
+            this.host = host;
+        }
+    },
+    debug: {
+        registerDebugConfigurationProvider: (
+            type: string,
+            provider: ConfigurationProvider,
+        ) => {
+            world.configurationProviders.set(type, provider);
+        },
+        registerDebugAdapterDescriptorFactory: (
+            type: string,
+            factory: AdapterFactory,
+        ) => {
+            world.adapterFactories.set(type, factory);
+        },
+        onDidTerminateDebugSession: world.endedSessions.event,
+    },
+    env: {
+        remoteName: "ssh-remote",
+        asExternalUri: (uri: unknown) => Promise.resolve(uri),
+    },
     commands: {
         registerCommand: (name: string, action: () => void) => {
             world.commands.set(name, action);
@@ -136,15 +208,35 @@ const replacement = {
         },
         executeTask: (task: FakeTask) => {
             world.startedTasks.push(task);
+            if (world.isRunningTasks) {
+                const terminal = task.execution.start(task.definition);
+                void terminal.then((started) => {
+                    started.open();
+                });
+            }
             return Promise.resolve();
         },
     },
+    ViewColumn: { Beside: -2 },
     window: {
+        createWebviewPanel: (_type: string, _title: string, place: unknown) => {
+            const panel = new FakePanel(place);
+            world.panels.push(panel);
+            return panel;
+        },
         get activeTextEditor() {
             const { openFile } = world;
             return openFile === ""
                 ? undefined
                 : { document: { uri: new FakeUri(openFile) } };
+        },
+        createOutputChannel: () => ({
+            append: () => undefined,
+            appendLine: () => undefined,
+            dispose: () => undefined,
+        }),
+        showErrorMessage: (message: string) => {
+            world.errors.push(message);
         },
         showInformationMessage: (message: string) => {
             world.messages.push(message);

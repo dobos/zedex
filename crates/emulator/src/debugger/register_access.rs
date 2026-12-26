@@ -1,6 +1,7 @@
 //! Reading and changing CPU registers by name.
 
 use crate::cpu::Cpu;
+use crate::cpu::Registers;
 
 /// Names of all registers, in the order in which they are best shown.
 pub const REGISTER_NAMES: [&str; 26] = [
@@ -12,13 +13,12 @@ pub const REGISTER_NAMES: [&str; 26] = [
 /// Read a register.
 ///
 /// # Arguments
-/// * `cpu` - The CPU.
+/// * `registers` - The registers of the CPU, now or at an earlier time.
 /// * `name` - Name of the register in lower case.
 ///
 /// # Returns
 /// The value, or nothing if there is no such register.
-pub fn read_register(cpu: &Cpu, name: &str) -> Option<u16> {
-    let registers = &cpu.registers;
+pub fn read_register(registers: &Registers, name: &str) -> Option<u16> {
     Some(match name {
         "af" => registers.get_af(),
         "bc" => registers.get_bc(),

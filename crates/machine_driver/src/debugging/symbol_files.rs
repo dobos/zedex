@@ -111,7 +111,10 @@ fn load_sources(
     let paths: Vec<String> = paths.into_iter().map(String::from).collect();
     for path in paths {
         match read_source(files, debug_file, &path) {
-            Ok((text, time)) => {
+            Ok((file, text, time)) => {
+                if let Some(location) = file.get_own_path() {
+                    table.set_source_location(&path, location);
+                }
                 table.set_source_text(&path, &text);
                 if debug_time.is_some_and(|other| other < time) {
                     warnings += &format!(
@@ -135,7 +138,7 @@ fn load_sources(
 /// * `path` - Its path as in the debug file.
 ///
 /// # Returns
-/// Its text, and when it was changed.
+/// The file, its text, and when it was changed.
 ///
 /// # Errors
 /// Fails if it is in none of the likely places or cannot be read.
@@ -143,7 +146,7 @@ fn read_source(
     files: &FileAccess,
     debug_file: &UserFile,
     path: &str,
-) -> Result<(String, SystemTime), String> {
+) -> Result<(UserFile, String, SystemTime), String> {
     let mut problem = None;
     for file in debug_file.list_source_files(path) {
         let Some(time) = files.check(&file)? else {
@@ -152,7 +155,7 @@ fn read_source(
         match files.read(&file) {
             Ok(bytes) => {
                 let text = String::from_utf8_lossy(&bytes).into_owned();
-                return Ok((text, time));
+                return Ok((file, text, time));
             }
             Err(error) => problem = problem.or(Some(error)),
         }

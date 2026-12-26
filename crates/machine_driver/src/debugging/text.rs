@@ -1,5 +1,6 @@
 //! Turning text into numbers, and debugger data into text.
 
+use emulator::cpu::Registers;
 use emulator::debugger::register_access::read_register;
 use emulator::debugger::symbols::{SourcePlace, Symbols};
 use emulator::debugger::{Debugger, RunTime};
@@ -23,8 +24,8 @@ const FLAG_NAMES: [&str; 8] = ["S", "Z", "", "H", "", "P", "N", "C"];
 /// Fails if the text has none of these forms.
 pub fn parse_number(debugger: &Debugger, text: &str) -> Result<u64, String> {
     let number = if let Some(name) = text.strip_prefix('$') {
-        let cpu = &debugger.get_machine().cpu;
-        read_register(cpu, &name.to_lowercase()).map(u64::from)
+        let registers = &debugger.get_machine().cpu.registers;
+        read_register(registers, &name.to_lowercase()).map(u64::from)
     } else if let Some(digits) = text.strip_prefix('#') {
         digits.parse().ok()
     } else {
@@ -313,12 +314,11 @@ pub fn format_instruction(
 /// Format the registers that matter most.
 ///
 /// # Arguments
-/// * `machine` - The machine.
+/// * `registers` - The registers.
 ///
 /// # Returns
 /// One line of text.
-pub fn format_main_registers(machine: &Machine) -> String {
-    let registers = &machine.cpu.registers;
+pub fn format_main_registers(registers: &Registers) -> String {
     format!(
         "AF {:04X}  BC {:04X}  DE {:04X}  HL {:04X}  IX {:04X}  IY {:04X}  \
          SP {:04X}\n",
@@ -332,6 +332,38 @@ pub fn format_main_registers(machine: &Machine) -> String {
     )
 }
 
+/// List the flags.
+///
+/// # Arguments
+/// * `value` - The register F.
+///
+/// # Returns
+/// The name of each flag, and whether it is set.
+pub fn list_flags(value: u8) -> Vec<(&'static str, bool)> {
+    let is_set = |index: usize| value & (0x80_u8 >> index) != 0;
+    let flags = FLAG_NAMES.iter().enumerate();
+    flags
+        .filter(|(_, name)| !name.is_empty())
+        .map(|(index, name)| (*name, is_set(index)))
+        .collect()
+}
+
+/// Format the flags that are set.
+///
+/// # Arguments
+/// * `value` - The register F.
+///
+/// # Returns
+/// Their names with spaces between them.
+pub fn format_flags(value: u8) -> String {
+    let flags = list_flags(value).into_iter();
+    let names: Vec<&str> = flags
+        .filter(|(_, is_set)| *is_set)
+        .map(|(name, _)| name)
+        .collect();
+    names.join(" ")
+}
+
 /// Format all registers, the flags and the time.
 ///
 /// # Arguments
@@ -339,23 +371,30 @@ pub fn format_main_registers(machine: &Machine) -> String {
 ///
 /// # Returns
 /// Several lines of text.
-pub fn format_all_registers(machine: &Machine) -> String {
-    let registers = &machine.cpu.registers;
-    let flags: Vec<&str> = FLAG_NAMES
-        .iter()
-        .enumerate()
-        .filter(|(index, name)| {
-            !name.is_empty() && registers.f & (0x80 >> index) != 0
-        })
-        .map(|(_, name)| *name)
-        .collect();
-    let interrupts = if registers.iff1 { "on" } else { "off" };
+pub fn format_machine_registers(machine: &Machine) -> String {
     let halted = if machine.cpu.is_halted {
-        ", halted"
+        "the CPU is halted\n"
     } else {
         ""
     };
-    let mut text = format_main_registers(machine);
+    let clock = machine.get_clock();
+    let seconds = clock as f64 / f64::from(machine.get_clock_rate());
+    format!(
+        "{}{halted}T-states: {clock} ({seconds:.6} s)\n",
+        format_all_registers(&machine.cpu.registers)
+    )
+}
+
+/// Format all registers and the flags.
+///
+/// # Arguments
+/// * `registers` - The registers.
+///
+/// # Returns
+/// Several lines of text.
+pub fn format_all_registers(registers: &Registers) -> String {
+    let interrupts = if registers.iff1 { "on" } else { "off" };
+    let mut text = format_main_registers(registers);
     text += &format!(
         "AF'{:04X}  BC'{:04X}  DE'{:04X}  HL'{:04X}  I  {:02X}    \
          R  {:02X}    PC {:04X}\n",
@@ -367,14 +406,11 @@ pub fn format_all_registers(machine: &Machine) -> String {
         registers.r,
         registers.pc
     );
-    text += &format!("flags set: {}\n", flags.join(" "));
+    text += &format!("flags set: {}\n", format_flags(registers.f));
     text += &format!(
-        "interrupts {interrupts}, mode {}{halted}\n",
+        "interrupts {interrupts}, mode {}\n",
         registers.interrupt_mode
     );
-    let clock = machine.get_clock();
-    let seconds = clock as f64 / f64::from(machine.get_clock_rate());
-    text += &format!("T-states: {clock} ({seconds:.6} s)\n");
     text
 }
 

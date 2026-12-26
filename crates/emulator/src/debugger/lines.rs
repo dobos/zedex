@@ -2,13 +2,15 @@
 
 use std::collections::BTreeMap;
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// A source file is one of the files from which a program was made.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct SourceFile {
     /// Its path as in the debug file.
     pub path: String,
+    /// Where it was found on the computer of the emulator, if it was.
+    pub location: Option<PathBuf>,
     /// Its lines, or nothing if it was not found.
     pub lines: Option<Vec<String>>,
 }
@@ -73,6 +75,7 @@ impl LineTable {
     pub(super) fn add_file(&mut self, number: usize, path: &str) {
         let file = SourceFile {
             path: path.to_string(),
+            location: None,
             lines: None,
         };
         self.files.insert(number, file);
@@ -151,6 +154,17 @@ impl LineTable {
     pub(super) fn set_text(&mut self, path: &str, text: &str) {
         for file in self.files.values_mut().filter(|file| file.path == path) {
             file.lines = Some(text.lines().map(String::from).collect());
+        }
+    }
+
+    /// Remember where a file was found.
+    ///
+    /// # Arguments
+    /// * `path` - Its path as in the debug file.
+    /// * `location` - Its path on this computer.
+    pub(super) fn set_location(&mut self, path: &str, location: &Path) {
+        for file in self.files.values_mut().filter(|file| file.path == path) {
+            file.location = Some(location.to_path_buf());
         }
     }
 

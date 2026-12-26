@@ -61,7 +61,11 @@ pub enum LineMode {
     /// Only code without source.
     Into,
     /// Also calls and macros.
-    Over,
+    Over {
+        /// Number of macros that begin at the current instruction and are not
+        /// passed over, because the user has entered them already.
+        entered_macros: usize,
+    },
 }
 
 /// A run time is the time that a machine has been running.
@@ -207,24 +211,27 @@ impl Debugger {
     ///
     /// # Returns
     /// At least one frame, that of the current routine first and the
-    /// outermost one last. Values of registers are only known now, not for
-    /// the outer frames.
+    /// outermost one last.
     pub fn list_frames(&self) -> Vec<StackFrame> {
         let mut address = self.get_pc();
-        let mut stack_start = self.machine.cpu.registers.sp;
+        let mut registers = &self.machine.cpu.registers;
+        let mut stack_start = registers.sp;
         let mut frames = Vec::new();
         for call in self.calls.get_frames().iter().rev() {
             frames.push(StackFrame {
                 address,
                 stack_start,
-                entry: Some(*call),
+                registers: registers.clone(),
+                entry: Some(call.clone()),
             });
             address = call.origin;
+            registers = &call.registers;
             stack_start = call.stack_address.wrapping_add(2);
         }
         frames.push(StackFrame {
             address,
             stack_start,
+            registers: registers.clone(),
             entry: None,
         });
         frames
@@ -402,8 +409,8 @@ impl Debugger {
         let start_line = self.symbols.find_line_code(start);
         let start_macro = match mode {
             LineMode::Into => None,
-            LineMode::Over => {
-                let code = self.symbols.find_macro_code(start);
+            LineMode::Over { entered_macros } => {
+                let code = self.symbols.find_macro_code(start, entered_macros);
                 code.filter(|_| start_line.is_some())
             }
         };
@@ -419,7 +426,7 @@ impl Debugger {
             let is_interrupt =
                 result == StepResult::Executed(StepOutcome::Interrupt);
             let is_passed =
-                is_interrupt || mode == LineMode::Over && has_source;
+                is_interrupt || mode != LineMode::Into && has_source;
             if is_passed && self.calls.get_frames().len() > depth {
                 let reason = self.finish_new_call(depth, is_pausing);
                 if reason != StopReason::Goal {
@@ -503,8 +510,8 @@ impl Debugger {
     fn execute_step(&mut self) -> StepResult {
         let clock = self.machine.get_clock();
         let is_in_interrupt = self.calls.is_in_interrupt();
-        let pc = self.get_pc();
-        let sp = self.machine.cpu.registers.sp;
+        let before = self.machine.cpu.registers.clone();
+        let pc = before.pc;
         let is_halted = self.machine.cpu.is_halted;
         let bytes: [u8; 4] = std::array::from_fn(|offset| {
             self.machine.peek_memory(pc.wrapping_add(offset as u16))
@@ -536,7 +543,7 @@ impl Debugger {
                 self.history.record(clock, pc, event);
             }
         }
-        self.calls.update(&self.machine, outcome, pc, sp);
+        self.calls.update(&self.machine, outcome, before);
         result
     }
 

@@ -184,13 +184,17 @@ fn verify_line_over() {
         (0x010B, 13),
         (0x010D, 8),
     ];
-    verify_steps(&mut debugger, LineMode::Over, &steps);
-    verify_halt(&mut debugger, LineMode::Over);
+    verify_steps(&mut debugger, LineMode::Over { entered_macros: 0 }, &steps);
+    verify_halt(&mut debugger, LineMode::Over { entered_macros: 0 });
 
     // Inside of the macro, its lines count.
     let mut debugger = build_program();
     debugger.get_machine_mut().cpu.registers.pc = 0x0106;
-    verify_steps(&mut debugger, LineMode::Over, &[(0x0109, 58)]);
+    verify_steps(
+        &mut debugger,
+        LineMode::Over { entered_macros: 0 },
+        &[(0x0109, 58)],
+    );
 }
 
 /// Verify what else can stop a step by line.
@@ -202,7 +206,8 @@ fn verify_interrupted_lines() {
     debugger.add_breakpoint(0x0106);
     debugger.add_breakpoint(0x0300);
     debugger.get_machine_mut().cpu.registers.pc = 0x0106;
-    let reason = debugger.step_line(LineMode::Over, &mut || false);
+    let reason =
+        debugger.step_line(LineMode::Over { entered_macros: 0 }, &mut || false);
     assert_eq!(reason, Some(StopReason::Breakpoint));
     assert_eq!(debugger.get_pc(), 0x0300);
 

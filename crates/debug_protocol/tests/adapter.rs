@@ -1,0 +1,522 @@
+//! Talks to the debugger of a 48K Spectrum as VS Code does.
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use assembler::assembler::assemble;
+use assembler::debug_file::build_debug_file;
+use assembler::tape::build_tape;
+use emulator::machine::Machine;
+use machine_driver::debugging::{DebugMode, debug_machine};
+use machine_driver::files::FileAccess;
+use serde_json::{Value, json};
+use spectrum::spectrum_48k::build_machine;
+use spectrum::tape::{TapeDrive, TapeTool};
+
+const ROM_FILE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../third_party/spectrum-roms/48.rom"
+);
+
+/// The program that is debugged. The tests know its lines.
+const SOURCE: &str = "\
+org 0x8000
+macro twice
+    INC A
+    INC A
+end macro
+main:
+    LD HL,0x1234
+    CALL work
+    twice
+    NOP
+wait:
+    HALT
+    JR wait
+proc work
+    LD HL,0x5678
+    LD BC,0
+.again:
+    DEC BC
+    LD A,B
+    OR C
+    JR NZ,.again
+    RET
+end proc
+";
+
+/// An editor sends requests and keeps the events that arrive.
+struct Editor {
+    input: BufReader<TcpStream>,
+    output: TcpStream,
+    events: Vec<Value>,
+    number: i64,
+    emulator: JoinHandle<Machine>,
+}
+
+impl Editor {
+    /// Start an emulator and connect to it.
+    ///
+    /// # Returns
+    /// The editor.
+    fn connect() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let emulator = thread::spawn(move || {
+            let rom = fs::read(ROM_FILE).unwrap();
+            let mut machine = build_machine(rom).unwrap();
+            let files = FileAccess::default();
+            let drive = TapeDrive::connect(&mut machine, &files);
+            debug_machine(
+                machine,
+                vec![Box::new(TapeTool::new(drive))],
+                &[],
+                DebugMode::Wait(port),
+                None,
+                &files,
+            )
+            .unwrap()
+        });
+        let stream = (0..100)
+            .find_map(|_| {
+                thread::sleep(Duration::from_millis(20));
+                TcpStream::connect(("127.0.0.1", port)).ok()
+            })
+            .expect("connection");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        Self {
+            input: BufReader::new(stream.try_clone().unwrap()),
+            output: stream,
+            events: Vec::new(),
+            number: 0,
+            emulator,
+        }
+    }
+
+    /// Read the next message.
+    ///
+    /// # Returns
+    /// The message.
+    fn read_message(&mut self) -> Value {
+        let mut header = String::new();
+        self.input.read_line(&mut header).unwrap();
+        let size = header.trim().strip_prefix("Content-Length: ").unwrap();
+        self.input.read_line(&mut String::new()).unwrap();
+        let mut bytes = vec![0; size.parse().unwrap()];
+        self.input.read_exact(&mut bytes).unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    /// Send a request and wait for its reply.
+    ///
+    /// # Arguments
+    /// * `name` - Name of the request.
+    /// * `arguments` - Its arguments.
+    ///
+    /// # Returns
+    /// The whole reply.
+    fn ask(&mut self, name: &str, arguments: Value) -> Value {
+        self.number += 1;
+        let text = json!({
+            "seq": self.number, "type": "request", "command": name,
+            "arguments": arguments
+        })
+        .to_string();
+        write!(self.output, "Content-Length: {}\r\n\r\n{text}", text.len())
+            .unwrap();
+        loop {
+            let message = self.read_message();
+            if message["type"] == "event" {
+                self.events.push(message);
+                continue;
+            }
+            assert_eq!(message["request_seq"], self.number);
+            assert_eq!(message["command"], name);
+            return message;
+        }
+    }
+
+    /// Send a request that must succeed.
+    ///
+    /// # Arguments
+    /// * `name` - Name of the request.
+    /// * `arguments` - Its arguments.
+    ///
+    /// # Returns
+    /// The body of the reply.
+    fn request(&mut self, name: &str, arguments: Value) -> Value {
+        let mut reply = self.ask(name, arguments);
+        assert_eq!(reply["success"], true, "{name}: {reply}");
+        reply["body"].take()
+    }
+
+    /// Wait for an event.
+    ///
+    /// # Arguments
+    /// * `name` - Name of the event. Earlier events are skipped.
+    ///
+    /// # Returns
+    /// Its body.
+    fn wait_for(&mut self, name: &str) -> Value {
+        loop {
+            let mut event = if self.events.is_empty() {
+                self.read_message()
+            } else {
+                self.events.remove(0)
+            };
+            if event["event"] == name {
+                return event["body"].take();
+            }
+        }
+    }
+
+    /// Launch a program and set breakpoints.
+    ///
+    /// # Arguments
+    /// * `program` - The program.
+    /// * `lines` - Lines of the breakpoints.
+    /// * `is_stopping` - True to stop at the first instruction.
+    fn start_program(
+        &mut self,
+        program: &Program,
+        lines: &[usize],
+        is_stopping: bool,
+    ) {
+        self.request("initialize", json!({"adapterID": "zedex"}));
+        let arguments =
+            json!({"program": program.tape, "stopOnEntry": is_stopping});
+        self.request("launch", arguments);
+        self.wait_for("initialized");
+        self.set_breakpoints(program, lines);
+        self.request("configurationDone", json!({}));
+    }
+
+    /// Set the breakpoints of a program.
+    ///
+    /// # Arguments
+    /// * `program` - The program.
+    /// * `lines` - The lines.
+    ///
+    /// # Returns
+    /// The breakpoints as the debugger describes them.
+    fn set_breakpoints(&mut self, program: &Program, lines: &[usize]) -> Value {
+        let lines: Vec<Value> =
+            lines.iter().map(|line| json!({"line": line})).collect();
+        let mut body = self.request(
+            "setBreakpoints",
+            json!({"source": {"path": program.source}, "breakpoints": lines}),
+        );
+        body["breakpoints"].take()
+    }
+
+    /// Take a step or run, and wait until the machine stops.
+    ///
+    /// # Arguments
+    /// * `name` - Name of the request.
+    ///
+    /// # Returns
+    /// The reason, and the line of each frame, 0 for one without source.
+    fn go(&mut self, name: &str) -> (String, Vec<u64>) {
+        self.request(name, json!({"threadId": 1}));
+        self.wait_for_stop()
+    }
+
+    /// Wait until the machine stops.
+    ///
+    /// # Returns
+    /// The same as `go`.
+    fn wait_for_stop(&mut self) -> (String, Vec<u64>) {
+        let event = self.wait_for("stopped");
+        let reason = event["reason"].as_str().unwrap().to_string();
+        let frames = self.list_frames();
+        let lines = frames.iter().map(|frame| frame["line"].as_u64().unwrap());
+        (reason, lines.collect())
+    }
+
+    /// List all frames.
+    ///
+    /// # Returns
+    /// The frames.
+    fn list_frames(&mut self) -> Vec<Value> {
+        let body = self.request("stackTrace", json!({"threadId": 1}));
+        let frames = body["stackFrames"].as_array().unwrap().clone();
+        assert_eq!(body["totalFrames"], frames.len());
+        frames
+    }
+
+    /// Get the registers of a frame.
+    ///
+    /// # Arguments
+    /// * `frame` - The frame.
+    ///
+    /// # Returns
+    /// The title, and a text such as `HL=0x1234 (4660)` for each register.
+    fn list_registers(&mut self, frame: &Value) -> (String, Vec<String>) {
+        let body = self.request("scopes", json!({"frameId": frame["id"]}));
+        let scope = &body["scopes"][0];
+        let group = scope["variablesReference"].clone();
+        let title = scope["name"].as_str().unwrap().to_string();
+        (title, self.list_variables(&group))
+    }
+
+    /// Get the values on the stack from a frame on.
+    ///
+    /// # Arguments
+    /// * `frame` - The frame.
+    ///
+    /// # Returns
+    /// A text such as `0x8FFE=0x8006 (32774)` for each value.
+    fn list_stack(&mut self, frame: &Value) -> Vec<String> {
+        let body = self.request("scopes", json!({"frameId": frame["id"]}));
+        let scope = &body["scopes"][1];
+        assert_eq!(scope["name"], "Stack");
+        self.list_variables(&scope["variablesReference"].clone())
+    }
+
+    /// Get the variables of a group.
+    ///
+    /// # Arguments
+    /// * `group` - Number of the group.
+    ///
+    /// # Returns
+    /// A text for each variable.
+    fn list_variables(&mut self, group: &Value) -> Vec<String> {
+        let arguments = json!({"variablesReference": group});
+        let body = self.request("variables", arguments);
+        let variables = body["variables"].as_array().unwrap().iter();
+        variables
+            .map(|variable| {
+                let text = |name: &str| variable[name].as_str().unwrap();
+                format!("{}={}", text("name"), text("value"))
+            })
+            .collect()
+    }
+
+    /// End the emulator.
+    ///
+    /// # Returns
+    /// The machine in its last state.
+    fn quit(mut self) -> Machine {
+        self.request("disconnect", json!({}));
+        self.emulator.join().unwrap()
+    }
+}
+
+/// A program is an assembled source with its files.
+struct Program {
+    source: PathBuf,
+    tape: PathBuf,
+}
+
+/// Assemble the test program.
+///
+/// # Arguments
+/// * `name` - Name of the directory for its files.
+///
+/// # Returns
+/// The program.
+fn build_program(name: &str) -> Program {
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    fs::create_dir_all(&directory).unwrap();
+    let source = directory.join("test.asm");
+    fs::write(&source, SOURCE).unwrap();
+    let program = assemble(&source, &|path| fs::read(path)).unwrap();
+    let tape = source.with_extension("tap");
+    fs::write(&tape, build_tape("test", &program).unwrap()).unwrap();
+    let debug_file = source.with_extension("dbg");
+    fs::write(debug_file, build_debug_file(&program)).unwrap();
+    Program { source, tape }
+}
+
+/// Describe a stop for comparisons.
+///
+/// # Arguments
+/// * `reason` - The reason in the protocol.
+/// * `lines` - Lines of the first frames.
+///
+/// # Returns
+/// Both, with owned texts.
+fn build_stop(reason: &str, lines: &[u64]) -> (String, Vec<u64>) {
+    (reason.to_string(), lines.to_vec())
+}
+
+/// Leave out the frames of the ROM at the end.
+///
+/// # Arguments
+/// * `stop` - A stop as `Editor::go` returns it.
+///
+/// # Returns
+/// The same with the frames that have a source.
+fn skip_rom(stop: (String, Vec<u64>)) -> (String, Vec<u64>) {
+    let (reason, lines) = stop;
+    (reason, lines.into_iter().filter(|line| *line > 0).collect())
+}
+
+/// Verify a launch, stepping, macros, frames and registers.
+#[test]
+fn verify_stepping() {
+    let program = build_program("stepping");
+    let mut editor = Editor::connect();
+    editor.start_program(&program, &[], true);
+    let stop = editor.wait_for_stop();
+    assert_eq!(skip_rom(stop), build_stop("entry", &[7]));
+    let frame = editor.list_frames().remove(0);
+    assert_eq!(frame["name"], "main");
+    assert_eq!(frame["source"]["path"], json!(program.source));
+
+    assert_eq!(skip_rom(editor.go("next")), build_stop("step", &[8]));
+    assert_eq!(skip_rom(editor.go("stepIn")), build_stop("step", &[15, 8]));
+    assert_eq!(skip_rom(editor.go("next")), build_stop("step", &[16, 8]));
+
+    let frames = editor.list_frames();
+    assert_eq!(frames[0]["name"], "work");
+    let (title, registers) = editor.list_registers(&frames[0]);
+    assert_eq!(title, "Registers");
+    assert!(registers.contains(&"HL=0x5678 (22136)".to_string()));
+    let (title, registers) = editor.list_registers(&frames[1]);
+    assert_eq!(title, "Registers before the call");
+    assert!(registers.contains(&"HL=0x1234 (4660)".to_string()));
+    assert!(registers.contains(&"PC=0x8003 main+3".to_string()));
+    let stack = editor.list_stack(&frames[0]);
+    let top = "=0x8006 (32774) returns to 8006 main+6";
+    assert!(stack[0].contains(top), "{}", stack[0]);
+    assert!(stack[0].ends_with("<- sp"), "{}", stack[0]);
+    // The part of the caller begins behind the return address.
+    assert_eq!(editor.list_stack(&frames[1])[0], stack[1]);
+
+    assert_eq!(skip_rom(editor.go("stepOut")), build_stop("step", &[9]));
+    // The first step only enters the macro, which has a frame of its own.
+    assert_eq!(skip_rom(editor.go("stepIn")), build_stop("step", &[3, 9]));
+    assert_eq!(editor.list_frames()[0]["name"], "macro in main");
+    assert_eq!(skip_rom(editor.go("next")), build_stop("step", &[4, 9]));
+    // The numbers of the last stop have gone.
+    let reply = editor.ask("variables", json!({"variablesReference": 1}));
+    assert_eq!(reply["success"], false);
+    editor.quit();
+}
+
+/// Verify breakpoints, also those that are set while the machine runs.
+#[test]
+fn verify_breakpoints() {
+    let program = build_program("breakpoints");
+    let mut editor = Editor::connect();
+    editor.start_program(&program, &[7, 18], false);
+    // The first instruction can have a breakpoint, too.
+    let stop = editor.wait_for_stop();
+    assert_eq!(skip_rom(stop), build_stop("breakpoint", &[7]));
+    assert_eq!(
+        skip_rom(editor.go("next")),
+        build_stop("step", &[8]),
+        "a step"
+    );
+    assert_eq!(
+        skip_rom(editor.go("next")),
+        build_stop("breakpoint", &[18, 8])
+    );
+
+    // Line 5 has no code, so the next one with code is taken.
+    let breakpoints = editor.set_breakpoints(&program, &[5, 99]);
+    assert_eq!(breakpoints[0], json!({"verified": true, "line": 7}));
+    assert_eq!(breakpoints[1]["verified"], false);
+
+    // A breakpoint in a macro stops there, and one at its use stops outside.
+    editor.set_breakpoints(&program, &[3]);
+    let stop = editor.go("continue");
+    assert_eq!(skip_rom(stop), build_stop("breakpoint", &[3, 9]));
+    assert_eq!(skip_rom(editor.go("next")), build_stop("step", &[4, 9]));
+    editor.set_breakpoints(&program, &[]);
+
+    // Now nothing is in the way, and the program waits for ever.
+    editor.request("continue", json!({"threadId": 1}));
+    let threads = editor.request("threads", json!({}));
+    assert_eq!(threads["threads"][0]["name"], "Z80");
+    let reply = editor.ask("next", json!({"threadId": 1}));
+    assert_eq!(reply["success"], false);
+    editor.set_breakpoints(&program, &[13]);
+    let stop = editor.wait_for_stop();
+    assert_eq!(skip_rom(stop), build_stop("breakpoint", &[13]));
+
+    editor.set_breakpoints(&program, &[]);
+    editor.request("continue", json!({"threadId": 1}));
+    let (reason, _) = editor.go("pause");
+    assert_eq!(reason, "pause");
+    editor.quit();
+}
+
+/// Verify that a step over a call survives requests that come meanwhile.
+#[test]
+fn verify_interrupted_step() {
+    let program = build_program("interrupted");
+    let mut editor = Editor::connect();
+    editor.start_program(&program, &[8], false);
+    editor.wait_for_stop();
+    // The routine takes 1.7 million T-states.
+    editor.request("next", json!({"threadId": 1}));
+    for _ in 0..5 {
+        editor.request("threads", json!({}));
+        editor.set_breakpoints(&program, &[]);
+    }
+    assert_eq!(skip_rom(editor.wait_for_stop()), build_stop("step", &[9]));
+
+    // The macro is passed over as a whole.
+    assert_eq!(skip_rom(editor.go("next")), build_stop("step", &[10]));
+    let reply = editor.ask("evaluate", json!({"expression": "x"}));
+    assert_eq!(reply["success"], false);
+    editor.quit();
+}
+
+/// Verify that an editor can leave the machine running and come back.
+#[test]
+fn verify_attaching() {
+    let program = build_program("attaching");
+    let mut editor = Editor::connect();
+    let address = editor.output.peer_addr().unwrap();
+    editor.start_program(&program, &[7], false);
+    editor.wait_for_stop();
+    editor.request("disconnect", json!({"terminateDebuggee": false}));
+
+    let stream = TcpStream::connect(address).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    editor.input = BufReader::new(stream.try_clone().unwrap());
+    editor.output = stream;
+    editor.events.clear();
+    editor.request("initialize", json!({}));
+    editor.request("attach", json!({"stopOnEntry": true}));
+    editor.wait_for("initialized");
+    editor.request("configurationDone", json!({}));
+    assert_eq!(editor.wait_for_stop().0, "entry");
+    editor.set_breakpoints(&program, &[13]);
+    let stop = editor.go("continue");
+    assert_eq!(skip_rom(stop), build_stop("breakpoint", &[13]));
+    let machine = {
+        editor.request("disconnect", json!({"terminateDebuggee": true}));
+        editor.emulator.join().unwrap()
+    };
+    assert!(machine.get_clock() > 0);
+}
+
+/// Verify that a wrong program is refused with a reason.
+#[test]
+fn verify_wrong_program() {
+    let mut editor = Editor::connect();
+    editor.request("initialize", json!({}));
+    for (path, reason) in [
+        ("missing.tap", "missing.tap"),
+        ("program.txt", "this machine cannot start program.txt"),
+    ] {
+        let reply = editor.ask("launch", json!({"program": path}));
+        assert_eq!(reply["success"], false);
+        let message = reply["message"].as_str().unwrap();
+        assert!(message.contains(reason), "{message}");
+    }
+    editor.quit();
+}

@@ -71,6 +71,27 @@ pub trait Tool {
         None
     }
 
+    /// Load a program and stop where it begins.
+    ///
+    /// # Arguments
+    /// * `debugger` - Debugger with the paused machine.
+    /// * `path` - File of the program.
+    /// * `is_pausing` - Function to ask regularly whether to give up.
+    ///
+    /// # Returns
+    /// Text to show, or nothing if the tool does not know such files.
+    ///
+    /// # Errors
+    /// Fails if the program cannot be loaded.
+    fn start_program(
+        &mut self,
+        _debugger: &mut Debugger,
+        _path: &str,
+        _is_pausing: &mut dyn FnMut() -> bool,
+    ) -> Result<Option<String>, ToolError> {
+        Ok(None)
+    }
+
     /// Carry out the command.
     ///
     /// # Arguments

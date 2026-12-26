@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 
+use crate::cpu::Registers;
 use crate::cpu::StepOutcome;
 use crate::machine::Machine;
 
@@ -9,7 +10,7 @@ use crate::machine::Machine;
 const MAXIMUM_DEPTH: usize = 1024;
 
 /// A call frame is a call or an interrupt that has not returned yet.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CallFrame {
     /// Address of the call, or of the interrupted instruction.
     pub origin: u16,
@@ -21,10 +22,12 @@ pub struct CallFrame {
     pub stack_address: u16,
     /// True for an interrupt.
     pub is_interrupt: bool,
+    /// All registers just before the call or interrupt.
+    pub registers: Registers,
 }
 
 /// A stack frame is a routine that has not ended, with its part of the stack.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StackFrame {
     /// The next instruction, or in an outer frame the call that has not
     /// returned or the instruction before which an interrupt came.
@@ -32,6 +35,9 @@ pub struct StackFrame {
     /// Lowest address of what the routine has on the stack. It ends below the
     /// return address of the entry.
     pub stack_start: u16,
+    /// The registers now, or in an outer frame those just before the call.
+    /// The called routines may have changed them since.
+    pub registers: Registers,
     /// The call that has begun the routine, or nothing if it was not
     /// recorded.
     pub entry: Option<CallFrame>,
@@ -67,8 +73,7 @@ impl CallStack {
     /// # Arguments
     /// * `machine` - The machine after the step.
     /// * `outcome` - What the CPU did.
-    /// * `origin` - PC before the step.
-    /// * `old_sp` - SP before the step.
+    /// * `before` - The registers before the step.
     ///
     /// # Details
     /// A frame ends when SP moves above its return address, no matter how.
@@ -76,8 +81,7 @@ impl CallStack {
         &mut self,
         machine: &Machine,
         outcome: StepOutcome,
-        origin: u16,
-        old_sp: u16,
+        before: Registers,
     ) {
         let registers = &machine.cpu.registers;
         let sp = registers.sp;
@@ -87,7 +91,7 @@ impl CallStack {
             self.interrupt_count -= usize::from(frame.is_interrupt);
             self.frames.pop_back();
         }
-        let has_pushed = sp == old_sp.wrapping_sub(2);
+        let has_pushed = sp == before.sp.wrapping_sub(2);
         if outcome == StepOutcome::Instruction || !has_pushed {
             return;
         }
@@ -99,7 +103,7 @@ impl CallStack {
         let is_interrupt = outcome == StepOutcome::Interrupt;
         self.interrupt_count += usize::from(is_interrupt);
         self.frames.push_back(CallFrame {
-            origin,
+            origin: before.pc,
             target: registers.pc,
             return_address: u16::from_le_bytes([
                 machine.peek_memory(sp),
@@ -107,6 +111,7 @@ impl CallStack {
             ]),
             stack_address: sp,
             is_interrupt,
+            registers: before,
         });
     }
 }

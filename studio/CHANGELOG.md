@@ -1,5 +1,14 @@
 # Changes
 
+## 0.4.0
+
+- Debugging in the emulator with `F5`: breakpoints, stepping by line, calls and
+  macros in the call stack, registers and flags of every routine in it.
+- Connecting to an emulator that is running.
+- The values on the stack, below the registers.
+- The screen of the machine in a tab: `Zedex: Open Display of the Emulator`.
+- The ROM is chosen in `launch.json`, or for all in the setting `zedex.rom`.
+
 ## 0.3.0
 
 - Building with `zasm`: a button above assembly sources, the command

@@ -3,6 +3,12 @@
 import * as vscode from "vscode";
 
 import { Builder, TASK_TYPE } from "./building/builder.ts";
+import {
+    ConfigurationProvider,
+    DEBUG_TYPE,
+} from "./debugging/configurations.ts";
+import { DisplayTab } from "./debugging/display.ts";
+import { EmulatorStarter } from "./debugging/emulator.ts";
 import { ScreenViewer, VIEWER_TYPES } from "./screen/viewer.ts";
 
 /**
@@ -28,7 +34,35 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.commands.registerCommand("zedex.build", () =>
             builder.runBuild(),
         ),
+        ...connectDebugger(builder, context.extensionUri),
     );
+}
+
+/**
+ * Offer the debugger.
+ *
+ * @param builder - Builds programs before they are debugged.
+ * @param extensionUri - Directory of the extension.
+ * @returns What has to be undone when the extension ends.
+ */
+function connectDebugger(
+    builder: Builder,
+    extensionUri: vscode.Uri,
+): { dispose: () => unknown }[] {
+    const display = new DisplayTab(extensionUri);
+    const starter = new EmulatorStarter(display);
+    return [
+        display,
+        starter,
+        vscode.debug.registerDebugConfigurationProvider(
+            DEBUG_TYPE,
+            new ConfigurationProvider(builder),
+        ),
+        vscode.debug.registerDebugAdapterDescriptorFactory(DEBUG_TYPE, starter),
+        vscode.commands.registerCommand("zedex.openDisplay", () =>
+            starter.openDisplay(),
+        ),
+    ];
 }
 
 /**

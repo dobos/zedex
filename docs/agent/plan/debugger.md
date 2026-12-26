@@ -83,6 +83,7 @@ All paths are below `crates/`.
 | `machine_driver/src/debugging/` | Console, TCP, commands and their text |
 | `terminal` | Line editing, history and Ctrl+C |
 | `machine_driver/src/client_link.rs` | Connection to a client, with commands and files |
+| `debug_protocol` | Messages of the Debug Adapter Protocol for VS Code; `debugging/adapter.rs` carries them out |
 | `debug_console` | The program `zdb`: sends lines, prints replies, sends `pause` on Ctrl+C, serves files |
 | `spectrum/src/tools.rs` | Tools of the Spectrum |
 
@@ -233,7 +234,7 @@ and `zc` knows where it is. With a record of this, the debugger can show these v
   during a call. It is then in that register or where an inner routine has saved it.
 - **`IX` of an outer frame**, if an inner routine has a frame of its own.
 
-**Agreed: copy all registers into each call frame** when the call or interrupt begins. The debugger sees every call, so this
+**Done in 4d: all registers are copied into each call frame** when the call or interrupt begins. The debugger sees every call, so this
 needs no help from `zc` and also works for assembly.
 - It solves all three cases, and exchanged registers need nothing extra in outer frames: the copy has both sets.
 - For a variable that was pushed, the place on the stack still counts, because it may have been changed since.

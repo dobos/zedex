@@ -108,7 +108,7 @@ fn verify_calls() {
     let pause = &mut is_never_pausing;
     assert_eq!(debugger.finish_call(pause), None);
     debugger.run(Goal::Address(0x0028), pause);
-    let frames: Vec<_> = debugger.get_calls().iter().copied().collect();
+    let frames: Vec<_> = debugger.get_calls().iter().cloned().collect();
     assert_eq!(frames.len(), 2);
     assert_eq!((frames[0].origin, frames[0].target), (0x0000, 0x0100));
     assert_eq!(frames[0].return_address, 0x0003);
@@ -124,6 +124,20 @@ fn verify_calls() {
         (0x0000, 0x0000, false),
     ];
     assert_eq!(frames, expected);
+
+    debugger.reset();
+    debugger.get_machine_mut().cpu.registers.set_hl(0x1234);
+    debugger.run(Goal::Address(0x0100), pause);
+    // The called routine changes a register.
+    debugger.get_machine_mut().cpu.registers.set_hl(0x5678);
+    debugger.run(Goal::Address(0x0028), pause);
+    debugger.run(Goal::Steps(1), pause);
+    let frames = debugger.list_frames();
+    // POP HL has dropped the frame of RST.
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[0].registers.get_hl(), 0x0101);
+    assert_eq!(frames[1].registers.get_hl(), 0x1234);
+    assert_eq!(frames[1].registers.pc, 0x0000);
 
     debugger.reset();
     debugger.get_machine_mut().cpu.registers.sp = 0;
@@ -215,10 +229,10 @@ fn verify_register_access() {
     let cpu = &mut debugger.get_machine_mut().cpu;
     for name in REGISTER_NAMES {
         assert!(write_register(cpu, name, 1), "{name}");
-        assert_eq!(read_register(cpu, name), Some(1), "{name}");
+        assert_eq!(read_register(&cpu.registers, name), Some(1), "{name}");
     }
     assert!(!write_register(cpu, "a", 0x100));
     assert!(!write_register(cpu, "im", 3));
     assert!(!write_register(cpu, "xy", 0));
-    assert_eq!(read_register(cpu, "xy"), None);
+    assert_eq!(read_register(&cpu.registers, "xy"), None);
 }

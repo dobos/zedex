@@ -1,8 +1,8 @@
 // Shows files with screens in a tab.
 
-import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 
+import { buildPage } from "../pages.ts";
 import { ScreenDocument } from "./document.ts";
 import type { ShowMessage } from "./messages.ts";
 
@@ -69,30 +69,17 @@ export class ScreenViewer implements vscode.CustomReadonlyEditorProvider<ScreenD
             enableScripts: true,
             localResourceRoots: [this.extensionUri],
         };
-        webview.html = await this.buildPage(webview);
-    }
-
-    /**
-     * Build the page from its template.
-     *
-     * @param webview - Where the page is shown.
-     * @returns The page.
-     */
-    private async buildPage(webview: vscode.Webview): Promise<string> {
-        const locate = (...path: string[]): vscode.Uri =>
-            vscode.Uri.joinPath(this.extensionUri, ...path);
-        const bytes = await vscode.workspace.fs.readFile(
-            locate("pages", "screen.html"),
-        );
-        const values: Record<string, string> = {
+        const locate = (...path: string[]): string =>
+            String(
+                webview.asWebviewUri(
+                    vscode.Uri.joinPath(this.extensionUri, ...path),
+                ),
+            );
+        webview.html = await buildPage(this.extensionUri, "screen.html", {
             source: webview.cspSource,
-            nonce: randomBytes(16).toString("hex"),
-            style: String(webview.asWebviewUri(locate("pages", "screen.css"))),
-            script: String(webview.asWebviewUri(locate("build", "screen.js"))),
-        };
-        return new TextDecoder()
-            .decode(bytes)
-            .replace(/\{\{(\w+)\}\}/g, (_, name: string) => values[name] ?? "");
+            style: locate("pages", "screen.css"),
+            script: locate("build", "screen.js"),
+        });
     }
 }
 

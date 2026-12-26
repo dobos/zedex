@@ -55,7 +55,10 @@ Rust libraries. `Cargo.lock` has all versions, including the libraries that thes
 |---|---|---|---|
 | [png](https://github.com/image-rs/image-png) | 0.18.1 | MIT or Apache 2.0 | Screenshots |
 | [rustyline](https://github.com/kkawakam/rustyline) | 19.0.0 | MIT | Line editing and history in the debugger |
+| [serde_json](https://github.com/serde-rs/json) | 1.0.157 | MIT or Apache 2.0 | Messages between VS Code and the debugger |
 | [ctrlc](https://github.com/Detegr/rust-ctrlc) | 3.5.4 | MIT or Apache 2.0 | Pausing with Ctrl+C |
+
+The [Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol) is how editors and debuggers talk to each other.
 
 ## Software for development
 

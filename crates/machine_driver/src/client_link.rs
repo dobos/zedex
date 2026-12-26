@@ -7,6 +7,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 use std::time::Duration;
 
+use debug_protocol::GREETING;
 use terminal::completion::Completion;
 use terminal::transfer::{ANNOUNCEMENT, FileReply, FileRequest, TRANSFER_MARK};
 
@@ -25,9 +26,11 @@ pub enum Greeting {
     WithFiles,
     /// It has not said anything about files.
     Plain,
+    /// It is an editor that speaks the Debug Adapter Protocol.
+    Editor,
 }
 
-/// Receive the first line of a client if it is about files.
+/// Find out who a client is, and receive its first line if it is about files.
 ///
 /// # Arguments
 /// * `stream` - The connection.
@@ -39,13 +42,16 @@ pub enum Greeting {
 /// Fails if the mode of the connection cannot be changed.
 pub fn receive_greeting(mut stream: &TcpStream) -> io::Result<Greeting> {
     let expected = format!("{ANNOUNCEMENT}\n");
-    let mut buffer = vec![0; expected.len()];
+    let mut buffer = vec![0; expected.len().max(GREETING.len())];
     stream.set_read_timeout(Some(ANNOUNCEMENT_TIME))?;
-    let is_announced = stream
-        .peek(&mut buffer)
-        .is_ok_and(|size| buffer[..size] == *expected.as_bytes());
+    let size = stream.peek(&mut buffer).unwrap_or(0);
+    if buffer[..size].starts_with(GREETING.as_bytes()) {
+        stream.set_read_timeout(None)?;
+        return Ok(Greeting::Editor);
+    }
+    let is_announced = buffer[..size].starts_with(expected.as_bytes());
     if is_announced {
-        stream.read_exact(&mut buffer)?;
+        stream.read_exact(&mut buffer[..expected.len()])?;
     }
     stream.set_read_timeout(None)?;
 

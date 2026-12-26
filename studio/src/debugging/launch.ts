@@ -1,0 +1,47 @@
+// Works out how the emulator has to be started, and reads what it says.
+
+/** What a launch needs to know. All paths are complete. */
+export interface LaunchSettings {
+    rom: string;
+    /** TCP port of the display, or nothing for none. */
+    displayPort: number | undefined;
+    /** More options of the user. */
+    arguments: readonly string[];
+}
+
+/**
+ * List the options of the emulator.
+ *
+ * It waits for the debugger, at a port that it chooses itself.
+ *
+ * @param settings - What the user wants.
+ * @returns The options.
+ */
+export function listEmulatorOptions(settings: LaunchSettings): string[] {
+    const { displayPort } = settings;
+    const display =
+        displayPort === undefined
+            ? []
+            : ["--display", "web", "--display-port", String(displayPort)];
+    return [
+        "--rom",
+        settings.rom,
+        "--debug",
+        "wait",
+        "--debug-port",
+        "0",
+        ...display,
+        ...settings.arguments,
+    ];
+}
+
+/**
+ * Find the port of the debugger in the output of the emulator.
+ *
+ * @param output - What it has written so far.
+ * @returns The port, or nothing if it is not ready.
+ */
+export function findDebuggerPort(output: string): number | undefined {
+    const match = /^debugger listens on \S*:(\d+)\r?\n/m.exec(output);
+    return match ? Number(match[1]) : undefined;
+}

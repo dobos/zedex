@@ -12,6 +12,11 @@ export interface PreparedBuild {
     job: BuildJob;
 }
 
+/**
+ * A build listener receives the job after a build, or nothing if it failed.
+ */
+export type BuildListener = (job: BuildJob | undefined) => void;
+
 /** The exit status if the tool could not be started. */
 const START_FAILURE = 127;
 
@@ -22,6 +27,8 @@ const START_FAILURE = 127;
  */
 export class BuildTerminal implements vscode.Pseudoterminal {
     private readonly prepare: () => Promise<PreparedBuild>;
+    private readonly notify: BuildListener;
+    private job: BuildJob | undefined;
     private readonly output = new vscode.EventEmitter<string>();
     private readonly ending = new vscode.EventEmitter<number>();
     private child: ChildProcess | undefined;
@@ -35,9 +42,11 @@ export class BuildTerminal implements vscode.Pseudoterminal {
      * Create the terminal.
      *
      * @param prepare - Finds the tool and its options when the build starts.
+     * @param notify - Is called once when the build has ended.
      */
-    constructor(prepare: () => Promise<PreparedBuild>) {
+    constructor(prepare: () => Promise<PreparedBuild>, notify: BuildListener) {
         this.prepare = prepare;
+        this.notify = notify;
     }
 
     /** Start the build. VS Code calls this when the terminal is visible. */
@@ -49,12 +58,14 @@ export class BuildTerminal implements vscode.Pseudoterminal {
     close(): void {
         this.isClosed = true;
         this.child?.kill();
+        this.finish(START_FAILURE);
     }
 
     /** Run the tool until it ends. */
     private async runBuild(): Promise<void> {
         try {
             const { command, job } = await this.prepare();
+            this.job = job;
             await vscode.workspace.fs.createDirectory(
                 vscode.Uri.file(job.outputDirectory),
             );
@@ -113,6 +124,7 @@ export class BuildTerminal implements vscode.Pseudoterminal {
         if (!this.hasEnded) {
             this.hasEnded = true;
             this.ending.fire(status);
+            this.notify(status === 0 ? this.job : undefined);
         }
     }
 

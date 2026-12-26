@@ -3,8 +3,12 @@
 import { dirname, isAbsolute, relative } from "node:path";
 import * as vscode from "vscode";
 
-import { locateTool, prepareJob } from "./job.ts";
-import { BuildTerminal, type PreparedBuild } from "./terminal.ts";
+import { type BuildJob, locateTool, prepareJob } from "./job.ts";
+import {
+    type BuildListener,
+    BuildTerminal,
+    type PreparedBuild,
+} from "./terminal.ts";
 import { findTool, type ResultKind } from "./tools.ts";
 
 /** Name of our tasks in `package.json` and `tasks.json`. */
@@ -84,6 +88,30 @@ export class Builder implements vscode.TaskProvider {
     }
 
     /**
+     * Build a program so that it can be debugged, and wait for the end.
+     *
+     * @param program - The main file.
+     * @returns What was built, or nothing if there were errors. The user has
+     * seen them then.
+     */
+    async buildForDebugging(
+        program: vscode.Uri,
+    ): Promise<BuildJob | undefined> {
+        await vscode.workspace.saveAll(false);
+        const folder = vscode.workspace.getWorkspaceFolder(program);
+        const settings = readSettings(folder);
+        const wanted = settings.get<ResultKind[]>("build.results", []);
+        const results: ResultKind[] = [
+            ...new Set<ResultKind>(["tape", "debugFile", ...wanted]),
+        ];
+        return new Promise((resolve, reject) => {
+            const task = this.createTask(program, results, resolve);
+            // The task tells by itself when it has ended.
+            vscode.tasks.executeTask(task).then(undefined, reject);
+        });
+    }
+
+    /**
      * Find out which program the user works on.
      *
      * That is the one in the settings, then the open file, and for a file that
@@ -91,7 +119,7 @@ export class Builder implements vscode.TaskProvider {
      *
      * @returns The main file.
      */
-    private findProgram(): vscode.Uri | undefined {
+    findProgram(): vscode.Uri | undefined {
         const open = vscode.window.activeTextEditor?.document.uri;
         const folder =
             (open && vscode.workspace.getWorkspaceFolder(open)) ??
@@ -108,18 +136,27 @@ export class Builder implements vscode.TaskProvider {
     }
 
     /**
-     * Create a task that takes everything from the settings.
+     * Create a task that takes nearly everything from the settings.
      *
      * @param program - The main file.
+     * @param results - What to write, if not what is in the settings.
+     * @param notify - Is called when the build has ended.
      * @returns The task.
      */
-    private createTask(program: vscode.Uri): vscode.Task {
+    private createTask(
+        program: vscode.Uri,
+        results?: ResultKind[],
+        notify?: BuildListener,
+    ): vscode.Task {
         const folder = vscode.workspace.getWorkspaceFolder(program);
         const path = folder
             ? relative(folder.uri.fsPath, program.fsPath)
             : program.fsPath;
-        const definition = { type: TASK_TYPE, program: path };
-        return this.buildTask(definition, folder, `build ${path}`);
+        const definition: BuildDefinition = { type: TASK_TYPE, program: path };
+        if (results) {
+            definition.results = results;
+        }
+        return this.buildTask(definition, folder, `build ${path}`, notify);
     }
 
     /**
@@ -128,17 +165,21 @@ export class Builder implements vscode.TaskProvider {
      * @param definition - What to build.
      * @param folder - The project, if the program is in one.
      * @param name - What the user sees.
+     * @param notify - Is called when the build has ended.
      * @returns The task.
      */
     private buildTask(
         definition: BuildDefinition,
         folder: vscode.WorkspaceFolder | undefined,
         name: string,
+        notify: BuildListener = () => undefined,
     ): vscode.Task {
         const execution = new vscode.CustomExecution((resolved) =>
             Promise.resolve(
-                new BuildTerminal(() =>
-                    this.prepareBuild(resolved as BuildDefinition, folder),
+                new BuildTerminal(
+                    () =>
+                        this.prepareBuild(resolved as BuildDefinition, folder),
+                    notify,
                 ),
             ),
         );
@@ -193,7 +234,7 @@ export class Builder implements vscode.TaskProvider {
                 settings.get<string[]>(tool.argumentsSetting, []),
         });
         const command = await locateTool(
-            tool,
+            tool.name,
             settings.get("toolsDirectory", ""),
             projectDirectory,
         );
@@ -212,7 +253,7 @@ export class Builder implements vscode.TaskProvider {
  * @param folder - The project, because each one can have its own.
  * @returns The settings, without `zedex.` in their names.
  */
-function readSettings(
+export function readSettings(
     folder: vscode.WorkspaceFolder | undefined,
 ): vscode.WorkspaceConfiguration {
     return vscode.workspace.getConfiguration("zedex", folder?.uri);
@@ -225,7 +266,7 @@ function readSettings(
  * @param path - A relative or whole path.
  * @returns The file.
  */
-function resolvePath(base: vscode.Uri, path: string): vscode.Uri {
+export function resolvePath(base: vscode.Uri, path: string): vscode.Uri {
     return isAbsolute(path)
         ? vscode.Uri.file(path)
         : vscode.Uri.joinPath(base, path);

@@ -166,6 +166,15 @@ impl SymbolTable {
         self.lines.set_text(path, text);
     }
 
+    /// Remember where a source file was found.
+    ///
+    /// # Arguments
+    /// * `path` - Its path as in the debug file.
+    /// * `location` - Its path on this computer.
+    pub fn set_source_location(&mut self, path: &str, location: &Path) {
+        self.lines.set_location(path, location);
+    }
+
     /// Check whether the program uses an address.
     ///
     /// # Arguments
@@ -435,24 +444,48 @@ impl Symbols {
     ///
     /// # Returns
     /// The addresses, or nothing if the text of the line is not known.
-    pub(super) fn find_line_code(&self, address: u16) -> Option<Range<u32>> {
+    pub fn find_line_code(&self, address: u16) -> Option<Range<u32>> {
         let (table, address) = self.find_line_table(address)?;
         let (file, _, code) = table.find_line(address)?;
         file.lines.as_ref().map(|_| code.clone())
+    }
+
+    /// Count the macros that begin at an address.
+    ///
+    /// # Arguments
+    /// * `address` - The address.
+    ///
+    /// # Returns
+    /// Their number. There can be several if macros use others. They are the
+    /// first ones in the list of `list_macro_uses`.
+    pub fn count_macro_starts(&self, address: u16) -> usize {
+        let Some((table, address)) = self.find_line_table(address) else {
+            return 0;
+        };
+        let uses = table.list_uses(address).into_iter();
+        uses.filter(|(_, _, code)| code.start == address).count()
     }
 
     /// Get the code of the outermost macro that begins at an address.
     ///
     /// # Arguments
     /// * `address` - The address.
+    /// * `skipped` - Number of macros around it that also begin there and
+    ///   are not wanted.
     ///
     /// # Returns
     /// The addresses, or nothing if no macro begins there.
-    pub(super) fn find_macro_code(&self, address: u16) -> Option<Range<u32>> {
+    pub fn find_macro_code(
+        &self,
+        address: u16,
+        skipped: usize,
+    ) -> Option<Range<u32>> {
         let (table, address) = self.find_line_table(address)?;
         let uses = table.list_uses(address).into_iter();
         uses.map(|(_, _, code)| code.clone())
-            .rfind(|code| code.start == address)
+            .rev()
+            .filter(|code| code.start == address)
+            .nth(skipped)
     }
 
     /// Find the code of a source line, or of the next line that has some.
@@ -544,7 +577,7 @@ impl Symbols {
     /// # Returns
     /// The files. One that belongs to several programs is there several
     /// times.
-    fn get_files(&self) -> impl Iterator<Item = &SourceFile> {
+    pub fn get_files(&self) -> impl Iterator<Item = &SourceFile> {
         self.tables
             .iter()
             .flat_map(|(_, table)| table.lines.get_files())

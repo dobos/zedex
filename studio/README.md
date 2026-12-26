@@ -14,10 +14,9 @@ Work on Z80 programs for the ZX Spectrum with the tools of the
 - **Screens:** `.scr` files open as a picture. For a tape with a screen on it,
   right-click the `.tap` file and choose `Open With...`, then _Zedex Screen_.
 - **Building** with `zasm`, with its errors at their lines.
+- **Debugging** in the emulator with `F5`.
 - **`Zedex: Show Version`** in the command palette tells which version is
   installed and on which side it runs, here or on a remote computer.
-
-A viewer for screens, building and a debugger will follow.
 
 ## Building
 
@@ -60,6 +59,96 @@ out comes from the settings:
   ]
 }
 ```
+
+## Debugging
+
+The settings have to say where the tools are:
+
+```json
+"zedex.toolsDirectory": "target/release"
+```
+
+The ROM is named in `.vscode/launch.json`, see below. The setting `zedex.rom` is
+only for configurations that name none, and for `F5` without `launch.json`.
+
+Open the main file of a program, click left of a line number to set a
+breakpoint, and press `F5`. This builds the program, starts the emulator, loads
+the tape and runs until the breakpoint. The screen opens in a tab
+next to the source. Click on it to type on the Spectrum, and click on the source
+before you use the keys of the debugger again. The tab can stay open for the next
+start; `Zedex: Open Display of the Emulator` opens it again.
+
+| Key             | What it does                                    |
+| --------------- | ----------------------------------------------- |
+| `F5`            | start, or run on                                |
+| `F10`           | next line; a call or a macro counts as one line |
+| `F11`           | next line, also in calls and macros             |
+| `Shift+F11`     | run until the routine returns                   |
+| `F6`            | pause                                           |
+| `Shift+F5`      | end the emulator                                |
+| `Ctrl+Shift+F5` | build again and start again                     |
+
+- **Call Stack** shows every routine that has not returned. A macro has an entry
+  of its own above the line that uses it.
+- **Variables** shows the registers of the selected routine. For a caller, these
+  are the values just before the call. Unfold `F` for the flags, and `BC`, `DE`
+  and `HL` for their halves.
+- **Stack** in the same place shows the values on the stack from the selected
+  routine on, with names and return addresses. `<- sp` marks where a register
+  points to.
+- A breakpoint on a line without code moves to the next line with code.
+- Code without source, such as that of the ROM, is passed over by `F10` and
+  `F11`. In the call stack it is grey.
+- If the program needs a tape, it stops with a message. `F5` goes on without one.
+
+`.vscode/launch.json` describes the ways to start. With one for each ROM, you
+choose the ROM in the list at the top of the _Run and Debug_ view:
+
+```json
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "zedex",
+      "request": "launch",
+      "name": "Demo, original ROM",
+      "program": "${workspaceFolder}/examples/assembler/demo.asm",
+      "rom": "${workspaceFolder}/third_party/spectrum-roms/48.rom",
+      "stopOnEntry": true
+    },
+    {
+      "type": "zedex",
+      "request": "launch",
+      "name": "Demo, my ROM",
+      "program": "${workspaceFolder}/examples/assembler/demo.asm",
+      "rom": "${workspaceFolder}/target/my.rom",
+      "stopOnEntry": true
+    },
+    {
+      "type": "zedex",
+      "request": "attach",
+      "name": "Attach to the emulator",
+      "port": 4848
+    }
+  ]
+}
+```
+
+| Attribute           | Meaning                                                  | Without it        |
+| ------------------- | -------------------------------------------------------- | ----------------- |
+| `program`           | a main source, which is built first, or a tape           | only the ROM runs |
+| `stopOnEntry`       | stop at the label `main`                                 | `false`           |
+| `rom`               | the ROM                                                  | `zedex.rom`       |
+| `display`           | show the screen and run at the speed of the real machine | `true`            |
+| `displayPort`       | port of the page with the screen                         | `8048`            |
+| `emulatorArguments` | more options for the emulator                            | none              |
+
+Programs start from a tape. This needs a ROM with the tape routines of the
+original one at the same addresses. Other ROMs can be debugged without `program`.
+
+To attach, start the emulator with `--debug wait` or `--debug listen` first. It
+stays paused after connecting, unless `stopOnEntry` is `false`. `Shift+F5` then
+only disconnects, and the emulator runs on.
 
 ## The screen viewer
 

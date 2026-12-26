@@ -351,7 +351,8 @@ fn verify_frames() {
         "poke 8000 21 18 80 E5 CD 10 80 00\n\
          poke 8010 DD E5 3B CD 18 80\nsymbols {path}\nset pc main\n\
          set sp 9000\nset ix 8FFB\npoke 8FF9 77\nstack 1\ncalls\nup\n\
-         until leaf\ndown\nframe 3\nup\nup\nup\ncalls\nlist\nstack 1\n\
+         until leaf\ndown\nframe 3\nup\nup\nup\n\
+         registers\ncalls\nlist\nstack 1\n\
          disassemble\nstep\nframe\nstack 7\nup\nstack 1 --raw\n\
          poke 8FFC 09\nstack 3\n\
          set pc main\nframe\n"
@@ -364,6 +365,8 @@ fn verify_frames() {
         "> up\nframe 1 of 2, calling at\nsub+3:\n8013  CD 18 80 ",
         "> up\nframe 2 of 2, calling at\nmain+4:\nframes.asm:3    CALL sub\n\
          8004  CD 10 80     CALL sub\n> up\n! the last frame is 2\n",
+        "HL 8018  IX 8FFB  IY 0000  SP 8FFE\n",
+        "> registers\nframe 2, when it was left:\nAF ",
         "> calls\n  0  8018 leaf  called from 8013 sub+3, \
          returns to 8016 sub+6\n",
         "\n  1  8010 sub  called from 8004 main+4, returns to 8007 main+7\n\

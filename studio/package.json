@@ -2,7 +2,7 @@
   "name": "zedex",
   "displayName": "Zedex Studio",
   "description": "Z80 assembly for the ZX Spectrum with the tools of the zedex project",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "dobos",
   "license": "MIT",
   "repository": {
@@ -13,6 +13,7 @@
   "icon": "icon.png",
   "categories": [
     "Programming Languages",
+    "Debuggers",
     "Visualization"
   ],
   "keywords": [
@@ -39,7 +40,8 @@
     }
   },
   "activationEvents": [
-    "onTaskType:zedex"
+    "onTaskType:zedex",
+    "onDebugResolve:zedex"
   ],
   "contributes": {
     "customEditors": [
@@ -72,6 +74,12 @@
           "default": "",
           "scope": "machine-overridable",
           "description": "Directory of zasm and the other tools of zedex, for example target/release. Starts at the directory of the project. If it is empty, the tools are searched in PATH."
+        },
+        "zedex.rom": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "ROM for all configurations in launch.json that name none, and for F5 without launch.json. Starts at the directory of the project."
         },
         "zedex.build.program": {
           "type": "string",
@@ -137,6 +145,11 @@
         "title": "Build Program",
         "category": "Zedex",
         "icon": "$(tools)"
+      },
+      {
+        "command": "zedex.openDisplay",
+        "title": "Open Display of the Emulator",
+        "category": "Zedex"
       },
       {
         "command": "zedex.showVersion",
@@ -293,6 +306,112 @@
           "code": 3,
           "message": 4
         }
+      }
+    ],
+    "breakpoints": [
+      {
+        "language": "zedex-asm"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "zedex",
+        "label": "Zedex Emulator",
+        "languages": [
+          "zedex-asm"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "The program: an assembly source, which is built first, or a tape. Without it, the machine starts with its ROM only."
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "default": false,
+                "description": "Stop at the first instruction."
+              },
+              "machine": {
+                "type": "string",
+                "enum": [
+                  "spectrum48"
+                ],
+                "default": "spectrum48",
+                "description": "The emulator."
+              },
+              "rom": {
+                "type": "string",
+                "description": "ROM of the machine. Starts at the directory of the project. Without it, the setting zedex.rom counts."
+              },
+              "display": {
+                "type": "boolean",
+                "default": true,
+                "description": "Show the screen in a tab and run as fast as the real machine. Without it, the emulator runs as fast as it can."
+              },
+              "displayPort": {
+                "type": "integer",
+                "default": 8048,
+                "description": "TCP port of the display."
+              },
+              "emulatorArguments": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": [],
+                "description": "More options for the emulator."
+              }
+            }
+          },
+          "attach": {
+            "properties": {
+              "port": {
+                "type": "integer",
+                "default": 4848,
+                "description": "TCP port of an emulator that was started with --debug wait or --debug listen on the computer of the project."
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "default": true,
+                "description": "Leave the machine paused."
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "zedex",
+            "request": "launch",
+            "name": "Debug the open program",
+            "program": "${file}",
+            "rom": "${workspaceFolder}/48.rom"
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "Zedex: Launch",
+            "description": "Build a program and debug it in the emulator",
+            "body": {
+              "type": "zedex",
+              "request": "launch",
+              "name": "Debug ${1:the program}",
+              "program": "^\"\\${workspaceFolder}/${2:main.asm}\"",
+              "rom": "^\"\\${workspaceFolder}/${3:48.rom}\"",
+              "stopOnEntry": true
+            }
+          },
+          {
+            "label": "Zedex: Attach",
+            "description": "Debug an emulator that is running",
+            "body": {
+              "type": "zedex",
+              "request": "attach",
+              "name": "Attach to the emulator",
+              "port": 4848
+            }
+          }
+        ]
       }
     ]
   },

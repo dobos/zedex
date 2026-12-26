@@ -13,9 +13,9 @@ use super::session::{Ending, Session};
 use super::symbol_files::{load_matching_symbols, load_symbols};
 use super::text::{
     format_address, format_all_registers, format_dump, format_instruction,
-    format_named_instruction, format_source, format_source_lines,
-    format_source_places, parse_address, parse_byte, parse_number,
-    parse_places, parse_source_line, parse_value,
+    format_machine_registers, format_named_instruction, format_source,
+    format_source_lines, format_source_places, parse_address, parse_byte,
+    parse_number, parse_places, parse_source_line, parse_value,
 };
 use crate::pictures::encode_screenshot;
 
@@ -106,7 +106,8 @@ pub const COMMANDS: &[Command] = &[
     build_command("delete", "", "ADDRESS|FILE:LINE|all",
         "remove breakpoints", delete_breakpoint),
     build_command("registers", "g", "",
-        "show all registers", show_registers),
+        "show all registers, in an outer frame those at the call",
+        show_registers),
     build_command("set", "", "REGISTER VALUE",
         "change a register, or one of a device: DEVICE.REGISTER",
         set_register),
@@ -350,7 +351,7 @@ fn step_line(session: &mut Session, arguments: &[&str]) -> CommandResult {
 /// # Errors
 /// Fails if there are arguments or no source is known.
 fn step_over_line(session: &mut Session, arguments: &[&str]) -> CommandResult {
-    describe_line_step(session, arguments, LineMode::Over)
+    describe_line_step(session, arguments, LineMode::Over { entered_macros: 0 })
 }
 
 /// Carry out `finish`.
@@ -553,7 +554,16 @@ fn delete_breakpoint(
 /// Fails if there are arguments.
 fn show_registers(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 0, 0)?;
-    Ok(format_all_registers(session.debugger.get_machine()))
+    if session.frame == 0 {
+        return Ok(format_machine_registers(session.debugger.get_machine()));
+    }
+    let frames = session.debugger.list_frames();
+    let registers = &frames[session.frame].registers;
+    Ok(format!(
+        "frame {:X}, when it was left:\n{}",
+        session.frame,
+        format_all_registers(registers)
+    ))
 }
 
 /// Carry out `set`.

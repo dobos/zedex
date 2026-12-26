@@ -1,13 +1,16 @@
 //! Running a machine under the debugger.
 
+mod adapter;
 mod commands;
 mod completion;
 mod console;
 mod frames;
 mod keys;
 mod session;
+mod stack;
 mod symbol_files;
 mod text;
+mod views;
 
 use crate::client_link::{Greeting, receive_greeting};
 use crate::files::{FileAccess, UserFile};
@@ -16,11 +19,13 @@ use std::io::{self, IsTerminal};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 
+use debug_protocol::ProtocolLink;
 use emulator::debugger::{Debugger, Goal, StopReason, Tool};
 use emulator::machine::Machine;
 
 use crate::display::LiveDisplay;
 use crate::options::{Options, UsageError};
+use adapter::Adapter;
 use console::Console;
 pub use keys::hold_keys;
 use session::{Ending, Session};
@@ -177,7 +182,8 @@ pub fn debug_machine(
 ///
 /// # Details
 /// Only programs on the same computer can connect, because there is no
-/// password. One user is served at a time.
+/// password. One user is served at a time. An editor that speaks the Debug
+/// Adapter Protocol is recognized by its first message.
 fn serve_debugger(
     debugger: &mut Debugger,
     tools: &mut [Box<dyn Tool>],
@@ -202,6 +208,17 @@ fn serve_debugger(
             continue;
         }
         println!("debugger attached");
+        if greeting == Greeting::Editor {
+            let link = ProtocolLink::new(stream.try_clone()?)?;
+            let ending = Adapter::new(debugger, tools, display, link).serve();
+            let _ = stream.shutdown(Shutdown::Both);
+            if ending == Ending::Quit {
+                return Ok(());
+            }
+            is_paused = ending == Ending::Closed;
+            println!("debugger detached");
+            continue;
+        }
         let mut console = Console::open_connection(
             stream.try_clone()?,
             greeting == Greeting::WithFiles,

@@ -46,7 +46,7 @@ Then start it with the debugger command `tape run target/hello.tap`.
 
 ## VS Code extension
 
-*Zedex Studio* in [studio](studio/README.md) shows our files in colours; a debugger will follow. It needs Node.js 22.18
+*Zedex Studio* in [studio](studio/README.md) shows our files in colours, builds programs and debugs them. It needs Node.js 22.18
 or newer:
 
     cd studio

@@ -47,6 +47,14 @@ impl UserFile {
         }
     }
 
+    /// Get the path if the file is on the computer of the emulator.
+    ///
+    /// # Returns
+    /// The path, or nothing if only the client can reach the file.
+    pub fn get_own_path(&self) -> Option<&Path> {
+        (self.place == Place::Emulator).then_some(self.path.as_path())
+    }
+
     /// Get the debug file that belongs to this program.
     ///
     /// # Returns

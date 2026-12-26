@@ -1,5 +1,7 @@
 //! The debugger command `tape`.
 
+use std::path::Path;
+
 use emulator::debugger::{Debugger, Goal, StopReason, Tool, ToolError};
 use emulator::drive::{DriveAction, Request};
 use emulator::keyboard::Key;
@@ -99,6 +101,32 @@ impl Tool for TapeTool {
             .filter(|file| matches!(self.files.check(file), Ok(Some(_))));
         let name = file.map(|file| self.files.describe(&file));
         Some(format!("tape play {}", name.unwrap_or_default()))
+    }
+
+    /// Without a debug file with the label `main`, the beginning is where
+    /// the ROM wants the first block of the tape.
+    fn start_program(
+        &mut self,
+        debugger: &mut Debugger,
+        path: &str,
+        is_pausing: &mut dyn FnMut() -> bool,
+    ) -> Result<Option<String>, ToolError> {
+        let ending = Path::new(path).extension();
+        if !ending.is_some_and(|text| text.eq_ignore_ascii_case(FILE_ENDING)) {
+            return Ok(None);
+        }
+        self.drive.check_rom(debugger.get_machine())?;
+        let text = self.insert_program(debugger, path)?;
+        let start = self.find_start(debugger).ok();
+        self.load_program(debugger, is_pausing)?;
+        if let Some(start) = start {
+            let state = self.run_program(debugger, Some(start), is_pausing);
+            if debugger.get_pc() != start {
+                let error = format!("{START_NAME} was not reached: {state}");
+                return Err(error.into());
+            }
+        }
+        Ok(Some(text))
     }
 
     fn run(
@@ -207,22 +235,58 @@ impl TapeTool {
         if path.is_empty() {
             return Err("tape run needs a file".into());
         }
-        let tape = self.files.locate(path);
-        self.drive.insert_tape(&tape)?;
-        for name in self.debug_files.drain(..) {
-            debugger.symbols.remove_table(&name);
-        }
-        let names = self.load_names(debugger, &tape);
+        let names = self.insert_program(debugger, path)?;
         let start = if is_stopping {
             Some(self.find_start(debugger)?)
         } else {
             None
         };
+        self.load_program(debugger, is_pausing)?;
+        Ok(names + &self.run_program(debugger, start, is_pausing))
+    }
+
+    /// Insert the tape of a program instead of the last one.
+    ///
+    /// # Arguments
+    /// * `debugger` - The debugger. It forgets the names of earlier tapes.
+    /// * `path` - The tape.
+    ///
+    /// # Returns
+    /// Text to show about the names of the program.
+    ///
+    /// # Errors
+    /// Fails if the file is no tape.
+    fn insert_program(
+        &mut self,
+        debugger: &mut Debugger,
+        path: &str,
+    ) -> Result<String, ToolError> {
+        let tape = self.files.locate(path);
+        self.drive.insert_tape(&tape)?;
+        for name in self.debug_files.drain(..) {
+            debugger.symbols.remove_table(&name);
+        }
+        Ok(self.load_names(debugger, &tape))
+    }
+
+    /// Reset the machine and let the ROM load from the tape.
+    ///
+    /// # Arguments
+    /// * `debugger` - The debugger.
+    /// * `is_pausing` - Function that is asked regularly whether to pause.
+    ///
+    /// # Errors
+    /// Fails if the machine stops before the first block is wanted.
+    fn load_program(
+        &self,
+        debugger: &mut Debugger,
+        is_pausing: &mut dyn FnMut() -> bool,
+    ) -> Result<(), ToolError> {
         self.drive.set_on(true);
         debugger.reset();
         self.enter_load_command(debugger, is_pausing)
             .map_err(|error| format!("LOAD \"\" was not entered: {error}"))?;
-        Ok(names + &self.run_program(debugger, start, is_pausing))
+        Ok(())
     }
 
     /// Carry out `tape play`.

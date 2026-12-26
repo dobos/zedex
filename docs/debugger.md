@@ -328,6 +328,7 @@ At a stop inside a routine, look at the routines that have called it:
 | `calls` | list all frames; `>` marks the selected one |
 | `up`, `down` | select the caller, or go back towards the current routine |
 | `frame 2` | select a frame by its number in `calls`; 0 is the current routine |
+| `registers` | show the registers; in an outer frame those just before its call |
 | `stack` | show the stack from the selected frame on; `stack 40` shows more, `--raw` hides the names |
 
 `list` and `disassemble` without an address show the selected frame. Nothing is executed, and as soon as the
@@ -344,7 +345,8 @@ machine runs or you change PC or SP, frame 0 is selected again.
 
 - Each line is a 16-bit value, with the name if it is exactly that of an address. `sp`, `ix` and `iy` are marked.
 - A single byte stands alone if the number of bytes before a return address is odd, as after `DEC SP`.
-- **Registers are always those of now.** What a caller had in a register is only known if it is on the stack.
+- **Registers of a caller:** `up`, then `registers` shows what it had just before the call. The called routine may have
+  changed them since. `$hl` and `set` always mean the registers of now.
 - `dump $sp 40` shows the same memory as bytes.
 - Return addresses are known only for recorded calls. A return address that a program pushes itself is shown as a value.
 - `changed from` means that the program has overwritten the return address of a call, as the calculator of the ROM does.
@@ -417,6 +419,18 @@ The emulator and `zdb` can run on different computers or in different directorie
 For another computer, forward the port first, then start `zdb` as usual:
 
     ssh -L 4848:127.0.0.1:4848 SERVER
+
+## In VS Code
+
+The extension *Zedex Studio* starts the emulator by itself, see [its manual](../studio/README.md#debugging). It can also connect
+to an emulator that is waiting or running:
+
+    target/release/spectrum48 --rom third_party/spectrum-roms/48.rom --debug wait --tape target/demo.tap
+
+- The port is the same as for `zdb`. The emulator recognizes VS Code by its first message, so no option is needed.
+- Only one of them can be connected at a time. When one leaves, the other can come; the breakpoints of `zdb` stay.
+- Other editors with the Debug Adapter Protocol can connect in the same way. They have to run on the computer of the
+  emulator, because files are named by their paths.
 
 ## Commands of the shell
 

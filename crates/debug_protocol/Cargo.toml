@@ -1,0 +1,17 @@
+[package]
+name = "debug_protocol"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde_json = "1.0.157"
+
+# Only the tests know an emulator and the assembler.
+[dev-dependencies]
+assembler = { path = "../assembler" }
+emulator = { path = "../emulator" }
+machine_driver = { path = "../machine_driver" }
+spectrum = { path = "../spectrum" }
+
+[lints]
+workspace = true

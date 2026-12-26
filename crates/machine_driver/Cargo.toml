@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+debug_protocol = { path = "../debug_protocol" }
 emulator = { path = "../emulator" }
 png = "0.18"
 terminal = { path = "../terminal" }

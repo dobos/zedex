@@ -179,6 +179,10 @@ test("paths inside of the project are short", () => {
         ],
         workingDirectory: "/work",
         outputDirectory: "/work/target",
+        results: {
+            tape: "/work/target/my demo.tap",
+            debugFile: "/work/target/my demo.dbg",
+        },
     });
     const outside = prepareJob({ ...request, outputDirectory: "/tmp/out" });
     assert.equal(outside.arguments[2], "/tmp/out/my demo.tap");
