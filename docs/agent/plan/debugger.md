@@ -233,12 +233,15 @@ and `zc` knows where it is. With a record of this, the debugger can show these v
   during a call. It is then in that register or where an inner routine has saved it.
 - **`IX` of an outer frame**, if an inner routine has a frame of its own.
 
-**Proposal: copy all registers into each call frame** when the call or interrupt begins. The debugger sees every call, so this
+**Agreed: copy all registers into each call frame** when the call or interrupt begins. The debugger sees every call, so this
 needs no help from `zc` and also works for assembly.
 - It solves all three cases, and exchanged registers need nothing extra in outer frames: the copy has both sets.
 - For a variable that was pushed, the place on the stack still counts, because it may have been changed since.
 - A register that was not saved can be shown as `at the call`, since the called routine may change it.
-- Cost: some 30 bytes for each frame, and time for each call, only under `--debug`. To be measured.
+- Cost: some 30 bytes for each frame that has not returned, so at most 30 KB. No option is needed. Time does not matter at
+  real speed: the pacer waits less.
+- **Rule for all recordings:** what is always recorded has a small fixed limit. What grows with time, such as a
+  trace of all instructions, is an option, and has a limit, too.
 
 ## Measuring time
 

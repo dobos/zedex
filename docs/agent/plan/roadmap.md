@@ -139,6 +139,8 @@ A discussion first; nothing is decided. No code and no notation in the assembler
 ### 6. Spectrum hardware
 - ULA port, frame interrupt, border and keyboard (done); beeper.
 - Contention, tape at pulse level, TAP files.
+- To discuss, see "Speed" in [display](display.md): which device sets the pace, no waiting while a tape loads, and
+  sound while the debugger has stopped the machine.
 - Screen output as PNG files and live in a web browser, for any machine with a video device.
 - **Exit:** the original 48K ROM, if supplied by the owner, boots, accepts typed
   BASIC, and saves and reloads a program by tape.

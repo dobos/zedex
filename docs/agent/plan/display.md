@@ -128,6 +128,35 @@ catch up. `--speed full` never waits. The default is real with a display and ful
   asks for one. The owner will develop the ROM this way.
 - Real speed needs a video device, because the waiting happens between frames.
 
+### Later: a device sets the pace
+
+Idea of the owner, to be built with the second machine or with sound, whichever comes first. Today the video device sets
+the pace without saying so: the machine waits when `Device::get_frame_count` has changed. In other machines it is not
+always obvious which component should do it.
+
+- **A device declares that it sets the pace,** and how often. The ULA does so once per frame.
+- **The builder of a machine has to choose.** Without such a device, `--speed real` refuses to start and says what is
+  missing. A dummy device, a plain timer, serves machines without anything suitable.
+- *Proposal:* a method of `Device` with a default, "sets no pace", instead of a trait of its own. The machine keeps
+  all devices as `dyn Device` and could not ask them for a second trait.
+- *Open:* what happens with several such devices, such as video and sound? Proposal: the machine profile names one.
+- Drawing and waiting then become separate: a picture is shown per frame, even if something else sets the pace.
+
+### To discuss: no waiting while a tape loads
+
+Wish of the owner: notice that a program is loading from tape, with the routine of the ROM or one of its own, and stop
+waiting meanwhile. Only the real time gets shorter; the program sees the same T-states. **Discuss before building.**
+It needs the tape signal of phase 6; blocks served through the ROM take no time already. Questions:
+
+- How is loading recognized, and its end? For example by many reads of EAR while the tape is running.
+- Which part belongs to the Spectrum, and what does the pacer offer to it?
+- What happens to picture, sound and keys meanwhile, and can the user switch it off?
+
+### Open: sound while the machine is stopped
+
+Sound probably has to be silent when the debugger stops the machine, so that it does not make noise. Whether
+this is a problem at all is not known yet. The owner thinks about it; to be settled when sound is built.
+
 ## Limits at first
 
 - The picture is drawn once per frame. Effects that change colours or the border while the

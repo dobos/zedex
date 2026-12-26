@@ -308,6 +308,9 @@ The same drive then has a second way out: it plays the blocks as a signal on EAR
 recording. The commands and the requests stay the same. Many reads of EAR while the drive is empty could
 then raise a request too; that is a guess, because the keyboard is read from the same port. Our ROM is tested this way, with `tape off`.
 
+Loading at full speed while the signal is played has to be discussed first, see "no waiting while a tape loads" in
+[display](display.md).
+
 ## Steps
 
 Each step ends with something the owner can try.
