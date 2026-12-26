@@ -250,3 +250,26 @@ The owner may want a full editor for screens later. The code has room for it:
 - For ZC this means: the parser goes on after errors, keeps the place of every name, and is a library that `zc` and the server share.
 - To discuss: one server for both languages, since ZC contains inline assembly; the protocol in Rust, with the framing of
   `debug_protocol`, which is the same; whether assembly comes first as a small trial.
+
+### 4i. Viewer for tapes
+Wish of the owner, 2026-12-26; no date yet. It needs no other step and can come before or after ZC.
+- A page for `.tap` files with a list of what is on the tape: type, name, length, start address or line, and whether the checksum
+  is right. Blocks without a header and damaged files are shown, too.
+- What is inside of a file: a BASIC program as a listing, a screen as a picture, all other bytes in hexadecimal.
+- **Specific to the original ROM:** the headers, the four types of files, the keywords of BASIC and the numbers hidden in its lines.
+  They get a module of their own, like `RomProfile` in Rust, so that the format of our ROM can be added.
+- **BASIC as a listing.** The program on the tape is not text, but every byte has a known meaning:
+  - Each line: number (2 bytes, high byte first), length (2 bytes, low byte first), contents, `0D`.
+  - `A5` to `FF` are keywords, `80` to `8F` block graphics, `90` to `A4` user-defined graphics; `60` is the pound sign.
+  - `0E` and 5 bytes behind each number are its value. `LIST` hides them. The value counts, not the digits.
+  - `10` to `15` with one byte are colours (INK, PAPER, FLASH, BRIGHT, INVERSE, OVER), `16` (AT) and `17` (TAB) have two bytes.
+    `06` to `0D` move the cursor.
+  - The header tells where the program ends and the variables begin.
+- Proposal: codes that are no characters appear as marks such as `{INK 2}`, in another colour, and can be hidden. A number whose value
+  differs from its digits gets a mark, too. Machine code in a `REM` is shown in hexadecimal. Protected programs use all of this to
+  hide something, for example with INK and PAPER of the same colour; then the listing shows more than `LIST` on the Spectrum.
+- To decide: the notation for these marks, if programs shall be written as text one day and turned into a tape.
+- The viewer for screens (4b) reads tapes already (`src/screen/screenFile.ts`). The reading of blocks moves out of it and is shared.
+- To decide: is this the page that opens with a click on a `.tap` file; a button that starts the tape in the emulator;
+  disassembly of machine code, which would better come from the emulator (4f).
+- **Exit:** the owner opens a tape with a game and sees its loader as a listing and its loading screen.

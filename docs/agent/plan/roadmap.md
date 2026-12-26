@@ -112,8 +112,9 @@ A full extension in TypeScript, see [vscode](vscode.md). Steps:
 6. **4f:** memory, disassembly, stepping by instruction.
 7. **4g:** the screen of the machine in a tab.
 8. **4h:** help while writing, to discuss.
+9. **4i:** viewer for the contents of TAP files. Not urgent, needs none of the others.
 
-The dialogs for tapes in [media](media.md) come after ZC. ZC source needs no new functions, only the debug file of `zc`.
+The dialogs for tapes in VS Code are done (D72), those in the browser come after ZC, see [media](media.md). ZC source needs no new functions, only the debug file of `zc`.
 - **Exit:** the owner steps through an assembled program in VS Code and sees source, registers,
   memory and T-states.
 
