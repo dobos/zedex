@@ -15,6 +15,8 @@ Create a conda environment with Rust, and Python for the scripts, then activate 
 - Rust also needs a C compiler for linking, such as the `gcc` of the system.
 - The original 48K ROM is not in git. Put it at `third_party/spectrum-roms/48.rom`; see
   [third_party](third_party/README.md). The examples and some tests need it.
+  `python -I scripts/build_rom_names.py` adds names of its routines for the debugger, see
+  [debugger.md](docs/debugger.md#names-instead-of-addresses).
 
 ## Build and run
 

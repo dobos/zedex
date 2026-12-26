@@ -9,7 +9,7 @@
 //! area 8000 17 code            start, size, section (can be missing)
 //! shared C000 2000             memory of several parts loaded in turn
 //! label 8010 main.next         address, name
-//! routine 8000 15 main         address, size, name
+//! proc 8000 15 main            address, size, name
 //! external 0010 rom_print      address, name
 //! constant 24 LIMIT            value, name
 //! file 1 hello.asm             number, path
@@ -51,7 +51,7 @@ pub fn build_debug_file(program: &Program) -> String {
             NameKind::Label => format!("label {value:04X} {name}\n"),
             NameKind::Routine => {
                 let size = symbol.size.unwrap_or(0);
-                format!("routine {value:04X} {size:X} {name}\n")
+                format!("proc {value:04X} {size:X} {name}\n")
             }
             NameKind::External => format!("external {value:04X} {name}\n"),
             NameKind::Constant | NameKind::Field => {

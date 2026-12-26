@@ -142,6 +142,8 @@ be changed later.
 - Key input, tape control, screen as text, snapshots.
 - Symbols from our assembler (done: command `symbols`; `tape` and `load` find the debug file by its name).
   Every later command that loads a program does the same with `load_matching_symbols`.
+  The program of a machine passes the files it starts with, such as the ROM, to `RunSettings::run`, which
+  does the same with them. So the debugger itself knows nothing about a certain machine.
 
 ## Measuring time
 

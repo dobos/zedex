@@ -14,6 +14,7 @@ pub use terminal::options;
 
 use std::env;
 use std::error::Error;
+use std::path::Path;
 use std::process::ExitCode;
 use std::thread;
 use std::time::Instant;
@@ -120,6 +121,8 @@ impl RunSettings {
     /// # Arguments
     /// * `machine` - The machine.
     /// * `tools` - Debugger commands that this machine adds.
+    /// * `programs` - Files that are in the memory of the machine from the
+    ///   start, such as its ROM. The debugger looks for their names.
     ///
     /// # Returns
     /// The machine in its last state.
@@ -131,6 +134,7 @@ impl RunSettings {
         self,
         mut machine: Machine,
         tools: Vec<Box<dyn Tool>>,
+        programs: &[&Path],
     ) -> Result<Machine, Box<dyn Error>> {
         let display = match self.display_port {
             Some(port) => Some(LiveDisplay::start(&machine, port)?),
@@ -140,7 +144,7 @@ impl RunSettings {
         match self.mode {
             RunMode::Limited(limit) => Ok(run_machine(machine, limit)),
             RunMode::Debugged(mode) => {
-                debug_machine(machine, tools, mode, display.as_ref())
+                debug_machine(machine, tools, programs, mode, display.as_ref())
             }
         }
     }

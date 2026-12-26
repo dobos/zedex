@@ -5,6 +5,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdout, Command, Stdio};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 const ROM_FILE: &str = concat!(
@@ -24,6 +25,19 @@ fn get_path(name: &str) -> String {
     path.to_str().unwrap().to_string()
 }
 
+/// Copy the ROM, so that no names are loaded with it.
+///
+/// # Returns
+/// Path of the copy.
+fn copy_rom() -> &'static str {
+    static COPY: OnceLock<String> = OnceLock::new();
+    COPY.get_or_init(|| {
+        let path = get_path("console.rom");
+        fs::copy(ROM_FILE, &path).unwrap();
+        path
+    })
+}
+
 /// Start the driver.
 ///
 /// # Arguments
@@ -33,7 +47,7 @@ fn get_path(name: &str) -> String {
 /// The running program.
 fn start_driver(options: &[&str]) -> Child {
     Command::new(env!("CARGO_BIN_EXE_spectrum48"))
-        .args(["--rom", ROM_FILE])
+        .args(["--rom", copy_rom()])
         .args(options)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -264,8 +278,8 @@ fn verify_listening() {
 #[test]
 fn verify_symbols() {
     let path = get_path("names.dbg");
-    let text = "zasm-debug 1\narea 8000 8\nroutine 8000 4 main\n\
-                routine 8004 2 add\nlabel 8005 add.end\nconstant 5 FIVE\n";
+    let text = "zasm-debug 1\narea 8000 8\nproc 8000 4 main\n\
+                proc 8004 2 add\nlabel 8005 add.end\nconstant 5 FIVE\n";
     fs::write(&path, text).unwrap();
     // CALL add; RET; add: NOP; .end: RET
     let output = run_script(&format!(
@@ -286,6 +300,8 @@ fn verify_symbols() {
          peek main+4\n\
          peek 0xadd\n\
          symbols\n\
+         symbols --list\n\
+         symbols --list ADD.\n\
          break nowhere\n\
          symbols clear\n\
          symbols {path}x\n\
@@ -307,10 +323,42 @@ fn verify_symbols() {
         "--raw 1\n8000  CD 04 80     CALL 0x8004\n",
         "8004: 00",
         "0ADD: ",
+        "4 names from ",
+        "ADD.\n",
+        "names.dbg\n  8005  add.end\n",
         "  0005  FIVE\n  8000  main\n  8004  add\n  8005  add.end\n",
         "! nowhere is neither a number nor a name\n",
         "all names forgotten\n",
         "! main is neither a number nor a name\n",
+    ] {
+        assert!(output.contains(expected), "{expected}\n{output}");
+    }
+}
+
+/// Verify that the names of the ROM are there from the start.
+#[test]
+fn verify_names_of_rom() {
+    let rom = get_path("named.rom");
+    let names = get_path("named.dbg");
+    fs::copy(ROM_FILE, &rom).unwrap();
+    let text = "zasm-debug 1\narea 0000 4000\nlabel 0000 START\n\
+                label 11CB START_NEW\n";
+    fs::write(&names, text).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_spectrum48"))
+        .args(["--rom", &rom, "--debug", "console"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let script = b"break START_NEW\nrun\nhistory 1\n";
+    child.stdin.take().unwrap().write_all(script).unwrap();
+    let output = child.wait_with_output().unwrap();
+    let output = String::from_utf8(output.stdout).unwrap();
+    for expected in [
+        "2 names loaded from ",
+        "breakpoint at 11CB START_NEW\n",
+        "START_NEW:\n11CB ",
+        "0005  C3 CB 11     JP START_NEW\n",
     ] {
         assert!(output.contains(expected), "{expected}\n{output}");
     }

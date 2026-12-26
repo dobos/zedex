@@ -18,6 +18,8 @@ Read for this project:
 | READMEs of [DivTIESUS](https://github.com/mcleod-ideafix/divtiesus), [ZXTeensyIF1](https://github.com/MoSPDude/ZXTeensyIF1), [ZX PicoIF2Lite](https://github.com/TomDDG/ZXPicoIF2Lite) and [zx-spectrum-pico-rom](https://github.com/aldolo69/zx-spectrum-pico-rom) | Running our ROM on a real Spectrum |
 | [Installation notes of sjasmplus](https://github.com/z00m128/sjasmplus/blob/master/INSTALL.md) | How to build it; not used in the end |
 
+| Ian Logan and Frank O'Hara, *The Complete Spectrum ROM Disassembly*, Melbourne House 1983, in the [version by Richard Dymond](https://github.com/skoolkid/rom), © 1982 Amstrad, © 1983 Logan and O'Hara, © 2013-2026 Dymond; parts | Names, addresses and registers of ROM routines and system variables in [spectrum48.inc](../examples/assembler/spectrum48.inc); names of the ROM in the debugger |
+
 Known only from the summary of a web search:
 
 | Document | Used for |
@@ -25,13 +27,14 @@ Known only from the summary of a web search:
 | Ken Shirriff, [Why the Z-80's data pins are scrambled](https://www.righto.com/2014/09/why-z-80s-data-pins-are-scrambled.html) | Instruction decoder of the Z80 |
 | [Small-C](https://en.wikipedia.org/wiki/Small-C), Wikipedia | Limits of small C compilers |
 | [Fonts of the TRS-80](https://kreativekorp.com/software/fonts/trs80), [character ROM of the Kaypro](https://retrocmp.de/kaypro/kay-p13_micro-c.htm) | Later machines with character generators |
+| [`PROC` in MASM](https://learn.microsoft.com/en-ie/cpp/assembler/masm/local-masm?view=msvc-170) and [`.proc` in Intel's assembler](https://bh0.physics.ubc.ca/Doc/intel50/ref/proc_dir.htm) | The word `proc` in our assembler |
 | [xterm.js from a CDN](https://www.cssscript.com/terminal-emulator-xterm/) | Later machines with a terminal |
 | [Amstrad's permission for the ROMs](https://www.github.com/maziac/DeZog/blob/main/documentation/amstrad-rom-permissions.txt) | Use of the original ROM |
 
-**No books were read.** Instruction set, timing of the ULA, addresses and names in the original ROM come from
-the general knowledge of Claude, the AI model that writes the code, and not from a document that could be
-named here. They were checked where possible: the CPU with the test data below, and ROM addresses in the ROM
-itself. Timing of contention is not implemented yet and will need a proper source.
+**No other books were read.** Instruction set, timing of the ULA and our description of the original ROM apart
+from the names come from the general knowledge of Claude, the AI model that writes the code, and not from a document that could be
+named here. They were checked where possible: the CPU with the test data below, and the
+registers of ROM routines by calling them in the emulator. Timing of contention is not implemented yet and will need a proper source.
 
 ## Test data
 

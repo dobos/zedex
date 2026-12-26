@@ -14,7 +14,9 @@ pub struct Interface {
     /// Each register with the meaning of its value, or nothing if this is
     /// not known.
     arguments: Option<Vec<(String, String)>>,
-    /// The registers that change, or nothing if this is not known.
+    /// Each register that holds a result, with the meaning of its value.
+    results: Vec<(String, String)>,
+    /// The other registers that change, or nothing if this is not known.
     changes: Option<Vec<String>>,
 }
 
@@ -22,8 +24,8 @@ impl Interface {
     /// Parse the interface of a routine.
     ///
     /// # Arguments
-    /// * `tokens` - For example `(HL text, A colour) changes AF, HL`. Both
-    ///   parts can be missing.
+    /// * `tokens` - For example `(HL text) returns BC length changes AF, HL`.
+    ///   All three parts can be missing.
     ///
     /// # Returns
     /// The interface.
@@ -38,14 +40,26 @@ impl Interface {
                 .iter()
                 .position(|token| *token == Token::Sign(")"))
                 .ok_or("a closing bracket is missing")?;
-            interface.arguments = Some(parse_arguments(&inside[..end])?);
+            interface.arguments = Some(if end == 0 {
+                Vec::new()
+            } else {
+                parse_values(&inside[..end])?
+            });
             rest = &inside[end + 1..];
+        }
+        if let [Token::Name(word), values @ ..] = rest
+            && word.eq_ignore_ascii_case("returns")
+        {
+            let end = values
+                .iter()
+                .position(|token| is_word(token, "changes"))
+                .unwrap_or(values.len());
+            interface.results = parse_values(&values[..end])?;
+            rest = &values[end..];
         }
         match rest {
             [] => {}
-            [Token::Name(word), registers @ ..]
-                if word.eq_ignore_ascii_case("changes") =>
-            {
+            [word, registers @ ..] if is_word(word, "changes") => {
                 let names: Result<Vec<_>, _> = registers
                     .split(|token| *token == Token::Sign(","))
                     .map(parse_register)
@@ -54,7 +68,7 @@ impl Interface {
             }
             _ => {
                 return Err("only registers are possible here, such as \
-                            (HL text) changes AF, HL"
+                            (HL text) returns BC length changes AF, HL"
                     .to_string());
             }
         }
@@ -65,11 +79,10 @@ impl Interface {
 impl fmt::Display for Interface {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(arguments) = &self.arguments {
-            let texts: Vec<String> = arguments
-                .iter()
-                .map(|(register, meaning)| format!("{register} {meaning}"))
-                .collect();
-            write!(formatter, " ({})", texts.join(", "))?;
+            write!(formatter, " ({})", format_values(arguments))?;
+        }
+        if !self.results.is_empty() {
+            write!(formatter, " returns {}", format_values(&self.results))?;
         }
         if let Some(changes) = &self.changes {
             write!(formatter, " changes {}", changes.join(", "))?;
@@ -78,28 +91,65 @@ impl fmt::Display for Interface {
     }
 }
 
-/// Parse the registers that a routine expects.
+/// Check whether a token begins the interface of a routine.
 ///
 /// # Arguments
-/// * `tokens` - The tokens between the brackets.
+/// * `token` - The token.
+///
+/// # Returns
+/// True for a bracket, `returns` and `changes`.
+pub fn is_interface_start(token: &Token) -> bool {
+    *token == Token::Sign("(")
+        || is_word(token, "returns")
+        || is_word(token, "changes")
+}
+
+/// Check whether a token is a certain word.
+///
+/// # Arguments
+/// * `token` - The token.
+/// * `word` - The word, in upper or lower case.
+///
+/// # Returns
+/// True if it is.
+fn is_word(token: &Token, word: &str) -> bool {
+    matches!(token, Token::Name(name) if name.eq_ignore_ascii_case(word))
+}
+
+/// Format registers with their meanings.
+///
+/// # Arguments
+/// * `values` - Each register with its meaning.
+///
+/// # Returns
+/// A text such as `HL text, A colour`.
+fn format_values(values: &[(String, String)]) -> String {
+    let texts: Vec<String> = values
+        .iter()
+        .map(|(register, meaning)| format!("{register} {meaning}"))
+        .collect();
+    texts.join(", ")
+}
+
+/// Parse registers with their meanings.
+///
+/// # Arguments
+/// * `tokens` - A list such as `HL text, A colour`.
 ///
 /// # Returns
 /// Each register with its meaning.
 ///
 /// # Errors
 /// Fails if a register or a meaning is missing.
-fn parse_arguments(tokens: &[Token]) -> Result<Vec<(String, String)>, String> {
-    if tokens.is_empty() {
-        return Ok(Vec::new());
-    }
+fn parse_values(tokens: &[Token]) -> Result<Vec<(String, String)>, String> {
     tokens
         .split(|token| *token == Token::Sign(","))
-        .map(|argument| match argument {
+        .map(|value| match value {
             [register, Token::Name(meaning)] => {
                 let register = std::slice::from_ref(register);
                 Ok((parse_register(register)?, meaning.clone()))
             }
-            _ => Err("each argument needs a register and one word for its \
+            _ => Err("each value needs a register and one word for its \
                       meaning"
                 .to_string()),
         })

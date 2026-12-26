@@ -52,12 +52,15 @@ fn assemble_text(source: &str) -> Program {
 /// Verify the bytes of programs with blocks and placement.
 #[test]
 fn verify_bytes() {
-    let cases: [(&str, &[u8]); 20] = [
+    let cases: [(&str, &[u8]); 22] = [
         ("org 3\nbyte 1\nalign 4\nbyte 2\nalign 2", &[1, 2, 0]),
         ("org 6\nbyte 1\nalign 3\nbyte 2", &[1, 0, 0, 2]),
         ("byte 1\npad_to 3\npad_to 3\nbyte 2", &[1, 0, 0, 2]),
         ("if 1\nbyte 1\nelse\nbyte 2\nend\nbyte 3", &[1, 3]),
         ("if 0\nbyte 1\nelse\nbyte 2\nend\nbyte 3", &[2, 3]),
+        // The word behind end is optional.
+        ("proc foo\n\tif 1\n\t\tRET\n\tEND If\nend proc", &[0xC9]),
+        ("if 0\noptional proc foo\nend proc\nend if\nbyte 1", &[1]),
         (
             "byte 9\nif 0\nx x ' \"\nif 1\nelse\nend\nmacro\nend\nend",
             &[9],
@@ -78,16 +81,16 @@ fn verify_bytes() {
             &[0, 0],
         ),
         (
-            "routine foo\n.x: JR .x\ny: JR .x\nend\nroutine g\n.x: JR .x\nend",
+            "proc foo\n.x: JR .x\ny: JR .x\nend\nproc g\n.x: JR .x\nend",
             &[0x18, 0xFE, 0x18, 0xFC, 0x18, 0xFE],
         ),
         (
-            "byte sizeof(foo)\nroutine foo\nRET\nRET\nend",
+            "byte sizeof(foo)\nproc foo\nRET\nRET\nend",
             &[2, 0xC9, 0xC9],
         ),
         // The local names behind a routine belong to the label before it.
         (
-            "q: byte 1\nroutine foo\n.x: RET\nend\n.x: byte q.x",
+            "q: byte 1\nproc foo\n.x: RET\nend\n.x: byte q.x",
             &[1, 0xC9, 2],
         ),
         (
@@ -130,23 +133,31 @@ fn verify_errors() {
         ),
         ("\nif 1", "2: error: this if has no end"),
         ("if 0\nif 1\nend", "1: error: this if has no end"),
+        ("proc foo\nif 1\nend", "1: error: this proc has no end"),
+        ("proc foo\nproc g\nend\nend", "2: error: the proc in line 1"),
         (
-            "routine foo\nif 1\nend",
-            "1: error: this routine has no end",
-        ),
-        (
-            "routine foo\nroutine g\nend\nend",
-            "2: error: the routine in line 1",
-        ),
-        (
-            "routine foo\n.x: RET\nend\nJP .x",
+            "proc foo\n.x: RET\nend\nJP .x",
             "4: error: .x is not defined",
         ),
         (
-            "routine foo\n.x: RET\nend\nJP foo.x",
+            "proc foo\n.x: RET\nend\nJP foo.x",
             "4: error: foo.x is a local name",
         ),
-        ("x: NOP\nroutine x\nend", "2: error: x is already defined"),
+        (
+            "proc foo\nif 1\nNOP\nend proc",
+            "4: error: end proc is not possible here: the if in line 2",
+        ),
+        (
+            "proc foo\nif 0\nif 1\nend proc",
+            "4: error: end proc is not possible here: the if in line 3",
+        ),
+        ("if 1\nend foo", "2: error: end foo is not possible here"),
+        (
+            "if 1\nend if 5\nend",
+            "2: error: 5 is not expected behind end",
+        ),
+        ("end if", "1: error: there is no block"),
+        ("x: NOP\nproc x\nend", "2: error: x is already defined"),
         ("a.b: NOP", "1: error: a.b: a new name can only begin with"),
         ("if later\nend\nlater:", "1: error: later is not defined"),
         ("struct S\nNOP\nend", "2: error: a structure consists of"),
@@ -161,7 +172,7 @@ fn verify_errors() {
         ("struct S\nend\nbyte S", "3: error: S has a size, but"),
         ("x: byte sizeof(x)", "1: error: x has no size"),
         (
-            "routine foo\nspace sizeof(foo)\nend",
+            "proc foo\nspace sizeof(foo)\nend",
             "2: error: the size of foo is not",
         ),
         ("byte sizeof(foo)", "1: error: foo is not defined"),
@@ -200,6 +211,11 @@ fn verify_errors() {
             "1: error: a sec",
         ),
         ("extern foo = 1 (Q x)", "1: error: the name of a register"),
+        (
+            "extern foo = 1 returns changes AF",
+            "1: error: each value needs a register",
+        ),
+        ("extern foo = 1 returns 5", "1: error: each value needs"),
         ("extern foo = 1 changes", "1: error: the name of a register"),
         ("extern foo", "1: error: extern needs a name, ="),
         ("export foo", "1: error: foo is not defined"),
@@ -242,8 +258,8 @@ fn verify_errors() {
             "4: error: ",
         ),
         (
-            "routine foo\nsection s2, start = 9, size = 1\nend",
-            "5: error: routine",
+            "proc foo\nsection s2, start = 9, size = 1\nend",
+            "5: error: proc",
         ),
     ];
     for (source, expected) in cases {
@@ -262,7 +278,7 @@ fn verify_errors() {
 /// Verify that a wrong beginning of a block causes no further errors.
 #[test]
 fn verify_broken_blocks() {
-    let source = "if x\nNOP\nelse\nNOP\nend\nroutine HL\nJP y\n\
+    let source = "if x\nNOP\nelse\nNOP\nend\nproc HL\nJP y\n\
                   end\nstruct 5\nz\nend\nrepeat 5\nz\nif 1\nend\nend\n";
     let errors = assemble_files(source, "").unwrap_err();
     let lines: Vec<_> = errors.iter().map(|error| error.line).collect();
@@ -280,14 +296,14 @@ fn verify_blocks_in_files() {
             .to_string()
             .starts_with("other.asm:2: error: there is")
     );
-    let errors = assemble_files(source, "\nroutine foo").unwrap_err();
+    let errors = assemble_files(source, "\nproc foo").unwrap_err();
     assert_eq!(errors.len(), 1);
     assert!(
         errors[0]
             .to_string()
-            .starts_with("other.asm:2: error: this rou")
+            .starts_with("other.asm:2: error: this proc has")
     );
-    assert!(assemble_files(source, "routine foo\nend").is_ok());
+    assert!(assemble_files(source, "proc foo\nend").is_ok());
 }
 
 /// Source with everything that appears in headers and debug files.
@@ -300,7 +316,7 @@ score: space 2
 section code
 extern rom_print = 0x10 (A character) changes AF
 export const LIMIT = -5
-export routine main (HL text) changes AF, HL
+export proc main (HL text) returns BC length, F found changes HL
     CALL play1
 .next: RET
 end
@@ -351,7 +367,7 @@ fn verify_header() {
 
 const LIMIT = -5
 extern level_size = 0x8004
-extern main = 0x8000 (HL text) changes AF, HL
+extern main = 0x8000 (HL text) returns BC length, F found changes HL
 extern rom_print = 0x0010 (A character) changes AF
 ";
     assert_eq!(header, expected);
@@ -374,7 +390,7 @@ area 9000 2 variables
 shared C002 1
 constant -5 LIMIT
 label 8004 level_size
-routine 8000 4 main
+proc 8000 4 main
 label 8003 main.next
 label C000 play1
 label C002 play2

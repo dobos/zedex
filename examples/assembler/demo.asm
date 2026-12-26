@@ -4,7 +4,7 @@
 ; It cannot be assembled yet: many statements here are still missing.
 ; It will be the test of the last step.
 
-include "spectrum48.inc"        ; ROM routines and constants
+include "spectrum48.inc"        ; names in the ROM, such as CLS
 
 ; ---- Constants, number formats and expressions -------------------------
 
@@ -31,7 +31,7 @@ section code
 struct Note
     pitch:      word
     cycles:     word
-end
+end struct
 
 ; Stack frame of draw_row, seen from IX. It starts at offset -1.
 struct RowFrame = -1
@@ -39,7 +39,7 @@ struct RowFrame = -1
     saved_ix:   word
     return:     word
     character:  word            ; fourth argument
-end
+end struct
 
 assert RowFrame.saved_ix == 0
 assert sizeof(Note) == 4
@@ -48,33 +48,33 @@ assert sizeof(Note) == 4
 
 macro print_at row, column
     LD A,CONTROL_AT
-    RST rom_print_character
+    RST PRINT_A_1
     LD A,row
-    RST rom_print_character
+    RST PRINT_A_1
     LD A,column
-    RST rom_print_character
-end
+    RST PRINT_A_1
+end macro
 
 macro wait_frames count
     LD B,count
 .wait:                          ; a new label for each use of the macro
     HALT
     DJNZ .wait
-end
+end macro
 
 ; Expressions have 32 bits. Only the result has to fit.
 macro note frequency, milliseconds
     word 437500 / frequency - 30, frequency * milliseconds / 1000
-end
+end macro
 
 ; ---- Main program ------------------------------------------------------
 
-export routine main
-    CALL rom_clear_screen
+export proc main
+    CALL CLS
     LD A,2                      ; the upper screen
-    CALL rom_open_channel
+    CALL CHAN_OPEN
     LD A,BLUE
-    CALL rom_set_border
+    CALL BORDER_COLOUR
 
     print_at 1, 8
     LD HL,title
@@ -104,7 +104,7 @@ export routine main
     LD HL,"Stars: "
     CALL print_text
     LD BC,(score)
-    CALL rom_print_number
+    CALL OUT_NUM_1
 
     CALL play_tune
 
@@ -114,14 +114,14 @@ export routine main
     LDIR
     CALL pulse
     LD A,WHITE
-    CALL rom_set_border
+    CALL BORDER_COLOUR
 
-if DEBUG
-    LD HL,"Debug version"
-    CALL print_text
-else
-    wait_frames 25
-end
+    if DEBUG
+        LD HL,"Debug version"
+        CALL print_text
+    else
+        wait_frames 25
+    end if
 
 .wait_key:                      ; belongs to main
     XOR A                       ; all rows of the keyboard
@@ -130,21 +130,21 @@ end
     AND 0b00011111
     jump Z,.wait_key            ; JR if it is near enough, otherwise JP
     RET
-end
+end proc
 
 ; ---- Routines ----------------------------------------------------------
 
 ; Print a text.
 ;   HL  address of the text, which ends with 0
-routine print_text
+proc print_text
 .next:                          ; not the .next of play_tune
     LD A,(HL)
     OR A
     RET Z
-    RST rom_print_character
+    RST PRINT_A_1
     INC HL
     JR .next
-end
+end proc
 
 ; Print a character several times, as compiled ZC would do it. All arguments
 ; are words here; the first byte argument would be in A.
@@ -152,7 +152,7 @@ end
 ;   DE  column
 ;   BC  length, 1 to 255
 ;   on the stack: character
-routine draw_row
+proc draw_row
     PUSH IX
     LD IX,0
     ADD IX,SP
@@ -161,18 +161,18 @@ routine draw_row
     print_at L, E
 .next:
     LD A,(IX+RowFrame.character)
-    RST rom_print_character
+    RST PRINT_A_1
     DEC (IX+RowFrame.left)
     JR NZ,.next
     LD SP,IX
     POP IX
     RET
-end
+end proc
 
 ; Add points to a number in memory.
 ;   HL  address of the number (by reference)
 ;   DE  points (by value)
-routine add_points
+proc add_points
     line "demo.zc", 12          ; written by the ZC compiler, for debugging
     LD A,(HL)
     ADD A,E
@@ -183,10 +183,10 @@ routine add_points
     LD (HL),A
     line "demo.zc", 13
     RET
-end
+end proc
 
 ; Copy the ball to the screen.
-routine draw_ball
+proc draw_ball
     PUSH IX
     LD HL,ball
     LD DE,TILE_PLACE
@@ -200,10 +200,10 @@ routine draw_ball
     JR NZ,.line
     POP IX
     RET
-end
+end proc
 
 ; Give the stars their colours.
-routine colour_row
+proc colour_row
     LD HL,colours
     LD DE,ATTRIBUTES + STAR_ROW * 32 + 4
     LD B,STAR_COUNT
@@ -215,11 +215,11 @@ routine colour_row
     RES 3,L                     ; back to the start after 8 colours
     DJNZ .next
     RET
-end
+end proc
 
 ; Play all notes.
-routine play_tune
-    PUSH IX                     ; rom_beep changes it
+proc play_tune
+    PUSH IX                     ; BEEPER changes it
     LD HL,tune
     LD B,NOTE_COUNT
 .next:
@@ -233,26 +233,26 @@ routine play_tune
     LD D,(HL)
     LD H,B
     LD L,C
-    CALL rom_beep
+    CALL BEEPER
     POP HL,BC
     LD DE,sizeof(Note)
     ADD HL,DE
     DJNZ .next
     POP IX
     RET
-end
+end proc
 
 ; Left out of the program, because nothing uses it.
-optional routine double_number
+optional proc double_number
     ADD HL,HL
     RET
-end
+end proc
 
 ; ---- Code that runs at another address ---------------------------------
 
 pulse_source:
 relocate PULSE_ADDRESS
-routine pulse
+proc pulse
     LD B,50
 .frame:
     HALT
@@ -261,8 +261,8 @@ routine pulse
     OUT (ULA_PORT),A
     DJNZ .frame
     RET
-end
-end
+end proc
+end relocate
 const PULSE_SIZE = $ - pulse_source
 
 ; ---- Data --------------------------------------------------------------
@@ -287,7 +287,7 @@ align 16                        ; so that INC L cannot cross a page
 colours:
 repeat 8, index
     byte 0x40 | (7 - index) << 3 | index        ; bright; paper and ink differ
-end
+end repeat
 assert low(colours) & 15 == 0
 
 strings                         ; string literals are stored here, each once

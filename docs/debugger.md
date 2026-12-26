@@ -184,6 +184,16 @@ name with the ending `.dbg`. To set breakpoints before the program starts:
 `--stop` loads the program and stops at its first instruction, the label `main`. `tape` then lets it run.
 A debug file with another name is loaded with `symbols FILE`.
 
+**The ROM can have names too.** The emulator looks for them next to the ROM file, in the same way:
+`48.dbg` for `48.rom`. Then `calls` and `disassemble` also show names inside of the ROM, such as
+`CHAN_OPEN`, and `break BEEPER` works. For the original ROM, this file is made from a disassembly:
+
+    python -I scripts/build_rom_names.py
+
+It needs [the disassembly](../third_party/README.md) and `target/release/zasm`. The names are those of
+[spectrum48.inc](../examples/assembler/spectrum48.inc). If a program has another name for the same address, that
+one is shown.
+
 - `tape` with another tape forgets the names of the previous one. After `load`, names are used only if the
   program was assembled for this address.
 - A message warns if the debug file is older than the program: you may have assembled without `--debug-file`.
@@ -194,8 +204,10 @@ A debug file with another name is loaded with `symbols FILE`.
 - `disassemble`, `history`, `calls` and every stop show names: `CALL print_text`, or `print_text+4:` for the
   place where the machine stopped.
 - **A name can look like a number**, for example `add`. The name is used then; write `0xadd` for the number.
+- In `LD HL,0x0010`, numbers below `0100` stay numbers, because they are rarely addresses.
 - `calls --raw`, `disassemble main 10 --raw` and `history --raw` show only numbers.
-- `symbols` lists all names, and `symbols clear` forgets them. After assembling again, load the program or
+- `symbols` shows from which files the names come. `symbols --list` lists all names, and `symbols --list text`
+  those that contain `text`. `symbols clear` forgets all, also those of the ROM. After assembling again, load the program or
   the file again; it replaces the old names. Files of several programs can be loaded together. Breakpoints
   stay at their addresses.
 - Where several parts of a program use the same memory in turn, addresses are shown without names, because

@@ -83,8 +83,8 @@ faster tables, and the interrupt table of mode 2 needs a page of its own.
 | Statement | Purpose |
 |---|---|
 | `section NAME, start, size [, reserve] [, file]` | an area with a limit; `reserve` gives addresses without bytes; `file` writes it to its own file, for parts that are loaded later and may share addresses |
-| `routine NAME ... end` | scope of local labels; name and size for debugger and size report |
-| `optional routine` | left out if nothing uses it, so runtime files can be included whole |
+| `proc NAME ... end` | scope of local labels; name and size for debugger and size report |
+| `optional proc` | left out if nothing uses it, so runtime files can be included whole |
 | `struct`, `sizeof` | offsets with names, also for stack frames |
 | `macro`, `repeat`, `if`/`else`, `assert` | as usual; macros replace whole parameters, not text |
 | `relocate ADDRESS ... end` | code that is copied before it runs |
@@ -93,8 +93,8 @@ faster tables, and the interrupt table of mode 2 needs a page of its own.
 
 ## Headers
 
-- `extern NAME = ADDRESS (REGISTERS) changes REGISTERS` describes a routine that exists elsewhere.
-- `routine NAME (REGISTERS) changes REGISTERS` takes the same lists, so that `--header` can pass them on.
+- `extern NAME = ADDRESS (REGISTERS) returns REGISTERS changes REGISTERS` describes a routine that exists elsewhere.
+- `proc NAME (REGISTERS) returns REGISTERS changes REGISTERS` takes the same lists, so that `--header` can pass them on.
 - `export` marks what others may use. `zasm --header FILE` writes these as `extern` lines, so the
   header of our ROM is always generated and never out of date.
 - The register lists do not change any code. The debugger can show them, and ZC needs them to call
@@ -105,6 +105,10 @@ faster tables, and the interrupt table of mode 2 needs a page of its own.
 **The original ROM** has no official interface, but its routines are well documented and their
 addresses never changed. It has no common calling convention: each routine has its own registers.
 
+- [spectrum48.inc](../../../examples/assembler/spectrum48.inc) describes the useful ones, with the names of the book by
+  Logan and O'Hara. A test calls them in the emulator and compares the registers.
+- `scripts/build_rom_names.py` turns the disassembly into source for `zasm`. The result equals the ROM, and
+  its debug file gives the debugger the names.
 - Many take values on the stack of the floating-point calculator instead.
 - Errors do not return. `RST 8` jumps back to BASIC through the variable `ERR_SP`.
 - With interrupts on, `IY` must be `5C3A`. `HL'` must be unchanged on return to BASIC.
@@ -144,7 +148,7 @@ ROM routines with other registers are declared with `extern`, and ZC loads the r
 
 Large assemblers for other processors have procedures with parameters, locals and automatic calls.
 Assemblers for the Z80 mostly have little of it. Proposal: names for offsets (`struct`), scopes
-(`routine`) and `PUSH` with several registers, but nothing that generates hidden code. Calls with
+(`proc`) and `PUSH` with several registers, but nothing that generates hidden code. Calls with
 arguments are the job of ZC.
 
 ### To discuss: hidden code

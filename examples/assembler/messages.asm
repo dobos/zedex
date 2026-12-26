@@ -1,11 +1,9 @@
 ; Print several texts in different colours, with the original ROM.
 ; Shows sections, routines, structures, conditions and assertions.
 
-extern rom_open_channel = 0x1601 (A channel) changes AF, BC, DE, HL
-extern rom_print = 0x0010 (A character) changes AF
+include "spectrum48.inc"        ; names in the ROM, such as CHAN_OPEN
 
 const UPPER_SCREEN = 2
-const CONTROL_INK = 16          ; print this, then the number of a colour
 const SHOW_COUNT = 1            ; 0 leaves out the last line
 
 section code, start = 0x8000, size = 0x0200
@@ -17,14 +15,14 @@ printed:    space 1             ; how many messages were printed
 struct Message
     colour: byte
     text:   word                ; address of a text that ends with 0
-end
+end struct
 
 section code
 
-routine main
+proc main
     PUSH IX
     LD A,UPPER_SCREEN
-    CALL rom_open_channel
+    CALL CHAN_OPEN
     XOR A
     LD (printed),A
     LD IX,messages
@@ -37,39 +35,40 @@ routine main
     POP BC
     DJNZ .next
 
-if SHOW_COUNT
-    LD A,(printed)
-    ADD A,'0'
-    RST rom_print
-end
+    if SHOW_COUNT
+        LD A,(printed)
+        ADD A,'0'
+        RST PRINT_A_1
+    end if
+
     POP IX
     RET
-end
+end proc
 
 ; Print a message in its colour, and count it.
-routine print_message (IX message) changes AF, HL
+proc print_message (IX message) changes AF, HL
     LD A,CONTROL_INK
-    RST rom_print
+    RST PRINT_A_1
     LD A,(IX+Message.colour)
-    RST rom_print
+    RST PRINT_A_1
     LD L,(IX+Message.text)
     LD H,(IX+Message.text+1)
     CALL print_text
     LD HL,printed
     INC (HL)
     RET
-end
+end proc
 
 ; Print a text that ends with 0.
-routine print_text (HL text) changes AF, HL
+proc print_text (HL text) changes AF, HL
 .next:
     LD A,(HL)
     OR A
     RET Z
-    RST rom_print
+    RST PRINT_A_1
     INC HL
     JR .next
-end
+end proc
 
 messages:
     byte 1

@@ -23,8 +23,8 @@ use crate::program::{
 use crate::sections::{MEMORY_SIZE, Section};
 use crate::source::split_lines;
 use crate::statement::{
-    SectionSettings, Statement, find_block_word, get_statement_word,
-    parse_field, parse_line,
+    SectionSettings, Statement, find_block_word, find_end_word,
+    get_statement_word, parse_field, parse_line,
 };
 use crate::timing::measure_time;
 
@@ -233,7 +233,7 @@ impl Assembler<'_> {
     /// * `line` - The line.
     ///
     /// # Errors
-    /// Fails if `else` or `end` has no block.
+    /// Fails if `else` or `end` has no block, or not the right one.
     fn skip_line(
         &mut self,
         tokens: &[Token],
@@ -245,7 +245,7 @@ impl Assembler<'_> {
         }
         match get_statement_word(tokens).as_str() {
             "ELSE" => self.blocks.switch_condition(),
-            "END" => self.blocks.close_block().map(|_| ()),
+            "END" => self.end_block(find_end_word(tokens).as_deref()),
             _ => Ok(()),
         }
     }
@@ -318,7 +318,7 @@ impl Assembler<'_> {
         {
             // Without this block, its end would be reported too.
             let kind = match word.as_str() {
-                "IF" | "ROUTINE" => BlockKind::Condition {
+                "IF" | "PROC" => BlockKind::Condition {
                     is_active: true,
                     has_else: false,
                 },
@@ -490,8 +490,8 @@ impl Assembler<'_> {
                 self.blocks.switch_condition()?;
                 Content::Empty
             }
-            Statement::End => {
-                self.end_block()?;
+            Statement::End(word) => {
+                self.end_block(word.as_deref())?;
                 Content::Empty
             }
             Statement::Assert(condition) => Content::Assertion(condition),
@@ -647,7 +647,7 @@ impl Assembler<'_> {
     ) -> Result<(), String> {
         if let Some(other) = self.blocks.find_routine() {
             return Err(format!(
-                "the routine in line {} has not ended yet",
+                "the proc in line {} has not ended yet",
                 other.line
             ));
         }
@@ -658,7 +658,7 @@ impl Assembler<'_> {
             section: placed.section,
             previous_scope,
         };
-        self.blocks.open_block(kind, "routine", placed.number);
+        self.blocks.open_block(kind, "proc", placed.number);
         placed.has_label = true;
         placed.scope.clone_from(&name);
         let value = Expression::Number(placed.address);
@@ -695,11 +695,34 @@ impl Assembler<'_> {
         Ok(())
     }
 
+    /// End a block.
+    ///
+    /// # Arguments
+    /// * `word` - The word behind `end`, if there is one.
+    ///
+    /// # Errors
+    /// Fails if there is no block, if the word does not fit, or if a routine
+    /// ends in another section.
+    ///
+    /// # Details
+    /// If the word belongs to a block further outside, that block ends too.
+    /// So a missing `end` is reported once, where it is noticed.
+    fn end_block(&mut self, word: Option<&str>) -> Result<(), String> {
+        let check = self.blocks.check_end(word);
+        for _ in 0..self.blocks.count_ending(word) {
+            let result = self.end_innermost_block();
+            if check.is_ok() {
+                result?;
+            }
+        }
+        check
+    }
+
     /// End the innermost block.
     ///
     /// # Errors
     /// Fails if there is no block, or if a routine ends in another section.
-    fn end_block(&mut self) -> Result<(), String> {
+    fn end_innermost_block(&mut self) -> Result<(), String> {
         match self.blocks.close_block()?.kind {
             BlockKind::Routine {
                 name,
@@ -711,7 +734,7 @@ impl Assembler<'_> {
                 let size = self.get_address() - start;
                 if section != self.section || size < 0 {
                     return Err(format!(
-                        "routine {name} must end in the section where it \
+                        "proc {name} must end in the section where it \
                          begins, behind its first address"
                     ));
                 }

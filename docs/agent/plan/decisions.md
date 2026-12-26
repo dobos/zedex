@@ -84,7 +84,9 @@ Move each item to "Settled", with the date, once agreed.
 | D44 | ZC stays close to assembly, like an early C compiler but simpler. Features that hide the layout or cost of data belong in the new language | 2026-12-26 |
 | D45 | In the ZC compiler, plain compilation is complete without optimizations, and these are in separate files; the code should teach how a compiler works | 2026-12-26 |
 | D46 | The syntax of ZC allows a compiler that runs on a 48K Spectrum on top of the original ROM. A subset, Small ZC, may have more restrictions, such as short names | 2026-12-26 |
-| D39 | Notation of the assembler as in the [manual](../../assembler.md): labels always with a colon, blocks end with plain `end`, any spaces and tabs, all kinds of line ends, other characters than ASCII only in comments | 2026-12-26 |
+| D39 | Notation of the assembler as in the [manual](../../assembler.md): labels always with a colon, blocks end with `end` (see D51), any spaces and tabs, all kinds of line ends, other characters than ASCII only in comments | 2026-12-26 |
 | D40 | Texts have four forms: only characters, 0 at the end, counted, marked. Without a prefix, data has only the characters, and `LD HL,"text"` ends with 0, as in ZC. Statements `.ascii`, `.asciz`, `.ascic`, `.ascim` beside the long names; prefixes `z`, `c`, `m`; `default_text` in the source changes the form for `LD HL,"text"` | 2026-12-26 |
 | D41 | The assembler has named stack offsets, routine scopes and `PUSH` of several registers, and generates no hidden code for now | 2026-12-26 |
 | D49 | The assembler is called `zasm`, the compiler `zc`, the debugger console `zdb` | 2026-12-26 |
+| D51 | The word that began a block can stand behind `end`, as in `end if`, and is checked then. The keyword for routines is `proc` instead of `routine` | 2026-12-26 |
+| D52 | Names in the original ROM are those of the Complete Spectrum ROM Disassembly, in the include file and in the debugger. The debugger finds them next to the ROM file and stays independent of the machine | 2026-12-26 |

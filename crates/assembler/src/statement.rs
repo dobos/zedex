@@ -2,7 +2,7 @@
 
 use crate::expression::{Expression, describe_token};
 use crate::instruction::{Part, ValueKind, encode, is_instruction};
-use crate::interface::Interface;
+use crate::interface::{Interface, is_interface_start};
 use crate::lexer::Token;
 use crate::operand::{Operand, is_reserved};
 use crate::text::TextForm;
@@ -32,8 +32,8 @@ pub enum Statement {
     If(Expression),
     /// The beginning of lines for the opposite case.
     Else,
-    /// The end of a block.
-    End,
+    /// The end of a block, with the word that began it if that is given.
+    End(Option<String>),
     /// A condition that has to be true.
     Assert(Expression),
     /// A routine outside of the program, with its address and registers.
@@ -88,9 +88,11 @@ const LATER_STATEMENTS: [&str; 8] = [
 ];
 
 /// Statements that begin a block.
-const BLOCK_WORDS: [&str; 7] = [
-    "IF", "MACRO", "OPTIONAL", "RELOCATE", "REPEAT", "ROUTINE", "STRUCT",
-];
+const BLOCK_WORDS: [&str; 6] =
+    ["IF", "MACRO", "PROC", "RELOCATE", "REPEAT", "STRUCT"];
+
+/// Words that can stand in front of a statement that begins a block.
+const BLOCK_PREFIXES: [&str; 2] = ["EXPORT", "OPTIONAL"];
 
 /// Remove the label from a line.
 ///
@@ -128,15 +130,27 @@ pub fn get_statement_word(tokens: &[Token]) -> String {
 /// # Returns
 /// The word in upper case, or nothing if there is no block.
 pub fn find_block_word(tokens: &[Token]) -> Option<String> {
-    let word = match strip_label(tokens) {
-        [Token::Name(export), rest @ ..]
-            if export.eq_ignore_ascii_case("export") =>
-        {
-            get_statement_word(rest)
-        }
-        rest => get_statement_word(rest),
-    };
+    let mut tokens = strip_label(tokens);
+    let mut word = get_statement_word(tokens);
+    while BLOCK_PREFIXES.contains(&word.as_str()) {
+        tokens = &tokens[1..];
+        word = get_statement_word(tokens);
+    }
     BLOCK_WORDS.contains(&word.as_str()).then_some(word)
+}
+
+/// Find the word behind `end`.
+///
+/// # Arguments
+/// * `tokens` - Tokens of a line with `end`.
+///
+/// # Returns
+/// The word, or nothing if `end` stands alone.
+pub fn find_end_word(tokens: &[Token]) -> Option<String> {
+    match strip_label(tokens) {
+        [_, Token::Name(word), ..] => Some(word.clone()),
+        _ => None,
+    }
 }
 
 /// Find out what a line in a structure means.
@@ -290,10 +304,14 @@ fn parse_statement(tokens: &[Token]) -> Result<Statement, String> {
         "ASSERT" => Expression::parse(rest).map(Statement::Assert),
         "IF" => Expression::parse(rest).map(Statement::If),
         "ELSE" => check_line_end(word, rest).map(|()| Statement::Else),
-        "END" => check_line_end(word, rest).map(|()| Statement::End),
+        "END" => {
+            let end = find_end_word(tokens);
+            check_line_end(word, &rest[usize::from(end.is_some())..])?;
+            Ok(Statement::End(end))
+        }
         "SECTION" => parse_section(rest),
         "STRUCT" => parse_struct(rest),
-        "ROUTINE" => {
+        "PROC" => {
             let (name, rest) = split_name(word, rest)?;
             Ok(Statement::Routine(name, Interface::parse(rest)?))
         }
@@ -469,19 +487,17 @@ fn parse_struct(tokens: &[Token]) -> Result<Statement, String> {
 /// Fails if the name, the address or the registers are wrong.
 ///
 /// # Details
-/// The address ends before the bracket or the word `changes`, so it cannot
-/// contain brackets itself.
+/// The address ends before the registers, so it cannot contain brackets
+/// itself.
 fn parse_external(tokens: &[Token]) -> Result<Statement, String> {
     let (name, rest) = split_name("extern", tokens)?;
     let [Token::Sign("="), rest @ ..] = rest else {
         return Err("extern needs a name, = and an address".to_string());
     };
-    let is_interface = |token: &Token| match token {
-        Token::Sign(sign) => *sign == "(",
-        Token::Name(name) => name.eq_ignore_ascii_case("changes"),
-        _ => false,
-    };
-    let end = rest.iter().position(is_interface).unwrap_or(rest.len());
+    let end = rest
+        .iter()
+        .position(is_interface_start)
+        .unwrap_or(rest.len());
     let (address, interface) = rest.split_at(end);
     let address = Expression::parse(address)?;
     let interface = Interface::parse(interface)?;
@@ -511,7 +527,7 @@ fn parse_export(tokens: &[Token]) -> Result<Statement, String> {
         {
             Ok(Statement::Export(name.clone(), Some(Box::new(statement))))
         }
-        _ => Err("export needs a name, a routine or a constant".to_string()),
+        _ => Err("export needs a name, a proc or a constant".to_string()),
     }
 }
 

@@ -75,7 +75,8 @@ fn verify_sessions() {
         // The ROM contains only NOP instructions and never stops.
         let machine = build_machine(vec![0; ROM_SIZE]).unwrap();
         let tools = vec![Box::new(ScreenDumpTool) as _];
-        debug_machine(machine, tools, DebugMode::Wait(port), None).unwrap();
+        debug_machine(machine, tools, &[], DebugMode::Wait(port), None)
+            .unwrap();
     });
 
     let output = run_script(
@@ -105,7 +106,8 @@ fn verify_open_input() {
     let port = find_port();
     let emulator = thread::spawn(move || {
         let machine = build_machine(vec![0; ROM_SIZE]).unwrap();
-        debug_machine(machine, vec![], DebugMode::Wait(port), None).unwrap();
+        debug_machine(machine, vec![], &[], DebugMode::Wait(port), None)
+            .unwrap();
     });
     run_script(port, "");
     let mut child = Command::new(env!("CARGO_BIN_EXE_zdb"))

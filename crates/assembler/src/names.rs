@@ -198,7 +198,7 @@ impl NameSource for ScopedNames<'_> {
                 Err(format!("the size of {name} is not known yet"))
             }
             _ => Err(format!(
-                "{name} has no size; only structures, routines and sections \
+                "{name} has no size; only structures, procs and sections \
                  have one"
             )),
         }

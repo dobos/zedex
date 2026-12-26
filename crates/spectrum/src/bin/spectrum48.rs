@@ -83,6 +83,7 @@ fn run_spectrum(mut options: Options) -> Result<(), Box<dyn Error>> {
             Box::new(TapeTool::default()),
             Box::new(ScreenDumpTool),
         ],
+        &[&rom_path],
     )?;
     if let Some(path) = picture_path {
         let path = Path::new(&path);

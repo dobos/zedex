@@ -7,14 +7,17 @@ const DEBUG_FILE: &str = "\
 zasm-debug 1
 area 8000 20 code
 area 9000 2
+area 0000 200 rom
 area C000 8 level1
 area C004 8 level2
 shared C004 4
 constant -5 LIMIT
 constant 16384 DISPLAY
 external 0010 rom_print
+label 0008 rom_error
+label 0100 rom_table
 label 8000 first
-routine 8000 6 main
+proc 8000 6 main
 label 8003 main.next
 label 8010 add
 label 8012 add.loop
@@ -33,7 +36,7 @@ code 8000 3 1 10
 fn load_symbols() -> Symbols {
     let mut symbols = Symbols::default();
     let table = SymbolTable::from_text(DEBUG_FILE).unwrap();
-    assert_eq!(table.count_names(), 11);
+    assert_eq!(table.count_names(), 13);
     symbols.add_table("a.dbg", table);
     symbols
 }
@@ -70,7 +73,7 @@ fn verify_descriptions() {
         // Outside of the program, only exact addresses have a name.
         (0x8020, None),
         (0x0010, Some("rom_print")),
-        (0x0011, None),
+        (0x0011, Some("rom_error+9")),
         (0x4000, None),
         (0x9001, Some("score+1")),
         // Nobody knows which part is loaded here.
@@ -87,15 +90,18 @@ fn verify_descriptions() {
 #[test]
 fn verify_instructions() {
     let symbols = load_symbols();
-    let cases: [(&[u8], &str); 9] = [
+    let cases: [(&[u8], &str); 12] = [
         (&[0xCD, 0x00, 0x80], "CALL main"),
         (&[0xC2, 0x03, 0x80], "JP NZ,main.next"),
         (&[0xD7], "RST rom_print"),
-        (&[0xCF], "RST 0x08"),
+        (&[0xCF], "RST rom_error"),
+        (&[0xDF], "RST 0x18"),
         (&[0x21, 0x00, 0x90], "LD HL,score"),
         (&[0xED, 0x4B, 0x00, 0x90], "LD BC,(score)"),
         // This could be any number.
         (&[0x21, 0x10, 0x00], "LD HL,0x0010"),
+        (&[0x21, 0x08, 0x00], "LD HL,0x0008"),
+        (&[0x21, 0x00, 0x01], "LD HL,rom_table"),
         (&[0x3A, 0x10, 0x00], "LD A,(rom_print)"),
         (&[0x3E, 0x10], "LD A,0x10"),
     ];
@@ -135,7 +141,7 @@ fn verify_wrong_files() {
         "zasm-debug 2",
         "zasm-debug 1\nlabel main",
         "zasm-debug 1\nlabel 12345 main",
-        "zasm-debug 1\nroutine 8000 main",
+        "zasm-debug 1\nproc 8000 main",
         "zasm-debug 1\narea 8000 FFFFFFFF",
         "zasm-debug 1\nconstant x y",
     ] {

@@ -10,7 +10,7 @@ mod text;
 use std::error::Error;
 use std::io::{self, IsTerminal};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use emulator::debugger::{Debugger, Goal, Tool};
 use emulator::machine::Machine;
@@ -91,6 +91,8 @@ impl DebugMode {
 /// # Arguments
 /// * `machine` - The machine.
 /// * `tools` - Commands that this machine adds.
+/// * `programs` - Files that are in the memory of the machine from the
+///   start, such as its ROM. Their names are loaded if there are any.
 /// * `mode` - How the user reaches the debugger.
 /// * `display` - Live display of the machine, if there is one.
 ///
@@ -102,10 +104,14 @@ impl DebugMode {
 pub fn debug_machine(
     machine: Machine,
     mut tools: Vec<Box<dyn Tool>>,
+    programs: &[&Path],
     mode: DebugMode,
     display: Option<&LiveDisplay>,
 ) -> Result<Machine, Box<dyn Error>> {
     let mut debugger = Debugger::new(machine);
+    for program in programs {
+        print!("{}", load_matching_symbols(&mut debugger, program, None));
+    }
     match mode {
         DebugMode::Console(history_path) => {
             let mut console = if io::stdin().is_terminal() {

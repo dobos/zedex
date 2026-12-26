@@ -10,6 +10,10 @@ use crate::disassembler::{AddressUse, Disassembly};
 /// The first line of a debug file, with the version of its format.
 const FIRST_LINE: &str = "zasm-debug 1";
 
+/// Numbers below this one are never replaced by names in instructions like
+/// `LD BC,0x0008`.
+const LOWEST_ADDRESS_IN_NUMBERS: u16 = 0x100;
+
 /// A symbol table holds the names of one program.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct SymbolTable {
@@ -85,7 +89,7 @@ impl SymbolTable {
                 // before others.
                 self.labels.entry(address).or_insert(name);
             }
-            "routine" => {
+            "proc" => {
                 let range = parse_range(words.next(), words.next())?;
                 let address = u16::try_from(range.start).ok()?;
                 let name = words.next()?.to_string();
@@ -294,16 +298,20 @@ impl Symbols {
     ///
     /// # Details
     /// The number in `LD BC,0x0010` may be an address or not. It is replaced
-    /// only if it is the address of something in the program itself, not in
-    /// the ROM.
+    /// only if it is the address of something in one of the programs, and not
+    /// for small numbers: a ROM begins at address 0, but most of them are no
+    /// addresses.
     pub fn format_instruction(&self, instruction: &Disassembly) -> String {
         let Some((address, address_use)) = instruction.address_operand else {
             return instruction.text.clone();
         };
-        let has_externals = address_use != AddressUse::Number;
+        let is_number = address_use == AddressUse::Number;
+        if is_number && address < LOWEST_ADDRESS_IN_NUMBERS {
+            return instruction.text.clone();
+        }
         let mut tables = self.tables.iter();
-        let name = tables
-            .find_map(|(_, table)| table.find_name(address, has_externals));
+        let name =
+            tables.find_map(|(_, table)| table.find_name(address, !is_number));
         let Some(name) = name else {
             return instruction.text.clone();
         };

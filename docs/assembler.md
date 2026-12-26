@@ -17,24 +17,26 @@ New to the Z80? Read [z80.md](z80.md) first. It also lists all instructions.
 Save this as `hello.asm`:
 
     ; Print a text with the original ROM.
+    include "spectrum48.inc"    ; names in the ROM, such as CHAN_OPEN
+
     org 0x8000
 
     main:
         LD A,2              ; the upper screen
-        CALL 0x1601         ; ROM: select where to print
+        CALL CHAN_OPEN      ; ROM: select where to print
         LD HL,message
     .next:
         LD A,(HL)
         OR A                ; is it the 0 at the end?
         RET Z
-        RST 0x10            ; ROM: print the character in A
+        RST PRINT_A_1       ; ROM: print the character in A
         INC HL
         JR .next
 
     message:
         zero_text "Hello!\n"
 
-It is also in [examples](../examples/assembler/hello.asm). Assemble it and make a tape file:
+It is also in [examples](../examples/assembler/hello.asm), together with `spectrum48.inc`. Assemble it and make a tape file:
 
     zasm hello.asm --tap hello.tap
 
@@ -209,24 +211,30 @@ A section is an area of memory with a limit. Use sections to keep code and varia
 
 ## Routines
 
-    routine print_text
+    proc print_text
         ...
     .next:
         ...
         RET
-    end
+    end proc
 
-This is like a label, but the assembler also knows where the routine ends. Local labels cannot be used
-outside, and `sizeof(print_text)` is the number of bytes. `routine` creates no code: `RET` is up to you.
+`proc` stands for *procedure*. It is like a label, but the assembler also knows where the routine ends.
+Local labels cannot be used outside, and `sizeof(print_text)` is the number of bytes. `proc` creates no
+code: `RET` is up to you.
 A routine cannot contain another one.
 
 The registers can be added as information for people and for `--header`:
 
-    routine print_text (HL text) changes AF, HL
+    proc print_text (HL text) changes AF, HL
+    proc find_end (HL text) returns HL end, F found changes A
 
-Each register in the brackets has one word for its meaning. Both parts can be left out.
+- In the brackets: the registers that the routine expects, each with one word for its meaning.
+- Behind `returns`: the registers with results, in the same form. `F` stands for a flag.
+- Behind `changes`: all others that are different afterwards.
 
-`optional routine NAME` is left out if nothing uses it. This suits files with useful routines that are
+Each part can be left out if it is not known.
+
+`optional proc NAME` is left out if nothing uses it. This suits files with useful routines that are
 included as a whole.
 
 ## Structures
@@ -234,7 +242,7 @@ included as a whole.
     struct Note
         pitch:  word
         cycles: word
-    end
+    end struct
 
 - `Note.cycles` is the offset of the field, here 2, and `sizeof(Note)` is 4.
 - Fields are `byte`, `word` or `space N`. No gaps are inserted.
@@ -249,22 +257,24 @@ one, write `space sizeof(Note)`. A structure can contain `if`, but no other stat
         CALL show_registers
     else
         NOP
-    end
+    end if
 
     repeat 8, index             ; index counts from 0 to 7
         byte index * index
-    end
+    end repeat
 
     macro wait_frames count
         LD B,count
     .wait:
         HALT
         DJNZ .wait
-    end
+    end macro
 
         wait_frames 50          ; inserts the lines above, with B = 50
 
 - Every block ends with `end`. If one is missing, the error names the line where the block begins.
+- You can write behind `end` which block ends: `end if`, `end proc`, `end struct`, `end macro`, `end repeat`,
+  `end relocate`. The assembler then checks that it is this one. This helps when blocks are nested.
 - A block must end in the file where it begins.
 - The assembler evaluates `if` while it translates. It is not a test at run time. Lines that are left out are
   not checked.
@@ -283,10 +293,10 @@ one, write `space sizeof(Note)`. A structure can contain `if`, but no other stat
 
     source:
     relocate 0x9000
-    routine fast_copy
+    proc fast_copy
         ...
-    end
-    end
+    end proc
+    end relocate
     const SIZE = $ - source
 
 The code is stored where it stands, but its labels are those for address `0x9000`. The program copies it
@@ -296,17 +306,29 @@ there with `LDIR` and then calls `fast_copy`.
 
 A header describes routines that exist elsewhere:
 
-    extern rom_beep = 0x03B5 (HL pitch, DE cycles) changes AF, BC, DE, HL, IX
+    extern BEEPER = 0x03B5 (HL pitch, DE cycles) changes AF, BC, DE, HL, IX
 
-Then `CALL rom_beep` works like any other call. The registers in the line are information for you, the
+Then `CALL BEEPER` works like any other call. The registers in the line are information for you, the
 debugger and the ZC compiler. The assembler does not load or save them.
 
-[spectrum48.inc](../examples/assembler/spectrum48.inc) has some routines of the original ROM. While you use
-that ROM with interrupts on, leave `IY` unchanged.
+[spectrum48.inc](../examples/assembler/spectrum48.inc) has the most useful routines of the original ROM, all
+system variables and the control characters for colours and positions:
+
+    include "spectrum48.inc"
+
+        LD A,2                  ; the upper screen
+        CALL CHAN_OPEN
+        LD A,'!'
+        RST PRINT_A_1
+
+- It stores nothing in your program. The names are those of the
+  [Complete Spectrum ROM Disassembly](https://skoolkid.github.io/rom/), which explains every routine.
+- For other routines, look up the address there and write an `extern` line of your own.
+- Leave `IY` unchanged while you use this ROM or its interrupts. The file lists the other rules.
 
 To offer your own routines and constants to other programs, write `export` in front:
 
-    export routine print_text (HL text) changes AF, HL
+    export proc print_text (HL text) changes AF, HL
     export const LIMIT = 24
     export table                ; something defined elsewhere
 
@@ -328,7 +350,7 @@ you ask for: `jump` and `optional`.
 | Data | `byte`, `word`, `text`, `zero_text`, `counted_text`, `marked_text`, `space`, `strings`, `default_text` |
 | Files | `include`, `include_binary` |
 | Placement | `org`, `align`, `pad_to`, `section`, `relocate` |
-| Structure | `const`, `routine`, `optional`, `struct`, `end` |
+| Structure | `const`, `proc`, `optional`, `struct`, `end` |
 | Control | `if`, `else`, `repeat`, `macro`, `assert`, `jump` |
 | Other programs | `extern`, `export` |
 | Written by the ZC compiler | `line "FILE", NUMBER` |

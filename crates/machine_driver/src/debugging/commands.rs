@@ -25,6 +25,9 @@ const DEFAULT_DUMP_SIZE: u64 = 64;
 
 /// Option that shows addresses as numbers only.
 const RAW_OPTION: &str = "--raw";
+
+/// The option of `symbols` that shows names instead of files.
+const LIST_OPTION: &str = "--list";
 /// What `--raw` uses instead of the names of the program.
 static NO_SYMBOLS: Symbols = Symbols::new();
 
@@ -114,7 +117,7 @@ pub const COMMANDS: &[Command] = &[
         "copy a file into memory", load_file),
     build_command("save", "", "FILE ADDRESS SIZE",
         "write memory to a file", save_file),
-    build_command("symbols", "", "[FILE|clear]",
+    build_command("symbols", "", "[FILE|clear|--list [TEXT]]",
         "load names from a debug file of zasm, list or forget them",
         manage_symbols),
     build_command("calls", "c", "[--raw]",
@@ -709,7 +712,8 @@ fn save_file(session: &mut Session, arguments: &[&str]) -> CommandResult {
 ///
 /// # Arguments
 /// * `session` - The session.
-/// * `arguments` - A file, `clear`, or nothing to list all names.
+/// * `arguments` - A file, `clear`, `--list` with a part of the names to
+///   show, or nothing to list the files.
 ///
 /// # Returns
 /// Text to show.
@@ -717,20 +721,56 @@ fn save_file(session: &mut Session, arguments: &[&str]) -> CommandResult {
 /// # Errors
 /// Fails if the file cannot be read or is no debug file.
 fn manage_symbols(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    if arguments.first() == Some(&LIST_OPTION) {
+        check_count(arguments, 1, 2)?;
+        let part = arguments.get(1).unwrap_or(&"");
+        return Ok(list_names(&session.debugger.symbols, part));
+    }
     check_count(arguments, 0, 1)?;
     match arguments.first() {
-        None => {}
+        None => {
+            let files: String = session
+                .debugger
+                .symbols
+                .list_names()
+                .iter()
+                .map(|(file, names)| {
+                    format!("{} names from {file} (decimal)\n", names.len())
+                })
+                .collect();
+            Ok(if files.is_empty() {
+                "no names\n".to_string()
+            } else {
+                files
+            })
+        }
         Some(&"clear") => {
             session.debugger.symbols.remove_all();
-            return Ok("all names forgotten\n".to_string());
+            Ok("all names forgotten\n".to_string())
         }
         Some(path) => {
             let count = load_symbols(session.debugger, path)?;
-            return Ok(format!("{count} names loaded (decimal)\n"));
+            Ok(format!("{count} names loaded (decimal)\n"))
         }
     }
+}
+
+/// List names with their values.
+///
+/// # Arguments
+/// * `symbols` - The names of the debugger.
+/// * `part` - Text that a name must contain, in upper or lower case.
+///
+/// # Returns
+/// Text to show, one part for each file.
+fn list_names(symbols: &Symbols, part: &str) -> String {
+    let part = part.to_ascii_lowercase();
     let mut text = String::new();
-    for (file, names) in session.debugger.symbols.list_names() {
+    for (file, mut names) in symbols.list_names() {
+        names.retain(|(name, _)| name.to_ascii_lowercase().contains(&part));
+        if names.is_empty() {
+            continue;
+        }
         text += &format!("{file}\n");
         for (name, value) in names {
             text += &match u16::try_from(value) {
@@ -742,7 +782,7 @@ fn manage_symbols(session: &mut Session, arguments: &[&str]) -> CommandResult {
     if text.is_empty() {
         text += "no names\n";
     }
-    Ok(text)
+    text
 }
 
 /// Carry out `calls`.

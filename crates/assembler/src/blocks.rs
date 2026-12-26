@@ -1,4 +1,4 @@
-//! Blocks that begin with a word such as `routine` and end with `end`.
+//! Blocks that begin with a word such as `proc` and end with `end`.
 
 /// A block kind tells what to do with the lines in a block and at its end.
 pub enum BlockKind {
@@ -78,6 +78,47 @@ impl BlockStack {
         self.blocks
             .pop()
             .ok_or_else(|| "there is no block".to_string())
+    }
+
+    /// Check whether the word behind `end` fits the innermost block.
+    ///
+    /// # Arguments
+    /// * `word` - The word, if there is one.
+    ///
+    /// # Errors
+    /// Fails if the block began with another word.
+    pub fn check_end(&self, word: Option<&str>) -> Result<(), String> {
+        match (word, self.blocks[self.outside..].last()) {
+            (Some(word), Some(block))
+                if !word.eq_ignore_ascii_case(&block.word) =>
+            {
+                Err(format!(
+                    "end {word} is not possible here: the {} in line {} has \
+                     not ended yet",
+                    block.word, block.line
+                ))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Count the blocks that a line with `end` closes.
+    ///
+    /// # Arguments
+    /// * `word` - The word behind `end`, if there is one.
+    ///
+    /// # Returns
+    /// The number of blocks. It is more than one only if the word belongs to
+    /// a block further outside, so the ends of the inner ones are missing.
+    pub fn count_ending(&self, word: Option<&str>) -> usize {
+        let Some(word) = word else {
+            return 1;
+        };
+        self.blocks[self.outside..]
+            .iter()
+            .rev()
+            .position(|block| word.eq_ignore_ascii_case(&block.word))
+            .map_or(1, |position| position + 1)
     }
 
     /// Count the open blocks.
