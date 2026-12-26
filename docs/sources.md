@@ -1,0 +1,66 @@
+# Sources
+
+What this project was built with and what it was built on: documents, test data and software. Add every new
+source here when it is used.
+
+## Documents
+
+Read for this project:
+
+| Document | Used for |
+|---|---|
+| [HiSoft C user manual](https://worldofspectrum.org/pub/sinclair/games-info/h/HiSoftC.pdf) (PDF), parts on language differences, preprocessor and error messages | What a C compiler on the Spectrum can do; rules for Small ZC |
+| [Disassembly of HiSoft C 1.3](https://github.com/oldcompcz/HiSoft-C), README and parts of the comments | Size, memory layout, names with 8 characters |
+| [Magazine reviews of HiSoft C](https://spectrumcomputing.co.uk/zxsr.php?id=8252), 1980s | Background |
+| [Oral history panel on the Z80](https://archive.computerhistory.org/resources/text/Oral_History/Zilog_Z80/102658073.05.01.pdf), Computer History Museum, excerpts | How the Z80 was designed |
+| [Oral history of Federico Faggin](https://archive.computerhistory.org/resources/text/Oral_History/Faggin_Federico/Faggin_Federico_1_2_3.oral_history.2004.102658025.pdf), Computer History Museum, excerpts | The same |
+| Ken Shirriff, [The Z-80 has a 4-bit ALU](https://www.righto.com/2013/09/the-z-80-has-4-bit-alu-heres-how-it.html), excerpts | The same |
+| READMEs of [DivTIESUS](https://github.com/mcleod-ideafix/divtiesus), [ZXTeensyIF1](https://github.com/MoSPDude/ZXTeensyIF1), [ZX PicoIF2Lite](https://github.com/TomDDG/ZXPicoIF2Lite) and [zx-spectrum-pico-rom](https://github.com/aldolo69/zx-spectrum-pico-rom) | Running our ROM on a real Spectrum |
+| [Installation notes of sjasmplus](https://github.com/z00m128/sjasmplus/blob/master/INSTALL.md) | How to build it; not used in the end |
+
+Known only from the summary of a web search:
+
+| Document | Used for |
+|---|---|
+| Ken Shirriff, [Why the Z-80's data pins are scrambled](https://www.righto.com/2014/09/why-z-80s-data-pins-are-scrambled.html) | Instruction decoder of the Z80 |
+| [Small-C](https://en.wikipedia.org/wiki/Small-C), Wikipedia | Limits of small C compilers |
+| [Fonts of the TRS-80](https://kreativekorp.com/software/fonts/trs80), [character ROM of the Kaypro](https://retrocmp.de/kaypro/kay-p13_micro-c.htm) | Later machines with character generators |
+| [xterm.js from a CDN](https://www.cssscript.com/terminal-emulator-xterm/) | Later machines with a terminal |
+| [Amstrad's permission for the ROMs](https://www.github.com/maziac/DeZog/blob/main/documentation/amstrad-rom-permissions.txt) | Use of the original ROM |
+
+**No books were read.** Instruction set, timing of the ULA, addresses and names in the original ROM come from
+the general knowledge of Claude, the AI model that writes the code, and not from a document that could be
+named here. They were checked where possible: the CPU with the test data below, and ROM addresses in the ROM
+itself. Timing of contention is not implemented yet and will need a proper source.
+
+## Test data
+
+Details, versions, licences and checksums are in [third_party/README.md](../third_party/README.md).
+
+| What | From | Used for |
+|---|---|---|
+| ZEXDOC and ZEXALL | [agn453/ZEXALL](https://github.com/agn453/ZEXALL) | Tests of the CPU |
+| Test cases for each instruction | [SingleStepTests/z80](https://github.com/SingleStepTests/z80) | Tests of the CPU; times in [z80.md](z80.md) |
+| ROM of the ZX Spectrum 48K | [Debian package `spectrum-roms`](https://tracker.debian.org/pkg/spectrum-roms) | Tests of the machine |
+| Games as TAP files | the owner | Trying the emulator |
+
+## Software in our programs
+
+Rust libraries. `Cargo.lock` has all versions, including the libraries that these use themselves.
+
+| Library | Version | Licence | Used for |
+|---|---|---|---|
+| [png](https://github.com/image-rs/image-png) | 0.18.1 | MIT or Apache 2.0 | Screenshots |
+| [rustyline](https://github.com/kkawakam/rustyline) | 19.0.0 | MIT | Line editing and history in the debugger |
+| [ctrlc](https://github.com/Detegr/rust-ctrlc) | 3.5.4 | MIT or Apache 2.0 | Pausing with Ctrl+C |
+
+## Software for development
+
+| Program | Used for |
+|---|---|
+| [Rust](https://www.rust-lang.org) 1.99.1 with Cargo, rustfmt and Clippy, from conda | Building, testing, layout and checks |
+| Python 3.15, from conda | Scripts in `scripts/` |
+| GCC, from Ubuntu | Linker for Rust |
+| Git | Versions |
+| VS Code with rust-analyzer and CodeLLDB | Editor of the owner |
+| Claude Code | Wrote the code and the documents, as instructed by the owner |

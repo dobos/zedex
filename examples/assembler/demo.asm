@@ -1,8 +1,8 @@
-; Demo of the planned assembler. Runs on the original 48K ROM:
+; Demo of the finished assembler. Runs on the original 48K ROM:
 ;   RANDOMIZE USR 32768
 ;
-; Not assembled yet: the assembler does not exist. This file shows the
-; proposed notation, and will be its first big test.
+; It cannot be assembled yet: many statements here are still missing.
+; It will be the test of the last step.
 
 include "spectrum48.inc"        ; ROM routines and constants
 

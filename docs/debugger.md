@@ -37,7 +37,7 @@ The addresses belong to the original 48K ROM.
 | `Ctrl+C` | pauses the running machine; at the prompt, discards the line |
 | `Ctrl+D` | ends the emulator, like `quit`; in `zdb`, leaves like `detach` |
 
-The history is kept in `.zxemu_history` in the current directory, up to 1000 commands. Use
+The history is kept in `.zdb_history` in the current directory, up to 1000 commands. Use
 `--debug-history FILE` for another file.
 
 ## Keys of the Spectrum

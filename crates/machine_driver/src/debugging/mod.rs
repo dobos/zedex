@@ -254,7 +254,7 @@ mod tests {
     #[test]
     fn verify_debug_modes() {
         assert_eq!(take_mode(""), Ok(None));
-        let mode = DebugMode::Console(".zxemu_history".into());
+        let mode = DebugMode::Console(".zdb_history".into());
         assert_eq!(take_mode("--debug console"), Ok(Some(mode)));
         let mode = DebugMode::Console("a.txt".into());
         let line = "--debug console --debug-history a.txt";

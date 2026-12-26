@@ -38,7 +38,7 @@ Options of all machines:
   --debug listen     run, and let a debugger connect over TCP at any time
   --debug-port N     TCP port for the debugger (default: 4848)
   --debug-history FILE
-                     command history of the console (default: .zxemu_history
+                     command history of the console (default: .zdb_history
                      in the current directory)
   --display web      show the screen in a web browser
   --display-port N   TCP port of the web page (default: 8048)

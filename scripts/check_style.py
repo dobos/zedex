@@ -14,14 +14,14 @@ MAX_WIDTH = 80
 
 # Verbs that our own functions may start with.
 VERBS = set(
-    """accept acknowledge add adjust advance answer apply assert begin build call
+    """accept acknowledge add adjust advance answer apply assemble assert begin build calculate call
     change check combine complement compute connect copy count correct create decode
     debug decrement delete describe detach disassemble discard draw dump encode end enter
     exchange execute fetch fill find finish format get handle hold
     increment input insert jump leave list load match measure notice notify observe open output pack parse peek play
-    poke pop prepare press print push quit read receive record refresh release remove repeat report request
+    place poke pop prepare press print push quit read receive record refresh release remove repeat report request
     reset resolve restart restore return rotate run save search select send serve
-    set shift show split start step store subtract switch take talk test translate type update
+    set shift show split start step strip store subtract switch take talk test translate type update
     verify wait write""".split()
 )
 # Questions that return true or false.

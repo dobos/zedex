@@ -1,6 +1,6 @@
-# Assembler `zxasm`
+# Assembler `zasm`
 
-Status: proposal, waiting for the owner. No code yet.
+Status: step 1 is done (2026-12-26). The other steps each need the go-ahead of the owner.
 
 The manual is [docs/assembler.md](../../assembler.md). It describes the finished version.
 
@@ -18,10 +18,20 @@ It runs on the PC. A version that runs on the Z80 itself may follow, see below.
 ## Notation
 
 - One statement per line. A comment begins with `;`.
-- Labels end with a colon. They are case-sensitive; everything else is not.
+- Labels always end with a colon. A converter for old sources, without colons
+  or in the notation of `sjasmplus`, can follow as a script. No priority.
+- Every block ends with plain `end`.
+- Labels are case-sensitive; everything else is not.
 - `.name` is a local label. It belongs to the routine, macro use or label around it.
 - Several registers in one `PUSH` or `POP` stand for one instruction each, in this order.
 - Expressions: `&`, `^` and `|` come before comparisons, unlike in C, so `x & 15 == 0` works as expected.
+- Spaces and tabs only separate words. Columns have no meaning.
+- Line ends: LF, CRLF and CR each end a line, and CRLF counts once. No option is needed, because neither
+  character has another meaning in a source. Included binary files are not touched.
+- The reader works on bytes. Comments may contain any bytes, so UTF-8 and old encodings both work, and
+  the listing copies them unchanged. Outside comments, a byte above `7F` is an error that shows the
+  character; typical cases are quotes and spaces copied from a web page. A UTF-8 mark at the start of a
+  file is skipped.
 - `--tap` starts the program at the label `main`.
 - An operand completely in brackets is a memory access: `LD A,(5+3)`. `LD A,(5+3)*2` is a number.
 
@@ -29,8 +39,8 @@ It runs on the PC. A version that runs on the Z80 itself may follow, see below.
 |---|---|---|
 | `byte` | `DB`, `DEFB` | bytes |
 | `word` | `DW`, `DEFW` | 16-bit values, low byte first |
-| `text` | `DM`, `DEFM` | characters |
-| `zero_text`, `counted_text`, `marked_text` | | text that ends with 0, begins with its length, or has bit 7 set at its end |
+| `text` | `DM`, `DEFM`, `.ascii` | characters |
+| `zero_text`, `counted_text`, `marked_text` | `.asciz`, `.ascic`, `.ascim` | text that ends with 0, begins with its length, or has bit 7 set at its end |
 | `space` | `DS`, `DEFS` | reserved bytes |
 | `const NAME = 5` | `NAME EQU 5` | constant |
 | `org`, `align`, `pad_to` | `ORG` | placement |
@@ -52,9 +62,15 @@ Both columns can be mixed freely.
 **Strings**
 
 - `"..."` in data gives its characters, with `\n`, `\"`, `\\` and `\x7F`. `\n` is 13, as on the
-  Spectrum. `£` and `©` are translated; other characters outside ASCII are errors.
-- `LD HL,"Hello"` stores the text once, ending with 0, and loads its address. `strings` says where
-  these texts are placed.
+  Spectrum. Only ASCII is allowed; `\x60` is the pound sign, `\x7F` the copyright sign.
+- Prefixes select the same forms inside a line: `z"..."`, `c"..."`, `m"..."`. In data, no prefix means only the characters.
+- `LD HL,"Hello"` stores the text once, ending with 0 as in ZC, and loads its address.
+  `strings` says where these texts are placed.
+- "Once" counts for the whole program, over all files and sections. Texts are equal if all their bytes
+  are, including the 0, length or bit 7. Without `strings`, a text goes to the end of the section that
+  uses it first. Texts in data statements are never merged: they stay where they were written.
+- `default_text` sets another form for these texts, in this file only. It is a statement, not an option,
+  because the form has to match the printing routine.
 - `'A'` is one character, a number.
 
 **Alignment**
@@ -66,7 +82,7 @@ faster tables, and the interrupt table of mode 2 needs a page of its own.
 
 | Statement | Purpose |
 |---|---|
-| `section NAME, start, size [, reserve]` | an area with a limit; `reserve` gives addresses without bytes |
+| `section NAME, start, size [, reserve] [, file]` | an area with a limit; `reserve` gives addresses without bytes; `file` writes it to its own file, for parts that are loaded later and may share addresses |
 | `routine NAME ... end` | scope of local labels; name and size for debugger and size report |
 | `optional routine` | left out if nothing uses it, so runtime files can be included whole |
 | `struct`, `sizeof` | offsets with names, also for stack frames |
@@ -78,7 +94,7 @@ faster tables, and the interrupt table of mode 2 needs a page of its own.
 ## Headers
 
 - `extern NAME = ADDRESS (REGISTERS) changes REGISTERS` describes a routine that exists elsewhere.
-- `export` marks what others may use. `zxasm --header FILE` writes these as `extern` lines, so the
+- `export` marks what others may use. `zasm --header FILE` writes these as `extern` lines, so the
   header of our ROM is always generated and never out of date.
 - The register lists do not change any code. The debugger can show them, and ZC needs them to call
   the routine.
@@ -130,6 +146,17 @@ Assemblers for the Z80 mostly have little of it. Proposal: names for offsets (`s
 (`routine`) and `PUSH` with several registers, but nothing that generates hidden code. Calls with
 arguments are the job of ZC.
 
+### To discuss: hidden code
+
+The owner wants to know more before this is decided. Topics:
+
+- What it means: one line such as `CALL draw_row(10, 4, 24, '*')` becomes several instructions, which load
+  registers, push arguments and clean up the stack.
+- For it: shorter source, fewer errors with the order of arguments.
+- Against it: one no longer sees the size, the time and the registers that change. ZC does the same.
+- A middle way: allowed only with a mark, and the listing shows every instruction.
+- Until then, macros can do much of it, written by the programmer.
+
 ## Output
 
 | Option | File |
@@ -154,16 +181,21 @@ Expressions have 32 bits on the PC; a Z80 version would have 16.
 
 Each step ends with something the owner can try.
 
-1. **Core.** All instructions, labels, expressions, data, strings, several files, error messages.
+1. **Core. Done.** All instructions, labels, expressions, data, strings, several files, error messages.
    Binary, listing and TAP file. *Test:* a small program started with `tape`.
-2. **Structure.** Sections, routines, structs, conditions, assertions, placement, headers, debug file.
+2. **Structure.** Sections, also with files of their own, routines, structs, conditions,
+   assertions, placement, headers, debug file.
    *Test:* `break print_text` and names in the disassembly of `zdb`.
 3. **Comfort.** Macros, repetition, `jump`, string literals as addresses, optional routines,
    relocated code, size report. *Test:* `demo.asm` runs.
+4. **Self-modifying code.** `LD A,{limit: 0}`, a name for a number inside an instruction. To be discussed
+   with the owner first, see [optimizations](optimizations.md).
 
 ## Tests
 
 - Every instruction: assemble, disassemble, compare. Encoder and disassembler share no code.
 - The original ROM: disassemble it, assemble the result, and compare all 16384 bytes.
-- An independent assembler such as `sjasmplus` as a reference, if the owner installs one.
+- The time of every instruction in the listing: compare with the CPU of the emulator.
+- `hello.asm`: make a tape, load it in the emulator, read the screen.
+- No independent assembler: the owner prefers the emulator and the documents as reference.
 - A wrong program for each error message.

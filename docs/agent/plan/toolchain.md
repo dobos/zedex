@@ -6,7 +6,7 @@ Both tools are written in Rust.
 
 ## Pipeline
 
-    .zc files -> zcc -> one .asm file -> zxasm -> .bin + .sym + .lst
+    .zc files -> zc -> one .asm file -> zasm -> .bin + .sym + .lst
 
 - The compiler emits readable assembly with source lines as comments.
 - **No linker or object files.** The ROM is one small program, so it is compiled whole.
@@ -80,7 +80,7 @@ assembly text.
 | No optimizations and no warnings about slow code | memory |
 
 - One language, not two: every Small ZC program compiles on the PC and does the same there.
-- `zcc --small` reports everything that goes beyond the subset. Names that are too long are an error, so
+- `zc --small` reports everything that goes beyond the subset. Names that are too long are an error, so
   that two of them are never mixed up without notice.
 - The compiler on the PC still builds a tree and has separate stages. The one on the Spectrum would
   generate code while it reads. They share the language and the tests, not the design.
@@ -146,7 +146,7 @@ to end without knowing any optimization.
 | Checker | finds the meaning of names, checks types | `checker` |
 | Lowering | turns the tree into a list of simple steps, such as "add a and b" | `lowering` |
 | Code generator | turns each step into Z80 instructions | `generator` |
-| Writer | writes the instructions as text for `zxasm` | `writer` |
+| Writer | writes the instructions as text for `zasm` | `writer` |
 
 Rules:
 

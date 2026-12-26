@@ -1,8 +1,14 @@
-# The assembler `zxasm`
+# The assembler `zasm`
 
-`zxasm` translates Z80 assembly into machine code for the ZX Spectrum and other Z80 computers.
+`zasm` translates Z80 assembly into machine code for the ZX Spectrum and other Z80 computers.
 
-> **Not available yet.** This manual describes the planned version, and details may still change.
+> **Partly available.** This manual describes the finished version. These parts work now:
+>
+> - all instructions, labels, constants and expressions (without `sizeof`)
+> - all statements under [Data](#data), and `org`, `include`, `include_binary`
+> - the options `--output`, `--tap` and `--listing`
+>
+> For the other statements, `zasm` says that they are not available yet. Details of these may still change.
 
 New to the Z80? Read [z80.md](z80.md) first. It also lists all instructions.
 
@@ -28,9 +34,11 @@ Save this as `hello.asm`:
     message:
         zero_text "Hello!\n"
 
-Assemble it and make a tape file:
+It is also in [examples](../examples/assembler/hello.asm). Assemble it and make a tape file:
 
-    zxasm hello.asm --tap hello.tap
+    zasm hello.asm --tap hello.tap
+
+After `cargo build --release`, the program is `target/release/zasm`.
 
 Then load it with the debugger command `tape hello.tap`. [debugger.md](debugger.md) explains how to start
 the emulator.
@@ -39,7 +47,7 @@ A larger example that uses nearly everything is [demo.asm](../examples/assembler
 
 ## Options
 
-    zxasm FILE [OPTIONS]
+    zasm FILE [OPTIONS]
 
 | Option | Writes |
 |---|---|
@@ -52,11 +60,22 @@ A larger example that uses nearly everything is [demo.asm](../examples/assembler
 
 All sources are assembled together: name the main file, and it includes the others. There is no linker.
 
+- Without options, `zasm` only checks the program and prints its size and addresses.
+- The machine code goes from the lowest to the highest address used, with 0 in the gaps.
+- For a tape, the program must begin at `0x5E00` or higher, because the BASIC loader is below.
+- In the listing, a time such as `12/7` means: 12 T-states if the jump happens, otherwise 7.
+
 ## Lines
 
     label:  INSTRUCTION operands    ; comment
 
-- One statement per line. All parts are optional, and spaces at the start do not matter.
+- One statement per line. All parts are optional, but a label always needs its colon.
+- Spaces and tabs separate words and have no other meaning. Indent as you like: no statement has to
+  begin in a certain column, and a tab counts like one space.
+- Lines can end as on Linux (LF), Windows (CRLF) or old systems (CR). This is recognized automatically,
+  even if a file mixes them.
+- **Comments can contain any characters**, in UTF-8 or an older encoding. Everywhere else only ASCII is
+  allowed. An invisible UTF-8 mark at the start of a file is ignored.
 - Upper and lower case are the same for instructions, registers and statements such as `byte`. They
   are different for your own names: `Score` is not `score`.
 - Brackets around a **whole** operand mean memory: `LD A,(table+3)` reads a byte. `LD A,(2+3)*4` is the
@@ -70,7 +89,7 @@ All sources are assembled together: name the main file, and it includes the othe
     const LIMIT = 24        ; a constant
 
 - A name consists of letters, digits and `_`, and does not begin with a digit.
-- A name can be used before the line that defines it.
+- A name can be used before the line that defines it, except in `org` and `space`.
 - A **local label** begins with a dot and belongs to the label or routine above it. Each routine can
   have its own `.next`.
 - Registers, conditions, `low`, `high` and `sizeof` cannot be names. `C`, for example, is taken.
@@ -109,10 +128,10 @@ They have 32 bits with a sign, and division drops the fraction. The result must 
 |---|---|---|
 | `byte 1, 2, 0xFF` | `DB`, `DEFB` | bytes |
 | `word 0x1234, main` | `DW`, `DEFW` | words, low byte first: `34 12` |
-| `text "Hello", 13` | `DM`, `DEFM` | characters |
-| `zero_text "Hello"` | | characters, then 0 |
-| `counted_text "Hello"` | | the length as a byte, then the characters |
-| `marked_text "Hello"` | | characters, the last one with bit 7 set |
+| `text "Hello", 13` | `DM`, `DEFM`, `.ascii` | only the characters |
+| `zero_text "Hello"` | `.asciz` | characters, then 0 |
+| `counted_text "Hello"` | `.ascic` | the length as a byte, then the characters |
+| `marked_text "Hello"` | `.ascim` | characters, the last one with bit 7 set |
 | `space 100` | `DS`, `DEFS` | 100 bytes with 0; `space 100, 0xFF` for another value |
 | `include_binary "font.bin"` | `INCBIN` | the contents of a file |
 
@@ -121,10 +140,18 @@ Both forms can be mixed. `NAME EQU 5` is the classic form of `const NAME = 5`. `
 ### Text
 
 - In quotes, `\n` is a new line (13), `\"` a quote, `\\` a backslash and `\x7F` any code.
-- `£` and `©` get their Spectrum codes. Other characters outside ASCII are errors.
-- `LD HL,"Hello"` stores the text somewhere else, ending with 0, and loads its address. Equal texts
-  are stored once. The statement `strings` says where they go; without it, they go to the end of the
-  section.
+- Only ASCII characters are allowed. On the Spectrum, `\x60` is the pound sign and `\x7F` the copyright sign.
+- A letter directly in front of the quotes selects how the text ends: `z"Hello"` with 0, `c"Hello"` counted,
+  `m"Hello"` marked. So `byte 5, z"Hello", z"World"` stores two texts that end with 0.
+- In data, a text without a prefix is only its characters.
+- `LD HL,"Hello"` stores the text somewhere else, ending with 0, and loads its address. Prefixes
+  work here too. The statement `strings` says where these texts go; without it, they go to the end of the
+  section that uses them first.
+- **Equal texts are stored once**, however often `LD HL,"Hello"` appears in the program. So do not change such a
+  text while the program runs. Texts in data, such as `.asciz "Hello"`, are always stored where you write them.
+- `default_text counted` changes what `LD HL,"Hello"` without a prefix stores, up to the end of this file. Files
+  that it includes are not affected. Possible are `plain`, `zero`, `counted` and `marked`; without the
+  statement it is `zero`. Data is not affected.
 - `'A'` is a number, `"A"` is a text.
 
 ## Placement
@@ -134,7 +161,7 @@ Both forms can be mixed. `NAME EQU 5` is the classic form of `const NAME = 5`. `
 | `org 0x8000` | continue at this address |
 | `align 256` | continue at the next multiple of 256 |
 | `pad_to 0x0038` | fill up to this address with 0; an error if it is already behind |
-| `include "file.asm"` | insert another source file |
+| `include "file.asm"` | insert another source file; its path is relative to the file with this line |
 
 The Z80 needs no alignment for words. `align` is for fast tables and the interrupt table of mode 2.
 
@@ -156,6 +183,18 @@ A section is an area of memory with a limit. Use sections to keep code and varia
 - `reserve` is for variables: the names get addresses, but nothing is written to the file. **The memory
   has no defined contents at the start**, so the program must set it.
 - In the file, gaps between sections are filled with 0.
+
+**Parts that are loaded later** get a file of their own:
+
+    section level1, start = 0xC000, size = 0x2000, file = "level1.bin"
+    section level2, start = 0xC000, size = 0x2000, file = "level2.bin"
+
+- All other sections go to the file of `--output`.
+- Sections in different files can use the same addresses. The assembler does not notice if the program
+  uses a part that is not loaded.
+- `sizeof(level1)` is the number of bytes to load.
+- With `--tap`, these parts follow the main program on the tape, in the order of the source. The program
+  loads them itself.
 
 ## Routines
 
@@ -207,6 +246,7 @@ one, write `space sizeof(Note)`.
 
         wait_frames 50          ; inserts the lines above, with B = 50
 
+- Every block ends with `end`. If one is missing, the error names the line where the block begins.
 - The assembler evaluates `if` while it translates. It is not a test at run time.
 - A macro parameter is a whole operand: a number, an expression, a register or a text.
 - Local labels in a macro are new each time it is used.
@@ -249,7 +289,7 @@ To offer your own routines to other programs, write `export` in front: `export r
 
 ## Errors
 
-    hello.asm:12: error: the jump is too far: 140 bytes, JR reaches 127
+    hello.asm:12: error: the jump is too far: 140 bytes, possible are -128 to 127
 
 The assembler reports as many errors as possible in one run. It writes no files if there are any.
 
@@ -260,7 +300,7 @@ you ask for: `jump` and `optional`.
 
 | Purpose | Statements |
 |---|---|
-| Data | `byte`, `word`, `text`, `zero_text`, `counted_text`, `marked_text`, `space`, `strings` |
+| Data | `byte`, `word`, `text`, `zero_text`, `counted_text`, `marked_text`, `space`, `strings`, `default_text` |
 | Files | `include`, `include_binary` |
 | Placement | `org`, `align`, `pad_to`, `section`, `relocate` |
 | Structure | `const`, `routine`, `optional`, `struct`, `end` |

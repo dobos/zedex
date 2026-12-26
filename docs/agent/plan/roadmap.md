@@ -14,8 +14,8 @@ questions), [emulator](emulator.md), [display](display.md), [debugger](debugger.
 |---|---|---|---|
 | `spectrum48` | ZX Spectrum 48K emulator with TCP debugger; other machines get programs of their own | Rust | host |
 | `zdb` | Console for the debugger in a running emulator | Rust | host |
-| `zxasm` | Z80 assembler | Rust | host |
-| `zcc` | Cross compiler for ZC, our simplified C | Rust | host |
+| `zasm` | Z80 assembler | Rust | host |
+| `zc` | Cross compiler for ZC, our simplified C | Rust | host |
 | ROM | 16K image: hardware drivers and the language | ZC + inline asm | Spectrum |
 
 ## Order of work
@@ -28,7 +28,7 @@ by running it, so the emulator has to exist before the compiler does.
 | 0 | Plan | Done |
 | 1 | CPU, device interface, driver, screen to PNG | **Done** |
 | 2 | Debugger | **First version done**, being tested by the owner |
-| 3 | Assembler | **Next**, planned in [assembler](assembler.md) |
+| 3 | Assembler | **In progress**: step 1 of 3 done, see [assembler](assembler.md) |
 | 3b | Debugger with symbols, and T-states between two stops; then VS Code: disassembly, stepping, registers, memory, assembly source | After the assembler, when it writes symbols |
 | 4 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA, keyboard, web display and its keyboard **done**, games load with the debugger command `tape`. Contention, sound and the tape signal are left; needed for phase 6. See [display](display.md) |
 | 5 | ZC compiler; needs 2 and 3 | |
@@ -44,7 +44,7 @@ language needs decides what ZC must be good at.
 
 ## Phases
 
-Current focus: the plan of the assembler. ROM size is not a
+Current focus: the assembler. ROM size is not a
 concern for now.
 
 Each phase ends when its exit test passes, not when the code is written.
@@ -70,7 +70,7 @@ Each phase ends when its exit test passes, not when the code is written.
 - **Exit:** a scripted session debugs a small program with no human input.
 
 ### 3. Assembler
-- Three steps: core, structure, comfort. Details in [assembler](assembler.md).
+- Four steps: core, structure, comfort, self-modifying code. Details in [assembler](assembler.md).
 - Emits binary, TAP file, listing, header and debug file; the debugger reads the symbols.
 - **Exit:** every opcode encodes correctly against an independent reference;
   assemble, disassemble, reassemble is byte-identical.
@@ -150,7 +150,7 @@ the command line with the same results.
 | Risk | Response |
 |---|---|
 | Compiled code is too large for 16K | Trial at the end of phase 5; per-function size report on every build; hand-written asm where it pays; budget in [rom](rom.md) |
-| Our assembler and emulator share the same mistake and agree with each other | External test suites, an independent reference assembler, the original ROM as a test program |
+| Our assembler and emulator share the same mistake and agree with each other | External test suites, the original ROM as a test program |
 | Emulator timing is wrong, so tape works only in emulation | Model contention and pulses; check against a second emulator and hardware |
 | Further machines delay the ROM | They are optional and come after the 48K model |
 | ZC grows into full C | A feature is added only when the ROM needs it |
@@ -192,5 +192,4 @@ Requested from the owner:
   from the activated environment, or be told where its `cargo` is.
 - A git repository in the project root.
 - Nothing further for test data: ZEXDOC, ZEXALL and the 48K ROM are in `third_party/`.
-- Optional packages: an independent Z80 assembler (such as `sjasmplus`) as a
-  reference, a second Spectrum emulator (such as FUSE) for phase 9.
+- Optional packages: a second Spectrum emulator (such as FUSE) for phase 9.

@@ -13,9 +13,8 @@ Move each item to "Settled", with the date, once agreed.
 
 | # | Question | Recommendation |
 |---|---|---|
-| D39 | Names of the modern statements, as in [assembler](assembler.md) | As proposed |
-| D40 | `LD HL,"text"` stores the text, ending with 0, and loads its address | Yes |
-| D41 | Assembler support for calls | Names, scopes and `PUSH` of several registers; no hidden code |
+| D47 | Hidden code in the assembler, such as calls with arguments in one line | To discuss, see [assembler](assembler.md) |
+| D48 | `LD A,{limit: 0}`, a name for a number inside an instruction | Later, together with self-modifying code (owner, 2026-12-26) |
 
 ## Blocks phase 4 (hardware)
 
@@ -85,3 +84,7 @@ Move each item to "Settled", with the date, once agreed.
 | D44 | ZC stays close to assembly, like an early C compiler but simpler. Features that hide the layout or cost of data belong in the new language | 2026-12-26 |
 | D45 | In the ZC compiler, plain compilation is complete without optimizations, and these are in separate files; the code should teach how a compiler works | 2026-12-26 |
 | D46 | The syntax of ZC allows a compiler that runs on a 48K Spectrum on top of the original ROM. A subset, Small ZC, may have more restrictions, such as short names | 2026-12-26 |
+| D39 | Notation of the assembler as in the [manual](../../assembler.md): labels always with a colon, blocks end with plain `end`, any spaces and tabs, all kinds of line ends, other characters than ASCII only in comments | 2026-12-26 |
+| D40 | Texts have four forms: only characters, 0 at the end, counted, marked. Without a prefix, data has only the characters, and `LD HL,"text"` ends with 0, as in ZC. Statements `.ascii`, `.asciz`, `.ascic`, `.ascim` beside the long names; prefixes `z`, `c`, `m`; `default_text` in the source changes the form for `LD HL,"text"` | 2026-12-26 |
+| D41 | The assembler has named stack offsets, routine scopes and `PUSH` of several registers, and generates no hidden code for now | 2026-12-26 |
+| D49 | The assembler is called `zasm`, the compiler `zc`, the debugger console `zdb` | 2026-12-26 |

@@ -10,7 +10,7 @@ use rustyline::error::ReadlineError;
 use rustyline::{Config, DefaultEditor};
 
 /// History file if none is given, in the current directory.
-pub const DEFAULT_HISTORY: &str = ".zxemu_history";
+pub const DEFAULT_HISTORY: &str = ".zdb_history";
 
 /// Number of commands kept in the history file.
 const HISTORY_SIZE: usize = 1000;

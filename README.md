@@ -1,7 +1,7 @@
 # zedex
 
-A new ROM for the ZX Spectrum and the tools to build it. Work has started with the emulator;
-see [the overview](docs/agent/plan/overview.md).
+A new ROM for the ZX Spectrum and the tools to build it. The emulator works, and the assembler is in
+progress; see [the overview](docs/agent/plan/overview.md).
 
 ## Setup
 
@@ -35,6 +35,12 @@ Or start it with `--debug wait` and connect from another terminal:
 Watch it in a web browser at `http://localhost:8048/`:
 
     target/release/spectrum48 --rom third_party/spectrum-roms/48.rom --display web
+
+Assemble a program ([manual](docs/assembler.md)) and make a tape of it:
+
+    target/release/zasm examples/assembler/hello.asm --tap target/hello.tap
+
+Then start it with the debugger command `tape target/hello.tap`.
 
 ## Test
 

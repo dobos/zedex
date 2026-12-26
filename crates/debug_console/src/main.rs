@@ -22,7 +22,7 @@ Connects to an emulator that was started with --debug wait or --debug listen.
 File names in commands are relative to the directory of the emulator.
 
   --port N        TCP port of the debugger (default: 4848)
-  --history FILE  command history (default: .zxemu_history in the current
+  --history FILE  command history (default: .zdb_history in the current
                   directory)
 
 Up and Down recall commands, Ctrl+C pauses the running machine, Ctrl+D leaves
