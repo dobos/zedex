@@ -4,7 +4,7 @@
 //! no other line begins with. The debugger asks and `zdb` answers, always
 //! with one line each.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// First character of the lines about files.
 pub const TRANSFER_MARK: char = '\u{1}';
@@ -133,6 +133,35 @@ pub fn get_debug_path(program: &Path) -> PathBuf {
     program.with_extension(DEBUG_FILE_ENDING)
 }
 
+/// List the places where a source file can be.
+///
+/// # Arguments
+/// * `debug_file` - The debug file that names it.
+/// * `source` - Its path as in the debug file, which is relative to the
+///   directory where the assembler ran.
+///
+/// # Returns
+/// The paths, the most likely one first: as it is, which means from the
+/// current directory, then from the directory of the debug file with fewer
+/// and fewer directories of its own.
+pub fn list_source_places(debug_file: &Path, source: &Path) -> Vec<PathBuf> {
+    let directory = debug_file.parent().unwrap_or(Path::new(""));
+    let mut places = vec![source.to_path_buf()];
+    let mut rest = source.components();
+    while !rest.as_path().as_os_str().is_empty() {
+        let part = rest.as_path();
+        let is_below = part
+            .components()
+            .all(|component| matches!(component, Component::Normal(_)));
+        let place = directory.join(part);
+        if is_below && !places.contains(&place) {
+            places.push(place);
+        }
+        rest.next();
+    }
+    places
+}
+
 /// Encode bytes as text.
 ///
 /// # Arguments
@@ -200,5 +229,21 @@ mod tests {
         for line in ["", "stored", "\u{1}contents 0G", "\u{1}time x"] {
             assert_eq!(FileReply::decode(line), None, "{line}");
         }
+    }
+
+    /// Verify where sources are looked for.
+    #[test]
+    fn verify_source_places() {
+        let list = |debug_file: &str, source: &str| {
+            let places =
+                list_source_places(Path::new(debug_file), Path::new(source));
+            let places = places.iter().map(|path| path.display().to_string());
+            places.collect::<Vec<_>>().join(" ")
+        };
+        let places = "a/b/c.asm x/a/b/c.asm x/b/c.asm x/c.asm";
+        assert_eq!(list("x/y.dbg", "a/b/c.asm"), places);
+        assert_eq!(list("y.dbg", "c.asm"), "c.asm");
+        assert_eq!(list("x/y.dbg", "../c.asm"), "../c.asm x/c.asm");
+        assert_eq!(list("x/y.dbg", "/a/c.asm"), "/a/c.asm x/a/c.asm x/c.asm");
     }
 }

@@ -98,7 +98,8 @@ impl Completion {
 ///
 /// # Returns
 /// The completion. All files are among its words, and directories end with a
-/// slash. A single word ends with a space, so that the user can go on.
+/// slash. A single word ends with a space, so that the user can go on, but
+/// not behind a slash or a colon.
 pub fn complete_line(
     line: &str,
     ask_debugger: &mut dyn FnMut(&str) -> Completion,
@@ -129,7 +130,7 @@ pub fn complete_line(
             .extend(files.map(|file| format!("{prefix}{file}")));
     }
     if let [word] = completion.words.as_mut_slice()
-        && !word.ends_with('/')
+        && !word.ends_with(['/', ':'])
     {
         word.push(' ');
     }
@@ -207,6 +208,18 @@ mod tests {
             assert_eq!(Completion::decode(line.trim()), Some(completion));
         }
         assert_eq!(Completion::decode("\u{1}completion 5 x"), None);
+    }
+
+    /// Verify that the line of a source file can follow without a space.
+    #[test]
+    fn verify_colon() {
+        let answer = Completion {
+            start: 6,
+            words: vec!["demo.asm:".to_string()],
+            has_files: false,
+        };
+        let completion = complete_line("break d", &mut |_| answer.clone());
+        assert_eq!(completion, answer);
     }
 
     /// Verify files, which the tests find in the directory of the crate.

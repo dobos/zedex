@@ -42,8 +42,8 @@ pub trait Tool {
     ///
     /// # Returns
     /// A text like that of `get_arguments` for each way. Words in capitals
-    /// stand for something else: `FILE`, `ADDRESS`, `VALUE`, `NAME`,
-    /// `REGISTER` and `KEY` are completed.
+    /// stand for something else: `FILE`, `FILE:LINE`, `ADDRESS`, `VALUE`,
+    /// `NAME`, `REGISTER` and `KEY` are completed.
     fn list_usages(&self) -> Vec<&str> {
         vec![self.get_arguments()]
     }

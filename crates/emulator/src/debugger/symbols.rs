@@ -1,10 +1,13 @@
-//! Names of addresses, from the debug files of the assembler.
+//! Names and source lines of addresses, from the debug files of the assembler.
 //!
 //! The assembler describes the format in `assembler::debug_file`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
+use std::path::Path;
 
+use super::lines::LineTable;
+pub use super::lines::SourceFile;
 use crate::disassembler::{AddressUse, Disassembly};
 
 /// The first line of a debug file, with the version of its format.
@@ -14,7 +17,18 @@ const FIRST_LINE: &str = "zasm-debug 1";
 /// `LD BC,0x0008`.
 const LOWEST_ADDRESS_IN_NUMBERS: u16 = 0x100;
 
-/// A symbol table holds the names of one program.
+/// A source place is a line in one of the source files.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourcePlace<'a> {
+    /// The file.
+    pub file: &'a SourceFile,
+    /// The shortest name that no other source file has.
+    pub name: String,
+    /// The line, counted from 1.
+    pub line: usize,
+}
+
+/// A symbol table holds the names and the source lines of one program.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct SymbolTable {
     /// The address or value of each name.
@@ -29,6 +43,7 @@ pub struct SymbolTable {
     areas: Vec<Range<u32>>,
     /// Memory where several parts are loaded in turn.
     shared: Vec<Range<u32>>,
+    lines: LineTable,
 }
 
 impl SymbolTable {
@@ -107,6 +122,20 @@ impl SymbolTable {
                 let value = words.next()?.parse().ok()?;
                 self.values.insert(words.next()?.to_string(), value);
             }
+            "file" => {
+                let number = words.next()?.parse().ok()?;
+                // A path can have spaces.
+                self.lines.add_file(number, line.splitn(3, ' ').nth(2)?);
+            }
+            "code" | "used" => {
+                let range = parse_range(words.next(), words.next())?;
+                let file = words.next()?.parse().ok()?;
+                let line = words.next()?.parse().ok()?;
+                match kind {
+                    "code" => self.lines.add_code(range, file, line)?,
+                    _ => self.lines.add_use(range, file, line)?,
+                }
+            }
             _ => {}
         }
         Some(())
@@ -118,6 +147,23 @@ impl SymbolTable {
     /// The number of names.
     pub fn count_names(&self) -> usize {
         self.values.len()
+    }
+
+    /// List the source files with instructions.
+    ///
+    /// # Returns
+    /// Their paths. Their texts are not in the debug file.
+    pub fn list_source_paths(&self) -> Vec<&str> {
+        self.lines.list_paths()
+    }
+
+    /// Set the text of a source file.
+    ///
+    /// # Arguments
+    /// * `path` - Its path as in the debug file.
+    /// * `text` - The text.
+    pub fn set_source_text(&mut self, path: &str, text: &str) {
+        self.lines.set_text(path, text);
     }
 
     /// Check whether the program uses an address.
@@ -343,6 +389,229 @@ impl Symbols {
             _ => format!("0x{address:04X}"),
         };
         instruction.text.replace(&number, name)
+    }
+
+    /// Check whether the text of any source file is known.
+    ///
+    /// # Returns
+    /// True if stepping by line is possible.
+    pub fn has_sources(&self) -> bool {
+        self.get_files().any(|file| file.lines.is_some())
+    }
+
+    /// Find the source line of an address.
+    ///
+    /// # Arguments
+    /// * `address` - The address.
+    ///
+    /// # Returns
+    /// The line, or nothing if there is none or it is not certain.
+    pub fn find_place(&self, address: u16) -> Option<SourcePlace<'_>> {
+        let (table, address) = self.find_line_table(address)?;
+        let (file, line, _) = table.find_line(address)?;
+        Some(self.build_place(file, line))
+    }
+
+    /// List the lines with the uses of macros that led to an address.
+    ///
+    /// # Arguments
+    /// * `address` - The address.
+    ///
+    /// # Returns
+    /// The lines, the innermost use first.
+    pub fn list_macro_uses(&self, address: u16) -> Vec<SourcePlace<'_>> {
+        let Some((table, address)) = self.find_line_table(address) else {
+            return Vec::new();
+        };
+        let uses = table.list_uses(address).into_iter();
+        uses.map(|(file, line, _)| self.build_place(file, line))
+            .collect()
+    }
+
+    /// Get the code of the line to which an address belongs.
+    ///
+    /// # Arguments
+    /// * `address` - The address.
+    ///
+    /// # Returns
+    /// The addresses, or nothing if the text of the line is not known.
+    pub(super) fn find_line_code(&self, address: u16) -> Option<Range<u32>> {
+        let (table, address) = self.find_line_table(address)?;
+        let (file, _, code) = table.find_line(address)?;
+        file.lines.as_ref().map(|_| code.clone())
+    }
+
+    /// Get the code of the outermost macro that begins at an address.
+    ///
+    /// # Arguments
+    /// * `address` - The address.
+    ///
+    /// # Returns
+    /// The addresses, or nothing if no macro begins there.
+    pub(super) fn find_macro_code(&self, address: u16) -> Option<Range<u32>> {
+        let (table, address) = self.find_line_table(address)?;
+        let uses = table.list_uses(address).into_iter();
+        uses.map(|(_, _, code)| code.clone())
+            .rfind(|code| code.start == address)
+    }
+
+    /// Find the code of a source line, or of the next line that has some.
+    ///
+    /// # Arguments
+    /// * `name` - Name of the file. Directories at its beginning can be left
+    ///   out.
+    /// * `line` - The line, counted from 1.
+    ///
+    /// # Returns
+    /// The line that was found, and where its code begins, in ascending
+    /// order. There are several addresses if a macro or a repetition has
+    /// inserted the line more than once.
+    ///
+    /// # Errors
+    /// Fails if the file is unknown or not certain, or has no code there.
+    pub fn find_code(
+        &self,
+        name: &str,
+        line: usize,
+    ) -> Result<(SourcePlace<'_>, Vec<u16>), String> {
+        let file = self.find_source(name)?;
+        let found = || {
+            let tables = self.tables.iter();
+            tables.filter_map(|(_, table)| {
+                table.lines.find_code(&file.path, line)
+            })
+        };
+        let Some(found_line) = found().map(|(line, _)| line).min() else {
+            return Err(format!("{name} has no code at or behind line {line}"));
+        };
+        let addresses: BTreeSet<u16> = found()
+            .filter(|(line, _)| *line == found_line)
+            .flat_map(|(_, addresses)| addresses)
+            .filter_map(|address| u16::try_from(address).ok())
+            .collect();
+        let place = self.build_place(file, found_line);
+        Ok((place, addresses.into_iter().collect()))
+    }
+
+    /// Find a source file.
+    ///
+    /// # Arguments
+    /// * `name` - Its name. Directories at its beginning can be left out.
+    ///
+    /// # Returns
+    /// The file.
+    ///
+    /// # Errors
+    /// Fails if there is no such file, or more than one.
+    pub fn find_source(&self, name: &str) -> Result<&SourceFile, String> {
+        let is_exact = self.get_files().any(|file| file.path == name);
+        let mut files: Vec<&SourceFile> = self
+            .get_files()
+            .filter(|file| {
+                file.path == name || !is_exact && file.is_named(name)
+            })
+            .collect();
+        // The same file can belong to several programs.
+        files.sort_by_key(|file| (&file.path, file.lines.is_none()));
+        files.dedup_by_key(|file| &file.path);
+        match files.as_slice() {
+            [] => Err(format!("no program has a source file {name}")),
+            [file] => Ok(file),
+            [first, second, ..] => {
+                Err(format!("{name} can be {} or {}", first.path, second.path))
+            }
+        }
+    }
+
+    /// List the source files with instructions.
+    ///
+    /// # Returns
+    /// The shortest name of each that no other source file has.
+    pub fn list_source_names(&self) -> Vec<String> {
+        let paths: BTreeSet<&str> = self
+            .tables
+            .iter()
+            .flat_map(|(_, table)| table.lines.list_paths())
+            .collect();
+        paths
+            .into_iter()
+            .map(|path| self.find_short_name(path))
+            .collect()
+    }
+
+    /// Get the source files of all programs.
+    ///
+    /// # Returns
+    /// The files. One that belongs to several programs is there several
+    /// times.
+    fn get_files(&self) -> impl Iterator<Item = &SourceFile> {
+        self.tables
+            .iter()
+            .flat_map(|(_, table)| table.lines.get_files())
+    }
+
+    /// Find the lines of the program that uses an address.
+    ///
+    /// # Arguments
+    /// * `address` - The address.
+    ///
+    /// # Returns
+    /// The lines, and the address as they use it. Nothing if no line belongs
+    /// to it or it is not certain.
+    fn find_line_table(&self, address: u16) -> Option<(&LineTable, u32)> {
+        let position = u32::from(address);
+        let mut tables = self.tables.iter().map(|(_, table)| table);
+        let table = tables.find(|table| {
+            table.lines.find_line(position).is_some()
+                && !table.is_shared(address)
+        })?;
+        Some((&table.lines, position))
+    }
+
+    /// Build a source place.
+    ///
+    /// # Arguments
+    /// * `file` - The file.
+    /// * `line` - The line, counted from 1.
+    ///
+    /// # Returns
+    /// The place.
+    fn build_place<'a>(
+        &'a self,
+        file: &'a SourceFile,
+        line: usize,
+    ) -> SourcePlace<'a> {
+        SourcePlace {
+            file,
+            name: self.find_short_name(&file.path),
+            line,
+        }
+    }
+
+    /// Shorten the path of a source file.
+    ///
+    /// # Arguments
+    /// * `path` - The path.
+    ///
+    /// # Returns
+    /// Its end, with as few directories as possible, but so that it is
+    /// different from all other files.
+    fn find_short_name(&self, path: &str) -> String {
+        let path = Path::new(path);
+        let mut suffixes: Vec<&Path> = Vec::new();
+        let mut rest = path.components();
+        while !rest.as_path().as_os_str().is_empty() {
+            suffixes.push(rest.as_path());
+            rest.next();
+        }
+        let is_unique = |suffix: &&Path| {
+            self.get_files().all(|file| {
+                let other = Path::new(&file.path);
+                other == path || !other.ends_with(suffix)
+            })
+        };
+        let suffix = suffixes.into_iter().rev().find(is_unique);
+        suffix.unwrap_or(path).display().to_string()
     }
 
     /// List all names.

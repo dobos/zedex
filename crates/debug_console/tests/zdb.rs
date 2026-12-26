@@ -229,6 +229,53 @@ fn verify_files() {
     emulator.join().unwrap();
 }
 
+/// Verify source lines that `zdb` sends, also from another directory.
+#[test]
+fn verify_source_lines() {
+    let port = find_port();
+    let emulator = start_emulator(port);
+    run_script(port, "");
+    let directory = create_directory("lines");
+    fs::create_dir(directory.join("inc")).unwrap();
+    let elsewhere = create_directory("elsewhere");
+    // CALL sub; JR main; sub: RET
+    let code = [0xCD, 0x05, 0x80, 0x18, 0xFB, 0xC9];
+    fs::write(directory.join("a.bin"), code).unwrap();
+    let main = "include \"inc/sub.asm\"\nmain:\n    CALL sub\n    JR main\n";
+    fs::write(directory.join("a.asm"), main).unwrap();
+    fs::write(directory.join("inc/sub.asm"), "sub:\n    RET\n").unwrap();
+    // Assembled in the directory above.
+    let names = "zasm-debug 1\narea 8000 6\nlabel 8000 main\n\
+                 label 8005 sub\nfile 1 lines/a.asm\n\
+                 file 2 lines/inc/sub.asm\nfile 3 lines/gone.asm\n\
+                 code 8000 3 1 3\ncode 8003 2 1 4\ncode 8005 1 2 2\n\
+                 used 8005 1 3 1\n";
+    fs::write(directory.join("a.dbg"), names).unwrap();
+    let script = "set sp 0\nbreak a.asm:4\nset pc main\nline\nlist\nrun\n";
+    let near_script = format!("load a.bin 8000\n{script}");
+    let program = directory.join("a.bin");
+    let far_script = format!("load {} 8000\n{script}", program.display());
+    for (directory, script) in
+        [(&directory, near_script), (&elsewhere, far_script)]
+    {
+        let output = run_zdb_in(directory, port, &script);
+        let output = String::from_utf8(output.stdout).unwrap();
+        for text in [
+            "source not loaded: lines/gone.asm was not found",
+            "breakpoint at 8003 main+3, a.asm:4\n",
+            "+17 T-states\n",
+            "sub:\nsub.asm:2      RET\nused in gone.asm:1\n8005  C9",
+            "> list\nsub.asm\n     1  sub:\n>    2      RET\n>",
+            "breakpoint reached\n+10 T-states\n",
+            "main+3:\na.asm:4      JR main\n8003  18 FB",
+        ] {
+            assert!(output.contains(text), "{text}: {output}");
+        }
+    }
+    run_zdb(port, "quit\n");
+    emulator.join().unwrap();
+}
+
 /// Verify that a recording survives when `zdb` leaves in the middle.
 #[test]
 fn verify_interrupted_recording() {

@@ -2,21 +2,24 @@
 
 use emulator::debugger::HistoryEvent;
 use emulator::debugger::register_access::{REGISTER_NAMES, write_register};
-use emulator::debugger::symbols::Symbols;
-use emulator::debugger::{Goal, StopReason, ToolError};
+use emulator::debugger::symbols::{SourcePlace, Symbols};
+use emulator::debugger::{Goal, LineMode, StopReason, ToolError};
 
 use super::keys::{press_keys, release_keys, type_text};
 use super::session::{Ending, Session};
 use super::symbol_files::{load_matching_symbols, load_symbols};
 use super::text::{
     format_address, format_all_registers, format_dump, format_instruction,
-    format_named_instruction, parse_address, parse_byte, parse_number,
-    parse_value,
+    format_named_instruction, format_source, format_source_lines,
+    format_source_places, parse_address, parse_byte, parse_number,
+    parse_places, parse_source_line, parse_value,
 };
 use crate::pictures::encode_screenshot;
 
 /// Entries shown by `history` and `disassemble` if no number is given.
 const DEFAULT_LINES: u64 = 16;
+/// Lines that `list` shows before the one that was asked for.
+const LINES_BEFORE: usize = 5;
 /// Bytes shown by `dump` if no size is given.
 const DEFAULT_DUMP_SIZE: u64 = 64;
 
@@ -79,27 +82,33 @@ pub const COMMANDS: &[Command] = &[
         "execute one or more instructions", execute_steps),
     build_command("next", "n", "",
         "execute one instruction, and a call as a whole", step_over),
+    build_command("line", "l", "",
+        "go to the next source line, also in calls and macros", step_line),
+    build_command("nextline", "nl", "",
+        "go to the next source line, over calls and macros", step_over_line),
     build_command("finish", "f", "",
         "run until the current routine returns", finish_call),
     build_command("run", "r", "",
         "run until a breakpoint or a pause", run_freely),
-    build_command("until", "u", "ADDRESS",
-        "run until an address is reached", run_until),
+    build_command("until", "u", "ADDRESS|FILE:LINE",
+        "run until an address or a source line is reached", run_until),
     build_command("cycles", "", "COUNT",
         "run for a number of T-states", run_cycles),
     build_command("pause", "", "",
         "stop the running machine; Ctrl+C does the same", report_pause),
     build_command("reset", "", "",
         "reset the machine", reset_machine),
-    build_command("break", "b", "[ADDRESS]",
+    build_command("break", "b", "[ADDRESS|FILE:LINE]",
         "set a breakpoint, or list them all", set_breakpoint),
-    build_command("delete", "", "ADDRESS|all",
+    build_command("delete", "", "ADDRESS|FILE:LINE|all",
         "remove breakpoints", delete_breakpoint),
     build_command("registers", "g", "",
         "show all registers", show_registers),
     build_command("set", "", "REGISTER VALUE",
         "change a register, or one of a device: DEVICE.REGISTER",
         set_register),
+    build_command("list", "", "[ADDRESS|FILE:LINE] [COUNT]",
+        "show the source around a place", list_source),
     build_command("disassemble", "d", "[ADDRESS] [COUNT] [--raw]",
         "show instructions", show_instructions),
     build_command("dump", "m", "ADDRESS|DEVICE.AREA [SIZE]",
@@ -275,6 +284,64 @@ fn step_over(session: &mut Session, arguments: &[&str]) -> CommandResult {
     Ok(session.describe_stop(reason))
 }
 
+/// Step by source line and describe where the machine stopped.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - None expected.
+/// * `mode` - What to pass over.
+///
+/// # Returns
+/// The description.
+///
+/// # Errors
+/// Fails if there are arguments or no source is known.
+fn describe_line_step(
+    session: &mut Session,
+    arguments: &[&str],
+    mode: LineMode,
+) -> CommandResult {
+    check_count(arguments, 0, 0)?;
+    let console = &mut *session.console;
+    let reason = session
+        .debugger
+        .step_line(mode, &mut || console.is_pausing());
+    let reason = reason.ok_or(
+        "no source is known; load a program with its debug file and source",
+    )?;
+    Ok(session.describe_stop(reason))
+}
+
+/// Carry out `line`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - None expected.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if there are arguments or no source is known.
+fn step_line(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    describe_line_step(session, arguments, LineMode::Into)
+}
+
+/// Carry out `nextline`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - None expected.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if there are arguments or no source is known.
+fn step_over_line(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    describe_line_step(session, arguments, LineMode::Over)
+}
+
 /// Carry out `finish`.
 ///
 /// # Arguments
@@ -316,17 +383,25 @@ fn run_freely(session: &mut Session, arguments: &[&str]) -> CommandResult {
 ///
 /// # Arguments
 /// * `session` - The session.
-/// * `arguments` - The address.
+/// * `arguments` - The address or source line.
 ///
 /// # Returns
 /// Text to show.
 ///
 /// # Errors
-/// Fails if the arguments are wrong.
+/// Fails if the arguments are wrong, or if the line has code at several
+/// addresses.
 fn run_until(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 1, 1)?;
-    let address = parse_address(session.debugger, arguments[0])?;
-    Ok(describe_run(session, Goal::Address(address)))
+    match parse_places(session.debugger, arguments[0])?.as_slice() {
+        [address] => Ok(describe_run(session, Goal::Address(*address))),
+        addresses => Err(format!(
+            "{} has code at {} addresses (decimal), use break",
+            arguments[0],
+            addresses.len()
+        )
+        .into()),
+    }
 }
 
 /// Carry out `cycles`.
@@ -382,7 +457,8 @@ fn reset_machine(session: &mut Session, arguments: &[&str]) -> CommandResult {
 ///
 /// # Arguments
 /// * `session` - The session.
-/// * `arguments` - The address, or nothing to list all breakpoints.
+/// * `arguments` - The address or source line, or nothing to list all
+///   breakpoints.
 ///
 /// # Returns
 /// Text to show.
@@ -392,10 +468,15 @@ fn reset_machine(session: &mut Session, arguments: &[&str]) -> CommandResult {
 fn set_breakpoint(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 0, 1)?;
     if let Some(text) = arguments.first() {
-        let address = parse_address(session.debugger, text)?;
-        session.debugger.add_breakpoint(address);
-        let place = format_address(&session.debugger.symbols, address);
-        return Ok(format!("breakpoint at {place}\n"));
+        let mut reply = String::new();
+        for address in parse_places(session.debugger, text)? {
+            session.debugger.add_breakpoint(address);
+            let symbols = &session.debugger.symbols;
+            let place = format_address(symbols, address);
+            let source = format_source_places(symbols, address);
+            reply += &format!("breakpoint at {place}{source}\n");
+        }
+        return Ok(reply);
     }
     let debugger = &session.debugger;
     let lines: String = debugger
@@ -403,7 +484,9 @@ fn set_breakpoint(session: &mut Session, arguments: &[&str]) -> CommandResult {
         .iter()
         .map(|&address| {
             let instruction = debugger.disassemble(address);
-            format_named_instruction(&debugger.symbols, &instruction)
+            let symbols = &debugger.symbols;
+            let source = format_source_lines(symbols, address);
+            source + &format_named_instruction(symbols, &instruction)
         })
         .collect();
     if lines.is_empty() {
@@ -416,7 +499,7 @@ fn set_breakpoint(session: &mut Session, arguments: &[&str]) -> CommandResult {
 ///
 /// # Arguments
 /// * `session` - The session.
-/// * `arguments` - An address or `all`.
+/// * `arguments` - An address, a source line or `all`.
 ///
 /// # Returns
 /// Text to show.
@@ -434,11 +517,16 @@ fn delete_breakpoint(
         }
         return Ok("all breakpoints removed\n".to_string());
     }
-    let address = parse_address(session.debugger, arguments[0])?;
-    if !session.debugger.remove_breakpoint(address) {
-        return Err(format!("no breakpoint at {address:04X}").into());
+    let mut reply = String::new();
+    for address in parse_places(session.debugger, arguments[0])? {
+        if session.debugger.remove_breakpoint(address) {
+            reply += &format!("breakpoint at {address:04X} removed\n");
+        }
     }
-    Ok(format!("breakpoint at {address:04X} removed\n"))
+    if reply.is_empty() {
+        return Err(format!("no breakpoint at {}", arguments[0]).into());
+    }
+    Ok(reply)
 }
 
 /// Carry out `registers`.
@@ -492,6 +580,54 @@ fn set_register(session: &mut Session, arguments: &[&str]) -> CommandResult {
         return Err(format!("{} is too large for {name}", arguments[1]).into());
     }
     Ok(session.describe_state())
+}
+
+/// Carry out `list`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - Address or source line, and number of lines.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if the arguments are wrong or the source is not known.
+fn list_source(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 0, 2)?;
+    let count = parse_optional(session, arguments.get(1), DEFAULT_LINES)?;
+    let symbols = &session.debugger.symbols;
+    let pc = session.debugger.get_pc();
+    let text = arguments.first();
+    let source_line = match text {
+        Some(text) => parse_source_line(text)?,
+        None => None,
+    };
+    let mut place = if let Some((name, line)) = source_line {
+        SourcePlace {
+            file: symbols.find_source(name)?,
+            name: name.to_string(),
+            line,
+        }
+    } else {
+        let address = match text {
+            Some(text) => parse_address(session.debugger, text)?,
+            None => pc,
+        };
+        symbols
+            .find_place(address)
+            .ok_or_else(|| format!("no source line belongs to {address:04X}"))?
+    };
+    let lines = place.file.lines.as_ref();
+    let size = lines
+        .ok_or_else(|| format!("the source {} was not loaded", place.name))?
+        .len();
+    if place.line > size {
+        let name = &place.name;
+        return Err(format!("{name} has only {size} lines (decimal)").into());
+    }
+    place.line = place.line.saturating_sub(LINES_BEFORE).max(1);
+    Ok(format_source(symbols, &place, count as usize, pc))
 }
 
 /// Carry out `disassemble`.
@@ -750,8 +886,7 @@ fn manage_symbols(session: &mut Session, arguments: &[&str]) -> CommandResult {
         }
         Some(name) => {
             let file = session.files.locate(name);
-            let count = load_symbols(session.debugger, session.files, &file)?;
-            Ok(format!("{count} names loaded (decimal)\n"))
+            Ok(load_symbols(session.debugger, session.files, &file)?)
         }
     }
 }
@@ -1004,6 +1139,7 @@ fn show_help(session: &mut Session, _arguments: &[&str]) -> CommandResult {
     text += "\nAll numbers, also counts, are hexadecimal: 1F or 0x1F.\n\
              Write #31 for decimal and $hl for the value of a register.\n\
              An address can also be a name, such as main or main+5.\n\
+             A source line is a file and a decimal number: demo.asm:84.\n\
              --raw shows addresses without names.\n\
              \n\
              Files are on your computer, and remote:FILE on that of the\n\

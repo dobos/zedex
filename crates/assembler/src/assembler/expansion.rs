@@ -3,12 +3,13 @@
 use std::path::Path;
 use std::rc::Rc;
 
-use super::{Assembler, USE_SEPARATOR};
+use super::Assembler;
 use crate::blocks::BlockKind;
 use crate::lexer::Token;
 use crate::macros::{Macro, MacroValues, SourceLine, insert_values};
 use crate::messages::{MessageKind, Problem};
 use crate::names::USE_MARK;
+use crate::program::MacroUse;
 
 /// How deep macros and repetitions can be inside each other. More is probably
 /// a macro that uses itself.
@@ -181,14 +182,14 @@ impl Assembler<'_> {
                 .describe(format!("there is no macro {name}")));
         };
         let values = inserted.assign_values(name, values, &self.scope)?;
-        let mut used_in = format!("used in {}:{line}", path.display());
-        if !self.used_in.is_empty() {
-            used_in += USE_SEPARATOR;
-            used_in += &self.used_in;
-        }
-        let previous = std::mem::replace(&mut self.used_in, used_in.into());
+        let previous = self.macro_use.take();
+        self.macro_use = Some(Rc::new(MacroUse {
+            path: path.to_path_buf(),
+            line,
+            outer: previous.clone(),
+        }));
         let result = self.insert_lines(&inserted.lines, &values, depth);
-        self.used_in = previous;
+        self.macro_use = previous;
         result
     }
 

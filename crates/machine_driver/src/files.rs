@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime};
 
 use terminal::transfer::{
     FileReply, FileRequest, LOCAL_PREFIX, REMOTE_PREFIX, get_debug_path,
+    list_source_places,
 };
 
 use crate::client_link::ClientLink;
@@ -55,6 +56,23 @@ impl UserFile {
             place: self.place,
             path: get_debug_path(&self.path),
         }
+    }
+
+    /// List the places where a source file can be, if this is a debug file.
+    ///
+    /// # Arguments
+    /// * `source` - Path of the source as in the debug file.
+    ///
+    /// # Returns
+    /// The files, the most likely one first. They may not exist.
+    pub fn list_source_files(&self, source: &str) -> Vec<Self> {
+        list_source_places(&self.path, Path::new(source))
+            .into_iter()
+            .map(|path| Self {
+                place: self.place,
+                path,
+            })
+            .collect()
     }
 
     /// Get another file in the same directory.

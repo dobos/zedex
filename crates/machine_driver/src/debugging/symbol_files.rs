@@ -1,4 +1,7 @@
-//! Finding and loading the debug files that belong to programs.
+//! Finding and loading the debug files that belong to programs, together
+//! with the sources that they name.
+
+use std::time::SystemTime;
 
 use emulator::debugger::Debugger;
 use emulator::debugger::symbols::SymbolTable;
@@ -13,7 +16,7 @@ use crate::files::{FileAccess, UserFile};
 /// * `file` - The debug file.
 ///
 /// # Returns
-/// The number of names.
+/// Text to show, with the number of names.
 ///
 /// # Errors
 /// Fails if the file cannot be read or is no debug file.
@@ -21,11 +24,12 @@ pub fn load_symbols(
     debugger: &mut Debugger,
     files: &FileAccess,
     file: &UserFile,
-) -> Result<usize, String> {
-    let table = read_table(files, file)?;
+) -> Result<String, String> {
+    let mut table = read_table(files, file)?;
+    let warnings = load_sources(files, file, &mut table);
     let count = table.count_names();
     debugger.symbols.add_table(&files.describe(file), table);
-    Ok(count)
+    Ok(format!("{count} names loaded (decimal)\n{warnings}"))
 }
 
 /// Load the names that belong to a program, if there are any.
@@ -59,7 +63,7 @@ pub fn load_matching_symbols(
         Err(error) => return format!("no names loaded: {error}\n"),
     };
     let name = files.describe(&file);
-    let table = match read_table(files, &file) {
+    let mut table = match read_table(files, &file) {
         Ok(table) => table,
         Err(error) => return format!("no names loaded: {error}\n"),
     };
@@ -68,6 +72,7 @@ pub fn load_matching_symbols(
             "no names loaded: {name} belongs to a program at another address\n"
         );
     }
+    let source_warnings = load_sources(files, &file, &mut table);
     let count = table.count_names();
     debugger.symbols.add_table(&name, table);
     // The assembler writes the debug file last.
@@ -77,7 +82,82 @@ pub fn load_matching_symbols(
     } else {
         ""
     };
-    format!("{count} names loaded from {name} (decimal)\n{warning}")
+    format!(
+        "{count} names loaded from {name} (decimal)\n{warning}{source_warnings}"
+    )
+}
+
+/// Load the source files of a program.
+///
+/// # Arguments
+/// * `files` - Access to the files of the user.
+/// * `debug_file` - The debug file.
+/// * `table` - What it says. Receives the texts.
+///
+/// # Returns
+/// Warnings for the user, or an empty text.
+///
+/// # Details
+/// The texts are kept, so that they still fit the program when the user goes
+/// on with writing.
+fn load_sources(
+    files: &FileAccess,
+    debug_file: &UserFile,
+    table: &mut SymbolTable,
+) -> String {
+    let mut warnings = String::new();
+    let debug_time = files.check(debug_file).unwrap_or(None);
+    let paths = table.list_source_paths();
+    let paths: Vec<String> = paths.into_iter().map(String::from).collect();
+    for path in paths {
+        match read_source(files, debug_file, &path) {
+            Ok((text, time)) => {
+                table.set_source_text(&path, &text);
+                if debug_time.is_some_and(|other| other < time) {
+                    warnings += &format!(
+                        "careful, {path} is newer than the debug file\n"
+                    );
+                }
+            }
+            Err(error) => {
+                warnings += &format!("source not loaded: {error}\n");
+            }
+        }
+    }
+    warnings
+}
+
+/// Find and read a source file.
+///
+/// # Arguments
+/// * `files` - Access to the files of the user.
+/// * `debug_file` - The debug file that names it.
+/// * `path` - Its path as in the debug file.
+///
+/// # Returns
+/// Its text, and when it was changed.
+///
+/// # Errors
+/// Fails if it is in none of the likely places or cannot be read.
+fn read_source(
+    files: &FileAccess,
+    debug_file: &UserFile,
+    path: &str,
+) -> Result<(String, SystemTime), String> {
+    let mut problem = None;
+    for file in debug_file.list_source_files(path) {
+        let Some(time) = files.check(&file)? else {
+            continue;
+        };
+        match files.read(&file) {
+            Ok(bytes) => {
+                let text = String::from_utf8_lossy(&bytes).into_owned();
+                return Ok((text, time));
+            }
+            Err(error) => problem = problem.or(Some(error)),
+        }
+    }
+    Err(problem.unwrap_or_else(|| format!("{path} was not found")))
 }
 
 /// Read a debug file.

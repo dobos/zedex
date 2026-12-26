@@ -85,6 +85,17 @@ def compare_images(image, rom):
             )
 
 
+def strip_source_lines(text):
+    """Return a debug file without the records about source lines.
+
+    The debugger would show the disassembly as the source of the ROM and
+    step through it, although it says no more than the instructions.
+    """
+    kinds = ("file ", "code ", "used ")
+    lines = text.splitlines(keepends=True)
+    return "".join(line for line in lines if not line.startswith(kinds))
+
+
 def main():
     """Convert, assemble and compare, and keep the debug file."""
     assembler = sys.argv[1] if len(sys.argv) > 1 else ASSEMBLER
@@ -99,7 +110,10 @@ def main():
     )
     compare_images(image.read_bytes(), ROM.read_bytes())
     image.unlink()
-    target = names.replace(ROM.with_suffix(".dbg"))
+    target = ROM.with_suffix(".dbg")
+    text = strip_source_lines(names.read_text(encoding="utf-8"))
+    target.write_text(text, encoding="utf-8")
+    names.unlink()
     count = sum(line.endswith(":") for line in source)
     print(f"{count} names of the ROM written to {target}")
 

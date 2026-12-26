@@ -161,8 +161,15 @@ be changed later.
 
 ## Source lines
 
-Phase 3b, agreed. Completion is done, the rest is open. The debug file already has a `code` record for each instruction. Its
-paths are as given to `zasm`, so sources are looked for from the directory of `zdb`, then from that of the debug file.
+Phase 3b, done. The debug file has a `code` record for each instruction and a `used` record for each use of a macro. Its
+paths are as given to `zasm`, so sources are looked for from the directory of `zdb`, then from that of the debug file,
+there with fewer and fewer directories of their own (`list_source_places` in `terminal/src/transfer.rs`).
+
+- **Core:** `emulator/src/debugger/lines.rs` has the lines, `Symbols` answers questions about them, and
+  `Debugger::step_line` steps. The driver gives it the texts when it loads a debug file, so they fit the program even
+  if the user goes on with writing.
+- **Origin:** the lines of a compiler (`origin`) are skipped until ZC exists.
+- **ROM:** `scripts/build_rom_names.py` leaves out the source lines. For our own ROM they are welcome.
 
 - **Completion** (done): on Tab, `zdb` sends the line so far, and the emulator answers with possible words
   (`machine_driver/src/debugging/completion.rs`). They come from the arguments in the help text of each command, so
@@ -172,21 +179,22 @@ paths are as given to `zasm`, so sources are looked for from the directory of `z
 - **`break FILE:LINE`**, and `list` for the source around PC, a label or a line.
 - **`line` and `nextline`** step to the next source line, into or over calls. `step` and `next` stay with instructions. Code
   without source, such as the ROM, is passed over.
-- **Macros:** a new record gives the line of the use, also for nested macros. `nextline` passes a macro as one line.
+- **Macros:** `used` gives the code and the line of each use, also for nested macros. `nextline` passes a macro as one
+  line from its first instruction; further inside, it goes line by line, as in a routine.
 - **Permission:** `zdb` sends sources that are listed in a debug file it has sent, if they are below its own
-  directory or that of the debug file.
+  directory or that of the debug file. A debug file that the emulator has written does not count.
 - A warning is shown if a source is newer than the debug file.
 
 ## Measuring time
 
-Agreed for phase 3b, together with source lines.
+Phase 3b, points 1 and 2 are done.
 
 1. **T-states since the last stop**, shown at every stop: breakpoint, `step`, `next`, `finish`, pause.
-   `next` on a `CALL` then shows what the whole routine costs. The core returns the number with the
-   reason of the stop, so that the console and VS Code can both show it.
+   `next` on a `CALL` then shows what the whole routine costs. `Debugger::get_run_time` gives the time with the part
+   of the interrupts; the console and later VS Code subtract that of the last stop.
 2. **Where a macro is used.** `code` in the debug file names the line inside the macro, the same for all
-   uses. A further record gives the line of the use, also for macros in macros. The assembler already knows
-   it for its messages. The debugger can then show "line 3, used in line 9", and step over a whole macro.
+   uses. `used` gives the line of the use, also for macros in macros. The debugger shows both, and steps over
+   a whole macro.
    VS Code can show the uses like callers.
 
 Candidate for later, not agreed:
@@ -194,8 +202,8 @@ Candidate for later, not agreed:
 3. **`measure START END`** counts between two addresses while the machine runs: number of passes,
    shortest, longest and average time. With symbols also `measure print_text`.
 
-Time spent in interrupts is part of the count. The core knows interrupts from the call frames, so it can
-show their time separately. Contention is not emulated yet, so code or data in `4000-7FFF` takes longer
+Time spent in interrupts is part of the count. The core knows interrupts from the call frames and shows
+their time separately. Contention is not emulated yet, so code or data in `4000-7FFF` takes longer
 on a real machine.
 
 ## Later

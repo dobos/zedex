@@ -247,7 +247,7 @@ A debug file with another name is loaded with `symbols FILE`.
 
 It needs [the disassembly](../third_party/README.md) and `target/release/zasm`. The names are those of
 [spectrum48.inc](../examples/assembler/spectrum48.inc). If a program has another name for the same address, that
-one is shown.
+one is shown. The source of the ROM is not shown, because the disassembly says no more than the instructions.
 
 - `tape run` with another tape forgets the names of the previous one; `tape play` keeps them, because a program can be on
   several tapes. After `load`, names are used only if the
@@ -268,6 +268,69 @@ one is shown.
   stay at their addresses.
 - Where several parts of a program use the same memory in turn, addresses are shown without names, because
   the debugger does not know which part is loaded.
+
+## Stepping through your source
+
+Assemble with a debug file:
+
+    target/release/zasm examples/assembler/demo.asm --tap target/demo.tap --debug-file target/demo.dbg
+
+Then load the program in the debugger, and stop at the first instruction:
+
+    tape run --stop target/demo.tap
+
+Every stop then shows the line of the source above the instruction:
+
+    > nextline
+    +85 T-states
+    AF 0F0C  BC 1753  DE 0012  HL 5C91  IX 83F4  IY 5C3A  SP 7FE8
+    main+D:
+    demo.asm:48      LD A,CONTROL_AT
+    used in demo.asm:77      print_at 1, 8
+    800D  3E 16        LD A,0x16
+
+| Command | Purpose |
+|---|---|
+| `line`, short `l` | go to the next source line, also inside a called routine or a macro |
+| `nextline`, short `nl` | the same, but pass over calls and whole macros |
+| `break demo.asm:84` | stop at a line; also for `until` and `delete` |
+| `list` | show the source around the current line, which is marked with `>` |
+| `list print_text`, `list demo.asm:84` | show the source of a routine or around a line; a number behind it is the count of lines |
+
+- `step` and `next` still execute single instructions.
+- **Line numbers are decimal**, as in every editor. `Tab` completes the name of the file: `break dem`, `Tab`.
+- Code without source, such as the ROM, is passed over. After the program has returned to BASIC, `line` runs until
+  the program is started again or you press `Ctrl+C`.
+- An interrupt and the wait at `HALT` belong to the line. A loop within one line, such as `DJNZ $`, stops each time.
+- If a line has no code, `break` takes the next one that has some. The reply tells which.
+- **Macros:** `used in` shows where the macro is used. `nextline` passes the whole macro if the machine is at its first
+  instruction; further inside, it goes line by line. `break` at a line inside of a macro stops at every use, and `break`
+  at a line that uses the macro stops only there.
+- If two files have the same name, their directories are shown, too, and you have to enter them.
+
+### Where the sources are looked for
+
+The debug file has the paths that `zasm` was given. The debugger reads the sources together with the names, first from
+the directory where `zdb` or the console was started, then from that of the debug file.
+
+- `source not loaded` tells which file is missing. Stops still show file and line, but `line` passes over its code.
+- `careful, demo.asm is newer than the debug file` means: assemble again, or the lines may be wrong. Later changes
+  to a source do not matter until you load the program again.
+- `zdb` sends a source to the emulator only if it is listed in a debug file (`.dbg`) that was sent, and is below the
+  directory of `zdb` or of the debug file.
+
+## What does the code cost?
+
+Every stop shows the time since the machine stopped before. The numbers are decimal:
+
+    > next
+    +167035 T-states, 1825 of them in interrupts
+
+- `next` or `nextline` on a `CALL` shows what the whole routine costs, and `finish` what is left of it.
+- The time that interrupts take is part of the first number. Subtract the second one to get your own code.
+- To measure a part of the program, set breakpoints at its start and end, and enter `run` twice.
+- On a real 48K Spectrum, code and data in `4000`-`7FFF` take longer, because the ULA stops the CPU there. The
+  emulator does not do this yet.
 
 ## Scripts
 

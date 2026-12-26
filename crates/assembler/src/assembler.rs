@@ -18,6 +18,7 @@ mod texts;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -31,7 +32,7 @@ use crate::messages::{MessageKind, Problem};
 use crate::names::{
     NameEntry, NameKind, NameTable, ScopedNames, get_full_name,
 };
-use crate::program::{Program, SourceMessage};
+use crate::program::{MacroUse, Program, SourceMessage};
 use crate::sections::{MEMORY_SIZE, Section};
 use crate::source::split_lines;
 use crate::statement::{
@@ -47,7 +48,6 @@ use texts::TextPool;
 /// How deep files can include each other. More is probably a circle.
 const INCLUDE_LIMIT: usize = 16;
 /// What separates the uses of macros in a message.
-const USE_SEPARATOR: &str = ", ";
 /// How often both passes are repeated. Normal programs need a few times.
 const ATTEMPT_LIMIT: usize = 200;
 
@@ -121,8 +121,8 @@ struct PlacedLine {
     scope: String,
     has_label: bool,
     content: Content,
-    /// Uses of macros that led to this line, or an empty text.
-    used_in: Rc<str>,
+    /// The use of the macro that led to this line.
+    macro_use: Option<Rc<MacroUse>>,
     /// True if a macro or a repetition inserted it.
     is_inserted: bool,
     /// File and line in the source of a compiler.
@@ -191,8 +191,8 @@ struct Assembler<'a> {
     insertion_count: usize,
     /// How many macros and repetitions each scope has used.
     use_counts: BTreeMap<String, usize>,
-    /// The uses of macros around the current line, for messages.
-    used_in: Rc<str>,
+    /// The use of the macro whose lines are being placed.
+    macro_use: Option<Rc<MacroUse>>,
     texts: TextPool,
     /// How texts of instructions end in the current file.
     default_form: TextForm,
@@ -224,7 +224,7 @@ struct Assembler<'a> {
 /// # Arguments
 /// * `path` - The file.
 /// * `line` - The line.
-/// * `used_in` - Uses of macros that led to this line, or an empty text.
+/// * `macro_use` - The use of the macro that led to this line.
 /// * `problem` - What is wrong.
 ///
 /// # Returns
@@ -232,15 +232,22 @@ struct Assembler<'a> {
 fn build_message(
     path: &Path,
     line: usize,
-    used_in: &str,
+    macro_use: Option<&Rc<MacroUse>>,
     mut problem: Problem,
 ) -> SourceMessage {
-    let uses: Vec<&str> = used_in.split(USE_SEPARATOR).collect();
-    if let [first, second, _, .., last] = uses[..] {
+    let uses: Vec<String> =
+        iter::successors(macro_use, |inner| inner.outer.as_ref())
+            .map(|used| {
+                format!("used in {}:{}", used.path.display(), used.line)
+            })
+            .collect();
+    match uses.as_slice() {
+        [] => {}
         // A macro that uses itself would fill the screen.
-        problem.text += &format!(" ({first}, {second}, ..., {last})");
-    } else if !used_in.is_empty() {
-        problem.text += &format!(" ({used_in})");
+        [first, second, _, .., last] => {
+            problem.text += &format!(" ({first}, {second}, ..., {last})");
+        }
+        _ => problem.text += &format!(" ({})", uses.join(", ")),
     }
     SourceMessage {
         path: path.to_path_buf(),
@@ -271,7 +278,7 @@ impl<'a> Assembler<'a> {
             nesting: 0,
             insertion_count: 0,
             use_counts: BTreeMap::new(),
-            used_in: "".into(),
+            macro_use: None,
             texts: TextPool::default(),
             default_form: TextForm::Zero,
             origin: None,
@@ -296,8 +303,12 @@ impl<'a> Assembler<'a> {
     /// * `line` - The line.
     /// * `problem` - What is wrong.
     fn report_error(&mut self, path: &Path, line: usize, problem: Problem) {
-        self.errors
-            .push(build_message(path, line, &self.used_in, problem));
+        self.errors.push(build_message(
+            path,
+            line,
+            self.macro_use.as_ref(),
+            problem,
+        ));
     }
 
     /// Get the address of the next byte.
@@ -363,7 +374,7 @@ impl<'a> Assembler<'a> {
             scope: String::new(),
             has_label: false,
             content: Content::Empty,
-            used_in: self.used_in.clone(),
+            macro_use: self.macro_use.clone(),
             is_inserted: self.nesting > 0,
             origin: self.origin.clone(),
         };
@@ -804,7 +815,7 @@ impl<'a> Assembler<'a> {
             self.warnings.push(build_message(
                 &placed.path,
                 placed.number,
-                &placed.used_in,
+                placed.macro_use.as_ref(),
                 MessageKind::FarJump.describe(
                     "the target is too far for JR, so this jump is a JP; \
                      write JP if that is intended",

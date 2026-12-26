@@ -7,6 +7,7 @@ use super::{Assembler, Content, PlacedLine};
 use crate::expression::Expression;
 use crate::instruction::Part;
 use crate::messages::{MessageKind, Problem};
+use crate::program::MacroUse;
 
 /// A stored text is a text with the line that uses it first.
 struct StoredText {
@@ -16,7 +17,7 @@ struct StoredText {
     section: usize,
     path: PathBuf,
     number: usize,
-    used_in: Rc<str>,
+    macro_use: Option<Rc<MacroUse>>,
 }
 
 /// A text pool holds each text once, in the order of their first use.
@@ -83,7 +84,7 @@ impl Assembler<'_> {
                     section: placed.section,
                     path: placed.path.clone(),
                     number: placed.number,
-                    used_in: placed.used_in.clone(),
+                    macro_use: placed.macro_use.clone(),
                 });
             }
         }
@@ -142,7 +143,7 @@ impl Assembler<'_> {
                 scope: String::new(),
                 has_label: false,
                 content: Content::Binary(text.bytes.clone()),
-                used_in: text.used_in.clone(),
+                macro_use: text.macro_use.clone(),
                 is_inserted: true,
                 origin: None,
             });

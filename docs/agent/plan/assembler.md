@@ -177,7 +177,7 @@ No object files and no linker: all sources are assembled together.
 
 The debug file is text with one fact per line. The format is described in
 `crates/assembler/src/debug_file.rs`; the debugger reads it in `crates/emulator/src/debugger/symbols.rs`. It already
-has the source line of each instruction, which the debugger skips until phase 3b.
+has the source line of each instruction, and each use of a macro with its code.
 
 ## Later on the Z80
 

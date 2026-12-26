@@ -1,21 +1,31 @@
 //! Files of this computer that the debugger in the emulator may use.
 
-use std::fs;
-use std::path::Path;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+use std::{env, fs};
 
 use terminal::transfer::{
-    FileReply, FileRequest, LOCAL_PREFIX, get_debug_path,
+    FileReply, FileRequest, LOCAL_PREFIX, get_debug_path, list_source_places,
 };
+
+/// Start of the lines in a debug file that name the source files.
+const SOURCE_FILE_WORD: &str = "file ";
 
 /// A file server gives the emulator the files that the user has named.
 ///
 /// The emulator may run on a computer that the user does not trust, so it
-/// cannot read or write any other file.
+/// cannot read or write any other file. Only the source files of a debug file
+/// that it has read follow without being named.
 #[derive(Default)]
 pub struct FileServer {
     /// All commands that were sent.
     lines: Vec<String>,
+    /// Source files of the debug files that were read, in all places where
+    /// they can be, each with the directory of its debug file.
+    sources: BTreeSet<(PathBuf, PathBuf)>,
+    /// Files that the emulator has written. What they say is not trusted.
+    written_files: BTreeSet<PathBuf>,
 }
 
 impl FileServer {
@@ -40,18 +50,24 @@ impl FileServer {
     /// # Details
     /// The emulator may ask whether any file exists, because it suggests
     /// names that are still free.
-    pub fn answer_request(&self, request: &FileRequest) -> FileReply {
+    pub fn answer_request(&mut self, request: &FileRequest) -> FileReply {
         let refusal = FileReply::Failed(
-            "zdb refuses, because no command has named this file".to_string(),
+            "zdb refuses, because no command has named this file, and it is \
+             no source file below the current directory or that of the debug \
+             file"
+                .to_string(),
         );
         match request {
             FileRequest::Check(name) => check_file(Path::new(name)),
             FileRequest::Read(name) => {
-                if !self.is_named(name, true) {
+                if !self.is_named(name, true) && !self.is_source(name) {
                     return refusal;
                 }
                 match fs::read(name) {
-                    Ok(bytes) => FileReply::Contents(bytes),
+                    Ok(bytes) => {
+                        self.remember_sources(Path::new(name), &bytes);
+                        FileReply::Contents(bytes)
+                    }
                     Err(error) => FileReply::Failed(error.to_string()),
                 }
             }
@@ -60,11 +76,67 @@ impl FileServer {
                     return refusal;
                 }
                 match fs::write(name, bytes) {
-                    Ok(()) => FileReply::Stored,
+                    Ok(()) => {
+                        self.written_files.extend(fs::canonicalize(name));
+                        FileReply::Stored
+                    }
                     Err(error) => FileReply::Failed(error.to_string()),
                 }
             }
         }
+    }
+
+    /// Remember the source files that a debug file names.
+    ///
+    /// # Arguments
+    /// * `path` - A file that was read. Others than debug files are ignored,
+    ///   and those that the emulator has written.
+    /// * `bytes` - Its contents.
+    fn remember_sources(&mut self, path: &Path, bytes: &[u8]) {
+        let is_written = fs::canonicalize(path)
+            .is_ok_and(|path| self.written_files.contains(&path));
+        if is_written || get_debug_path(path) != path {
+            return;
+        }
+        let directory = match path.parent() {
+            Some(directory) if !directory.as_os_str().is_empty() => directory,
+            _ => Path::new("."),
+        };
+        let text = String::from_utf8_lossy(bytes);
+        let names = text.lines().filter_map(|line| {
+            line.strip_prefix(SOURCE_FILE_WORD)?.split_once(' ')
+        });
+        for (_, name) in names {
+            for place in list_source_places(path, Path::new(name)) {
+                self.sources.insert((place, directory.to_path_buf()));
+            }
+        }
+    }
+
+    /// Check whether a debug file has named a source file that may be read.
+    ///
+    /// # Arguments
+    /// * `name` - The file.
+    ///
+    /// # Returns
+    /// True if it did and the file is below the current directory or that of
+    /// the debug file. Links to files elsewhere do not count.
+    fn is_source(&self, name: &str) -> bool {
+        let name = Path::new(name);
+        let Ok(path) = fs::canonicalize(name) else {
+            return false;
+        };
+        let is_below = |directory: &Path| {
+            fs::canonicalize(directory)
+                .is_ok_and(|directory| path.starts_with(directory))
+        };
+        self.sources
+            .iter()
+            .filter(|(source, _)| source == name)
+            .any(|(_, directory)| {
+                is_below(directory)
+                    || env::current_dir().is_ok_and(|path| is_below(&path))
+            })
     }
 
     /// Check whether the user has named a file in a command.
@@ -160,5 +232,54 @@ mod tests {
         assert!(matches!(reply, FileReply::Failed(_)));
         let request = FileRequest::Check("missing.tap".to_string());
         assert_eq!(server.answer_request(&request), FileReply::Missing);
+    }
+
+    /// Verify that a debug file allows its sources, but nothing else.
+    #[test]
+    fn verify_sources() {
+        let root = env::temp_dir().join(format!("zdb-{}", std::process::id()));
+        let near = root.join("near");
+        fs::create_dir_all(near.join("inc")).unwrap();
+        let write = |name: &str, text: &str| {
+            fs::write(root.join(name), text).unwrap();
+        };
+        let get_name =
+            |name: &str| root.join(name).to_str().unwrap().to_string();
+        write("near/inc/a.asm", "NOP");
+        write("near/other.asm", "NOP");
+        write("secret", "x");
+        let secret = get_name("secret");
+        let names =
+            format!("zasm-debug 1\nfile 1 src/inc/a.asm\nfile 2 {secret}\n");
+        write("near/a.dbg", &names);
+
+        let mut server = FileServer::default();
+        let program = get_name("near/a.tap");
+        server.remember_line(&format!("tape run {program}"));
+        let mut can_read = |name: &str| {
+            let request = FileRequest::Read(get_name(name));
+            matches!(server.answer_request(&request), FileReply::Contents(_))
+        };
+        assert!(!can_read("near/inc/a.asm"), "nothing has named it yet");
+        assert!(can_read("near/a.dbg"));
+        assert!(can_read("near/inc/a.asm"));
+        assert!(!can_read("near/other.asm"));
+        assert!(!can_read("secret"), "it is not below the debug file");
+
+        // A debug file from the emulator could name anything.
+        let mut server = FileServer::default();
+        let debug_file = get_name("near/b.dbg");
+        server.remember_line(&format!("save {debug_file} 0 10"));
+        let request =
+            FileRequest::Write(debug_file.clone(), names.into_bytes());
+        assert_eq!(server.answer_request(&request), FileReply::Stored);
+        for (name, is_allowed) in
+            [(debug_file, true), (get_name("near/inc/a.asm"), false)]
+        {
+            let reply = server.answer_request(&FileRequest::Read(name));
+            let is_sent = matches!(reply, FileReply::Contents(_));
+            assert_eq!(is_sent, is_allowed);
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 }

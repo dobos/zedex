@@ -312,6 +312,28 @@ fn verify_listing() {
     assert_eq!(String::from_utf8(listing).unwrap(), expected);
 }
 
+/// Verify the uses of macros in the debug file.
+#[test]
+fn verify_macro_uses() {
+    let program = assemble_text(
+        "macro m1\nNOP\nend\nmacro m2\nm1\nRST 8\nbyte 1\nRET\nend\n\
+         macro m3\nbyte 2\nend\nm2\nrepeat 2\nm1\nend\nm3\nNOP",
+    );
+    let text = build_debug_file(&program);
+    let uses: Vec<_> = text
+        .lines()
+        .filter(|line| line.starts_with("used"))
+        .collect();
+    // The outer use comes first, and data alone needs no record.
+    let expected = [
+        "used 0000 4 1 13",
+        "used 0000 1 1 5",
+        "used 0004 1 1 15",
+        "used 0005 1 1 15",
+    ];
+    assert_eq!(uses, expected);
+}
+
 /// Verify the lines of a compiler in the debug file.
 #[test]
 fn verify_origin() {

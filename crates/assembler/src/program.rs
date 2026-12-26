@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use crate::interface::Interface;
 use crate::messages::Problem;
@@ -52,6 +53,17 @@ pub struct Program {
     pub warnings: Vec<SourceMessage>,
 }
 
+/// A macro use is a line that has inserted a macro.
+#[derive(Debug)]
+pub struct MacroUse {
+    /// The file.
+    pub path: PathBuf,
+    /// The line, counted from 1.
+    pub line: usize,
+    /// The use that has inserted this line, if it is in a macro itself.
+    pub outer: Option<Rc<MacroUse>>,
+}
+
 /// A program line shows what became of a line of the source.
 #[derive(Debug)]
 pub struct ProgramLine {
@@ -71,6 +83,8 @@ pub struct ProgramLine {
     pub value: Option<i32>,
     /// True if the line was inserted by a macro or a repetition.
     pub is_inserted: bool,
+    /// The use of the macro that inserted it. Each use has its own.
+    pub macro_use: Option<Rc<MacroUse>>,
     /// File and line in the source of a compiler that belong to it.
     pub origin: Option<(PathBuf, usize)>,
 }

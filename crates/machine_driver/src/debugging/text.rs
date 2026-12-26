@@ -1,8 +1,8 @@
 //! Turning text into numbers, and debugger data into text.
 
-use emulator::debugger::Debugger;
 use emulator::debugger::register_access::read_register;
-use emulator::debugger::symbols::Symbols;
+use emulator::debugger::symbols::{SourcePlace, Symbols};
+use emulator::debugger::{Debugger, RunTime};
 use emulator::disassembler::Disassembly;
 use emulator::machine::Machine;
 
@@ -80,6 +80,53 @@ pub fn parse_address(debugger: &Debugger, text: &str) -> Result<u16, String> {
     u16::try_from(number).map_err(|_| format!("{text} is above FFFF"))
 }
 
+/// Parse the place of a command such as `break`.
+///
+/// # Arguments
+/// * `debugger` - Debugger that knows registers, names and source lines.
+/// * `text` - An address as for `parse_address`, or a source line as for
+///   `parse_source_line`.
+///
+/// # Returns
+/// The addresses in ascending order, at least one. A line in a macro has one
+/// for each use.
+///
+/// # Errors
+/// Fails if the text is neither an address nor a line with code.
+pub fn parse_places(
+    debugger: &Debugger,
+    text: &str,
+) -> Result<Vec<u16>, String> {
+    match parse_source_line(text)? {
+        Some((file, line)) => {
+            let (_, addresses) = debugger.symbols.find_code(file, line)?;
+            Ok(addresses)
+        }
+        None => Ok(vec![parse_address(debugger, text)?]),
+    }
+}
+
+/// Parse a source line.
+///
+/// # Arguments
+/// * `text` - A file and a line such as `demo.asm:84`. The line is decimal,
+///   as in every editor.
+///
+/// # Returns
+/// The file and the line, or nothing if there is no colon.
+///
+/// # Errors
+/// Fails if no number follows the colon.
+pub fn parse_source_line(text: &str) -> Result<Option<(&str, usize)>, String> {
+    let Some((file, line)) = text.rsplit_once(':') else {
+        return Ok(None);
+    };
+    match line.parse() {
+        Ok(line) if line > 0 => Ok(Some((file, line))),
+        _ => Err(format!("{text} needs a line number behind the colon")),
+    }
+}
+
 /// Parse a byte.
 ///
 /// # Arguments
@@ -109,6 +156,114 @@ pub fn format_address(symbols: &Symbols, address: u16) -> String {
         Some(name) => format!("{address:04X} {name}"),
         None => format!("{address:04X}"),
     }
+}
+
+/// Format the source lines that belong to an address, for a sentence.
+///
+/// # Arguments
+/// * `symbols` - All source lines.
+/// * `address` - The address.
+///
+/// # Returns
+/// A text such as `, demo.asm:48, used in demo.asm:77`, or an empty one.
+pub fn format_source_places(symbols: &Symbols, address: u16) -> String {
+    let Some(place) = symbols.find_place(address) else {
+        return String::new();
+    };
+    let mut text = format!(", {}:{}", place.name, place.line);
+    for place in symbols.list_macro_uses(address) {
+        text += &format!(", used in {}:{}", place.name, place.line);
+    }
+    text
+}
+
+/// Format the source lines that belong to an address.
+///
+/// # Arguments
+/// * `symbols` - All source lines.
+/// * `address` - The address.
+///
+/// # Returns
+/// A line with the place and the text of the source, one more for each macro
+/// that led there, or an empty text.
+pub fn format_source_lines(symbols: &Symbols, address: u16) -> String {
+    let format_line = |start: &str, place: &SourcePlace| {
+        let text = place.file.get_text(place.line).unwrap_or_default();
+        let text = strip_control_characters(text);
+        let line = format!("{start}{}:{}  {text}", place.name, place.line);
+        format!("{}\n", line.trim_end())
+    };
+    let Some(place) = symbols.find_place(address) else {
+        return String::new();
+    };
+    let mut text = format_line("", &place);
+    for place in symbols.list_macro_uses(address) {
+        text += &format_line("used in ", &place);
+    }
+    text
+}
+
+/// Format a part of a source file.
+///
+/// # Arguments
+/// * `symbols` - All source lines.
+/// * `place` - File and first line.
+/// * `count` - Number of lines.
+/// * `address` - Address whose lines are marked with `>`.
+///
+/// # Returns
+/// The name of the file and its lines with their numbers.
+pub fn format_source(
+    symbols: &Symbols,
+    place: &SourcePlace,
+    count: usize,
+    address: u16,
+) -> String {
+    let mut marked_places = symbols.list_macro_uses(address);
+    marked_places.extend(symbols.find_place(address));
+    let is_marked = |line: usize| {
+        marked_places.iter().any(|other| {
+            other.line == line && other.file.path == place.file.path
+        })
+    };
+    let mut text = format!("{}\n", place.name);
+    let lines = place.file.lines.iter().flatten().enumerate();
+    for (index, line) in lines.skip(place.line.saturating_sub(1)).take(count) {
+        let number = index + 1;
+        let mark = if is_marked(number) { '>' } else { ' ' };
+        let line =
+            format!("{mark}{number:5}  {}", strip_control_characters(line));
+        text += &format!("{}\n", line.trim_end());
+    }
+    text
+}
+
+/// Replace characters that would confuse a terminal.
+///
+/// # Arguments
+/// * `text` - A line of the source.
+///
+/// # Returns
+/// The line with a question mark for each of them.
+fn strip_control_characters(text: &str) -> String {
+    let is_unsafe =
+        |character: char| character.is_control() && character != '\t';
+    text.trim_end().replace(is_unsafe, "?")
+}
+
+/// Format the time that a command has taken.
+///
+/// # Arguments
+/// * `time` - The time.
+///
+/// # Returns
+/// One line of text.
+pub fn format_run_time(time: RunTime) -> String {
+    let interrupts = match time.interrupts {
+        0 => String::new(),
+        count => format!(", {count} of them in interrupts"),
+    };
+    format!("+{} T-states{interrupts}\n", time.total)
 }
 
 /// Format an instruction with the name of its address in a line before it.

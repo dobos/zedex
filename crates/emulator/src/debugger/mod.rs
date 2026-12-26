@@ -5,6 +5,7 @@
 
 mod calls;
 mod history;
+mod lines;
 pub mod register_access;
 pub mod symbols;
 mod tool;
@@ -54,6 +55,40 @@ pub enum StopReason {
     Request,
 }
 
+/// A line mode tells what stepping by line passes over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineMode {
+    /// Only code without source.
+    Into,
+    /// Also calls and macros.
+    Over,
+}
+
+/// A run time is the time that a machine has been running.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RunTime {
+    /// All T-states.
+    pub total: u64,
+    /// Those of them that interrupts have taken.
+    pub interrupts: u64,
+}
+
+impl RunTime {
+    /// Calculate the time that has passed since an earlier one.
+    ///
+    /// # Arguments
+    /// * `earlier` - The earlier time.
+    ///
+    /// # Returns
+    /// The difference.
+    pub fn subtract(self, earlier: Self) -> Self {
+        Self {
+            total: self.total - earlier.total,
+            interrupts: self.interrupts - earlier.interrupts,
+        }
+    }
+}
+
 /// A debugger owns a machine and records what it does.
 pub struct Debugger {
     machine: Machine,
@@ -62,6 +97,8 @@ pub struct Debugger {
     breakpoints: BTreeSet<u16>,
     calls: CallStack,
     history: History,
+    /// T-states that interrupts have taken.
+    interrupt_time: u64,
     /// True if nobody has asked for the request that stopped the machine.
     is_request_new: bool,
     /// Names of addresses.
@@ -83,6 +120,7 @@ impl Debugger {
             breakpoints: BTreeSet::new(),
             calls: CallStack::default(),
             history: History::default(),
+            interrupt_time: 0,
             is_request_new: false,
             symbols: Symbols::default(),
         }
@@ -171,6 +209,17 @@ impl Debugger {
     /// The entries, the oldest first.
     pub fn get_history(&self) -> &VecDeque<HistoryEntry> {
         self.history.get_entries()
+    }
+
+    /// Get the time that the machine has been running.
+    ///
+    /// # Returns
+    /// The time. Two of them tell what the code between them has cost.
+    pub fn get_run_time(&self) -> RunTime {
+        RunTime {
+            total: self.machine.get_clock(),
+            interrupts: self.interrupt_time,
+        }
     }
 
     /// Take the request that has stopped the machine.
@@ -275,7 +324,7 @@ impl Debugger {
                 return StopReason::Request;
             }
             if self.calls.get_frames().len() > depth {
-                let reason = self.run(Goal::FramesBelow(depth + 1), is_pausing);
+                let reason = self.finish_new_call(depth, is_pausing);
                 if reason != StopReason::Goal {
                     return reason;
                 }
@@ -291,6 +340,95 @@ impl Debugger {
             }
             if is_pausing() {
                 return StopReason::Pause;
+            }
+        }
+    }
+
+    /// Execute the current source line and go on to the next one.
+    ///
+    /// # Arguments
+    /// * `mode` - What to pass over.
+    /// * `is_pausing` - Function that is asked regularly whether to pause.
+    ///
+    /// # Returns
+    /// Why the machine stopped, or nothing if no source is known.
+    ///
+    /// # Details
+    /// Code without source is passed over, but calls from there are followed,
+    /// because they can lead back to the program. Interrupts, repeated block
+    /// instructions and the wait after `HALT` belong to the line. A line that
+    /// jumps to its own beginning is a line of its own each time.
+    ///
+    /// A macro is passed over as a whole only from its first instruction.
+    /// Inside of it, its lines are executed one after another.
+    pub fn step_line(
+        &mut self,
+        mode: LineMode,
+        is_pausing: &mut dyn FnMut() -> bool,
+    ) -> Option<StopReason> {
+        if !self.symbols.has_sources() {
+            return None;
+        }
+        self.machine.go_on();
+        let start = self.get_pc();
+        let is_block = self.is_repeated_block(start);
+        let start_line = self.symbols.find_line_code(start);
+        let start_macro = match mode {
+            LineMode::Into => None,
+            LineMode::Over => {
+                let code = self.symbols.find_macro_code(start);
+                code.filter(|_| start_line.is_some())
+            }
+        };
+        let mut has_source = start_line.is_some();
+        let mut is_started = false;
+        let mut countdown = PAUSE_INTERVAL;
+        loop {
+            let depth = self.calls.get_frames().len();
+            let result = self.execute_step();
+            if result == StepResult::Waiting {
+                return Some(StopReason::Request);
+            }
+            let is_interrupt =
+                result == StepResult::Executed(StepOutcome::Interrupt);
+            let is_passed =
+                is_interrupt || mode == LineMode::Over && has_source;
+            if is_passed && self.calls.get_frames().len() > depth {
+                let reason = self.finish_new_call(depth, is_pausing);
+                if reason != StopReason::Goal {
+                    return Some(reason);
+                }
+            }
+            // An interrupt can come before the first instruction.
+            is_started |= !is_interrupt;
+            let pc = self.get_pc();
+            let line = self.symbols.find_line_code(pc);
+            has_source = line.is_some();
+            let is_waiting = self.machine.cpu.is_halted
+                || !is_started
+                || is_block && pc == start;
+            if !is_waiting {
+                let position = u32::from(pc);
+                let is_new_line = match (&start_macro, line) {
+                    (_, None) => false,
+                    (Some(code), _) => !code.contains(&position),
+                    (None, Some(code)) => {
+                        code.start == position || Some(code) != start_line
+                    }
+                };
+                if is_new_line {
+                    return Some(StopReason::Goal);
+                }
+                if self.has_breakpoint[usize::from(pc)] {
+                    return Some(StopReason::Breakpoint);
+                }
+            }
+            countdown -= 1;
+            if countdown == 0 {
+                if is_pausing() {
+                    return Some(StopReason::Pause);
+                }
+                countdown = PAUSE_INTERVAL;
             }
         }
     }
@@ -312,12 +450,32 @@ impl Debugger {
         }
     }
 
+    /// Run until a call or an interrupt that has just begun has returned.
+    ///
+    /// # Arguments
+    /// * `depth` - Number of call frames before it.
+    /// * `is_pausing` - Function that is asked regularly whether to pause.
+    ///
+    /// # Returns
+    /// Why the machine stopped.
+    fn finish_new_call(
+        &mut self,
+        depth: usize,
+        is_pausing: &mut dyn FnMut() -> bool,
+    ) -> StopReason {
+        if self.has_breakpoint[usize::from(self.get_pc())] {
+            return StopReason::Breakpoint;
+        }
+        self.run(Goal::FramesBelow(depth + 1), is_pausing)
+    }
+
     /// Execute one step and record it.
     ///
     /// # Returns
     /// What happened.
     fn execute_step(&mut self) -> StepResult {
         let clock = self.machine.get_clock();
+        let is_in_interrupt = self.calls.is_in_interrupt();
         let pc = self.get_pc();
         let sp = self.machine.cpu.registers.sp;
         let is_halted = self.machine.cpu.is_halted;
@@ -325,6 +483,11 @@ impl Debugger {
             self.machine.peek_memory(pc.wrapping_add(offset as u16))
         });
         let result = self.machine.step();
+        if is_in_interrupt
+            || result == StepResult::Executed(StepOutcome::Interrupt)
+        {
+            self.interrupt_time += self.machine.get_clock() - clock;
+        }
         let outcome = match result {
             StepResult::Executed(outcome) => outcome,
             StepResult::Served => {

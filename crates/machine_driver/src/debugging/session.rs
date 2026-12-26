@@ -1,13 +1,16 @@
 //! A conversation between a user and the debugger.
 
 use emulator::debugger::HistoryEvent;
-use emulator::debugger::{Debugger, StopReason, Tool, ToolError};
+use emulator::debugger::{Debugger, RunTime, StopReason, Tool, ToolError};
 use emulator::drive::{DriveAction, Request};
 
 use super::commands::COMMANDS;
 use super::completion::complete_command;
 use super::console::Console;
-use super::text::{format_instruction, format_main_registers};
+use super::text::{
+    format_instruction, format_main_registers, format_run_time,
+    format_source_lines,
+};
 use crate::display::LiveDisplay;
 use crate::files::FileAccess;
 use terminal::shell::{SHELL_MARK, run_shell_command};
@@ -33,6 +36,8 @@ pub struct Session<'a> {
     pub(super) ending: Option<Ending>,
     /// Arguments of the current command as they were entered.
     pub(super) argument_text: String,
+    /// Time of the machine when the current command began.
+    start_time: RunTime,
 }
 
 impl<'a> Session<'a> {
@@ -55,6 +60,7 @@ impl<'a> Session<'a> {
         files: &'a FileAccess,
     ) -> Self {
         Self {
+            start_time: debugger.get_run_time(),
             debugger,
             tools,
             console,
@@ -151,6 +157,7 @@ impl<'a> Session<'a> {
         if name.starts_with(';') {
             return Ok(String::new());
         }
+        self.start_time = self.debugger.get_run_time();
         let rest = &line.trim_start()[name.len()..];
         self.argument_text = rest.trim_start().to_string();
         let command = COMMANDS
@@ -169,10 +176,20 @@ impl<'a> Session<'a> {
                     arguments
                 };
                 let console = &mut *self.console;
-                if tool.is_endless(arguments) {
+                let is_endless = tool.is_endless(arguments);
+                if is_endless {
                     console.print_text(console.get_pause_hint());
                 }
-                tool.run(self.debugger, arguments, &mut || console.is_pausing())
+                let mut text =
+                    tool.run(self.debugger, arguments, &mut || {
+                        console.is_pausing()
+                    })?;
+                if is_endless {
+                    let pc = self.debugger.get_pc();
+                    text += &self.describe_time();
+                    text += &format_source_lines(&self.debugger.symbols, pc);
+                }
+                Ok(text)
             }
             None => Err(format!("unknown command {name}, try help").into()),
         }
@@ -200,10 +217,20 @@ impl<'a> Session<'a> {
             }
             _ => "",
         };
-        format!("{reason}{served}{}", self.describe_state())
+        let time = self.describe_time();
+        format!("{reason}{served}{time}{}", self.describe_state())
     }
 
-    /// Describe the registers and the next instruction.
+    /// Describe the time since the machine stopped before.
+    ///
+    /// # Returns
+    /// The text.
+    fn describe_time(&self) -> String {
+        let time = self.debugger.get_run_time().subtract(self.start_time);
+        format_run_time(time)
+    }
+
+    /// Describe the registers, the source line and the next instruction.
     ///
     /// # Returns
     /// The text.
@@ -222,8 +249,9 @@ impl<'a> Session<'a> {
             ""
         };
         format!(
-            "{}{halted}{place}{}",
+            "{}{halted}{place}{}{}",
             format_main_registers(machine),
+            format_source_lines(symbols, pc),
             format_instruction(symbols, &instruction)
         )
     }

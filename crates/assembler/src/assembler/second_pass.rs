@@ -40,7 +40,7 @@ impl Assembler<'_> {
                 self.errors.push(build_message(
                     path,
                     *line,
-                    "",
+                    None,
                     section.describe_overflow(),
                 ));
             }
@@ -134,7 +134,7 @@ impl Assembler<'_> {
                 }
                 Some(_) => continue,
             };
-            self.errors.push(build_message(path, *line, "", problem));
+            self.errors.push(build_message(path, *line, None, problem));
         }
     }
 
@@ -280,8 +280,8 @@ impl PlacedLine {
     /// # Returns
     /// The message.
     fn build_message(&self, problem: Problem) -> SourceMessage {
-        let used_in = &self.used_in;
-        build_message(&self.path, self.number, used_in, problem)
+        let macro_use = self.macro_use.as_ref();
+        build_message(&self.path, self.number, macro_use, problem)
     }
 
     /// Fill in the values of all names.
@@ -309,6 +309,7 @@ impl PlacedLine {
             time: None,
             value: None,
             is_inserted: self.is_inserted,
+            macro_use: self.macro_use.clone(),
             origin: self.origin.clone(),
         };
         match &self.content {

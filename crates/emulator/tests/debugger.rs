@@ -129,6 +129,12 @@ fn verify_calls() {
     debugger.add_breakpoint(0x0102);
     assert_eq!(debugger.step_over(pause), StopReason::Breakpoint);
     assert_eq!(debugger.get_calls().len(), 1);
+
+    // The first instruction of the routine counts, too.
+    debugger.reset();
+    debugger.add_breakpoint(0x0100);
+    assert_eq!(debugger.step_over(pause), StopReason::Breakpoint);
+    assert_eq!(debugger.get_pc(), 0x0100);
 }
 
 /// Verify that `PUSH` and `RET` used as a jump is not taken for a call.

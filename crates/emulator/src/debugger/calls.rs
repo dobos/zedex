@@ -27,6 +27,8 @@ pub struct CallFrame {
 #[derive(Default)]
 pub(super) struct CallStack {
     frames: VecDeque<CallFrame>,
+    /// Number of frames that are interrupts.
+    interrupt_count: usize,
 }
 
 impl CallStack {
@@ -36,6 +38,14 @@ impl CallStack {
     /// The frames, the oldest first.
     pub(super) fn get_frames(&self) -> &VecDeque<CallFrame> {
         &self.frames
+    }
+
+    /// Check whether the machine is serving an interrupt.
+    ///
+    /// # Returns
+    /// True if an interrupt has not returned yet.
+    pub(super) fn is_in_interrupt(&self) -> bool {
+        self.interrupt_count > 0
     }
 
     /// Update the frames after a step.
@@ -60,15 +70,20 @@ impl CallStack {
         while let Some(frame) = self.frames.back()
             && sp.wrapping_sub(frame.stack_address) as i16 > 0
         {
+            self.interrupt_count -= usize::from(frame.is_interrupt);
             self.frames.pop_back();
         }
         let has_pushed = sp == old_sp.wrapping_sub(2);
         if outcome == StepOutcome::Instruction || !has_pushed {
             return;
         }
-        if self.frames.len() == MAXIMUM_DEPTH {
-            self.frames.pop_front();
+        if self.frames.len() == MAXIMUM_DEPTH
+            && let Some(frame) = self.frames.pop_front()
+        {
+            self.interrupt_count -= usize::from(frame.is_interrupt);
         }
+        let is_interrupt = outcome == StepOutcome::Interrupt;
+        self.interrupt_count += usize::from(is_interrupt);
         self.frames.push_back(CallFrame {
             origin,
             target: registers.pc,
@@ -77,7 +92,7 @@ impl CallStack {
                 machine.peek_memory(sp.wrapping_add(1)),
             ]),
             stack_address: sp,
-            is_interrupt: outcome == StepOutcome::Interrupt,
+            is_interrupt,
         });
     }
 }

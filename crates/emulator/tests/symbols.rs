@@ -132,6 +132,86 @@ fn verify_tables() {
     assert_eq!(symbols.find_value("main"), None);
 }
 
+/// Load names and lines of two programs with source files.
+///
+/// # Returns
+/// The symbols. Only the text of one file is known.
+fn load_lines() -> Symbols {
+    let mut symbols = Symbols::default();
+    let text = "zasm-debug 1\nshared 9000 10\nfile 1 src/my main.asm\n\
+                file 2 src/a/part.asm\nfile 3 src/unused.asm\n\
+                code 8000 3 1 10\ncode 8003 1 2 5\ncode 8004 2 2 6\n\
+                code 8006 1 2 5\ncode 9000 1 1 30\norigin 8000 3 3 1\n\
+                used 8003 3 1 12\nused 8003 1 2 20\nused 8006 1 1 14\n";
+    let mut table = SymbolTable::from_text(text).unwrap();
+    let paths = table.list_source_paths();
+    assert_eq!(paths, ["src/my main.asm", "src/a/part.asm"]);
+    table.set_source_text("src/a/part.asm", "1\n2\n3\n4\n  NOP\n");
+    symbols.add_table("a.dbg", table);
+    let text = "zasm-debug 1\nfile 7 lib/part.asm\ncode A000 1 7 5";
+    symbols.add_table("b.dbg", SymbolTable::from_text(text).unwrap());
+    symbols
+}
+
+/// Verify the source lines of addresses, with the uses of macros.
+#[test]
+fn verify_places() {
+    let symbols = load_lines();
+    for (address, expected) in [
+        (0x8000, "my main.asm:10"),
+        (0x8002, "my main.asm:10"),
+        (0x8003, "a/part.asm:5 a/part.asm:20 my main.asm:12"),
+        (0x8005, "a/part.asm:6 my main.asm:12"),
+        (0x8006, "a/part.asm:5 my main.asm:14"),
+        (0x8007, ""),
+        (0x7FFF, ""),
+        // Nobody knows which part is loaded here.
+        (0x9000, ""),
+        (0xA000, "lib/part.asm:5"),
+    ] {
+        let mut places: Vec<_> =
+            symbols.find_place(address).into_iter().collect();
+        places.extend(symbols.list_macro_uses(address));
+        let texts: Vec<String> = places
+            .iter()
+            .map(|place| format!("{}:{}", place.name, place.line))
+            .collect();
+        assert_eq!(texts.join(" "), expected, "{address:04X}");
+    }
+    let place = symbols.find_place(0x8003).unwrap();
+    assert_eq!(place.file.get_text(5), Some("  NOP"));
+    assert_eq!(place.file.get_text(6), None);
+    assert_eq!(place.file.get_text(0), None);
+    let names = symbols.list_source_names();
+    assert_eq!(names, ["lib/part.asm", "a/part.asm", "my main.asm"]);
+}
+
+/// Verify the addresses of source lines.
+#[test]
+fn verify_code_of_lines() {
+    let symbols = load_lines();
+    for (name, line, found, addresses) in [
+        ("my main.asm", 10, 10, vec![0x8000]),
+        // The next line with code, here the use of a macro.
+        ("src/my main.asm", 11, 12, vec![0x8003]),
+        ("a/part.asm", 1, 5, vec![0x8003, 0x8006]),
+        ("./a/part.asm", 6, 6, vec![0x8004]),
+        ("/home/x/lib/part.asm", 5, 5, vec![0xA000]),
+        ("my main.asm", 30, 30, vec![0x9000]),
+    ] {
+        let (place, actual) = symbols.find_code(name, line).unwrap();
+        assert_eq!((place.line, actual), (found, addresses), "{name}");
+    }
+    for (name, line, message) in [
+        ("part.asm", 5, "lib/part.asm or src/a/part.asm"),
+        ("art.asm", 5, "no program has"),
+        ("a/part.asm", 21, "no code at or behind line 21"),
+    ] {
+        let error = symbols.find_code(name, line).unwrap_err();
+        assert!(error.contains(message), "{error}");
+    }
+}
+
 /// Verify that damaged files are refused.
 #[test]
 fn verify_wrong_files() {
@@ -144,6 +224,9 @@ fn verify_wrong_files() {
         "zasm-debug 1\nproc 8000 main",
         "zasm-debug 1\narea 8000 FFFFFFFF",
         "zasm-debug 1\nconstant x y",
+        "zasm-debug 1\nfile x y",
+        "zasm-debug 1\nfile 1 y\ncode 8000 1 2 5",
+        "zasm-debug 1\nfile 1 y\nused 8000 1 1",
     ] {
         assert!(SymbolTable::from_text(text).is_err(), "{text}");
     }

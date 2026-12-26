@@ -32,8 +32,8 @@ by running it, so the emulator has to exist before the compiler does.
 | 3 | Assembler | **In progress**: steps 1 to 3 of 5 done, with names in the debugger, see [assembler](assembler.md) |
 | 3a | Loading and saving through the ROM, with requests to the user, see [media](media.md) | **Done**; dialogs come later |
 | 3a+ | `!command` in `zdb` and the console; files on the computer of `zdb`, or with `remote:` on that of the emulator | **Done** |
-| 3b | Debugger with source lines, T-states between two stops, stepping by line and through macros | **In progress**: completion with Tab is done |
-| 4 | VS Code: debugging in the editor, first for assembly; needs 3b | After 3b |
+| 3b | Debugger with source lines, T-states between two stops, stepping by line and through macros | **Done**, being tested by the owner |
+| 4 | VS Code: debugging in the editor, first for assembly; needs 3b | Next |
 | 5 | ZC compiler; needs 3 and 3b. ZC source then also appears in VS Code | After 4 |
 | 5b | Floating-point numbers: a discussion with the owner, then a plan for assembler, ZC and ROM | After 4 and 5 work with the original 48K ROM |
 | 6 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA, keyboard, web display and its keyboard **done**, games load through the ROM (3a). Contention, sound and the tape signal are left; needed for phase 7. See [display](display.md) |
@@ -52,7 +52,7 @@ language needs decides what ZC must be good at.
 
 ## Phases
 
-Current focus: phase 3b. ROM size is not a
+Next: phase 4, when the owner has tested 3b. ROM size is not a
 concern for now.
 
 Each phase ends when its exit test passes, not when the code is written.
@@ -92,13 +92,12 @@ Each phase ends when its exit test passes, not when the code is written.
 `!command` and the prefixes `local:` (default) and `remote:`; see "Files and shell" in [debugger](debugger.md).
 
 ### 3b. Debugger with source lines
-The debug file already has the source line of each instruction. Five steps, all in `zdb` and the console;
-details in "Source lines" in [debugger](debugger.md):
-1. **Completion (done)** with Tab: commands, subcommands and options, labels, local files.
+Done, all in `zdb` and the console; details in "Source lines" in [debugger](debugger.md):
+1. **Completion** with Tab: commands, subcommands and options, labels, local files.
 2. **T-states** since the last stop, shown at every stop.
 3. **Source lines:** each stop shows file, line and text; breakpoints at a line; a command that lists the source.
 4. **Stepping by line**, into or over calls, and over a whole macro.
-5. **Where a macro is used**, next to the line inside it, also for nested macros. Needs a new record in the debug file.
+5. **Where a macro is used**, next to the line inside it, also for nested macros. The debug file has a new record for it.
 - **Exit:** the owner steps through an assembled program by source line in `zdb` and sees what each line costs in
   T-states.
 

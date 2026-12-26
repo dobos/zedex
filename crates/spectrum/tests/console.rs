@@ -274,6 +274,65 @@ fn verify_listening() {
     assert!(child.wait().unwrap().success());
 }
 
+/// Verify all commands that use source lines, with a macro used twice.
+#[test]
+fn verify_source_commands() {
+    let path = get_path("source.dbg");
+    let source = get_path("source.asm");
+    let missing = get_path("missing.asm");
+    let text = format!(
+        "zasm-debug 1\narea 8000 6\nproc 8000 6 main\nfile 1 {source}\n\
+         file 2 {missing}\ncode 8000 1 1 2\ncode 8001 1 1 2\n\
+         code 8002 2 1 7\ncode 8004 2 2 1\nused 8000 1 1 5\n\
+         used 8001 1 1 6\n"
+    );
+    fs::write(&path, text).unwrap();
+    // Written after the debug file.
+    std::thread::sleep(Duration::from_millis(20));
+    fs::write(
+        &source,
+        "macro twice\n  INC A\u{1B}\nend\nmain:\n  twice\n  twice\n  JR 8004\n",
+    )
+    .unwrap();
+    // INC A; INC A; JR 8004; JR 8000
+    let output = run_script(&format!(
+        "line\npoke 8000 3C 3C 18 00 18 FA\nsymbols {path}\nset pc main\n\
+         break source.asm:2\nbreak\nuntil source.asm:2\n\
+         delete source.asm:6\ndelete source.asm:6\ndelete all\n\
+         nextline\nline\nuntil source.asm:7\nstep\nline\nlist main 3\n\
+         list source.asm:7\nlist source.asm:8\nlist missing.asm:1\n\
+         list 0\nbreak source.asm:x\nbreak other.asm:1\nline 5\n"
+    ));
+    for expected in [
+        "! no source is known;",
+        "source.asm is newer than the debug file\n",
+        "missing.asm was not found\n",
+        "breakpoint at 8000 main, source.asm:2, used in source.asm:5\n\
+         breakpoint at 8001 main+1, source.asm:2, used in source.asm:6\n",
+        "> break\nsource.asm:2    INC A?\nused in source.asm:5    twice\n\
+         main:\n8000  3C ",
+        "! source.asm:2 has code at 2 addresses (decimal), use break\n",
+        "breakpoint at 8001 removed\n",
+        "! no breakpoint at source.asm:6\n",
+        "> nextline\n+4 T-states\n",
+        // The file of the place is known, but not its text.
+        "+12 T-states\n",
+        "main+4:\nmissing.asm:1\n8004  18 FA",
+        // The line without source is passed over.
+        "> list main 3\nsource.asm\n     1  macro twice\n\
+         >    2    INC A?\n     3  end\n>",
+        "     7    JR 8004\n>",
+        "! source.asm has only 7 lines (decimal)\n",
+        "! the source missing.asm was not loaded\n",
+        "! no source line belongs to 0000\n",
+        "! source.asm:x needs a line number",
+        "! no program has a source file other.asm\n",
+        "! too many arguments",
+    ] {
+        assert!(output.contains(expected), "{expected}: {output}");
+    }
+}
+
 /// Verify names from a debug file in all commands that show addresses.
 #[test]
 fn verify_symbols() {

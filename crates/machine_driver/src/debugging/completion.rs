@@ -240,6 +240,10 @@ fn list_values(
                 tables.flat_map(|(_, names)| names).map(|(name, _)| name);
             collect_words(names.filter(is_wanted))
         }
+        "FILE:LINE" => {
+            let names = symbols.list_source_names().into_iter();
+            collect_words(names.map(|name| format!("{name}:")))
+        }
         "REGISTER" => collect_words(REGISTER_NAMES),
         "KEY" => {
             let has_key = |name: &String| {
@@ -377,7 +381,8 @@ mod tests {
         let mut debugger = Debugger::new(machine);
         let names = "zasm-debug 1\nlabel 8000 main\nlabel 8003 main.next\n\
                      label 8010 make\nexternal 0D6B CLS\nconstant 7 WHITE\n\
-                     constant 22528 ATTRIBUTES\n";
+                     constant 22528 ATTRIBUTES\nfile 1 src/zoo.asm\n\
+                     code 8000 1 1 3\n";
         let table = SymbolTable::from_text(names).unwrap();
         debugger.symbols.add_table("test", table);
         let completion =
@@ -398,7 +403,9 @@ mod tests {
             ("b main.", 2, "main.next"),
             ("break cl", 6, "CLS"),
             ("break W", 6, ""),
-            ("break ", 6, "ATTRIBUTES CLS main make"),
+            ("break ", 6, "ATTRIBUTES CLS main make zoo.asm:"),
+            ("break z", 6, "zoo.asm:"),
+            ("list zoo.asm:3", 5, ""),
             ("break main ", 11, ""),
             ("delete a", 7, "all"),
             ("set h", 4, "h hl hl'"),
