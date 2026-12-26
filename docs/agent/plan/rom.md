@@ -14,6 +14,26 @@ Status: draft for discussion. The language itself is mostly undecided; see
 - Tape routines run with interrupts off, from ROM, with timing-counted loops written
   in assembly.
 
+## Hooks for a debugger on real hardware
+
+Planned from the start, because there are only eight `RST` addresses. The ROM contains no debugger, only two
+ways into one that is loaded into RAM:
+
+1. **One `RST` is reserved for breakpoints.** It jumps through an address in RAM. A debugger puts this one-byte
+   instruction in place of another one. This works only for code in RAM. Which `RST` it is, is open; not
+   `0038`, which is the interrupt.
+2. **The NMI at `0066`** jumps through an address in RAM too, for a button on an add-on. The routine in the
+   original ROM has a bug: it jumps only if the address is 0, which is a reset.
+
+- Without a debugger, both have a harmless default: the NMI returns, the breakpoint reports an error.
+- The hooks change no registers before the jump, so that the debugger sees the true state.
+- The emulator needs none of this: its debugger watches the machine from outside, also in ROM.
+- Later, and only as an idea: a small program in RAM that lets `zdb` on the PC debug a real Spectrum. The 48K
+  has no serial port, so this needs an add-on such as the Interface 1.
+
+Stopping a program of the language with BREAK, looking at variables and going on is a matter of the
+interpreter and does not use these hooks.
+
 ## ROM budget
 
 First guesses, to be replaced by measurements. K = 1024 bytes.

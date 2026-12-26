@@ -20,6 +20,7 @@ Move each item to "Settled", with the date, once agreed.
 
 | # | Question | Recommendation |
 |---|---|---|
+| D57 | Commands for tapes | `tape play`, `record`, `eject`, `run`, `on`, `off`, in a tool of the `spectrum` crate. Other media get tools of their own. See [media](media.md) |
 | D33 | Who holds the memory of the screen? | The video device; on the 48K, the ULA has `4000-7FFF`; on the 128K, one device for ULA and paging has all banks |
 | D34 | Characters or pixels for machines with a character generator? | Pixels, drawn with the character ROM |
 
@@ -90,3 +91,9 @@ Move each item to "Settled", with the date, once agreed.
 | D49 | The assembler is called `zasm`, the compiler `zc`, the debugger console `zdb` | 2026-12-26 |
 | D51 | The word that began a block can stand behind `end`, as in `end if`, and is checked then. The keyword for routines is `proc` instead of `routine` | 2026-12-26 |
 | D52 | Names in the original ROM are those of the Complete Spectrum ROM Disassembly, in the include file and in the debugger. The debugger finds them next to the ROM file and stays independent of the machine | 2026-12-26 |
+| D53 | Loading and saving are served at the routines of the ROM, with a small profile for each ROM, also for our own. Only the standard way; games with their own loader wait for the tape signal. See [media](media.md) | 2026-12-26 |
+| D54 | While a program waits for a tape, the machine stands still | 2026-12-26 |
+| D55 | When a program saves, the user gets a suggested file name and can change it, in the debugger and in VS Code | 2026-12-26 |
+| D56 | Loading and saving are built after step 3 of the assembler, before phase 3b | 2026-12-26 |
+| D58 | The profile of a ROM is Rust code, not a text file | 2026-12-26 |
+| D59 | Our ROM has hooks for a debugger on real hardware: one reserved `RST` and the NMI, both through addresses in RAM. No debugger in the ROM. See [rom](rom.md) | 2026-12-26 |

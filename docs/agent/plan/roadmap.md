@@ -5,7 +5,7 @@ Status: phase 1 and the first version of the debugger (phase 2) are done.
 Related: [overview](overview.md) (the brief), [decisions](decisions.md) (open
 questions), [emulator](emulator.md), [display](display.md), [debugger](debugger.md),
 [hardware tricks](hardware-tricks.md), [assembler](assembler.md), [toolchain](toolchain.md),
-[optimizations](optimizations.md) (ideas for later),
+[optimizations](optimizations.md) (ideas for later), [media](media.md) (tapes),
 [rom](rom.md).
 
 ## Deliverables
@@ -15,6 +15,7 @@ questions), [emulator](emulator.md), [display](display.md), [debugger](debugger.
 | `spectrum48` | ZX Spectrum 48K emulator with TCP debugger; other machines get programs of their own | Rust | host |
 | `zdb` | Console for the debugger in a running emulator | Rust | host |
 | `zasm` | Z80 assembler | Rust | host |
+| `dzasm` | Disassembler for files, later | Rust | host |
 | `zc` | Cross compiler for ZC, our simplified C | Rust | host |
 | ROM | 16K image: hardware drivers and the language | ZC + inline asm | Spectrum |
 
@@ -29,7 +30,8 @@ by running it, so the emulator has to exist before the compiler does.
 | 1 | CPU, device interface, driver, screen to PNG | **Done** |
 | 2 | Debugger | **First version done**, being tested by the owner |
 | 3 | Assembler | **In progress**: steps 1 and 2 of 4 done, with names in the debugger, see [assembler](assembler.md) |
-| 3b | Debugger with source lines, and T-states between two stops; then VS Code: disassembly, stepping, registers, memory, assembly source | After step 3 of the assembler |
+| 3a | Loading and saving through the ROM, with requests to the user, see [media](media.md) | After step 3 of the assembler |
+| 3b | Debugger with source lines, and T-states between two stops; then VS Code: disassembly, stepping, registers, memory, assembly source | After 3a |
 | 4 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA, keyboard, web display and its keyboard **done**, games load with the debugger command `tape`. Contention, sound and the tape signal are left; needed for phase 6. See [display](display.md) |
 | 5 | ZC compiler; needs 2 and 3 | |
 | 5b | Floating-point numbers: a discussion with the owner, then a plan for assembler, ZC and ROM | After 3b and 5 work with the original 48K ROM |
@@ -78,6 +80,11 @@ Each phase ends when its exit test passes, not when the code is written.
 - Emits binary, TAP file, listing, header and debug file; the debugger reads the symbols.
 - **Exit:** every opcode encodes correctly against an independent reference;
   assemble, disassemble, reassemble is byte-identical.
+
+### 3a. Loading and saving
+- Steps 1 and 2 of [media](media.md), with the original ROM. The debugger asks for a tape or a file name.
+- **Exit:** a BASIC program is saved under the suggested name and loaded again; a game in two files asks for
+  the second one.
 
 ### 3b. Debugger with source lines, VS Code
 - Changes to the debugger first: source lines from the debug file (names are done), and the T-states since the last stop. See
@@ -136,6 +143,16 @@ editing; procedures; strings and arrays; graphics, sound and tape commands.
 - Tests on a second, independent emulator, then real hardware.
 - Profiling and size reduction; user manual.
 - **Exit:** runs from EPROM or a ROM cartridge interface on a real 48K machine.
+
+### Later: `dzasm`, a disassembler for files
+Agreed as an item for later (2026-12-26); nothing depends on it. A small program on top of
+`emulator::disassembler`, which needs no running machine.
+- Reads binary and TAP files, with a start address and names from a debug file.
+- Tells code from data by following jumps and calls from known entry points. What is never reached
+  becomes `byte` lines. Bytes behind a call, as after `RST 8`, need special handling.
+- Writes source for `zasm`, with labels for the targets of jumps.
+- Second step: the emulator records which addresses were executed, and `dzasm` uses this as entry points.
+- **Exit:** the original ROM and a game, disassembled and assembled again, have the same bytes.
 
 ## Further machines and programs (optional)
 
