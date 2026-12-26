@@ -1,10 +1,10 @@
 # Assembler `zasm`
 
-Status: steps 1 and 2 are done (2026-12-26). The other steps each need the go-ahead of the owner.
+Status: steps 1 to 3 are done (2026-12-26). The other steps each need the go-ahead of the owner.
 
 The manual is [docs/assembler.md](../../assembler.md). It describes the finished version.
 
-Example with all features: [demo.asm](../../../examples/assembler/demo.asm), with the header of the
+Example with all features except `relocate`: [demo.asm](../../../examples/assembler/demo.asm), with the header of the
 original ROM in [spectrum48.inc](../../../examples/assembler/spectrum48.inc).
 
 ## Purpose
@@ -88,8 +88,8 @@ faster tables, and the interrupt table of mode 2 needs a page of its own.
 | `struct`, `sizeof` | offsets with names, also for stack frames |
 | `macro`, `repeat`, `if`/`else`, `assert` | as usual; macros replace whole parameters, not text |
 | `relocate ADDRESS ... end` | code that is copied before it runs |
-| `jump` | `JR` if near enough, otherwise `JP` |
-| `line FILE, NUMBER` | position in the ZC source |
+| `jump` | `JR` if near enough, otherwise `JP` with a warning |
+| `line FILE, NUMBER` | position in the ZC source, until the next `line` or the end of the `proc` or file; `origin` in the debug file |
 
 ## Headers
 
@@ -195,10 +195,60 @@ Each step ends with something the owner can try.
 2. **Structure. Done.** Sections, also with files of their own, routines, structs, conditions,
    assertions, placement, headers, debug file,
    names in the debugger. *Test:* `break print_text` and names in the disassembly of `zdb`.
-3. **Comfort.** Macros, repetition, `jump`, string literals as addresses, optional routines,
-   relocated code, size report. *Test:* `demo.asm` runs.
-4. **Self-modifying code.** `LD A,{limit: 0}`, a name for a number inside an instruction. To be discussed
+3. **Comfort. Done.** Macros, repetition, `jump`, string literals as addresses, optional routines,
+   `line`, size report. *Test:* `demo.asm` runs, and a test reads its screen.
+4. **Relocated code.** `relocate`, a step of its own by request of the owner. The part that was in `demo.asm` is below.
+5. **Self-modifying code.** `LD A,{limit: 0}`, a name for a number inside an instruction. To be discussed
    with the owner first, see [optimizations](optimizations.md).
+
+For step 4, `demo.asm` had this at the end of the code, and `main` copied `PULSE_SIZE` bytes from
+`pulse_source` to `pulse` with `LDIR` before `CALL pulse`:
+
+    const PULSE_ADDRESS = 0x9100
+
+    pulse_source:
+    relocate PULSE_ADDRESS
+    proc pulse
+        LD B,50
+    .frame:
+        HALT
+        LD A,B
+        AND 7
+        OUT (ULA_PORT),A
+        DJNZ .frame
+        RET
+    end proc
+    end relocate
+    const PULSE_SIZE = $ - pulse_source
+
+## Choices that depend on the whole program
+
+The form of a `jump`, the optional routines and the texts at `strings` are only known at the end, but
+addresses depend on them. So `zasm` guesses, runs both passes, corrects the guess and starts again; see
+`crates/assembler/src/assembler/choices.rs`. A long jump never becomes short again, so this ends.
+
+## Numbers for messages
+
+Proposed by the owner (2026-12-26): each error and warning gets a fixed number, so that tools and people can
+identify it. Details to be agreed:
+
+- Form: `demo.asm:12: error Z0203: the jump is too far: ...`. One letter for the tool, `Z` for `zasm` and `C`
+  for `zc`; the word before it says error or warning.
+- Groups by hundreds: 01 lines and characters, 02 instructions and operands, 03 names, 04 expressions, 05 blocks and
+  routines, 06 placement and sections, 07 macros, 08 texts and data, 09 files and output, 10 warnings.
+- A number belongs to a kind of mistake, not to a wording. It never changes and is never used again.
+- In the code: one enum with all kinds in a file of its own. Functions return a kind with its text instead of
+  only a text. About 100 kinds.
+- Tests compare numbers, so the wording can change freely. Each number needs a test and a line in the manual.
+
+## Debug information of ZC
+
+Settled together with the ZC compiler (D62). `line` is enough for the source line of an address, but not to
+show variables: these need a name, a type, a place, and the code where the place is valid.
+
+Sketch: `debug_type` and `debug_variable`, which create no bytes and only go to the debug file. A place is an
+address, an offset from `IX`, a register or `none`, and is valid until the next line for the same variable or
+the end of the `proc`.
 
 ## Tests
 

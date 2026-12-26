@@ -104,7 +104,7 @@ To find element `i`, the index has to be multiplied by the size of an element:
     // ZC: a variable stored inside the instruction that reads it.
     patched u8 limit;
 
-- The assembler form is small and comes in step 4 of the [assembler](assembler.md), after a
+- The assembler form is small and comes in step 5 of the [assembler](assembler.md), after a
   discussion of self-modifying code with the owner.
 - The compiler must know which code goes to ROM. Sections already say that, but not yet whether a
   section with code can be changed at run time.

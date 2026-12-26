@@ -8,8 +8,9 @@ use std::process::Command;
 
 use assembler::assembler::assemble;
 use assembler::listing::write_listing;
-use assembler::program::{Image, Program, SourceError};
-use emulator::debugger::{Debugger, Tool};
+use assembler::program::{Image, Program, SourceMessage};
+use emulator::debugger::{Debugger, Goal, Tool};
+use emulator::keyboard::Key;
 use emulator::machine::Machine;
 use spectrum::spectrum_48k::build_machine;
 use spectrum::tape::TapeTool;
@@ -28,7 +29,7 @@ const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 /// Fails with the errors of the assembler.
 fn assemble_files(
     files: &[(&str, &[u8])],
-) -> Result<Program, Vec<SourceError>> {
+) -> Result<Program, Vec<SourceMessage>> {
     let read_file = |path: &Path| {
         files
             .iter()
@@ -151,7 +152,7 @@ fn verify_errors() {
             "needs the same memory as test.asm:1",
         ),
         ("const X = Y\nconst Y = X", 1, "depends on itself"),
-        ("macro x", 1, "macro is not available yet"),
+        ("relocate 5", 1, "relocate is not available yet"),
         ("include \"test.asm\"", 1, "too many files"),
         ("include \"other.asm\"", 1, "other.asm cannot be read"),
         ("LD A,\u{201C}x", 1, "\u{201C}"),
@@ -160,7 +161,8 @@ fn verify_errors() {
         ("byte 1/0", 1, ""),
         ("text", 1, "a value is missing"),
         ("word \"ab\"", 1, "a text consists of bytes"),
-        ("LD HL,\"ab\"", 1, "texts as operands are not available yet"),
+        ("LD A,\"ab\"", 1, ""),
+        ("LD HL,m\"\"", 1, "the text is empty"),
         ("byte z \"ab\"", 1, ""),
         ("byte x\"ab\"", 1, ""),
         ("byte m\"\"", 1, "the text is empty"),
@@ -169,7 +171,7 @@ fn verify_errors() {
         (".asciz 5", 1, ".asciz accepts only texts"),
         (".asciz", 1, ".asciz needs a text"),
         ("word z\"ab\"", 1, "a text consists of bytes"),
-        ("default_text zero", 1, "default_text is not available yet"),
+        ("default_text long", 1, ""),
         (": NOP", 1, "a line cannot begin with"),
     ];
     for (source, line, expected) in cases {
@@ -279,10 +281,11 @@ fn verify_failure() {
 ///
 /// # Arguments
 /// * `name` - Name of the example without its ending.
+/// * `key` - Key that ends the program, if it waits for one.
 ///
 /// # Returns
 /// The text on the screen.
-fn run_example(name: &str) -> Vec<String> {
+fn run_example(name: &str, key: Option<Key>) -> Vec<String> {
     let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     let tape = directory.join(name).with_extension("tap");
     let tape_name = tape.to_str().unwrap();
@@ -302,6 +305,13 @@ fn run_example(name: &str) -> Vec<String> {
     TapeTool::default()
         .run(&mut debugger, &[tape_name], &mut is_pausing)
         .unwrap();
+    if let Some(key) = key {
+        let lines = read_screen(debugger.get_machine(), &rom);
+        assert!(!lines[23].starts_with("0 OK"), "{}", lines[23]);
+        debugger.get_machine_mut().press_key(key);
+        checks.set(0);
+        debugger.run(Goal::Endless, &mut is_pausing);
+    }
     let lines = read_screen(debugger.get_machine(), &rom);
     assert!(lines[23].starts_with("0 OK"), "{}", lines[23]);
     lines
@@ -310,15 +320,27 @@ fn run_example(name: &str) -> Vec<String> {
 /// Verify that the first program of the manual prints its text.
 #[test]
 fn verify_hello() {
-    let lines = run_example("hello");
+    let lines = run_example("hello", None);
     assert_eq!(lines[..4], ["", "Bytes: hello", "Hello!", ""]);
 }
 
 /// Verify the example with sections, routines and structures.
 #[test]
 fn verify_messages() {
-    let lines = run_example("messages");
+    let lines = run_example("messages", None);
     assert_eq!(lines[2..7], ["Blue", "Red", "Green", "3", ""]);
+}
+
+/// Verify the example that uses nearly all statements.
+#[test]
+fn verify_demo() {
+    // Unlike other keys, this one does not enter anything afterwards.
+    let lines = run_example("demo", Some(Key::Shift));
+    let line = |number: usize| lines[number].trim();
+    assert_eq!(line(1), "ASSEMBLER DEMO \u{7F} 2026");
+    assert_eq!(line(10), "*".repeat(24));
+    assert_eq!(line(12), "Stars: 24");
+    assert_eq!(line(20), "Press a key to finish");
 }
 
 /// Read the text on the screen by comparing it with the font of the ROM.

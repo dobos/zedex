@@ -11,6 +11,7 @@ use assembler::debug_file::build_debug_file;
 use assembler::header::build_header;
 use assembler::listing::write_listing;
 use assembler::program::{Image, Program};
+use assembler::sizes::build_size_report;
 use assembler::tape::build_tape;
 use terminal::options::{Options, UsageError, report_error};
 
@@ -22,7 +23,11 @@ usage: zasm FILE [OPTIONS]
   --tap FILE         write a tape file for the ZX Spectrum, starting at main
   --listing FILE     write addresses, bytes, T-states and source
   --debug-file FILE  write names and source lines for the debugger
-  --header FILE      write what is marked with export, for other programs";
+  --header FILE      write what is marked with export, for other programs
+  --sizes            show the size of each proc, and the space that is left";
+
+/// The option without a value.
+const SIZES_OPTION: &str = "--sizes";
 
 /// Run the assembler.
 ///
@@ -63,7 +68,12 @@ fn run_assembler(
     path: &Path,
     arguments: &[String],
 ) -> Result<ExitCode, Box<dyn Error>> {
-    let mut options = Options::parse(arguments)?;
+    let mut arguments = arguments.to_vec();
+    let sizes = arguments.iter().position(|text| text == SIZES_OPTION);
+    if let Some(index) = sizes {
+        arguments.remove(index);
+    }
+    let mut options = Options::parse(&arguments)?;
     let output = options.take_value("--output");
     let tap = options.take_value("--tap");
     let listing = options.take_value("--listing");
@@ -80,6 +90,9 @@ fn run_assembler(
             return Ok(ExitCode::FAILURE);
         }
     };
+    for warning in &program.warnings {
+        eprintln!("{warning}");
+    }
     // Build everything before the first file is written.
     let mut results: Vec<(PathBuf, Vec<u8>)> = Vec::new();
     if let Some(output) = output {
@@ -116,6 +129,9 @@ fn run_assembler(
         })?;
     }
     print!("{}", describe_program(&program));
+    if sizes.is_some() {
+        print!("{}", build_size_report(&program));
+    }
     Ok(ExitCode::SUCCESS)
 }
 

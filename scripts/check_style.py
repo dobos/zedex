@@ -14,8 +14,8 @@ MAX_WIDTH = 80
 
 # Verbs that our own functions may start with.
 VERBS = set(
-    """accept acknowledge add adjust advance answer apply assemble assert begin build calculate call
-    change check close combine complement compute connect copy count correct create decode
+    """accept acknowledge add adjust advance answer apply assemble assert assign begin build calculate call
+    change check close collect combine complement compute connect copy count correct create decode
     debug decrement delete describe detach disassemble discard draw dump encode end enter
     exchange execute fetch fill find finish format get handle hold
     increment input insert jump leave list load manage match measure notice notify observe open output pack parse peek play

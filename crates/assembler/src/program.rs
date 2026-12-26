@@ -8,23 +8,40 @@ use crate::interface::Interface;
 use crate::names::NameKind;
 use crate::timing::Time;
 
-/// A source error tells what is wrong in which line.
+/// A severity tells what a message means for the program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Severity {
+    /// There is no program.
+    Error,
+    /// The program is complete, but perhaps not what was meant.
+    Warning,
+}
+
+/// A source message tells what is wrong in which line.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct SourceError {
+pub struct SourceMessage {
     /// The file.
     pub path: PathBuf,
     /// The line, counted from 1, or 0 for the file as a whole.
     pub line: usize,
     /// What is wrong.
     pub message: String,
+    /// How bad it is.
+    pub severity: Severity,
 }
 
-impl fmt::Display for SourceError {
+impl fmt::Display for SourceMessage {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let path = self.path.display();
+        let kind = match self.severity {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+        };
         match self.line {
-            0 => write!(formatter, "{path}: error: {}", self.message),
-            line => write!(formatter, "{path}:{line}: error: {}", self.message),
+            0 => write!(formatter, "{path}: {kind}: {}", self.message),
+            line => {
+                write!(formatter, "{path}:{line}: {kind}: {}", self.message)
+            }
         }
     }
 }
@@ -45,6 +62,10 @@ pub struct Program {
     pub parts: Vec<ProgramPart>,
     /// All files that were read.
     pub files: BTreeSet<PathBuf>,
+    /// Optional routines that are not in the program.
+    pub left_out: BTreeSet<String>,
+    /// What the programmer should know, in the order of files and lines.
+    pub warnings: Vec<SourceMessage>,
 }
 
 /// A program line shows what became of a line of the source.
@@ -64,6 +85,10 @@ pub struct ProgramLine {
     pub time: Option<Time>,
     /// Value of a constant.
     pub value: Option<i32>,
+    /// True if the line was inserted by a macro or a repetition.
+    pub is_inserted: bool,
+    /// File and line in the source of a compiler that belong to it.
+    pub origin: Option<(PathBuf, usize)>,
 }
 
 /// A symbol is a name with its meaning.
@@ -90,6 +115,8 @@ pub struct Area {
     pub start: i32,
     /// The address behind the last one.
     pub end: i32,
+    /// The address behind the last one that is allowed.
+    pub limit: i32,
 }
 
 /// An image is a block of memory.

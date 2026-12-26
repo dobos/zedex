@@ -2,6 +2,7 @@
 
 use crate::lexer::Token;
 use crate::operand::is_reserved;
+use crate::text::TextForm;
 
 /// An expression is a calculation that the assembler carries out.
 ///
@@ -16,6 +17,9 @@ pub enum Expression {
     Name(String),
     /// The size of a structure, routine or section.
     Size(String),
+    /// The address of a text that the assembler stores somewhere. After the
+    /// first pass, the form is `Plain` and the bytes are those in memory.
+    Text(Option<TextForm>, Vec<u8>),
     /// An operation on one value.
     Unary(UnaryOperation, Box<Expression>),
     /// An operation on two values.
@@ -137,6 +141,18 @@ pub trait NameSource {
     /// # Errors
     /// Fails if the name has no size.
     fn find_size(&self, name: &str) -> Result<i32, String>;
+
+    /// Find the address of a text.
+    ///
+    /// # Arguments
+    /// * `bytes` - Its bytes in memory.
+    ///
+    /// # Returns
+    /// The address.
+    ///
+    /// # Errors
+    /// Fails if it was not stored.
+    fn find_text(&self, bytes: &[u8]) -> Result<i32, String>;
 }
 
 impl Expression {
@@ -182,6 +198,7 @@ impl Expression {
             Self::CurrentAddress => Ok(address),
             Self::Name(name) => names.find_value(name),
             Self::Size(name) => names.find_size(name),
+            Self::Text(_, bytes) => names.find_text(bytes),
             Self::Unary(operation, operand) => {
                 let value = operand.calculate(names, address)?;
                 calculate_unary(*operation, value)
@@ -554,6 +571,10 @@ mod tests {
 
         fn find_size(&self, name: &str) -> Result<i32, String> {
             Err(format!("{name} has no size"))
+        }
+
+        fn find_text(&self, _bytes: &[u8]) -> Result<i32, String> {
+            Err("there are no texts".to_string())
         }
     }
 

@@ -30,6 +30,23 @@ impl TextForm {
         }
     }
 
+    /// Find the form with a certain name.
+    ///
+    /// # Arguments
+    /// * `name` - The name, in upper or lower case.
+    ///
+    /// # Returns
+    /// The form, or nothing if there is none.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.to_ascii_lowercase().as_str() {
+            "plain" => Some(Self::Plain),
+            "zero" => Some(Self::Zero),
+            "counted" => Some(Self::Counted),
+            "marked" => Some(Self::Marked),
+            _ => None,
+        }
+    }
+
     /// Build the bytes of a text.
     ///
     /// # Arguments

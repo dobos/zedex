@@ -1,8 +1,7 @@
-; Demo of the finished assembler. Runs on the original 48K ROM:
+; Demo of the assembler. Runs on the original 48K ROM:
 ;   RANDOMIZE USR 32768
 ;
-; It cannot be assembled yet: many statements here are still missing.
-; It will be the test of the last step.
+; It uses nearly all statements of the assembler.
 
 include "spectrum48.inc"        ; names in the ROM, such as CLS
 
@@ -14,7 +13,6 @@ const STAR_ROW   = 10
 const BLUE       = 0b001        ; also: %001
 const WHITE      = 7
 const TILE_PLACE = DISPLAY + 4 * 32 + 15        ; row 4, column 15
-const PULSE_ADDRESS = $9100     ; also: 0x9100, 9100h
 
 ; ---- Sections ----------------------------------------------------------
 
@@ -108,11 +106,6 @@ export proc main
 
     CALL play_tune
 
-    LD HL,pulse_source          ; copy a routine to RAM and call it there
-    LD DE,pulse
-    LD BC,PULSE_SIZE
-    LDIR
-    CALL pulse
     LD A,WHITE
     CALL BORDER_COLOUR
 
@@ -247,23 +240,6 @@ optional proc double_number
     ADD HL,HL
     RET
 end proc
-
-; ---- Code that runs at another address ---------------------------------
-
-pulse_source:
-relocate PULSE_ADDRESS
-proc pulse
-    LD B,50
-.frame:
-    HALT
-    LD A,B
-    AND 7
-    OUT (ULA_PORT),A
-    DJNZ .frame
-    RET
-end proc
-end relocate
-const PULSE_SIZE = $ - pulse_source
 
 ; ---- Data --------------------------------------------------------------
 

@@ -47,8 +47,37 @@ pub enum Statement {
     Constant(String, Expression),
     /// Another source file.
     Include(String),
+    /// A jump that becomes `JR` if its target is near enough.
+    Jump(Jump),
+    /// The place for the texts of instructions such as `LD HL,"Hello"`.
+    Strings,
+    /// How these texts end in the rest of the file.
+    DefaultText(TextForm),
+    /// The beginning of a routine that is left out if nothing uses it. Holds
+    /// its name and the statement for the routine.
+    Optional(String, Box<Statement>),
+    /// The beginning of a macro with its name and parameters.
+    Macro(String, Vec<String>),
+    /// The beginning of lines that are repeated: how often, and the name of
+    /// the counter.
+    Repeat(Expression, Option<String>),
+    /// The place in the source of a compiler: file and line.
+    SourcePlace(String, Expression),
+    /// A word that is no statement, with its operands. It can be a macro.
+    Unknown(String, Vec<Vec<Token>>),
     /// A file whose contents become data.
     IncludeBinary(String),
+}
+
+/// A jump has a short and a long form.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Jump {
+    /// The code of `JR`, if it exists with this condition.
+    pub near: Option<Vec<Part>>,
+    /// The code of `JP`.
+    pub far: Vec<Part>,
+    /// Where it goes.
+    pub target: Expression,
 }
 
 /// A line consists of a label and a statement.
@@ -82,10 +111,7 @@ pub struct Field {
 
 /// Statements that are described in the manual but not implemented yet.
 #[rustfmt::skip]
-const LATER_STATEMENTS: [&str; 8] = [
-    "DEFAULT_TEXT", "JUMP", "LINE", "MACRO", "OPTIONAL", "RELOCATE", "REPEAT",
-    "STRINGS",
-];
+const LATER_STATEMENTS: [&str; 1] = ["RELOCATE"];
 
 /// Statements that begin a block.
 const BLOCK_WORDS: [&str; 6] =
@@ -317,6 +343,25 @@ fn parse_statement(tokens: &[Token]) -> Result<Statement, String> {
         }
         "EXTERN" => parse_external(rest),
         "EXPORT" => parse_export(rest),
+        "JUMP" => parse_jump(rest).map(Statement::Jump),
+        "STRINGS" => check_line_end(word, rest).map(|()| Statement::Strings),
+        "DEFAULT_TEXT" => parse_text_form(rest).map(Statement::DefaultText),
+        "OPTIONAL" => match parse_statement(rest)? {
+            Statement::Routine(name, interface) => {
+                let routine = Statement::Routine(name.clone(), interface);
+                Ok(Statement::Optional(name, Box::new(routine)))
+            }
+            _ => Err("optional needs a proc behind it".to_string()),
+        },
+        "MACRO" => parse_macro(rest),
+        "REPEAT" => parse_repeat(rest),
+        "LINE" => match split_list(rest)[..] {
+            [file, line] => Ok(Statement::SourcePlace(
+                parse_file_name(word, file)?,
+                Expression::parse(line)?,
+            )),
+            _ => Err("line needs a file name and a number".to_string()),
+        },
         "INCLUDE" => parse_file_name(word, rest).map(Statement::Include),
         "INCLUDE_BINARY" | "INCBIN" => {
             parse_file_name(word, rest).map(Statement::IncludeBinary)
@@ -333,9 +378,11 @@ fn parse_statement(tokens: &[Token]) -> Result<Statement, String> {
         _ if LATER_STATEMENTS.contains(&name.as_str()) => {
             Err(format!("{word} is not available yet"))
         }
-        _ => Err(format!(
-            "there is no instruction or statement {word}; a label needs a colon"
-        )),
+        _ => {
+            let operands = split_list(rest);
+            let operands = operands.into_iter().map(<[Token]>::to_vec);
+            Ok(Statement::Unknown(word.clone(), operands.collect()))
+        }
     }
 }
 
@@ -504,6 +551,108 @@ fn parse_external(tokens: &[Token]) -> Result<Statement, String> {
     Ok(Statement::External(name, address, interface))
 }
 
+/// Parse `jump`.
+///
+/// # Arguments
+/// * `tokens` - Tokens behind the word: a target, perhaps with a condition
+///   before it.
+///
+/// # Returns
+/// The jump.
+///
+/// # Errors
+/// Fails if an operand is wrong or there is no such jump.
+fn parse_jump(tokens: &[Token]) -> Result<Jump, String> {
+    let operands = parse_operands(tokens)?;
+    match (operands.last(), encode("JP", &operands)) {
+        (Some(Operand::Value(target)), Some(far)) => Ok(Jump {
+            near: encode("JR", &operands),
+            far,
+            target: target.clone(),
+        }),
+        _ => Err("jump needs a target, and can have a condition before it, \
+                  as in jump NZ,loop"
+            .to_string()),
+    }
+}
+
+/// Parse the name of a text form.
+///
+/// # Arguments
+/// * `tokens` - Tokens behind `default_text`.
+///
+/// # Returns
+/// The form.
+///
+/// # Errors
+/// Fails if there is no such form.
+fn parse_text_form(tokens: &[Token]) -> Result<TextForm, String> {
+    match tokens {
+        [Token::Name(name)] => TextForm::from_name(name),
+        _ => None,
+    }
+    .ok_or_else(|| {
+        "default_text needs plain, zero, counted or marked".to_string()
+    })
+}
+
+/// Parse the first line of a macro.
+///
+/// # Arguments
+/// * `tokens` - Tokens behind the word.
+///
+/// # Returns
+/// The statement.
+///
+/// # Errors
+/// Fails if the name is taken by a statement, or a parameter is wrong.
+fn parse_macro(tokens: &[Token]) -> Result<Statement, String> {
+    let (name, rest) = split_name("macro", tokens)?;
+    let word = [Token::Name(name.clone())];
+    if !matches!(parse_statement(&word), Ok(Statement::Unknown(..))) {
+        return Err(format!(
+            "{name} is an instruction or statement and cannot be a macro"
+        ));
+    }
+    let mut parameters = Vec::new();
+    for parameter in split_list(rest) {
+        let (parameter, rest) = split_name("each parameter", parameter)?;
+        check_line_end(&parameter, rest)?;
+        if parameters.contains(&parameter) {
+            return Err(format!("{parameter} is given twice"));
+        }
+        parameters.push(parameter);
+    }
+    Ok(Statement::Macro(name, parameters))
+}
+
+/// Parse `repeat`.
+///
+/// # Arguments
+/// * `tokens` - Tokens behind the word.
+///
+/// # Returns
+/// The statement.
+///
+/// # Errors
+/// Fails if the number or the name of the counter is wrong.
+fn parse_repeat(tokens: &[Token]) -> Result<Statement, String> {
+    let (count, index) = match split_list(tokens)[..] {
+        [count] => (count, None),
+        [count, index] => {
+            let (index, rest) = split_name("the counter", index)?;
+            check_line_end(&index, rest)?;
+            (count, Some(index))
+        }
+        _ => {
+            return Err("repeat needs a number, and can have the name of a \
+                        counter"
+                .to_string());
+        }
+    };
+    Ok(Statement::Repeat(Expression::parse(count)?, index))
+}
+
 /// Parse `export`.
 ///
 /// # Arguments
@@ -522,7 +671,9 @@ fn parse_export(tokens: &[Token]) -> Result<Statement, String> {
     }
     let statement = parse_statement(tokens)?;
     match &statement {
-        Statement::Routine(name, _) | Statement::Constant(name, _)
+        Statement::Routine(name, _)
+        | Statement::Optional(name, _)
+        | Statement::Constant(name, _)
             if !name.starts_with('.') =>
         {
             Ok(Statement::Export(name.clone(), Some(Box::new(statement))))
@@ -555,6 +706,20 @@ fn split_list(tokens: &[Token]) -> Vec<&[Token]> {
         .collect()
 }
 
+/// Parse a list of operands.
+///
+/// # Arguments
+/// * `tokens` - Tokens of the list.
+///
+/// # Returns
+/// The operands.
+///
+/// # Errors
+/// Fails if an operand is wrong.
+fn parse_operands(tokens: &[Token]) -> Result<Vec<Operand>, String> {
+    split_list(tokens).into_iter().map(Operand::parse).collect()
+}
+
 /// Parse an instruction.
 ///
 /// # Arguments
@@ -570,10 +735,7 @@ fn parse_instruction(
     name: &str,
     tokens: &[Token],
 ) -> Result<Statement, String> {
-    let operands = split_list(tokens)
-        .into_iter()
-        .map(Operand::parse)
-        .collect::<Result<Vec<_>, _>>()?;
+    let operands = parse_operands(tokens)?;
     let is_stack = matches!(name, "PUSH" | "POP");
     let instructions = if is_stack && operands.len() > 1 {
         operands
@@ -583,9 +745,22 @@ fn parse_instruction(
     } else {
         encode(name, &operands).map(|parts| vec![parts])
     };
-    instructions
-        .map(Statement::Code)
-        .ok_or_else(|| format!("the Z80 has no {name} with these operands"))
+    let instructions = instructions
+        .ok_or_else(|| format!("the Z80 has no {name} with these operands"))?;
+    let is_text = |operand: &Operand| {
+        matches!(operand, Operand::Value(Expression::Text(..)))
+    };
+    let is_address = |part: &Part| {
+        matches!(part, Part::Value(ValueKind::Word, Expression::Text(..)))
+    };
+    if operands.iter().any(is_text)
+        && !(name == "LD" && instructions.iter().flatten().any(is_address))
+    {
+        return Err("a text is only possible with LD and 16 bits, as in \
+                    LD HL,\"text\"; a character has single quotes"
+            .to_string());
+    }
+    Ok(Statement::Code(instructions))
 }
 
 /// Parse a list of values and texts.

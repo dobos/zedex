@@ -4,32 +4,51 @@
 //! need the values of names for that, because the size of an instruction
 //! never depends on them. After it, all labels are known, and the second pass
 //! fills in the values.
+//!
+//! This file has the first pass. `expansion` inserts macros and repetitions,
+//! `texts` stores the texts of instructions, and `second_pass` completes the
+//! program. A few statements need to know the whole program before the first
+//! pass; `choices` explains how both passes are repeated for them.
 
+mod choices;
+mod expansion;
+mod second_pass;
+mod texts;
+
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use crate::blocks::{BlockKind, BlockStack};
 use crate::expression::Expression;
-use crate::instruction::{Part, ValueKind};
+use crate::instruction::Part;
 use crate::interface::Interface;
 use crate::lexer::{Token, read_tokens};
+use crate::macros::{Macro, SourceLine};
 use crate::names::{
     NameEntry, NameKind, NameTable, ScopedNames, get_full_name,
 };
-use crate::program::{
-    Area, Image, Program, ProgramLine, ProgramPart, SourceError, Symbol,
-};
+use crate::program::{Program, Severity, SourceMessage};
 use crate::sections::{MEMORY_SIZE, Section};
 use crate::source::split_lines;
 use crate::statement::{
-    SectionSettings, Statement, find_block_word, find_end_word,
+    Jump, SectionSettings, Statement, find_block_word, find_end_word,
     get_statement_word, parse_field, parse_line,
 };
-use crate::timing::measure_time;
+use crate::text::TextForm;
+use choices::{Choices, NearJump};
+use expansion::Collection;
+use second_pass::Attempt;
+use texts::TextPool;
 
 /// How deep files can include each other. More is probably a circle.
 const INCLUDE_LIMIT: usize = 16;
+/// What separates the uses of macros in a message.
+const USE_SEPARATOR: &str = ", ";
+/// How often both passes are repeated. Normal programs need a few times.
+const ATTEMPT_LIMIT: usize = 200;
 
 /// A file reader returns the contents of a file.
 pub type FileReader<'a> = &'a dyn Fn(&Path) -> io::Result<Vec<u8>>;
@@ -45,31 +64,47 @@ pub type FileReader<'a> = &'a dyn Fn(&Path) -> io::Result<Vec<u8>>;
 ///
 /// # Errors
 /// Fails with all errors that were found, in the order of files and lines.
+///
+/// # Details
+/// Each file is read only once, so a change while the assembler works has no
+/// effect.
 pub fn assemble(
     path: &Path,
     read_file: FileReader,
-) -> Result<Program, Vec<SourceError>> {
-    let mut assembler = Assembler {
-        read_file,
-        files: BTreeSet::from([path.to_path_buf()]),
-        lines: Vec::new(),
-        names: NameTable::default(),
-        exports: Vec::new(),
-        errors: Vec::new(),
-        sections: vec![Section::default()],
-        section: 0,
-        blocks: BlockStack::default(),
-        scope: String::new(),
-    };
-    let contents = read_file(path).map_err(|error| {
-        vec![SourceError {
+) -> Result<Program, Vec<SourceMessage>> {
+    let describe_error = |message| {
+        vec![SourceMessage {
             path: path.to_path_buf(),
             line: 0,
-            message: format!("the file cannot be read: {error}"),
+            message,
+            severity: Severity::Error,
         }]
+    };
+    let known: RefCell<BTreeMap<PathBuf, Vec<u8>>> = RefCell::default();
+    let read_once = |path: &Path| {
+        if let Some(contents) = known.borrow().get(path) {
+            return Ok(contents.clone());
+        }
+        let contents = read_file(path)?;
+        let mut known = known.borrow_mut();
+        known.insert(path.to_path_buf(), contents.clone());
+        Ok(contents)
+    };
+    let contents = read_once(path).map_err(|error| {
+        describe_error(format!("the file cannot be read: {error}"))
     })?;
-    assembler.place_file(path, &contents, 1);
-    assembler.finish()
+    let mut choices = Choices::default();
+    for _ in 0..ATTEMPT_LIMIT {
+        let mut assembler = Assembler::new(path, &read_once, choices);
+        assembler.place_file(path, &contents, 1);
+        choices = match assembler.finish() {
+            Attempt::Complete(result) => return result,
+            Attempt::Repeat(choices) => choices,
+        };
+    }
+    Err(describe_error(
+        "the addresses do not settle; does an if depend on them?".to_string(),
+    ))
 }
 
 /// A placed line has an address, but perhaps names without a value.
@@ -83,6 +118,20 @@ struct PlacedLine {
     scope: String,
     has_label: bool,
     content: Content,
+    /// Uses of macros that led to this line, or an empty text.
+    used_in: Rc<str>,
+    /// True if a macro or a repetition inserted it.
+    is_inserted: bool,
+    /// File and line in the source of a compiler.
+    origin: Option<(PathBuf, usize)>,
+}
+
+/// An insertion is what follows a line although it is not written there.
+enum Insertion {
+    /// Another source file with its path and contents.
+    File(PathBuf, Vec<u8>),
+    /// A macro with its name and the operands behind it.
+    Macro(String, Vec<Vec<Token>>),
 }
 
 /// The content of a line is what the second pass has to work on.
@@ -130,9 +179,34 @@ struct Assembler<'a> {
     files: BTreeSet<PathBuf>,
     lines: Vec<PlacedLine>,
     names: NameTable,
+    macros: BTreeMap<String, Rc<Macro>>,
+    /// The macro or repetition whose lines are being read.
+    collection: Option<Collection>,
+    /// Number of macros and repetitions around the current line.
+    nesting: usize,
+    /// How often lines were inserted.
+    insertion_count: usize,
+    /// How many macros and repetitions each scope has used.
+    use_counts: BTreeMap<String, usize>,
+    /// The uses of macros around the current line, for messages.
+    used_in: Rc<str>,
+    texts: TextPool,
+    /// How texts of instructions end in the current file.
+    default_form: TextForm,
+    /// Place in the source of a compiler.
+    origin: Option<(PathBuf, usize)>,
+    /// What this attempt assumes about the whole program.
+    choices: Choices,
+    near_jumps: Vec<NearJump>,
+    /// How many jumps each line has placed.
+    jump_counts: BTreeMap<(PathBuf, usize), usize>,
+    /// The optional routine whose lines are being left out, and the number of
+    /// blocks around it.
+    left_out: Option<(String, usize)>,
     /// Names for other programs, with the file and line that say so.
     exports: Vec<(String, PathBuf, usize)>,
-    errors: Vec<SourceError>,
+    errors: Vec<SourceMessage>,
+    warnings: Vec<SourceMessage>,
     /// All sections. The first one has no name.
     sections: Vec<Section>,
     /// Index of the current section.
@@ -142,8 +216,79 @@ struct Assembler<'a> {
     scope: String,
 }
 
+/// Build a message.
+///
+/// # Arguments
+/// * `path` - The file.
+/// * `line` - The line.
+/// * `used_in` - Uses of macros that led to this line, or an empty text.
+/// * `message` - What is wrong.
+/// * `severity` - How bad it is.
+///
+/// # Returns
+/// The message, with the uses at its end.
+fn build_message(
+    path: &Path,
+    line: usize,
+    used_in: &str,
+    mut message: String,
+    severity: Severity,
+) -> SourceMessage {
+    let uses: Vec<&str> = used_in.split(USE_SEPARATOR).collect();
+    if let [first, second, _, .., last] = uses[..] {
+        // A macro that uses itself would fill the screen.
+        message += &format!(" ({first}, {second}, ..., {last})");
+    } else if !used_in.is_empty() {
+        message += &format!(" ({used_in})");
+    }
+    SourceMessage {
+        path: path.to_path_buf(),
+        line,
+        message,
+        severity,
+    }
+}
+
 /// The first pass.
-impl Assembler<'_> {
+impl<'a> Assembler<'a> {
+    /// Create an assembler that has read nothing yet.
+    ///
+    /// # Arguments
+    /// * `path` - The main source file.
+    /// * `read_file` - Function that reads a file.
+    /// * `choices` - What it assumes about the whole program.
+    ///
+    /// # Returns
+    /// The assembler.
+    fn new(path: &Path, read_file: FileReader<'a>, choices: Choices) -> Self {
+        Self {
+            read_file,
+            files: BTreeSet::from([path.to_path_buf()]),
+            lines: Vec::new(),
+            names: NameTable::default(),
+            macros: BTreeMap::new(),
+            collection: None,
+            nesting: 0,
+            insertion_count: 0,
+            use_counts: BTreeMap::new(),
+            used_in: "".into(),
+            texts: TextPool::default(),
+            default_form: TextForm::Zero,
+            origin: None,
+            choices,
+            near_jumps: Vec::new(),
+            jump_counts: BTreeMap::new(),
+            left_out: None,
+            exports: Vec::new(),
+            errors: Vec::new(),
+            warnings: Vec::new(),
+            sections: vec![Section::default()],
+            section: 0,
+            blocks: BlockStack::default(),
+            scope: String::new(),
+        }
+    }
+
     /// Report an error.
     ///
     /// # Arguments
@@ -151,11 +296,10 @@ impl Assembler<'_> {
     /// * `line` - The line.
     /// * `message` - What is wrong.
     fn report_error(&mut self, path: &Path, line: usize, message: String) {
-        self.errors.push(SourceError {
-            path: path.to_path_buf(),
-            line,
-            message,
-        });
+        let severity = Severity::Error;
+        let message =
+            build_message(path, line, &self.used_in, message, severity);
+        self.errors.push(message);
     }
 
     /// Get the address of the next byte.
@@ -174,16 +318,14 @@ impl Assembler<'_> {
     /// * `depth` - 1 for the main file, and 1 more for each `include`.
     fn place_file(&mut self, path: &Path, contents: &[u8], depth: usize) {
         let outside = self.blocks.open_file();
+        let form = std::mem::replace(&mut self.default_form, TextForm::Zero);
+        let origin = self.origin.take();
         for (index, text) in split_lines(contents).into_iter().enumerate() {
-            let line = PlacedLine {
+            let line = SourceLine {
                 path: path.to_path_buf(),
                 number: index + 1,
                 text: text.to_vec(),
-                section: self.section,
-                address: self.get_address(),
-                scope: String::new(),
-                has_label: false,
-                content: Content::Empty,
+                tokens: read_tokens(text),
             };
             if let Err(message) = self.place_line(line, depth) {
                 self.report_error(path, index + 1, message);
@@ -193,29 +335,51 @@ impl Assembler<'_> {
             let message = format!("this {} has no end", block.word);
             self.report_error(path, block.line, message);
         }
+        // They can only belong to this file.
+        self.collection = None;
+        self.left_out = None;
+        self.default_form = form;
+        self.origin = origin;
     }
 
     /// Place a line.
     ///
     /// # Arguments
-    /// * `placed` - The line, still without its content.
+    /// * `line` - The line.
     /// * `depth` - How deep the file is included.
     ///
     /// # Errors
     /// Fails if the line is wrong.
     fn place_line(
         &mut self,
-        placed: PlacedLine,
+        line: SourceLine,
         depth: usize,
     ) -> Result<(), String> {
-        let tokens = read_tokens(&placed.text);
+        let placed = PlacedLine {
+            path: line.path.clone(),
+            number: line.number,
+            text: line.text.clone(),
+            section: self.section,
+            address: self.get_address(),
+            scope: String::new(),
+            has_label: false,
+            content: Content::Empty,
+            used_in: self.used_in.clone(),
+            is_inserted: self.nesting > 0,
+            origin: self.origin.clone(),
+        };
+        if self.collection.is_some() {
+            self.lines.push(placed);
+            return self.collect_line(line, depth);
+        }
         if self.blocks.is_skipping() {
             // These lines may contain anything, but blocks are counted.
-            self.skip_line(&tokens.unwrap_or_default(), placed.number)?;
+            let tokens = line.tokens.unwrap_or_default();
+            self.skip_line(&tokens, placed.number)?;
             self.lines.push(placed);
             return Ok(());
         }
-        let tokens = tokens?;
+        let tokens = line.tokens?;
         let word = get_statement_word(&tokens);
         let is_field = self.blocks.find_struct().is_some()
             && !["IF", "ELSE", "END", "ASSERT"].contains(&word.as_str());
@@ -239,15 +403,30 @@ impl Assembler<'_> {
         tokens: &[Token],
         line: usize,
     ) -> Result<(), String> {
+        if let Some((routine, _)) = &self.left_out
+            && let [Token::Name(label), Token::Sign(":"), ..] = tokens
+            && !label.starts_with('.')
+        {
+            self.names.add_left_out(label.clone(), routine)?;
+        }
         if let Some(word) = find_block_word(tokens) {
             self.blocks.open_block(BlockKind::Skipped, &word, line);
             return Ok(());
         }
-        match get_statement_word(tokens).as_str() {
+        let result = match get_statement_word(tokens).as_str() {
             "ELSE" => self.blocks.switch_condition(),
             "END" => self.end_block(find_end_word(tokens).as_deref()),
             _ => Ok(()),
+        };
+        let count = self.blocks.count_blocks();
+        if self
+            .left_out
+            .as_ref()
+            .is_some_and(|(_, level)| count <= *level)
+        {
+            self.left_out = None;
         }
+        result
     }
 
     /// Place a line of a structure.
@@ -308,9 +487,9 @@ impl Assembler<'_> {
         };
         placed.scope.clone_from(&self.scope);
         let count = self.blocks.count_blocks();
-        let mut included = None;
+        let mut insertion = None;
         let result = line.statement.and_then(|statement| {
-            self.place_content(&mut placed, statement, depth, &mut included)
+            self.place_content(&mut placed, statement, depth, &mut insertion)
         });
         if result.is_err()
             && let Some(word) = find_block_word(tokens)
@@ -333,11 +512,18 @@ impl Assembler<'_> {
         let size = placed.content.get_size();
         let section = &mut self.sections[placed.section];
         section.advance(size, &placed.path, placed.number);
+        let (path, number) = (placed.path.clone(), placed.number);
         self.lines.push(placed);
-        if let Some((path, contents)) = included {
-            self.place_file(&path, &contents, depth + 1);
+        match insertion {
+            None => Ok(()),
+            Some(Insertion::File(path, contents)) => {
+                self.place_file(&path, &contents, depth + 1);
+                Ok(())
+            }
+            Some(Insertion::Macro(name, values)) => {
+                self.insert_macro(&path, number, &name, values, depth)
+            }
         }
-        Ok(())
     }
 
     /// Define the label of a line.
@@ -422,7 +608,7 @@ impl Assembler<'_> {
     /// * `placed` - The line. Its address changes with `org`.
     /// * `statement` - The statement.
     /// * `depth` - How deep the file is included.
-    /// * `included` - Receives the path and contents of another source file.
+    /// * `insertion` - Receives what has to be inserted behind the line.
     ///
     /// # Returns
     /// What is left for the second pass.
@@ -434,11 +620,60 @@ impl Assembler<'_> {
         placed: &mut PlacedLine,
         statement: Statement,
         depth: usize,
-        included: &mut Option<(PathBuf, Vec<u8>)>,
+        insertion: &mut Option<Insertion>,
     ) -> Result<Content, String> {
         let content = match statement {
             Statement::Empty => Content::Empty,
-            Statement::Code(instructions) => Content::Code(instructions),
+            Statement::Code(mut instructions) => {
+                let parts = instructions.iter_mut().flatten();
+                self.collect_texts(placed, parts)?;
+                Content::Code(instructions)
+            }
+            Statement::Jump(jump) => self.place_jump(placed, jump),
+            Statement::Strings => self.place_texts(placed.number)?,
+            Statement::DefaultText(form) => {
+                self.default_form = form;
+                Content::Empty
+            }
+            Statement::Macro(name, parameters) => {
+                self.begin_macro(name, parameters, placed.number)?;
+                Content::Empty
+            }
+            Statement::Repeat(count, index) => {
+                let count = self.calculate_now(&count)?;
+                self.begin_repetition(count, index, placed.number)?;
+                Content::Empty
+            }
+            Statement::SourcePlace(file, line) => {
+                let line = usize::try_from(self.calculate_now(&line)?)
+                    .map_err(|_| "a line number cannot be negative")?;
+                let path = placed.path.with_file_name("").join(file);
+                self.origin = Some((path, line));
+                Content::Empty
+            }
+            Statement::Unknown(word, values) => {
+                if !self.macros.contains_key(&word) {
+                    return Err(format!(
+                        "there is no instruction, statement or macro {word}; \
+                         a label needs a colon, and a macro must be defined \
+                         before its first use"
+                    ));
+                }
+                *insertion = Some(Insertion::Macro(word, values));
+                Content::Empty
+            }
+            Statement::Optional(name, routine) => {
+                if self.choices.used_routines.contains(&name) {
+                    self.place_content(placed, *routine, depth, insertion)?
+                } else {
+                    let level = self.blocks.count_blocks();
+                    let kind = BlockKind::Skipped;
+                    self.blocks.open_block(kind, "proc", placed.number);
+                    self.left_out = Some((name.clone(), level));
+                    self.names.add_left_out(name.clone(), &name)?;
+                    Content::Empty
+                }
+            }
             Statement::Data(parts) => Content::Data(parts),
             Statement::Space(size, value) => {
                 let size = self.calculate_now(&size)?;
@@ -509,9 +744,8 @@ impl Assembler<'_> {
             }
             Statement::Export(name, statement) => {
                 let content = match statement {
-                    Some(statement) => {
-                        self.place_content(placed, *statement, depth, included)?
-                    }
+                    Some(statement) => self
+                        .place_content(placed, *statement, depth, insertion)?,
                     None => Content::Empty,
                 };
                 let path = placed.path.clone();
@@ -522,7 +756,9 @@ impl Assembler<'_> {
                 if depth == INCLUDE_LIMIT {
                     return Err("too many files include each other".to_string());
                 }
-                *included = Some(self.read_other_file(&placed.path, &name)?);
+                let (path, contents) =
+                    self.read_other_file(&placed.path, &name)?;
+                *insertion = Some(Insertion::File(path, contents));
                 Content::Empty
             }
             Statement::IncludeBinary(name) => {
@@ -539,6 +775,46 @@ impl Assembler<'_> {
             }
             _ => Ok(content),
         }
+    }
+
+    /// Choose the form of a jump.
+    ///
+    /// # Arguments
+    /// * `placed` - The line.
+    /// * `jump` - The jump.
+    ///
+    /// # Returns
+    /// The content of the line.
+    ///
+    /// # Details
+    /// There is a warning if the jump is long because of its distance.
+    fn place_jump(&mut self, placed: &PlacedLine, jump: Jump) -> Content {
+        let line = (placed.path.clone(), placed.number);
+        let count = self.jump_counts.entry(line).or_insert(0);
+        let place = (placed.path.clone(), placed.number, *count);
+        *count += 1;
+        let Some(near) = jump.near else {
+            return Content::Code(vec![jump.far]);
+        };
+        if self.choices.far_jumps.contains(&place) {
+            self.warnings.push(build_message(
+                &placed.path,
+                placed.number,
+                &placed.used_in,
+                "the target is too far for JR, so this jump is a JP; write JP \
+                 if that is intended"
+                    .to_string(),
+                Severity::Warning,
+            ));
+            return Content::Code(vec![jump.far]);
+        }
+        self.near_jumps.push(NearJump {
+            place,
+            address: placed.address,
+            target: jump.target,
+            scope: self.scope.clone(),
+        });
+        Content::Code(vec![near])
     }
 
     /// Describe that the current section cannot hold bytes.
@@ -731,6 +1007,7 @@ impl Assembler<'_> {
                 previous_scope,
             } => {
                 self.scope = previous_scope;
+                self.origin = None;
                 let size = self.get_address() - start;
                 if section != self.section || size < 0 {
                     return Err(format!(
@@ -797,219 +1074,6 @@ impl Assembler<'_> {
     }
 }
 
-/// The second pass.
-impl Assembler<'_> {
-    /// Fill in all values.
-    ///
-    /// # Returns
-    /// The program.
-    ///
-    /// # Errors
-    /// Fails with all errors of both passes.
-    fn finish(mut self) -> Result<Program, Vec<SourceError>> {
-        for section in &self.sections {
-            if !section.name.is_empty() {
-                let size = section.end - section.start;
-                self.names.set_size(&section.name, size);
-            }
-            if let Some((path, line)) = &section.overflow {
-                self.errors.push(SourceError {
-                    path: path.clone(),
-                    line: *line,
-                    message: section.describe_overflow(),
-                });
-            }
-        }
-        let mut lines = Vec::new();
-        for placed in &self.lines {
-            match placed.fill_values(&self.names) {
-                Ok(line) => lines.push(line),
-                Err(message) => self.errors.push(SourceError {
-                    path: placed.path.clone(),
-                    line: placed.number,
-                    message,
-                }),
-            }
-        }
-        self.check_overlaps();
-        self.check_exports();
-        if !self.errors.is_empty() {
-            self.errors.sort();
-            return Err(self.errors);
-        }
-
-        let mut parts = Vec::new();
-        for section in &self.sections {
-            if let Some(file) = &section.file
-                && !parts.iter().any(|part: &ProgramPart| part.file == *file)
-                && let Some(image) = self.build_image(Some(file), &lines)
-            {
-                let file = file.clone();
-                parts.push(ProgramPart { file, image });
-            }
-        }
-        Ok(Program {
-            image: self.build_image(None, &lines),
-            parts,
-            names: self.build_symbols(),
-            areas: self.build_areas(),
-            lines,
-            files: self.files,
-        })
-    }
-
-    /// Check that no two lines need the same memory.
-    ///
-    /// # Details
-    /// Sections with different files are not in memory at the same time, so
-    /// each file is checked for itself.
-    fn check_overlaps(&mut self) {
-        // For each file, the index of the line that uses each address.
-        let mut owners: BTreeMap<Option<&String>, Vec<Option<usize>>> =
-            BTreeMap::new();
-        for (index, placed) in self.lines.iter().enumerate() {
-            let size = placed.content.get_size();
-            let file = self.sections[placed.section].file.as_ref();
-            let owners = owners
-                .entry(file)
-                .or_insert_with(|| vec![None; MEMORY_SIZE as usize]);
-            let start = (placed.address as usize).min(owners.len());
-            let end = (start + size).min(owners.len());
-            let owner = owners[start..end].iter().find_map(|owner| *owner);
-            owners[start..end].fill(Some(index));
-            if let Some(owner) = owner {
-                let owner = &self.lines[owner];
-                self.errors.push(SourceError {
-                    path: placed.path.clone(),
-                    line: placed.number,
-                    message: format!(
-                        "this needs the same memory as {}:{}",
-                        owner.path.display(),
-                        owner.number
-                    ),
-                });
-            }
-        }
-    }
-
-    /// Check that all exported names exist and can be exported.
-    fn check_exports(&mut self) {
-        for (name, path, line) in &self.exports {
-            let message = match self.names.get_entries().get(name) {
-                None => self.names.describe_missing_name(name),
-                Some(entry) if entry.value.is_none() => {
-                    format!("{name} has no value, so it cannot be exported")
-                }
-                Some(_) => continue,
-            };
-            self.errors.push(SourceError {
-                path: path.clone(),
-                line: *line,
-                message,
-            });
-        }
-    }
-
-    /// Collect the bytes that go to the same file.
-    ///
-    /// # Arguments
-    /// * `file` - Name of the file, or nothing for the main one.
-    /// * `lines` - All lines with their bytes.
-    ///
-    /// # Returns
-    /// The bytes with 0 in the gaps, or nothing if there are none.
-    ///
-    /// # Details
-    /// A section with a name is stored from its start, even if its first
-    /// bytes are further behind.
-    fn build_image(
-        &self,
-        file: Option<&String>,
-        lines: &[ProgramLine],
-    ) -> Option<Image> {
-        let mut start = usize::MAX;
-        let mut end = 0;
-        let mut used = Vec::new();
-        for (placed, line) in self.lines.iter().zip(lines) {
-            let section = &self.sections[placed.section];
-            if section.file.as_ref() != file || line.bytes.is_empty() {
-                continue;
-            }
-            let address = placed.address as usize;
-            let first = if section.name.is_empty() {
-                address
-            } else {
-                section.start as usize
-            };
-            start = start.min(first);
-            end = end.max(address + line.bytes.len());
-            used.push((address, &line.bytes));
-        }
-        if used.is_empty() {
-            return None;
-        }
-        let mut bytes = vec![0; end - start];
-        for (address, contents) in used {
-            let offset = address - start;
-            bytes[offset..offset + contents.len()].copy_from_slice(contents);
-        }
-        Some(Image {
-            start: start as u16,
-            bytes,
-        })
-    }
-
-    /// Collect all names that have a value.
-    ///
-    /// # Returns
-    /// The names with their meaning.
-    fn build_symbols(&self) -> BTreeMap<String, Symbol> {
-        let mut symbols = BTreeMap::new();
-        for (name, entry) in self.names.get_entries() {
-            if entry.value.is_none() {
-                continue;
-            }
-            // Constants that nobody uses may have a wrong value.
-            let Ok(value) = self.names.find_full_name(name) else {
-                continue;
-            };
-            let symbol = Symbol {
-                kind: entry.kind,
-                value,
-                size: self.names.get_size(name),
-                interface: entry.interface.clone(),
-                is_exported: self.exports.iter().any(|(e, ..)| e == name),
-            };
-            symbols.insert(name.clone(), symbol);
-        }
-        symbols
-    }
-
-    /// Collect the memory that each section uses.
-    ///
-    /// # Returns
-    /// The areas in the order of the source, without empty ones.
-    fn build_areas(&self) -> Vec<Area> {
-        let mut areas = Vec::new();
-        for (index, section) in self.sections.iter().enumerate() {
-            let used = || {
-                self.lines.iter().filter(move |line| {
-                    line.section == index && line.content.get_size() > 0
-                })
-            };
-            let start = used().map(|line| line.address).min();
-            if let Some(start) = start {
-                areas.push(Area {
-                    name: section.name.clone(),
-                    start,
-                    end: section.end,
-                });
-            }
-        }
-        areas
-    }
-}
-
 /// Check the size of reserved memory.
 ///
 /// # Arguments
@@ -1035,101 +1099,4 @@ fn check_size(size: i32) -> Result<(), String> {
 /// The content of the line.
 fn build_space(size: i32, value: Option<Expression>) -> Content {
     Content::Space(size as usize, value.unwrap_or(Expression::Number(0)))
-}
-
-impl PlacedLine {
-    /// Fill in the values of all names.
-    ///
-    /// # Arguments
-    /// * `table` - All names.
-    ///
-    /// # Returns
-    /// The finished line.
-    ///
-    /// # Errors
-    /// Fails if a name is not defined, a value does not fit or an assertion
-    /// is wrong.
-    fn fill_values(&self, table: &NameTable) -> Result<ProgramLine, String> {
-        let names = ScopedNames {
-            table,
-            scope: &self.scope,
-        };
-        let mut line = ProgramLine {
-            path: self.path.clone(),
-            number: self.number,
-            text: self.text.clone(),
-            address: None,
-            bytes: Vec::new(),
-            time: None,
-            value: None,
-        };
-        match &self.content {
-            Content::Empty | Content::Reserved(_) => {}
-            Content::Code(instructions) => {
-                for parts in instructions {
-                    let bytes = self.encode_parts(parts, &names)?;
-                    let time = measure_time(&bytes);
-                    line.time = Some(line.time.map_or(time, |sum| sum + time));
-                    line.bytes.extend(bytes);
-                }
-            }
-            Content::Data(parts) => {
-                line.bytes = self.encode_parts(parts, &names)?;
-            }
-            Content::Space(size, value) => {
-                let value = value.calculate(&names, self.address)?;
-                let byte = ValueKind::Byte.encode_value(value, self.address)?;
-                line.bytes = byte.repeat(*size);
-            }
-            Content::Constant(name) => {
-                line.value = Some(table.find_full_name(name)?);
-            }
-            Content::Binary(bytes) => line.bytes.clone_from(bytes),
-            Content::Assertion(condition) => {
-                if condition.calculate(&names, self.address)? == 0 {
-                    let values =
-                        condition.describe_comparison(&names, self.address);
-                    return Err(match values {
-                        Some(values) => {
-                            format!("the condition is not true: {values}")
-                        }
-                        None => "the condition is not true".to_string(),
-                    });
-                }
-            }
-        }
-        if self.has_label || self.content.get_size() > 0 {
-            line.address = Some(self.address);
-        }
-        Ok(line)
-    }
-
-    /// Turn the parts of an instruction or of data into bytes.
-    ///
-    /// # Arguments
-    /// * `parts` - The parts.
-    /// * `names` - Where names get their values.
-    ///
-    /// # Returns
-    /// The bytes.
-    ///
-    /// # Errors
-    /// Fails if a name is not defined or a value does not fit.
-    fn encode_parts(
-        &self,
-        parts: &[Part],
-        names: &ScopedNames,
-    ) -> Result<Vec<u8>, String> {
-        let mut bytes = Vec::new();
-        for part in parts {
-            match part {
-                Part::Code(byte) => bytes.push(*byte),
-                Part::Value(kind, expression) => {
-                    let value = expression.calculate(names, self.address)?;
-                    bytes.extend(kind.encode_value(value, self.address)?);
-                }
-            }
-        }
-        Ok(bytes)
-    }
 }

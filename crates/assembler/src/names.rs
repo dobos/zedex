@@ -1,11 +1,15 @@
 //! All names of a program and their values.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use crate::expression::{Expression, NameSource};
 use crate::interface::Interface;
+
+/// Sign between a scope and the number of a macro use or repetition in it, as
+/// in `main#2.wait`. It cannot be written in a source, so nothing collides.
+pub const USE_MARK: char = '#';
 
 /// A name kind tells what a name stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +61,12 @@ pub struct NameTable {
     sizes: BTreeMap<String, i32>,
     /// Constants that are being calculated, to find circles.
     active: RefCell<Vec<String>>,
+    /// Labels in routines that are left out, with the name of the routine.
+    left_out: BTreeMap<String, String>,
+    /// Routines that are left out although something uses them.
+    missed: RefCell<BTreeSet<String>>,
+    /// Addresses of the texts that instructions load.
+    texts: BTreeMap<Vec<u8>, i32>,
 }
 
 impl NameTable {
@@ -80,8 +90,96 @@ impl NameTable {
                 other.line
             ));
         }
+        self.check_optional_name(&name)?;
         self.entries.insert(name, entry);
         Ok(())
+    }
+
+    /// Note a label in a routine that is left out.
+    ///
+    /// # Arguments
+    /// * `name` - The label, or the routine itself.
+    /// * `routine` - The routine.
+    ///
+    /// # Errors
+    /// Fails if the routine has a name that already exists.
+    pub fn add_left_out(
+        &mut self,
+        name: String,
+        routine: &str,
+    ) -> Result<(), String> {
+        if name == routine {
+            if let Some(other) = self.entries.get(&name) {
+                return Err(format!(
+                    "{name} is already defined in {}:{}",
+                    other.path.display(),
+                    other.line
+                ));
+            }
+            self.check_optional_name(&name)?;
+        }
+        self.left_out.insert(name, routine.to_string());
+        Ok(())
+    }
+
+    /// Check that a new name is not the one of a routine that is left out.
+    ///
+    /// # Arguments
+    /// * `name` - The name.
+    ///
+    /// # Errors
+    /// Fails if there is such a routine.
+    fn check_optional_name(&self, name: &str) -> Result<(), String> {
+        if self
+            .left_out
+            .get(name)
+            .is_some_and(|routine| routine == name)
+        {
+            return Err(format!("{name} is already an optional proc"));
+        }
+        Ok(())
+    }
+
+    /// Get all routines that are left out.
+    ///
+    /// # Returns
+    /// Their names.
+    pub fn list_left_out(&self) -> BTreeSet<String> {
+        self.left_out.values().cloned().collect()
+    }
+
+    /// Get the routines that must not be left out.
+    ///
+    /// # Returns
+    /// The names of those that were wanted and not found.
+    pub fn list_missed(&self) -> BTreeSet<String> {
+        self.missed.borrow().clone()
+    }
+
+    /// Find a name.
+    ///
+    /// # Arguments
+    /// * `name` - The full name.
+    ///
+    /// # Returns
+    /// Its entry, or nothing. A routine that is left out is noted then.
+    pub fn find_entry(&self, name: &str) -> Option<&NameEntry> {
+        let entry = self.entries.get(name);
+        if entry.is_none()
+            && let Some(routine) = self.left_out.get(name)
+        {
+            self.missed.borrow_mut().insert(routine.clone());
+        }
+        entry
+    }
+
+    /// Set the address of a text.
+    ///
+    /// # Arguments
+    /// * `bytes` - The text as it is in memory.
+    /// * `address` - The address.
+    pub fn set_text_address(&mut self, bytes: Vec<u8>, address: i32) {
+        self.texts.insert(bytes, address);
     }
 
     /// Set the size of a structure, routine or section.
@@ -123,7 +221,7 @@ impl NameTable {
     /// # Errors
     /// Fails if the name has no value or its value needs itself.
     pub fn find_full_name(&self, name: &str) -> Result<i32, String> {
-        let Some(entry) = self.entries.get(name) else {
+        let Some(entry) = self.find_entry(name) else {
             return Err(self.describe_missing_name(name));
         };
         let Some(value) = &entry.value else {
@@ -173,24 +271,39 @@ pub struct ScopedNames<'a> {
 
 impl NameSource for ScopedNames<'_> {
     fn find_value(&self, name: &str) -> Result<i32, String> {
-        let full_name = get_full_name(self.scope, name);
         if let Some((owner, _)) = name.rsplit_once('.')
             && !owner.is_empty()
-            && owner != self.scope
+            && !is_inside(self.scope, owner)
             && self.table.entries.get(name).is_some_and(|e| e.is_local)
         {
             return Err(format!(
                 "{name} is a local name and cannot be used outside of {owner}"
             ));
         }
+        // A macro or repetition has a scope of its own. What it does not
+        // know belongs to the place of its use.
+        let mut scope = self.scope;
+        let mut full_name = get_full_name(scope, name);
+        while name.starts_with('.')
+            && !self.table.entries.contains_key(&full_name)
+            && let Some((outer, _)) = scope.rsplit_once(USE_MARK)
+        {
+            scope = outer;
+            full_name = get_full_name(scope, name);
+        }
         self.table.find_full_name(&full_name)
+    }
+
+    fn find_text(&self, bytes: &[u8]) -> Result<i32, String> {
+        let address = self.table.texts.get(bytes).copied();
+        address.ok_or_else(|| "this text has no address".to_string())
     }
 
     fn find_size(&self, name: &str) -> Result<i32, String> {
         if let Some(size) = self.table.get_size(name) {
             return Ok(size);
         }
-        let Some(entry) = self.table.entries.get(name) else {
+        let Some(entry) = self.table.find_entry(name) else {
             return Err(self.table.describe_missing_name(name));
         };
         match entry.kind {
@@ -203,6 +316,20 @@ impl NameSource for ScopedNames<'_> {
             )),
         }
     }
+}
+
+/// Check whether a scope is the same as another one or a macro used there.
+///
+/// # Arguments
+/// * `scope` - The scope.
+/// * `outer` - The other one.
+///
+/// # Returns
+/// True if local names of the other one can be used.
+fn is_inside(scope: &str, outer: &str) -> bool {
+    scope
+        .strip_prefix(outer)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(USE_MARK))
 }
 
 /// Get the full name of a label or constant.

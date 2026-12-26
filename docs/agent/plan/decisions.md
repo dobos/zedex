@@ -97,3 +97,6 @@ Move each item to "Settled", with the date, once agreed.
 | D56 | Loading and saving are built after step 3 of the assembler, before phase 3b | 2026-12-26 |
 | D58 | The profile of a ROM is Rust code, not a text file | 2026-12-26 |
 | D59 | Our ROM has hooks for a debugger on real hardware: one reserved `RST` and the NMI, both through addresses in RAM. No debugger in the ROM. See [rom](rom.md) | 2026-12-26 |
+| D60 | `jump` gives a warning when the target is too far for `JR` | 2026-12-26 |
+| D61 | `relocate` is a step of the assembler of its own, after step 3 | 2026-12-26 |
+| D62 | Statements that describe variables and types for the debugger are designed with the ZC compiler, not before | 2026-12-26 |

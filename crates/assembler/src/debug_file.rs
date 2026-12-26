@@ -14,6 +14,7 @@
 //! constant 24 LIMIT            value, name
 //! file 1 hello.asm             number, path
 //! code 8000 2 1 5              address, size, file, line
+//! origin 8000 2 2 12           the same for the source of a compiler
 //! ```
 
 use std::path::Path;
@@ -78,18 +79,22 @@ fn build_source_lines(program: &Program) -> String {
         let (Some(address), Some(_)) = (line.address, line.time) else {
             continue;
         };
-        let known = files.iter().position(|path| *path == line.path);
-        let file = known.unwrap_or_else(|| {
-            files.push(&line.path);
-            text += &format!("file {} {}\n", files.len(), line.path.display());
-            files.len() - 1
-        });
-        text += &format!(
-            "code {address:04X} {:X} {} {}\n",
-            line.bytes.len(),
-            file + 1,
-            line.number
-        );
+        let own_place = ("code", &line.path, line.number);
+        let origin = line.origin.as_ref();
+        let origin = origin.map(|(path, number)| ("origin", path, *number));
+        for (kind, path, number) in [Some(own_place), origin].iter().flatten() {
+            let known = files.iter().position(|other| other == path);
+            let file = known.unwrap_or_else(|| {
+                files.push(path);
+                text += &format!("file {} {}\n", files.len(), path.display());
+                files.len() - 1
+            });
+            text += &format!(
+                "{kind} {address:04X} {:X} {} {number}\n",
+                line.bytes.len(),
+                file + 1
+            );
+        }
     }
     text
 }

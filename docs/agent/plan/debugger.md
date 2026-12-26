@@ -152,10 +152,14 @@ Agreed for phase 3b, together with source lines and VS Code. Not before.
 1. **T-states since the last stop**, shown at every stop: breakpoint, `step`, `next`, `finish`, pause.
    `next` on a `CALL` then shows what the whole routine costs. The core returns the number with the
    reason of the stop, so that the console and VS Code can both show it.
+2. **Where a macro is used.** `code` in the debug file names the line inside the macro, the same for all
+   uses. A further record gives the line of the use, also for macros in macros. The assembler already knows
+   it for its messages. The debugger can then show "line 3, used in line 9", and step over a whole macro.
+   VS Code can show the uses like callers.
 
 Candidate for later, not agreed:
 
-2. **`measure START END`** counts between two addresses while the machine runs: number of passes,
+3. **`measure START END`** counts between two addresses while the machine runs: number of passes,
    shortest, longest and average time. With symbols also `measure print_text`.
 
 Time spent in interrupts is part of the count. The core knows interrupts from the call frames, so it can

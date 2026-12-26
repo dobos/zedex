@@ -21,6 +21,7 @@ const ROW_LIMIT: usize = 4;
 ///
 /// # Details
 /// The source is copied byte by byte, because comments can have any encoding.
+/// Lines that a macro or a repetition inserts have a `+` behind their number.
 pub fn write_listing(
     program: &Program,
     output: &mut impl Write,
@@ -56,8 +57,10 @@ fn write_line(line: &ProgramLine, output: &mut impl Write) -> io::Result<()> {
         None => rows.next().unwrap_or_default(),
     };
     let time = line.time.map(|time| time.to_string()).unwrap_or_default();
+    let mark = if line.is_inserted { '+' } else { ' ' };
+    let number = line.number;
     let mut row =
-        format!("{address:<4}  {bytes:<11}  {time:>5}  {:>5}  ", line.number)
+        format!("{address:<4}  {bytes:<11}  {time:>5}  {number:>5}{mark} ")
             .into_bytes();
     row.extend(&line.text);
     output.write_all(row.trim_ascii_end())?;

@@ -9,9 +9,12 @@
 //!    machine code, and `text` for the ways to end a text.
 //! 4. `assembler` gives every line its address, and then fills in the
 //!    values of all names. It uses `blocks` for what ends with `end`,
-//!    `sections` for areas of memory, and `names` for labels and constants.
-//! 5. `program` is the result. `listing`, `tape`, `header` and `debug_file`
-//!    write it, with times from `timing` and registers from `interface`.
+//!    `macros` for lines that are inserted, `sections` for areas of memory,
+//!    and `names` for labels and constants. Both passes are repeated if a
+//!    choice was wrong, such as the size of a `jump`.
+//! 5. `program` is the result. `listing`, `tape`, `header`, `debug_file` and
+//!    `sizes` write it, with times from `timing` and registers from
+//!    `interface`.
 
 pub mod assembler;
 mod blocks;
@@ -22,10 +25,12 @@ mod instruction;
 pub mod interface;
 mod lexer;
 pub mod listing;
+mod macros;
 pub mod names;
 mod operand;
 pub mod program;
 mod sections;
+pub mod sizes;
 mod source;
 mod statement;
 pub mod tape;

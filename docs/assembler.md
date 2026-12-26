@@ -2,13 +2,7 @@
 
 `zasm` translates Z80 assembly into machine code for the ZX Spectrum and other Z80 computers.
 
-> **Partly available.** This manual describes the finished version. Not available yet:
->
-> - `macro`, `repeat`, `jump`, `relocate`, `optional`, `line`
-> - `LD HL,"text"` with `strings` and `default_text`
-> - the option `--sizes`
->
-> `zasm` says so if you use them. Their details may still change.
+> **Not available yet:** `relocate`. `zasm` says so if you use it, and its details may still change.
 
 New to the Z80? Read [z80.md](z80.md) first. It also lists all instructions.
 
@@ -45,8 +39,8 @@ After `cargo build --release`, the program is `target/release/zasm`.
 Then load it with the debugger command `tape hello.tap`. [debugger.md](debugger.md) explains how to start
 the emulator.
 
-[messages.asm](../examples/assembler/messages.asm) shows sections, routines and structures. A larger example
-that uses nearly everything is [demo.asm](../examples/assembler/demo.asm), but it needs the missing parts.
+[messages.asm](../examples/assembler/messages.asm) shows sections, routines and structures. A larger example,
+[demo.asm](../examples/assembler/demo.asm), uses nearly everything.
 
 ## Options
 
@@ -67,6 +61,8 @@ All sources are assembled together: name the main file, and it includes the othe
 - The machine code goes from the lowest to the highest address used, with 0 in the gaps.
 - For a tape, the program must begin at `0x5E00` or higher, because the BASIC loader is below.
 - In the listing, a time such as `12/7` means: 12 T-states if the jump happens, otherwise 7.
+- A `+` behind the line number marks a line that `zasm` inserted: from a macro or repetition, or a stored text.
+- `--sizes` has no file name. It lists the largest routines first, and also the optional ones that were left out.
 
 ## Lines
 
@@ -237,6 +233,10 @@ Each part can be left out if it is not known.
 `optional proc NAME` is left out if nothing uses it. This suits files with useful routines that are
 included as a whole.
 
+- A routine is used if its name, or a label in it, appears in code that is part of the program.
+- `export optional proc NAME` always counts as used.
+- Lines that are left out are not checked, so errors in them only appear when something uses the routine.
+
 ## Structures
 
     struct Note
@@ -278,8 +278,15 @@ one, write `space sizeof(Note)`. A structure can contain `if`, but no other stat
 - A block must end in the file where it begins.
 - The assembler evaluates `if` while it translates. It is not a test at run time. Lines that are left out are
   not checked.
-- A macro parameter is a whole operand: a number, an expression, a register or a text.
-- Local labels in a macro are new each time it is used.
+- A macro must be defined above its first use.
+- A macro parameter is a whole operand: a number, an expression, a register or a text. Each use needs a
+  value for every parameter.
+- An expression stays together: with `size * 2` in the macro and `1 + 2` as `size`, the result is 6.
+- Local labels in a macro or repetition are new each time. The local labels around it can also be used.
+- Macros can use other macros, up to 16 levels deep.
+- An error in a macro shows the line in the macro, and then the line that uses it:
+  `demo.asm:42: error: 300 is not a byte, -128 to 255 (used in demo.asm:79)`.
+- The number behind `repeat` must be known at this place. 0 leaves the lines out.
 - Each use inserts the code again. For longer code, a routine saves memory.
 
 `assert $ <= 0x0038` is an error if the condition is not true. The message shows both values.
@@ -289,7 +296,15 @@ one, write `space sizeof(Note)`. A structure can contain `if`, but no other stat
 `JR` is 1 byte shorter than `JP` but reaches only about 127 bytes. If it is too far, you get an error.
 `jump target` or `jump NZ,target` chooses `JR` if it reaches and otherwise `JP`.
 
+If the target is too far for `JR`, there is a warning, because the jump is longer than you may expect:
+
+    hello.asm:12: warning: the target is too far for JR, so this jump is a JP; write JP if that is intended
+
+There is no warning for the conditions `PO`, `PE`, `P` and `M`, which `JR` does not have.
+
 ## Code that is moved before it runs
+
+Not available yet.
 
     source:
     relocate 0x9000
@@ -340,6 +355,12 @@ To offer your own routines and constants to other programs, write `export` in fr
 
 The assembler reports as many errors as possible in one run. It writes no files if there are any.
 
+A **warning** does not stop it: the files are written. There are two:
+
+- a `jump` that is too far for `JR`
+- a text of an instruction that is stored in a section with a file of its own, but also used from elsewhere,
+  because this file may not be loaded. `strings` puts all texts into a section of your choice.
+
 The assembler never changes or removes instructions that you wrote. The only exceptions are the ones
 you ask for: `jump` and `optional`.
 
@@ -353,4 +374,4 @@ you ask for: `jump` and `optional`.
 | Structure | `const`, `proc`, `optional`, `struct`, `end` |
 | Control | `if`, `else`, `repeat`, `macro`, `assert`, `jump` |
 | Other programs | `extern`, `export` |
-| Written by the ZC compiler | `line "FILE", NUMBER` |
+| Written by the ZC compiler | `line "FILE", NUMBER`: the source line of the code that follows, for the debug file |

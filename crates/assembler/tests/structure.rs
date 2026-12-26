@@ -8,7 +8,7 @@ use std::process::Command;
 use assembler::assembler::assemble;
 use assembler::debug_file::build_debug_file;
 use assembler::header::build_header;
-use assembler::program::{Program, SourceError};
+use assembler::program::{Program, SourceMessage};
 use assembler::tape::build_tape;
 use emulator::debugger::symbols::SymbolTable;
 
@@ -26,7 +26,7 @@ use emulator::debugger::symbols::SymbolTable;
 fn assemble_files(
     source: &str,
     other: &str,
-) -> Result<Program, Vec<SourceError>> {
+) -> Result<Program, Vec<SourceMessage>> {
     let read_file = |path: &Path| match path.to_str() {
         Some("test.asm") => Ok(source.as_bytes().to_vec()),
         Some("other.asm") => Ok(other.as_bytes().to_vec()),
@@ -279,7 +279,7 @@ fn verify_errors() {
 #[test]
 fn verify_broken_blocks() {
     let source = "if x\nNOP\nelse\nNOP\nend\nproc HL\nJP y\n\
-                  end\nstruct 5\nz\nend\nrepeat 5\nz\nif 1\nend\nend\n";
+                  end\nstruct 5\nz\nend\nrepeat y\nz\nif 1\nend\nend\n";
     let errors = assemble_files(source, "").unwrap_err();
     let lines: Vec<_> = errors.iter().map(|error| error.line).collect();
     assert_eq!(lines, [1, 6, 7, 9, 12]);

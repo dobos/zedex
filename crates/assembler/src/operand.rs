@@ -179,10 +179,9 @@ impl Operand {
         {
             return Ok(operand);
         }
-        if let [Token::Text(..)] = tokens {
-            return Err("texts as operands are not available yet; \
-                        a character has single quotes"
-                .to_string());
+        if let [Token::Text(form, text)] = tokens {
+            let text = Expression::Text(*form, text.clone());
+            return Ok(Self::Value(text));
         }
         match strip_brackets(tokens) {
             Some(inside) => Self::parse_memory(inside),
