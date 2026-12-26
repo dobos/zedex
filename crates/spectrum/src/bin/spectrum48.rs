@@ -13,7 +13,7 @@ use spectrum::screen::DISPLAY_ADDRESS;
 use spectrum::spectrum_48k::{
     CLOCK_RATE, ROM_SIZE, build_machine, build_machine_without_ula,
 };
-use spectrum::tape::TapeTool;
+use spectrum::tape::{RecordMode, TapeDrive, TapeTool};
 use spectrum::tools::{ScreenDumpTool, save_screen_memory};
 
 /// Description of the options of this machine.
@@ -26,7 +26,9 @@ Emulates a 48K Spectrum. Without a limit it runs for 3 emulated seconds.
   --screenshot FILE  PNG file to write when the machine has stopped
                      (can be left out with --debug or --display)
   --ula on|off       off: no interrupts, keyboard and border; the PNG file
-                     shows the screen memory (default: on)";
+                     shows the screen memory (default: on)
+  --tape FILE        TAP file from which programs load
+  --record FILE      new TAP file for everything that programs save";
 
 /// Run length if none is given: long enough to boot the original ROM.
 const DEFAULT_LIMIT: RunLimit = RunLimit::Cycles(3 * CLOCK_RATE as u64);
@@ -63,6 +65,8 @@ fn run_spectrum(mut options: Options) -> Result<(), Box<dyn Error>> {
             return Err(UsageError::new(message).into());
         }
     };
+    let tape_path = options.take_value("--tape").map(PathBuf::from);
+    let record_path = options.take_value("--record");
     options.check_all_taken()?;
 
     let rom = read_file(&rom_path)?;
@@ -71,19 +75,30 @@ fn run_spectrum(mut options: Options) -> Result<(), Box<dyn Error>> {
             format!("the ROM has {} bytes, not {ROM_SIZE}", rom.len()).into()
         );
     }
-    let machine = if has_ula {
+    let mut machine = if has_ula {
         build_machine(rom)?
     } else {
         build_machine_without_ula(rom)?
     };
+    let drive = TapeDrive::connect(&mut machine);
+    let mut programs = vec![rom_path.as_path()];
+    if let Some(path) = &tape_path {
+        drive.check_rom(&machine)?;
+        drive.insert_tape(path)?;
+        programs.push(path);
+    }
+    if let Some(path) = record_path {
+        drive.check_rom(&machine)?;
+        drive.start_recording(Path::new(&path), RecordMode::New, true)?;
+    }
     let machine = settings.run(
         machine,
         vec![
             Box::new(BasicTool),
-            Box::new(TapeTool::default()),
+            Box::new(TapeTool::new(drive)),
             Box::new(ScreenDumpTool),
         ],
-        &[&rom_path],
+        &programs,
     )?;
     if let Some(path) = picture_path {
         let path = Path::new(&path);

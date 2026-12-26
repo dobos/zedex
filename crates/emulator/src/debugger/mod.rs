@@ -17,7 +17,8 @@ use std::collections::{BTreeSet, VecDeque};
 
 use crate::cpu::StepOutcome;
 use crate::disassembler::Disassembly;
-use crate::machine::Machine;
+use crate::drive::Request;
+use crate::machine::{Machine, StepResult};
 use calls::CallStack;
 use history::History;
 use symbols::Symbols;
@@ -49,6 +50,8 @@ pub enum StopReason {
     Breakpoint,
     /// The user asked for a pause.
     Pause,
+    /// A drive needs a medium. The machine knows the request.
+    Request,
 }
 
 /// A debugger owns a machine and records what it does.
@@ -59,6 +62,8 @@ pub struct Debugger {
     breakpoints: BTreeSet<u16>,
     calls: CallStack,
     history: History,
+    /// True if nobody has asked for the request that stopped the machine.
+    is_request_new: bool,
     /// Names of addresses.
     pub symbols: Symbols,
 }
@@ -78,6 +83,7 @@ impl Debugger {
             breakpoints: BTreeSet::new(),
             calls: CallStack::default(),
             history: History::default(),
+            is_request_new: false,
             symbols: Symbols::default(),
         }
     }
@@ -167,6 +173,16 @@ impl Debugger {
         self.history.get_entries()
     }
 
+    /// Take the request that has stopped the machine.
+    ///
+    /// # Returns
+    /// The request, or nothing if there is none or it was taken before.
+    pub fn take_new_request(&mut self) -> Option<Request> {
+        let is_new = std::mem::take(&mut self.is_request_new);
+        let request = self.machine.get_request().filter(|_| is_new);
+        request.cloned()
+    }
+
     /// Disassemble one instruction in memory.
     ///
     /// # Arguments
@@ -187,16 +203,23 @@ impl Debugger {
     ///
     /// # Returns
     /// Why the machine stopped.
+    ///
+    /// # Details
+    /// If the machine stands at a request, it goes on without a medium
+    /// unless one was inserted in the meantime.
     pub fn run(
         &mut self,
         goal: Goal,
         is_pausing: &mut dyn FnMut() -> bool,
     ) -> StopReason {
+        self.machine.go_on();
         let start_clock = self.machine.get_clock();
         let mut steps = 0;
         let mut countdown = PAUSE_INTERVAL;
         loop {
-            self.execute_step();
+            if self.execute_step() == StepResult::Waiting {
+                return StopReason::Request;
+            }
             steps += 1;
             let pc = self.get_pc();
             let is_reached = match goal {
@@ -242,19 +265,25 @@ impl Debugger {
         &mut self,
         is_pausing: &mut dyn FnMut() -> bool,
     ) -> StopReason {
+        self.machine.go_on();
         let start = self.get_pc();
         let is_block = self.is_repeated_block(start);
         loop {
             let depth = self.calls.get_frames().len();
-            let outcome = self.execute_step();
+            let result = self.execute_step();
+            if result == StepResult::Waiting {
+                return StopReason::Request;
+            }
             if self.calls.get_frames().len() > depth {
                 let reason = self.run(Goal::FramesBelow(depth + 1), is_pausing);
                 if reason != StopReason::Goal {
                     return reason;
                 }
             }
-            let is_done = match outcome {
-                StepOutcome::Interrupt => self.get_pc() != start,
+            let is_done = match result {
+                StepResult::Executed(StepOutcome::Interrupt) => {
+                    self.get_pc() != start
+                }
                 _ => !is_block || self.get_pc() != start,
             };
             if is_done {
@@ -286,8 +315,8 @@ impl Debugger {
     /// Execute one step and record it.
     ///
     /// # Returns
-    /// What the CPU did.
-    fn execute_step(&mut self) -> StepOutcome {
+    /// What happened.
+    fn execute_step(&mut self) -> StepResult {
         let clock = self.machine.get_clock();
         let pc = self.get_pc();
         let sp = self.machine.cpu.registers.sp;
@@ -295,7 +324,18 @@ impl Debugger {
         let bytes: [u8; 4] = std::array::from_fn(|offset| {
             self.machine.peek_memory(pc.wrapping_add(offset as u16))
         });
-        let outcome = self.machine.step();
+        let result = self.machine.step();
+        let outcome = match result {
+            StepResult::Executed(outcome) => outcome,
+            StepResult::Served => {
+                self.history.record(clock, pc, HistoryEvent::Served);
+                return result;
+            }
+            StepResult::Waiting => {
+                self.is_request_new = true;
+                return result;
+            }
+        };
         match outcome {
             StepOutcome::Interrupt => {
                 self.history.record(clock, pc, HistoryEvent::Interrupt);
@@ -307,7 +347,7 @@ impl Debugger {
             }
         }
         self.calls.update(&self.machine, outcome, pc, sp);
-        outcome
+        result
     }
 
     /// Check for an instruction such as `LDIR`.

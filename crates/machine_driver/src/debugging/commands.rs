@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::Path;
 
+use emulator::debugger::HistoryEvent;
 use emulator::debugger::register_access::{REGISTER_NAMES, write_register};
 use emulator::debugger::symbols::Symbols;
 use emulator::debugger::{Goal, StopReason, ToolError};
@@ -841,9 +842,12 @@ fn show_history(session: &mut Session, arguments: &[&str]) -> CommandResult {
     let skipped = entries.len().saturating_sub(count as usize);
     let mut text = String::new();
     for entry in entries.iter().skip(skipped) {
-        let line = match entry.disassemble() {
-            Some(instruction) => format_instruction(symbols, &instruction),
-            None => format!("{:04X}  (interrupt)\n", entry.address),
+        let line = match (entry.disassemble(), entry.event) {
+            (Some(instruction), _) => format_instruction(symbols, &instruction),
+            (None, HistoryEvent::Served) => {
+                format!("{:04X}  (done by a drive)\n", entry.address)
+            }
+            (None, _) => format!("{:04X}  (interrupt)\n", entry.address),
         };
         text += &format!("{:>10}  {line}", entry.clock);
     }

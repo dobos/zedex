@@ -1,12 +1,15 @@
 //! Loads a tape with the original ROM, which has to be in `third_party`.
 
-use std::cell::Cell;
 use std::fs;
 use std::path::PathBuf;
 
-use emulator::debugger::{Debugger, Tool};
+use emulator::debugger::{Debugger, Goal, StopReason, Tool};
+use emulator::drive::DriveAction;
+use emulator::keyboard::Key;
+use machine_driver::debugging::hold_keys;
+use spectrum::basic::BasicTool;
 use spectrum::spectrum_48k::build_machine;
-use spectrum::tape::TapeTool;
+use spectrum::tape::{TapeDrive, TapeTool};
 
 const ROM_FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -76,34 +79,117 @@ fn build_tape() -> Vec<u8> {
     tape
 }
 
+/// Count the blocks of a tape file.
+///
+/// # Arguments
+/// * `bytes` - Contents of the file.
+///
+/// # Returns
+/// The number of blocks.
+fn count_blocks(mut bytes: &[u8]) -> usize {
+    let mut count = 0;
+    while let [low, high, rest @ ..] = bytes {
+        let size = u16::from_le_bytes([*low, *high]);
+        bytes = &rest[usize::from(size)..];
+        count += 1;
+    }
+    count
+}
+
+/// Build a debugged machine with the original ROM and a tape drive.
+///
+/// # Returns
+/// The debugger and the command `tape`.
+fn build_debugger() -> (Debugger, TapeTool) {
+    let rom = fs::read(ROM_FILE).expect("ROM");
+    let mut machine = build_machine(rom).unwrap();
+    let drive = TapeDrive::connect(&mut machine);
+    (Debugger::new(machine), TapeTool::new(drive))
+}
+
+/// Get the path of a temporary file.
+///
+/// # Arguments
+/// * `name` - Name of the file.
+///
+/// # Returns
+/// The path in the build directory. The file does not exist any more.
+fn get_new_path(name: &str) -> String {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = fs::remove_file(&path);
+    path.display().to_string()
+}
+
+/// Carry out a tape command that must succeed.
+///
+/// # Arguments
+/// * `debugger` - The debugger.
+/// * `tool` - The command `tape`.
+/// * `text` - What follows its name.
+///
+/// # Returns
+/// The text for the user.
+fn run_command(
+    debugger: &mut Debugger,
+    tool: &mut TapeTool,
+    text: &str,
+) -> String {
+    tool.run(debugger, &[text], &mut || false).unwrap()
+}
+
+/// Enter a line of BASIC.
+///
+/// # Arguments
+/// * `debugger` - The debugger.
+/// * `line` - The line.
+fn enter_line(debugger: &mut Debugger, line: &str) {
+    BasicTool.run(debugger, &[line], &mut || false).unwrap();
+}
+
+/// Answer the message of the ROM before saving and run on.
+///
+/// # Arguments
+/// * `debugger` - The debugger.
+///
+/// # Returns
+/// Why the machine stopped.
+fn press_enter(debugger: &mut Debugger) -> StopReason {
+    hold_keys(debugger, &[Key::Enter], &mut || false)
+}
+
+/// Run until the program needs a tape or half an emulated minute has passed.
+///
+/// # Arguments
+/// * `debugger` - The debugger.
+///
+/// # Returns
+/// Why the machine stopped.
+fn run_on(debugger: &mut Debugger) -> StopReason {
+    debugger.run(Goal::Cycles(30 * 3_500_000), &mut || false)
+}
+
 /// Verify that a tape starts by itself and can load more later.
 #[test]
 fn verify_tape() {
-    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    let path = directory.join("test tape.tap");
+    let path = get_new_path("test tape.tap");
     fs::write(&path, build_tape()).unwrap();
-    let rom = fs::read(ROM_FILE).expect("ROM");
-    let mut debugger = Debugger::new(build_machine(rom).unwrap());
-    let mut tool = TapeTool::default();
-    assert!(tool.run(&mut debugger, &[""], &mut || true).is_err());
+    let (mut debugger, mut tool) = build_debugger();
+    for command in ["run", "play", "record", &path, "eject now"] {
+        let result = tool.run(&mut debugger, &[command], &mut || true);
+        assert!(result.is_err(), "{command}");
+    }
 
     // Stop in the middle, at the call that loads the last block.
     debugger.add_breakpoint(0x800A);
-    let arguments = [path.to_str().unwrap()];
-    let text = tool.run(&mut debugger, &arguments, &mut || false).unwrap();
-    assert!(
-        text.contains("breakpoint reached at 800A, 4 of 5"),
-        "{text}"
-    );
+    let text = run_command(&mut debugger, &mut tool, &format!("run {path}"));
+    assert!(text.contains("breakpoint reached at 800A\n"), "{text}");
+    assert!(text.contains("4 of 5 blocks"), "{text}");
     assert_eq!(debugger.get_machine().peek_memory(0x9000), 0);
 
-    let checks = Cell::new(0);
-    let mut is_pausing = || {
-        checks.set(checks.get() + 1);
-        checks.get() > 10
-    };
-    let text = tool.run(&mut debugger, &[""], &mut is_pausing).unwrap();
-    assert!(text.contains("paused at 800D, 5 of 5"), "{text}");
+    assert_eq!(run_on(&mut debugger), StopReason::Goal);
+    assert_eq!(debugger.get_pc(), 0x800D);
+    let text = run_command(&mut debugger, &mut tool, "");
+    assert!(text.contains("5 of 5 blocks"), "{text}");
     let machine = debugger.get_machine();
     assert_eq!(machine.copy_memory(0x9000, 3), [7, 8, 9]);
 }
@@ -117,27 +203,25 @@ fn verify_names() {
     fs::write(get_path("unnamed.tap"), build_tape()).unwrap();
     let names = "zasm-debug 1\narea 8000 10\nlabel 8000 main\n";
     fs::write(get_path("named.dbg"), names).unwrap();
-    let rom = fs::read(ROM_FILE).expect("ROM");
-    let mut debugger = Debugger::new(build_machine(rom).unwrap());
+    let (mut debugger, mut tool) = build_debugger();
     debugger.add_breakpoint(0x800A);
-    let mut tool = TapeTool::default();
     let mut load = |name: &str, debugger: &mut Debugger| {
         let argument = match name.strip_prefix("--stop ") {
-            Some(name) => format!("--stop  {}", get_path(name)),
-            None => get_path(name),
+            Some(name) => format!("run --stop  {}", get_path(name)),
+            None => format!("run {}", get_path(name)),
         };
         tool.run(debugger, &[&argument], &mut || false).unwrap()
     };
 
     let text = load("named.tap", &mut debugger);
     assert!(text.starts_with("1 names loaded from "), "{text}");
-    assert!(text.contains("reached at 800A main+A, 4 of 5"), "{text}");
+    assert!(text.contains("reached at 800A main+A\n"), "{text}");
     let text = load("unnamed.tap", &mut debugger);
-    assert!(text.starts_with("breakpoint reached at 800A, "), "{text}");
+    assert!(text.starts_with("breakpoint reached at 800A\n"), "{text}");
 
     // Stop at the first instruction, without a breakpoint that stays.
     let text = load("--stop named.tap", &mut debugger);
-    assert!(text.contains("stopped at 8000 main, 4 of 5"), "{text}");
+    assert!(text.contains("stopped at 8000 main\n"), "{text}");
     assert_eq!(debugger.get_breakpoints().len(), 1);
     debugger.add_breakpoint(0x8000);
     let text = load("--stop named.tap", &mut debugger);
@@ -149,14 +233,183 @@ fn verify_names() {
     fs::write(get_path("named.dbg"), "damaged").unwrap();
     let text = load("named.tap", &mut debugger);
     assert!(text.starts_with("no names loaded: "), "{text}");
-    assert!(text.contains("reached at 800A, 4 of 5"), "{text}");
+    assert!(text.contains("reached at 800A\n"), "{text}");
 
     // Without names, there is no place to stop, and the machine stays as it is.
-    let argument = format!("--stop {}", get_path("unnamed.tap"));
+    let argument = format!("run --stop {}", get_path("unnamed.tap"));
     let pc = debugger.get_pc();
-    for argument in [argument.as_str(), "--stop"] {
+    for argument in [argument.as_str(), "run --stop"] {
         let result = tool.run(&mut debugger, &[argument], &mut || false);
         assert!(result.is_err(), "{argument}");
     }
     assert_eq!(debugger.get_pc(), pc);
+}
+
+/// Verify that a program on two tapes asks for the second one.
+#[test]
+fn verify_two_tapes() {
+    let whole = build_tape();
+    // The last block has two bytes of length, 3 of data and 2 others.
+    let (first, second) = whole.split_at(whole.len() - 7);
+    let paths = [get_new_path("side 1.tap"), get_new_path("side 2.tap")];
+    fs::write(&paths[0], first).unwrap();
+    fs::write(&paths[1], second).unwrap();
+    let (mut debugger, mut tool) = build_debugger();
+    enter_line(&mut debugger, "LOAD \"\"");
+    let request = debugger.take_new_request().unwrap();
+    assert_eq!(request.action, DriveAction::Load);
+    assert_eq!(request.reason, "no tape is inserted");
+    assert_eq!(request.description, "Program, with any name");
+    assert_eq!(tool.suggest_command(&request).unwrap(), "tape play ");
+    assert!(debugger.take_new_request().is_none());
+    // Nothing else is entered while the machine stands still.
+    let clock = debugger.get_machine().get_clock();
+    let result = BasicTool.run(&mut debugger, &["CLS"], &mut || false);
+    assert!(result.is_err());
+    assert_eq!(debugger.get_machine().get_clock(), clock);
+
+    let play = |path| format!("play {path}");
+    let text = run_command(&mut debugger, &mut tool, &play(&paths[0]));
+    assert!(text.ends_with("; enter run to go on\n"), "{text}");
+    assert_eq!(run_on(&mut debugger), StopReason::Request);
+    let request = debugger.take_new_request().unwrap();
+    assert!(request.reason.ends_with("side 1.tap is at its end"));
+    let expected = "a block of kind FF, 3 bytes (decimal) to 9000";
+    assert_eq!(request.description, expected);
+    run_command(&mut debugger, &mut tool, &play(&paths[1]));
+    // A single step loads the block, too.
+    debugger.run(Goal::Steps(1), &mut || false);
+    let machine = debugger.get_machine();
+    assert_eq!(machine.copy_memory(0x9000, 3), [7, 8, 9]);
+}
+
+/// Verify that the file with the name that the program wants is suggested.
+#[test]
+fn verify_wanted_file() {
+    let path = get_new_path("zedex test.tap");
+    fs::write(&path, build_tape()).unwrap();
+    let (mut debugger, mut tool) = build_debugger();
+    // The drive looks in the directory of the last file.
+    run_command(&mut debugger, &mut tool, &format!("play {path}"));
+    run_command(&mut debugger, &mut tool, "eject");
+    enter_line(&mut debugger, "LOAD \"zedex test\"CODE");
+    let request = debugger.take_new_request().unwrap();
+    assert_eq!(request.description, "Bytes: zedex test");
+    let command = tool.suggest_command(&request).unwrap();
+    assert_eq!(command, format!("tape play {path}"));
+
+    // Without a tape the ROM listens for a signal that never comes.
+    assert_eq!(run_on(&mut debugger), StopReason::Goal);
+    assert!((0x0556..0x0605).contains(&debugger.get_pc()));
+}
+
+/// Verify saving a program and loading it after a reset.
+#[test]
+fn verify_saving() {
+    let path = get_new_path("save1.tap");
+    let other_path = get_new_path("save1-2.tap");
+    let (mut debugger, mut tool) = build_debugger();
+    enter_line(&mut debugger, "10 PRINT 42");
+    enter_line(&mut debugger, "SAVE \"save1\"");
+    assert_eq!(press_enter(&mut debugger), StopReason::Request);
+    let request = debugger.take_new_request().unwrap();
+    assert_eq!(request.action, DriveAction::Save);
+    let expected = "Program: save1, 14 bytes (decimal)";
+    assert_eq!(request.description, expected);
+    let command = tool.suggest_command(&request).unwrap();
+    assert_eq!(command, "tape record save1.tap");
+
+    // A file that cannot be written leaves the program waiting.
+    run_command(&mut debugger, &mut tool, "record /missing/save1.tap");
+    assert_eq!(run_on(&mut debugger), StopReason::Request);
+    let request = debugger.take_new_request().unwrap();
+    assert!(request.reason.contains("/missing/"), "{}", request.reason);
+    let text = run_command(&mut debugger, &mut tool, "");
+    assert!(text.contains("recording the next file"), "{text}");
+
+    run_command(&mut debugger, &mut tool, &format!("record {path}"));
+    assert_eq!(run_on(&mut debugger), StopReason::Goal);
+    let saved = fs::read(&path).unwrap();
+    assert_eq!(count_blocks(&saved), 2);
+
+    // The next file needs a new name, because this one exists.
+    enter_line(&mut debugger, "SAVE \"save1\"");
+    assert_eq!(press_enter(&mut debugger), StopReason::Request);
+    let request = debugger.take_new_request().unwrap();
+    let command = tool.suggest_command(&request).unwrap();
+    assert_eq!(command, format!("tape record {other_path}"));
+
+    // LIST and PRINT would look alike, so compare the program in memory.
+    let old_program = debugger.get_machine().copy_memory(0x5CCB, 14);
+    let text = run_command(&mut debugger, &mut tool, &format!("play {path}"));
+    assert!(text.contains(": 2 blocks"), "{text}");
+    debugger.reset();
+    debugger.run(Goal::Cycles(10_000_000), &mut || false);
+    assert_ne!(debugger.get_machine().copy_memory(0x5CCB, 14), old_program);
+    enter_line(&mut debugger, "LOAD \"save1\"");
+    let new_program = debugger.get_machine().copy_memory(0x5CCB, 14);
+    assert_eq!(new_program, old_program);
+}
+
+/// Verify the options of `tape record`.
+#[test]
+fn verify_record_options() {
+    let path = get_new_path("options.tap");
+    let (mut debugger, mut tool) = build_debugger();
+    let mut save = |options: &str, count: usize| {
+        let command = format!("rec {options} {path}");
+        run_command(&mut debugger, &mut tool, &command);
+        for _ in 0..count {
+            enter_line(&mut debugger, "SAVE \"a\"CODE 0,5");
+            assert_eq!(press_enter(&mut debugger), StopReason::Goal);
+            run_on(&mut debugger);
+        }
+        count_blocks(&fs::read(&path).unwrap())
+    };
+    assert_eq!(save("", 1), 2);
+    assert_eq!(save("--append", 1), 4);
+    assert_eq!(save("--all --append", 2), 8);
+    assert_eq!(save("--replace", 1), 2);
+    for command in [
+        format!("record {path}"),
+        format!("record --append --replace {path}"),
+        format!("record --other {path}"),
+    ] {
+        let result = tool.run(&mut debugger, &[&command], &mut || false);
+        assert!(result.is_err(), "{command}");
+    }
+}
+
+/// Verify that saving ends as in the ROM.
+#[test]
+fn verify_registers_after_saving() {
+    let path = get_new_path("registers.tap");
+    let (mut debugger, mut tool) = build_debugger();
+    let command = format!("record --all {path}");
+    run_command(&mut debugger, &mut tool, &command);
+    for (kind, address, size) in [
+        (0, 0x8000, 17),
+        (0xFF, 0x4000, 1),
+        (0xFF, 0xFFFF, 3),
+        (0xFF, 0, 0),
+    ] {
+        let results = ["on", "off"].map(|state| {
+            run_command(&mut debugger, &mut tool, state);
+            let registers = &mut debugger.get_machine_mut().cpu.registers;
+            registers.a = kind;
+            registers.ix = address;
+            [registers.d, registers.e] = u16::to_be_bytes(size);
+            registers.sp = 0xFF00;
+            registers.pc = 0x04C2;
+            debugger.run(Goal::Address(0x053F), &mut || false);
+            let registers = &debugger.get_machine().cpu.registers;
+            (
+                [registers.a, registers.f, registers.b, registers.c],
+                [registers.d, registers.e, registers.h, registers.l],
+                [registers.ix, registers.sp, registers.alternate_af],
+                [registers.iff1, registers.iff2],
+            )
+        });
+        assert_eq!(results[0], results[1], "{address:04X}");
+    }
 }

@@ -36,7 +36,7 @@ It is also in [examples](../examples/assembler/hello.asm), together with `spectr
 
 After `cargo build --release`, the program is `target/release/zasm`.
 
-Then load it with the debugger command `tape hello.tap`. [debugger.md](debugger.md) explains how to start
+Then load it with the debugger command `tape run hello.tap`. [debugger.md](debugger.md) explains how to start
 the emulator.
 
 [messages.asm](../examples/assembler/messages.asm) shows sections, routines and structures. A larger example,

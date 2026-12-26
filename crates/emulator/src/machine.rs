@@ -3,6 +3,7 @@
 use crate::bus::Bus;
 use crate::cpu::{Cpu, StepOutcome};
 use crate::device::{Device, Effect};
+use crate::drive::{Drive, DriveAnswer, Request};
 use crate::keyboard::Key;
 use crate::video::Frame;
 
@@ -15,6 +16,17 @@ type PageTable = [Option<usize>; PAGE_COUNT];
 /// A frame observer is called whenever a frame is complete.
 pub type FrameObserver = Box<dyn FnMut(&mut Machine) + Send>;
 
+/// A step result tells what happened in one step of the machine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepResult {
+    /// The CPU did something.
+    Executed(StepOutcome),
+    /// A drive did the work of a routine. This takes no time.
+    Served,
+    /// Nothing, because a drive waits for a medium.
+    Waiting,
+}
+
 /// A machine is a CPU connected to a list of devices.
 pub struct Machine {
     /// The processor.
@@ -24,6 +36,15 @@ pub struct Machine {
     frame_observer: Option<FrameObserver>,
     /// Frames completed when the observer was last called.
     frame_count: u64,
+    drives: Vec<Box<dyn Drive>>,
+    /// Addresses at which the drives are asked.
+    drive_addresses: Vec<u16>,
+    /// True for each 256 bytes with such an address. This check is fast.
+    drive_pages: [bool; 256],
+    /// What a drive waits for, since the last step.
+    request: Option<Request>,
+    /// The last request, if the user wants to go on without a medium.
+    declined_request: Option<Request>,
 }
 
 impl Machine {
@@ -41,6 +62,11 @@ impl Machine {
             clock_rate,
             frame_observer: None,
             frame_count: 0,
+            drives: Vec::new(),
+            drive_addresses: Vec::new(),
+            drive_pages: [false; 256],
+            request: None,
+            declined_request: None,
         }
     }
 
@@ -53,8 +79,43 @@ impl Machine {
         self.bus.refresh_connections();
     }
 
-    /// Reset the CPU and all devices. Time goes on.
+    /// Connect a drive.
+    ///
+    /// # Arguments
+    /// * `drive` - The drive.
+    pub fn add_drive(&mut self, drive: impl Drive + 'static) {
+        for address in drive.list_addresses() {
+            self.drive_addresses.push(address);
+            self.drive_pages[usize::from(address >> 8)] = true;
+        }
+        self.drives.push(Box::new(drive));
+    }
+
+    /// Get what a drive waits for.
+    ///
+    /// # Returns
+    /// The request, or nothing if the machine can go on.
+    pub fn get_request(&self) -> Option<&Request> {
+        self.request.as_ref()
+    }
+
+    /// Close the request, so that the machine can go on.
+    ///
+    /// # Details
+    /// The drive is asked once more. If it makes the same request again, the
+    /// CPU executes the routine itself. A new problem is a new request.
+    /// Without a request nothing happens.
+    pub fn go_on(&mut self) {
+        let pc = self.cpu.registers.pc;
+        let request = self.request.take();
+        self.declined_request =
+            request.filter(|_| self.drive_addresses.contains(&pc));
+    }
+
+    /// Reset the CPU and all devices. Time goes on, and the media stay.
     pub fn reset(&mut self) {
+        self.request = None;
+        self.declined_request = None;
         self.cpu.reset();
         for device in &mut self.bus.devices {
             device.reset();
@@ -65,14 +126,75 @@ impl Machine {
     /// Execute one instruction and all device events that are due.
     ///
     /// # Returns
+    /// What happened.
+    pub fn step(&mut self) -> StepResult {
+        if let Some(result) = self.serve_routine() {
+            return result;
+        }
+        StepResult::Executed(self.execute_instruction())
+    }
+
+    /// Execute one instruction and all device events that are due, without
+    /// asking the drives.
+    ///
+    /// # Returns
     /// What the CPU did.
-    pub fn step(&mut self) -> StepOutcome {
+    fn execute_instruction(&mut self) -> StepOutcome {
         let outcome = self.cpu.step(&mut self.bus);
         if self.bus.clock >= self.bus.next_event {
             self.bus.handle_events();
             self.notify_observer();
         }
         outcome
+    }
+
+    /// Let the drives do the work if there is a routine for them at PC.
+    ///
+    /// # Returns
+    /// What happened, or nothing if the CPU has to execute an instruction.
+    ///
+    /// # Details
+    /// This is called before each instruction, so it has to be fast.
+    #[inline(always)]
+    fn serve_routine(&mut self) -> Option<StepResult> {
+        let pc = self.cpu.registers.pc;
+        if self.drive_pages[usize::from(pc >> 8)]
+            && self.drive_addresses.contains(&pc)
+        {
+            return self.ask_drives();
+        }
+        None
+    }
+
+    /// Let the drives do the work of the routine at PC.
+    ///
+    /// # Returns
+    /// What happened, or nothing if the CPU has to execute the routine.
+    #[cold]
+    #[inline(never)]
+    fn ask_drives(&mut self) -> Option<StepResult> {
+        let declined_request = self.declined_request.take();
+        self.request = None;
+        // Drives need the machine, so they are taken out of it for a moment.
+        let mut drives = std::mem::take(&mut self.drives);
+        let answer = drives
+            .iter_mut()
+            .map(|drive| drive.handle_address(self))
+            .find(|answer| *answer != DriveAnswer::NotMine);
+        self.drives = drives;
+        match answer? {
+            DriveAnswer::NotMine => None,
+            DriveAnswer::Served => Some(StepResult::Served),
+            DriveAnswer::Waiting(request)
+                if declined_request.as_ref() == Some(&request) =>
+            {
+                None
+            }
+            DriveAnswer::Waiting(request) => {
+                self.request = Some(request);
+                Some(StepResult::Waiting)
+            }
+        }
     }
 
     /// Run for a number of T-states.
@@ -82,10 +204,17 @@ impl Machine {
     ///
     /// # Details
     /// The last instruction is completed, so slightly more time may pass.
+    /// Less time passes if a drive waits for a medium.
     pub fn run_cycles(&mut self, cycles: u64) {
         let end = self.bus.clock.saturating_add(cycles);
         while self.bus.clock < end {
-            self.step();
+            match self.serve_routine() {
+                None => {
+                    self.execute_instruction();
+                }
+                Some(StepResult::Waiting) => break,
+                Some(_) => {}
+            }
         }
     }
 

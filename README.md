@@ -42,7 +42,7 @@ Assemble a program ([manual](docs/assembler.md)) and make a tape of it:
 
     target/release/zasm examples/assembler/hello.asm --tap target/hello.tap
 
-Then start it with the debugger command `tape target/hello.tap`.
+Then start it with the debugger command `tape run target/hello.tap`.
 
 ## Test
 

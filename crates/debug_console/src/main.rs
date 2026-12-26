@@ -99,7 +99,7 @@ fn talk_from_terminal(
         return Ok(());
     }
     loop {
-        let line = terminal.read_line(PROMPT);
+        let line = terminal.read_line(PROMPT, connection.get_suggestion());
         connection.discard_late_replies()?;
         connection.send_line(line.as_deref().unwrap_or("detach"));
         loop {

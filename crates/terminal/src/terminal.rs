@@ -61,6 +61,7 @@ impl Terminal {
     ///
     /// # Arguments
     /// * `prompt` - Text that asks for the line.
+    /// * `suggestion` - Text that the user finds in the line and can edit.
     ///
     /// # Returns
     /// The line, or nothing if the user pressed Ctrl+D.
@@ -68,11 +69,17 @@ impl Terminal {
     /// # Details
     /// Ctrl+C discards the line. The history file is written after every
     /// command, so that nothing is lost if the program is killed.
-    pub fn read_line(&mut self, prompt: &str) -> Option<String> {
+    pub fn read_line(
+        &mut self,
+        prompt: &str,
+        suggestion: &str,
+    ) -> Option<String> {
+        let mut initial = (suggestion, "");
         let line = loop {
-            match self.editor.readline(prompt) {
+            let result = self.editor.readline_with_initial(prompt, initial);
+            match result {
                 Ok(line) => break line.trim().to_string(),
-                Err(ReadlineError::Interrupted) => {}
+                Err(ReadlineError::Interrupted) => initial = ("", ""),
                 Err(ReadlineError::Eof) => return None,
                 Err(error) => {
                     eprintln!("terminal: {error}");

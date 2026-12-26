@@ -123,7 +123,7 @@ keyword, as on the real machine.
 - All keys are released when the page loses the focus.
 - Use it at real speed. At full speed, a short press lasts for many seconds of emulated time.
 
-## Loading a game from a tape file
+## Loading and saving with tape files
 
 Start the emulator with the display, and connect with `zdb` from another terminal:
 
@@ -132,19 +132,64 @@ Start the emulator with the display, and connect with `zdb` from another termina
 
 Then enter:
 
-    tape third_party/spectrum-games/FRED.TAP
+    tape run third_party/spectrum-games/FRED.TAP
 
-`tape FILE` resets the machine, enters `LOAD ""` and runs. The blocks go into memory at once, without
-a tape signal. The game runs until `Ctrl+C`, as with `run`.
+This resets the machine, enters `LOAD ""` and runs. The blocks go into memory at once, without a tape
+signal. The game runs until `Ctrl+C`; `run` lets it go on, and it still gets the rest of the tape.
 
-- `tape --stop FILE` stops at the first instruction of a program made with `zasm`; see
-  [names](#names-instead-of-addresses).
-- `tape` without a file runs on after a pause and still gives the game the rest of the tape. `run`
-  runs on without the tape.
-- Only TAP files work, and the file name may contain spaces.
-- It needs the original ROM. Games that read the tape with a routine of their own do not load: the
-  program waits for a signal. So does the ROM at the end of the tape; `Escape` in the browser ends
-  that.
+| Command | Purpose |
+|---|---|
+| `tape` | show the files and the position |
+| `tape run FILE` | reset, load and run; `--stop` before the file stops at the first instruction, see [names](#names-instead-of-addresses) |
+| `tape play FILE` | insert a tape; the program reads it when it wants |
+| `tape record FILE` | the next `SAVE` goes to this new file; short: `tape rec` |
+| `tape eject` | take out the tape and end the recording |
+| `tape off`, `tape on` | let the ROM read and write the signal itself; serve it again |
+
+### When the program needs a tape
+
+If no tape is inserted, or it is at its end, the machine stands still and the debugger tells what the
+program wants. A game on two tapes asks for the second one in this way:
+
+    the program wants to load from tape: Bytes: level2; no tape is inserted
+    run goes on without
+    suggestion: tape play level2.tap
+
+**The suggested command is already in the input line.** Press Enter, or edit it first; `Ctrl+C` clears it. Then
+enter `run`. A file is suggested if one with this name exists; otherwise only the name is missing.
+
+If you enter `run` without a tape, the ROM waits for a signal that never comes. `Escape` in the browser
+ends that.
+
+### Saving
+
+    basic SAVE "level2"
+    press enter
+
+The second line answers `Start tape, then press any key`. The debugger then suggests `tape record level2.tap`.
+After this command, `run` saves the file.
+
+- Each `SAVE` goes to a file of its own, and the next one asks again.
+- An existing file is safe: another name is suggested, such as `level2-2.tap`. `tape record --replace FILE`
+  overwrites a file, and `tape record --append FILE` adds to it.
+- `tape record --all FILE` puts everything into one file and does not ask again.
+- `run` without a file goes on, but **nothing is stored**, although the ROM reports success.
+
+### Without questions
+
+    target/release/spectrum48 --rom third_party/spectrum-roms/48.rom --display web --tape game.tap --record saved.tap
+
+`--tape` inserts a tape; enter `LOAD ""` yourself. `--record` is like `tape record --all`; the file must not exist
+yet. Both also work without a debugger. If a program needs a tape then, the emulator prints a message
+and goes on without.
+
+### Good to know
+
+- Only TAP files work, and their names may contain spaces.
+- It needs the original ROM. Games that read the tape with a routine of their own do not load: they
+  wait for a signal.
+- Loading and saving take no emulated time.
+- `step` at `LD_BYTES` or `SA_BYTES` transfers the whole block. Use `tape off` to step through the code of the ROM.
 
 ## Speed
 
@@ -174,14 +219,14 @@ Z80 cannot. File names must not contain spaces, except for `tape`.
 
     target/release/zasm examples/assembler/messages.asm --tap target/messages.tap --debug-file target/messages.dbg
 
-**`tape` and `load` load the names by themselves** if the debug file is next to the program and has the same
+**`tape run`, `tape play` and `load` load the names by themselves** if the debug file is next to the program and has the same
 name with the ending `.dbg`. To set breakpoints before the program starts:
 
-    tape --stop target/messages.tap
+    tape run --stop target/messages.tap
     break print_text
-    tape
+    run
 
-`--stop` loads the program and stops at its first instruction, the label `main`. `tape` then lets it run.
+`--stop` loads the program and stops at its first instruction, the label `main`. `run` then lets it go on.
 A debug file with another name is loaded with `symbols FILE`.
 
 **The ROM can have names too.** The emulator looks for them next to the ROM file, in the same way:
@@ -194,7 +239,8 @@ It needs [the disassembly](../third_party/README.md) and `target/release/zasm`. 
 [spectrum48.inc](../examples/assembler/spectrum48.inc). If a program has another name for the same address, that
 one is shown.
 
-- `tape` with another tape forgets the names of the previous one. After `load`, names are used only if the
+- `tape run` with another tape forgets the names of the previous one; `tape play` keeps them, because a program can be on
+  several tapes. After `load`, names are used only if the
   program was assembled for this address.
 - A message warns if the debug file is older than the program: you may have assembled without `--debug-file`.
 - Names work wherever an address is expected: `break print_text`, `dump printed`, `set pc main`. They are
@@ -250,4 +296,5 @@ turn, and `Ctrl+C` gives up.
 
 - The picture is taken once per frame, so changes made while it is drawn do not show.
 - Memory contention, sound and the tape signal are missing.
+- Tape requests appear only in the debugger. The web page and VS Code will get dialogs later.
 - `calls` knows only calls made since the emulator started or was reset.

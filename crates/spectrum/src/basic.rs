@@ -84,9 +84,16 @@ impl Tool for BasicTool {
         if line.is_empty() {
             return Err("basic needs a line".into());
         }
+        if let Some(request) = debugger.get_machine().get_request() {
+            return Err(request.describe().into());
+        }
         prepare_line(debugger, line, is_pausing)?;
-        enter_keys(debugger, &[Key::Enter], is_pausing)?;
-        let is_idle = run_until_idle(debugger, is_pausing)
+        let result = enter_keys(debugger, &[Key::Enter], is_pausing)
+            .and_then(|()| run_until_idle(debugger, is_pausing));
+        if debugger.get_machine().get_request().is_some() {
+            return Ok("entered, the program needs a tape\n".to_string());
+        }
+        let is_idle = result
             .map_err(|error| format!("the line was entered, then {error}"))?;
         if !is_idle {
             return Ok("entered, the program is still running\n".to_string());
@@ -269,6 +276,7 @@ fn enter_keys(
             Err("stopped at a breakpoint; release lets go of keys".into())
         }
         StopReason::Pause => Err("paused; release lets go of keys".into()),
+        StopReason::Request => Err("the program needs a tape".into()),
     }
 }
 
@@ -342,6 +350,7 @@ pub(crate) fn run_until_address(
         StopReason::Pause if is_paused => Err("paused".into()),
         StopReason::Pause => Ok(false),
         StopReason::Breakpoint => Err("stopped at a breakpoint".into()),
+        StopReason::Request => Err("the program needs a tape".into()),
     }
 }
 

@@ -1,6 +1,8 @@
 //! A conversation between a user and the debugger.
 
+use emulator::debugger::HistoryEvent;
 use emulator::debugger::{Debugger, StopReason, Tool, ToolError};
+use emulator::drive::{DriveAction, Request};
 
 use super::commands::COMMANDS;
 use super::console::Console;
@@ -64,6 +66,12 @@ impl<'a> Session<'a> {
         let state = self.describe_state();
         self.console
             .print_text(&format!("Z80 debugger, try help\n{state}"));
+        // An earlier user may have seen the request, but this one has not.
+        self.debugger.take_new_request();
+        if let Some(request) = self.debugger.get_machine().get_request() {
+            let request = request.clone();
+            self.show_request(&request);
+        }
         while self.ending.is_none() {
             if let Some(display) = self.display {
                 display.show_current_picture(self.debugger.get_machine());
@@ -77,8 +85,31 @@ impl<'a> Session<'a> {
             let result = self.execute_line(&line);
             let text = result.unwrap_or_else(|error| format!("! {error}\n"));
             self.console.print_text(&text);
+            if let Some(request) = self.debugger.take_new_request() {
+                self.show_request(&request);
+            }
         }
         self.ending.unwrap_or(Ending::Closed)
+    }
+
+    /// Tell the user what the program needs and how to serve it.
+    ///
+    /// # Arguments
+    /// * `request` - What the program wants.
+    fn show_request(&mut self, request: &Request) {
+        let consequence = match request.action {
+            DriveAction::Load | DriveAction::Compare => "run goes on without",
+            DriveAction::Save => "run goes on, but nothing is stored",
+        };
+        self.console
+            .print_text(&format!("{}\n{consequence}\n", request.describe()));
+        let command = self
+            .tools
+            .iter()
+            .find_map(|tool| tool.suggest_command(request));
+        if let Some(command) = command {
+            self.console.suggest_command(command);
+        }
     }
 
     /// Carry out one command line.
@@ -118,7 +149,7 @@ impl<'a> Session<'a> {
                     arguments
                 };
                 let console = &mut *self.console;
-                if tool.is_endless() {
+                if tool.is_endless(arguments) {
                     console.print_text(console.get_pause_hint());
                 }
                 tool.run(self.debugger, arguments, &mut || console.is_pausing())
@@ -139,8 +170,17 @@ impl<'a> Session<'a> {
             StopReason::Goal => "",
             StopReason::Breakpoint => "breakpoint reached\n",
             StopReason::Pause => "paused\n",
+            StopReason::Request => "",
         };
-        format!("{reason}{}", self.describe_state())
+        let last_event =
+            self.debugger.get_history().back().map(|entry| entry.event);
+        let served = match last_event {
+            Some(HistoryEvent::Served) => {
+                "a drive has done the work of the routine\n"
+            }
+            _ => "",
+        };
+        format!("{reason}{served}{}", self.describe_state())
     }
 
     /// Describe the registers and the next instruction.

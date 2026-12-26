@@ -14,6 +14,8 @@ pub enum HistoryEvent {
     Instruction([u8; 4]),
     /// An interrupt was accepted.
     Interrupt,
+    /// A drive did the work of the routine at this address.
+    Served,
 }
 
 /// A history entry describes one step of the past.
@@ -31,7 +33,7 @@ impl HistoryEntry {
     /// Disassemble the instruction as it was when it was executed.
     ///
     /// # Returns
-    /// The instruction, or nothing for an interrupt.
+    /// The instruction, or nothing if none was executed.
     pub fn disassemble(&self) -> Option<Disassembly> {
         let HistoryEvent::Instruction(bytes) = self.event else {
             return None;

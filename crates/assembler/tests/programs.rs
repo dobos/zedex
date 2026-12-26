@@ -13,7 +13,7 @@ use emulator::debugger::{Debugger, Goal, Tool};
 use emulator::keyboard::Key;
 use emulator::machine::Machine;
 use spectrum::spectrum_48k::build_machine;
-use spectrum::tape::TapeTool;
+use spectrum::tape::{TapeDrive, TapeTool};
 
 const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
@@ -295,8 +295,10 @@ fn run_example(name: &str, key: Option<Key>) -> Vec<String> {
         checks.set(checks.get() + 1);
         checks.get() > 1000
     };
-    TapeTool::default()
-        .run(&mut debugger, &[tape_name], &mut is_pausing)
+    let drive = TapeDrive::connect(debugger.get_machine_mut());
+    let command = format!("run {tape_name}");
+    TapeTool::new(drive)
+        .run(&mut debugger, &[&command], &mut is_pausing)
         .unwrap();
     if let Some(key) = key {
         let lines = read_screen(debugger.get_machine(), &rom);

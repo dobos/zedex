@@ -1,6 +1,7 @@
 # Tapes and other media
 
-Status: main points agreed (D53 to D56), details proposed. Steps 1 and 2 are built after step 3 of the assembler. No code yet.
+Status: steps 1 and 2 are done (D53 to D56, D64). Dialogs (steps 3 and 4) come after ZC. The code: `emulator/src/drive.rs`,
+`spectrum/src/tape/` and `machine_driver/src/debugging/session.rs`. For users, see [the manual](../../debugger.md#loading-and-saving-with-tape-files).
 
 Related: [emulator](emulator.md) (hardware), [debugger](debugger.md), [display](display.md),
 [rom](rom.md) (tape format of our ROM).
@@ -15,14 +16,14 @@ When the program in the machine wants to load or save, the emulator notices it a
 This must work with and without a debugger. The debugger and the driver must not know anything about
 the Spectrum.
 
-## What exists
+## What existed before
 
-The debugger command `tape FILE` (`spectrum/src/tape.rs`) stops at the ROM routine `0556`, copies a block and
-continues at the end of the routine. The transfer itself is right and stays. What is missing:
+The debugger command `tape FILE` (`spectrum/src/tape.rs`) stopped at the ROM routine `0556`, copied a block and
+continued at the end of the routine. The transfer itself was right and stayed. What was missing:
 
-- It works only while this command runs. After `run` or `step`, or without a debugger, nobody serves the ROM.
-- The program cannot ask. The user has to know in advance that a tape is needed.
-- It cannot save.
+- It worked only while this command ran. After `run` or `step`, or without a debugger, nobody served the ROM.
+- The program could not ask. The user had to know in advance that a tape is needed.
+- It could not save.
 
 **Scope:** only the standard way to load and save, through the routines of the ROM. Games with a loader of
 their own are not part of this; they need the tape signal of phase 4.
@@ -55,10 +56,11 @@ not have. Intercepting the address has the same effect, and
 
 A drive holds one medium: a tape, later perhaps a disk. It can
 
-- tell its name, such as `tape`, and describe its state, such as `game.tap, 3 of 9 blocks read`;
 - list the addresses at which the CPU is to be intercepted;
-- handle such an address, with access to the machine;
-- insert a file (name and bytes), eject it, and hand out what was saved.
+- handle such an address, with access to the machine.
+
+Inserting and ejecting are not part of the interface, because media differ: `TapeDrive` has methods of its own for them.
+It is a handle that can be cloned, one for the machine and one for the debugger command.
 
 The answer of a drive at an address is one of three:
 
@@ -68,8 +70,8 @@ The answer of a drive at an address is one of three:
 | Served | the bytes are copied, registers are set, `PC` is at the end of the routine | goes on there |
 | Waiting | a medium is needed | stops **before** the instruction, with a request |
 
-It holds bytes, not paths, because `emulator` does not read files. A browser can then also send a
-file from the computer of the user, which may not be the one on which the emulator runs.
+`TapeDrive` reads and writes the files itself. The page of step 4 will need a second way that takes bytes, because the
+browser may run on another computer.
 
 ### Request: a description for the user, in `emulator`
 
@@ -83,13 +85,14 @@ empty.
 
 ### Machine
 
-- `step` checks before each instruction whether a drive watches this address. One lookup in a table;
-  the table is empty for machines without drives.
+- `step` checks before each instruction whether a drive watches this address. One lookup in a table
+  with an entry for each 256 bytes; it is empty for machines without drives. Comparing with a list of addresses was 11% slower.
 - While a request is open, the machine stands still: no instruction, no time, no interrupt. So the result
   is the same however long the user takes. `step` says so, and every loop that waits for the clock, such
   as `run_cycles`, has to end then.
 - The request is closed by inserting a medium, or by *going on without*.
-- **Going on without** executes the real code once. The ROM then waits for a signal, as on a real machine
+- **Going on without** asks the drive once more, and executes the real code if the request is the same. A new problem,
+  such as a file that cannot be written, is a new request. The ROM then waits for a signal, as on a real machine
   without a tape, and BREAK ends that. Without this choice, the user could never leave.
 
 ### TapeDrive and RomProfile, in `spectrum`
@@ -309,17 +312,17 @@ then raise a request too; that is a guess, because the keyboard is read from the
 
 Each step ends with something the owner can try.
 
-1. **Loading.** Interface, request, `TapeDrive` with the profile of the original ROM, commands `tape play`,
+1. **Loading (done).** Interface, request, `TapeDrive` with the profile of the original ROM, commands `tape play`,
    `run`, `eject`, `on` and `off`, option `--tape`.
    *Test:* type `LOAD ""` without a tape; the debugger stops with the request; insert, run, the program starts.
    A game whose tape is cut into two files asks for the second one.
-2. **Saving.** `tape record`, `--record`, suggested names in the input line.
+2. **Saving (done).** `tape record`, `--record`, suggested names in the input line.
    *Test:* save a BASIC program under the suggested name, reset, load it again. The registers after serving equal those after the
    real code of the ROM has run.
-3. **VS Code**, as part of phase 3b.
+3. **VS Code**, after ZC.
 4. **Web page.** Window with the request and file dialog. The page may only send a file while a request is
    open, with the same checks as for keys.
 5. **Our own ROM**: its profile from the debug file, in phase 6.
 6. **Pulses**, together with the rest of phase 4.
 
-The speed is measured before and after step 1: the additional lookup should cost less than 3%.
+The speed was measured before and after step 1: the additional lookup costs about 2%; the limit was 3%.

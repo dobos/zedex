@@ -9,6 +9,7 @@ pub mod debugger;
 pub mod device;
 pub mod devices;
 pub mod disassembler;
+pub mod drive;
 pub mod flat_memory;
 pub mod keyboard;
 pub mod machine;

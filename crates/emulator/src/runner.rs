@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 
+use crate::drive::Request;
 use crate::machine::Machine;
 
 /// T-states between two checks for a stop request.
@@ -21,10 +22,16 @@ impl Runner {
     /// # Arguments
     /// * `machine` - Machine to run.
     /// * `cycle_limit` - T-states to run, or nothing to run until stopped.
+    /// * `report_request` - Function that is told when a program needs a
+    ///   medium. Nobody can insert one, so the machine goes on without.
     ///
     /// # Returns
     /// The runner that controls the thread.
-    pub fn start(mut machine: Machine, cycle_limit: Option<u64>) -> Self {
+    pub fn start(
+        mut machine: Machine,
+        cycle_limit: Option<u64>,
+        report_request: fn(&Request),
+    ) -> Self {
         let is_stopping = Arc::new(AtomicBool::new(false));
         let stop_signal = Arc::clone(&is_stopping);
         let thread = thread::spawn(move || {
@@ -36,6 +43,10 @@ impl Runner {
                     break;
                 }
                 machine.run_cycles(remaining.min(SLICE));
+                if let Some(request) = machine.get_request() {
+                    report_request(request);
+                    machine.go_on();
+                }
             }
             machine
         });

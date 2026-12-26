@@ -4,6 +4,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 use std::{fs, thread};
 
+use emulator::drive::Request;
 use emulator::machine::Machine;
 use emulator::runner::Runner;
 
@@ -76,10 +77,14 @@ pub fn run_machine(machine: Machine, limit: RunLimit) -> Machine {
     let start_clock = machine.get_clock();
     let start_time = Instant::now();
     let machine = match limit {
-        RunLimit::Endless => Runner::start(machine, None).wait(),
-        RunLimit::Cycles(cycles) => Runner::start(machine, Some(cycles)).wait(),
+        RunLimit::Endless => {
+            Runner::start(machine, None, report_request).wait()
+        }
+        RunLimit::Cycles(cycles) => {
+            Runner::start(machine, Some(cycles), report_request).wait()
+        }
         RunLimit::WallClock(duration) => {
-            let runner = Runner::start(machine, None);
+            let runner = Runner::start(machine, None, report_request);
             thread::sleep(duration);
             runner.request_stop();
             runner.wait()
@@ -93,6 +98,14 @@ pub fn run_machine(machine: Machine, limit: RunLimit) -> Machine {
          in {elapsed:.3} s"
     );
     machine
+}
+
+/// Tell the user that a program needs a tape or disk and gets none.
+///
+/// # Arguments
+/// * `request` - What the program wants.
+fn report_request(request: &Request) {
+    println!("{}; going on without", request.describe());
 }
 
 /// Read a file.

@@ -6,7 +6,7 @@ use std::net::TcpStream;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
-use terminal::Terminal;
+use terminal::{SUGGESTION_MARK, Terminal};
 
 /// Text that asks for a command. Programs can use it as end marker.
 const PROMPT: &str = "> ";
@@ -33,6 +33,8 @@ pub struct Console {
     source: InputSource,
     pending: VecDeque<CommandLine>,
     output: Box<dyn Write>,
+    /// Text that is in the input line of the terminal from the start.
+    suggestion: String,
     /// True if the connection was lost.
     has_ended: bool,
 }
@@ -88,6 +90,7 @@ impl Console {
             source,
             pending: VecDeque::new(),
             output,
+            suggestion: String::new(),
             has_ended: false,
         }
     }
@@ -119,13 +122,16 @@ impl Console {
     /// # Returns
     /// The command, or nothing at the end of the input.
     pub fn read_command(&mut self) -> Option<String> {
+        let suggestion = std::mem::take(&mut self.suggestion);
         if let Some(line) = self.pending.pop_front() {
             let shown = if line.is_hidden { &line.text } else { "" };
             self.print_text(&format!("{PROMPT}{shown}\n"));
             return (!self.has_ended).then_some(line.text);
         }
         let line = match &mut self.source {
-            InputSource::Terminal(terminal) => terminal.read_line(PROMPT),
+            InputSource::Terminal(terminal) => {
+                terminal.read_line(PROMPT, &suggestion)
+            }
             InputSource::Script(lines) => {
                 let line = lines.recv().ok();
                 let shown = line.as_deref().unwrap_or("");
@@ -140,6 +146,22 @@ impl Console {
             }
         };
         line.filter(|_| !self.has_ended)
+    }
+
+    /// Suggest the next command.
+    ///
+    /// # Arguments
+    /// * `command` - The command or its beginning.
+    ///
+    /// # Details
+    /// At a terminal the user finds it in the input line. Over a connection,
+    /// `zdb` does the same with a line that begins with a fixed mark.
+    pub fn suggest_command(&mut self, command: String) {
+        if matches!(self.source, InputSource::Terminal(_)) {
+            self.suggestion = command;
+        } else {
+            self.print_text(&format!("{SUGGESTION_MARK}{command}\n"));
+        }
     }
 
     /// Insert commands that are executed before any others.

@@ -161,7 +161,8 @@ fn press_and_release(session: &mut Session, keys: &[Key]) -> StopReason {
 ///
 /// # Details
 /// At a breakpoint or a pause the keys stay pressed, so that the program can
-/// be followed while it reads them.
+/// be followed while it reads them. If the program needs a tape or disk,
+/// they are released, because the user has to act first.
 pub fn hold_keys(
     debugger: &mut Debugger,
     keys: &[Key],
@@ -175,10 +176,13 @@ pub fn hold_keys(
     }
     let goal = Goal::Cycles(clock_rate * HOLD_TIME / 1000);
     let reason = debugger.run(goal, is_pausing);
-    if reason != StopReason::Goal {
+    if matches!(reason, StopReason::Breakpoint | StopReason::Pause) {
         return reason;
     }
     debugger.get_machine_mut().release_all_keys();
+    if reason == StopReason::Request {
+        return reason;
+    }
     let goal = Goal::Cycles(clock_rate * PAUSE_TIME / 1000);
     debugger.run(goal, is_pausing)
 }
@@ -194,11 +198,11 @@ pub fn hold_keys(
 /// The description.
 fn describe_end(session: &Session, reason: StopReason, rest: &str) -> String {
     let mut text = session.describe_stop(reason);
-    if reason != StopReason::Goal {
+    if matches!(reason, StopReason::Breakpoint | StopReason::Pause) {
         text += "keys may still be pressed; release ends that\n";
-        if !rest.is_empty() {
-            text += &format!("not typed: {rest}\n");
-        }
+    }
+    if !rest.is_empty() {
+        text += &format!("not typed: {rest}\n");
     }
     text
 }

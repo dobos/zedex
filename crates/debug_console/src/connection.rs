@@ -4,6 +4,8 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
 
+use terminal::SUGGESTION_MARK;
+
 /// Text at the start of a line with which the debugger asks for a command.
 pub const PROMPT: &str = "> ";
 
@@ -40,6 +42,8 @@ pub struct Connection {
     stream: TcpStream,
     /// Received text that does not end with a line end yet.
     unfinished_line: Vec<u8>,
+    /// Command that the debugger has suggested since the last one was sent.
+    suggestion: String,
 }
 
 impl Connection {
@@ -57,6 +61,7 @@ impl Connection {
         Ok(Self {
             stream: TcpStream::connect(("127.0.0.1", port))?,
             unfinished_line: Vec::new(),
+            suggestion: String::new(),
         })
     }
 
@@ -84,7 +89,16 @@ impl Connection {
     /// # Details
     /// A lost connection is noticed when the reply is read.
     pub fn send_line(&mut self, line: &str) {
+        self.suggestion.clear();
         let _ = self.stream.write_all(format!("{line}\n").as_bytes());
+    }
+
+    /// Get the command that the debugger suggests next.
+    ///
+    /// # Returns
+    /// The command or its beginning, empty if there is none.
+    pub fn get_suggestion(&self) -> &str {
+        &self.suggestion
     }
 
     /// Print a reply while it arrives.
@@ -172,6 +186,8 @@ impl Connection {
 
     /// Print all complete lines and keep the rest.
     ///
+    /// A command that is suggested in them is remembered.
+    ///
     /// # Arguments
     /// * `bytes` - Bytes that have arrived.
     /// * `output` - Where the lines go.
@@ -190,6 +206,14 @@ impl Connection {
             let rest = self.unfinished_line.split_off(position + 1);
             output.write_all(&self.unfinished_line)?;
             output.flush()?;
+            let text = String::from_utf8_lossy(&self.unfinished_line);
+            let suggestion = text
+                .lines()
+                .rev()
+                .find_map(|line| line.strip_prefix(SUGGESTION_MARK));
+            if let Some(command) = suggestion {
+                self.suggestion = command.to_string();
+            }
             self.unfinished_line = rest;
         }
         Ok(())
@@ -277,6 +301,20 @@ mod tests {
         let expected = "next\n".to_string();
         let reply = read_text(&mut connection);
         assert_eq!(reply, (expected, ReplyState::Complete));
+    }
+
+    /// Verify that a suggestion is remembered until the next command.
+    #[test]
+    fn verify_suggestion() {
+        let (mut connection, mut debugger) = open_pair();
+        debugger
+            .write_all(b"text\nsuggestion: tape play \n> ")
+            .unwrap();
+        let (text, _) = read_text(&mut connection);
+        assert_eq!(text, "text\nsuggestion: tape play \n");
+        assert_eq!(connection.get_suggestion(), "tape play ");
+        connection.send_line("run");
+        assert_eq!(connection.get_suggestion(), "");
     }
 
     /// Verify that Ctrl+C is reported while the debugger is silent.

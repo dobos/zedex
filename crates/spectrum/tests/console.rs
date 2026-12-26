@@ -388,3 +388,69 @@ fn verify_names_of_file() {
     }
     assert!(output.contains("names are older"), "{output}");
 }
+
+/// Verify that a script records a program and finds the suggestions.
+#[test]
+fn verify_tape_requests() {
+    let path = get_path("requests.tap");
+    let _ = fs::remove_file(&path);
+    let output = run_script(&format!(
+        "cycles #10000000\nbasic 10 REM\nbasic SAVE \"x\"\npress enter\n\
+         tape foo\ntape record {path}\nstep\nhistory 1\ncycles #10000000\n\
+         tape\nreset\ncycles #10000000\nbasic LOAD \"\"\n"
+    ));
+    assert!(output.contains(
+        "wants to save to tape: Program: x, 6 bytes (decimal); \
+         not recording\nrun goes on, but nothing is stored\n\
+         suggestion: tape record x.tap\n"
+    ));
+    assert!(!output.contains("keys may still be pressed"));
+    assert!(output.contains("! tape has no command foo"));
+    assert!(output.contains("a drive has done the work of the routine\n"));
+    assert!(
+        output.contains("04C2 SA_BYTES  (done by a drive)\n")
+            || output.contains("04C2  (done by a drive)\n")
+    );
+    assert!(output.contains("entered, the program needs a tape\n"));
+    assert!(output.contains("run goes on without\nsuggestion: tape play \n"));
+    // Two bytes of length, kind and checksum for each block.
+    assert_eq!(fs::read(&path).unwrap().len(), 4 + 17 + 4 + 6);
+}
+
+/// Verify the tape options, and runs without a debugger.
+#[test]
+fn verify_tape_options() {
+    let path = get_path("option.tap");
+    let _ = fs::remove_file(&path);
+    let picture = get_path("option.png");
+    let run = |options: &[&str], script: &str| {
+        let mut child = start_driver(options);
+        let mut input = child.stdin.take().unwrap();
+        let _ = input.write_all(script.as_bytes());
+        drop(input);
+        let output = child.wait_with_output().unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        (output.status.success(), text)
+    };
+    let options = ["--debug", "console", "--record", &path];
+    let script = "cycles #10000000\nbasic SAVE \"x\"CODE 0,5\npress enter\n\
+                  cycles #10000000\n";
+    let (is_successful, text) = run(&options, script);
+    assert!(
+        is_successful && !text.contains("the program wants"),
+        "{text}"
+    );
+    assert!(!run(&options, "").0, "the file exists now");
+
+    let options = ["--debug", "console", "--tape", &path];
+    let script = "cycles #10000000\nbasic LOAD \"\"CODE 32768\n\
+                  cycles #10000000\npeek 8000\ntape\n";
+    let (is_successful, text) = run(&options, script);
+    assert!(is_successful && text.contains("8000: F3 "), "{text}");
+    assert!(text.contains("2 of 2 blocks read"), "{text}");
+
+    let options = ["--tape", &path, "--screenshot", &picture];
+    assert!(run(&options, "").0);
+    let options = ["--tape", "missing.tap", "--screenshot", &picture];
+    assert!(!run(&options, "").0);
+}

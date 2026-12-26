@@ -168,11 +168,8 @@ speed and needs no adjustment.
 Tape is modelled as pulses on EAR and MIC, not by intercepting ROM routines. Our ROM
 has its own tape code, and that code is what needs testing. This is not built yet.
 
-To try games before that, the debugger command `tape` (`spectrum/src/tape.rs`) is an exception: it
-stops at the ROM routine `0556`, copies the next block of a TAP file into memory, and continues at
-the end of that routine. It works only while the command runs. Games with their own loader need the
-pulses, or snapshot files (`.z80`, `.sna`), which are not planned yet. [media](media.md) is the plan to replace
-this with a mechanism that works for all commands, saves too, and asks the user for a tape.
+Until then, and later as the faster way, a drive does the work of the tape routines of the ROM: see [media](media.md).
+Games with their own loader need the pulses, or snapshot files (`.z80`, `.sna`), which are not planned yet.
 
 Not planned for the 48K model at first: floating bus, TZX, joystick, snow effect.
 

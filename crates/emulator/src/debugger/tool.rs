@@ -3,6 +3,7 @@
 use std::error::Error;
 
 use super::Debugger;
+use crate::drive::Request;
 
 /// A tool error is any error that a tool reports to the user.
 pub type ToolError = Box<dyn Error>;
@@ -39,10 +40,25 @@ pub trait Tool {
 
     /// Check whether the command runs the machine until the user pauses it.
     ///
+    /// # Arguments
+    /// * `arguments` - Words that follow the name.
+    ///
     /// # Returns
     /// True to tell the user how to pause.
-    fn is_endless(&self) -> bool {
+    fn is_endless(&self, _arguments: &[&str]) -> bool {
         false
+    }
+
+    /// Suggest a command that serves a request of the machine.
+    ///
+    /// # Arguments
+    /// * `request` - The request.
+    ///
+    /// # Returns
+    /// The command, or its beginning, which ends with a space. Nothing if
+    /// the tool cannot serve this request.
+    fn suggest_command(&self, _request: &Request) -> Option<String> {
+        None
     }
 
     /// Carry out the command.

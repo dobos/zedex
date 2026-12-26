@@ -12,7 +12,7 @@ use std::io::{self, IsTerminal};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 
-use emulator::debugger::{Debugger, Goal, Tool};
+use emulator::debugger::{Debugger, Goal, StopReason, Tool};
 use emulator::machine::Machine;
 
 use crate::display::LiveDisplay;
@@ -215,14 +215,15 @@ fn is_abandoned(stream: &TcpStream) -> io::Result<bool> {
 /// Fails if the socket does not work.
 ///
 /// # Details
-/// A breakpoint stops the machine also while nobody is connected.
+/// Breakpoints and requests for a tape or disk stop the machine also while
+/// nobody is connected.
 fn run_until_connected(
     debugger: &mut Debugger,
     listener: &TcpListener,
 ) -> io::Result<TcpStream> {
     listener.set_nonblocking(true)?;
     let mut stream = None;
-    debugger.run(Goal::Endless, &mut || {
+    let reason = debugger.run(Goal::Endless, &mut || {
         stream = listener.accept().ok();
         stream.is_some()
     });
@@ -230,7 +231,12 @@ fn run_until_connected(
     let stream = match stream {
         Some((stream, _)) => stream,
         None => {
-            println!("breakpoint reached, waiting for a debugger");
+            let request = debugger.get_machine().get_request();
+            let cause = match (reason, request) {
+                (StopReason::Request, Some(request)) => request.describe(),
+                _ => "breakpoint reached".to_string(),
+            };
+            println!("{cause}, waiting for a debugger");
             listener.accept()?.0
         }
     };
