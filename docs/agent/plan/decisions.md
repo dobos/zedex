@@ -102,3 +102,4 @@ Move each item to "Settled", with the date, once agreed.
 | D62 | Statements that describe variables and types for the debugger are designed with the ZC compiler, not before | 2026-12-26 |
 | D63 | Each error and warning has a fixed number: `Z0203` for `zasm`, `C0203` for `zc`. See [assembler](assembler.md) and [toolchain](toolchain.md) | 2026-12-26 |
 | D64 | Loading and saving first work only in the debugger. No dialogs in VS Code or in the browser, no games with their own loader and no contention before ZC. `tape run FILE` replaces `tape FILE` | 2026-12-26 |
+| D65 | `!command` runs on the side of `zdb`, never over TCP. `local:FILE` transfers files between `zdb` and the emulator. Both are built before ZC | 2026-12-26 |

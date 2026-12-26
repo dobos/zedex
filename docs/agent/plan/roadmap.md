@@ -31,6 +31,7 @@ by running it, so the emulator has to exist before the compiler does.
 | 2 | Debugger | **First version done**, being tested by the owner |
 | 3 | Assembler | **In progress**: steps 1 to 3 of 5 done, with names in the debugger, see [assembler](assembler.md) |
 | 3a | Loading and saving through the ROM, with requests to the user, see [media](media.md) | **Done**; dialogs come later |
+| 3a+ | `!command` in `zdb` and the console; files from the computer of `zdb` with `local:` | Before ZC; waits for the go-ahead of the owner |
 | 3b | Debugger with source lines, and T-states between two stops; then VS Code: disassembly, stepping, registers, memory, assembly source | After 3a |
 | 4 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA, keyboard, web display and its keyboard **done**, games load through the ROM (3a). Contention, sound and the tape signal are left; needed for phase 6. See [display](display.md) |
 | 5 | ZC compiler; needs 2 and 3 | |
@@ -85,6 +86,17 @@ Each phase ends when its exit test passes, not when the code is written.
 - Steps 1 and 2 of [media](media.md), with the original ROM. The debugger asks for a tape or a file name.
 - **Exit:** a BASIC program is saved under the suggested name and loaded again; a game in two files asks for
   the second one.
+
+### 3a+. Shell commands and local files
+- `!command` runs in `zdb`, or in the emulator with `--debug console`. It is refused over TCP, because the port has no
+  password.
+- `local:FILE` in any debugger command means a file on the computer of `zdb`. The emulator asks `zdb` for the bytes, or
+  sends them to be stored, as lines of text in the same connection.
+- All file access of the debugger and the tape drive goes through one place for this.
+- `zdb` announces that it can do this; other clients get an error. It only touches files that the user has named, and the
+  debug file next to them. A recording is not lost with the connection.
+- **Exit:** with `zdb` in another directory than the emulator, a program is assembled with `!zasm`, started
+  with `tape run local:FILE`, and saves to a local file.
 
 ### 3b. Debugger with source lines, VS Code
 - Changes to the debugger first: source lines from the debug file (names are done), and the T-states since the last stop. See
