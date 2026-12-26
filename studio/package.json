@@ -2,7 +2,7 @@
   "name": "zedex",
   "displayName": "Zedex Studio",
   "description": "Z80 assembly for the ZX Spectrum with the tools of the zedex project",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "publisher": "dobos",
   "license": "MIT",
   "repository": {
@@ -12,7 +12,8 @@
   },
   "icon": "icon.png",
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "Visualization"
   ],
   "keywords": [
     "z80",
@@ -28,6 +29,41 @@
   "type": "module",
   "main": "./build/extension.cjs",
   "contributes": {
+    "customEditors": [
+      {
+        "viewType": "zedex.screen",
+        "displayName": "Zedex Screen",
+        "selector": [
+          {
+            "filenamePattern": "*.scr"
+          }
+        ],
+        "priority": "default"
+      },
+      {
+        "viewType": "zedex.tapeScreen",
+        "displayName": "Zedex Screen",
+        "selector": [
+          {
+            "filenamePattern": "*.tap"
+          }
+        ],
+        "priority": "option"
+      }
+    ],
+    "configuration": {
+      "title": "Zedex Studio",
+      "properties": {
+        "zedex.screen.scale": {
+          "type": "integer",
+          "default": 3,
+          "minimum": 1,
+          "maximum": 32,
+          "scope": "resource",
+          "description": "Size of a pixel in the screen viewer, until you zoom."
+        }
+      }
+    },
     "commands": [
       {
         "command": "zedex.showVersion",
@@ -94,7 +130,7 @@
   },
   "scripts": {
     "build": "node esbuild.mjs",
-    "check": "tsc && eslint . && prettier --check .",
+    "check": "tsc && tsc -p src/screen/page && eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "node --test \"tests/*.test.ts\"",
     "vscode:prepublish": "npm run check && npm test && npm run build",
@@ -102,11 +138,13 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^22.20.8",
     "@types/vscode": "~1.100.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
+    "jsdom": "^31.3.0",
     "prettier": "^3.10.3",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.77.0",

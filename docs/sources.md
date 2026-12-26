@@ -64,6 +64,11 @@ Rust libraries. `Cargo.lock` has all versions, including the libraries that thes
 | [Rust](https://www.rust-lang.org) 1.99.1 with Cargo, rustfmt and Clippy, from conda | Building, testing, layout and checks |
 | Python 3.15, from conda | Scripts in `scripts/` |
 | GCC, from Ubuntu | Linker for Rust |
+| Node.js 26 with npm, from conda | Building and testing the VS Code extension |
+| [TypeScript](https://www.typescriptlang.org), [esbuild](https://esbuild.github.io), [ESLint](https://eslint.org) with typescript-eslint, [Prettier](https://prettier.io) | Types, one file from all sources, rules and layout of the extension |
+| [vsce](https://github.com/microsoft/vscode-vsce) | Packs the extension |
+| [vscode-textmate](https://github.com/microsoft/vscode-textmate), [vscode-oniguruma](https://github.com/microsoft/vscode-oniguruma) | Test the colours without VS Code |
+| [jsdom](https://github.com/jsdom/jsdom) | Tests the page of the screen viewer without a browser |
 | Git | Versions |
 | VS Code with rust-analyzer and CodeLLDB | Editor of the owner |
 | Claude Code | Wrote the code and the documents, as instructed by the owner |

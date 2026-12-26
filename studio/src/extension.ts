@@ -2,6 +2,8 @@
 
 import * as vscode from "vscode";
 
+import { ScreenViewer, VIEWER_TYPES } from "./screen/viewer.ts";
+
 /**
  * Start the extension. VS Code calls this when it is needed first.
  *
@@ -11,7 +13,13 @@ export function activate(context: vscode.ExtensionContext): void {
     const command = vscode.commands.registerCommand("zedex.showVersion", () => {
         showVersion(context.extension);
     });
-    context.subscriptions.push(command);
+    const viewer = new ScreenViewer(context.extensionUri);
+    const registrations = VIEWER_TYPES.map((type) =>
+        vscode.window.registerCustomEditorProvider(type, viewer, {
+            supportsMultipleEditorsPerDocument: true,
+        }),
+    );
+    context.subscriptions.push(command, ...registrations);
 }
 
 /**

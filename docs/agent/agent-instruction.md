@@ -20,6 +20,8 @@ cross compiler for a simplified C (ZC).
 - Use Rust and Python from the conda environment, never the system Python. Activate it in
   each shell: `source /opt/miniconda3/bin/activate rust`. Standard command line tools are
   allowed too. Ask the owner if you need anything else installed or set up.
+- The VS Code extension in `studio/` is written in TypeScript. Node.js:
+  `export PATH=/opt/miniconda3/envs/node/bin:$PATH`. npm packages go into `studio/` only.
 - Only the emulator, assembler and cross compiler are written in Rust. ROM code is written in ZC with inline assembly and built with our own
   tools.
 - ZC compiler: keep plain compilation and optimizations strictly apart in the Rust code. The owner wants
@@ -48,6 +50,7 @@ Run from the project root, in the conda environment, before handing over code:
     cargo fmt --check && cargo clippy --all-targets && cargo test
     python scripts/check_style.py
     cargo test --release --test exercisers -- --ignored    # after CPU changes
+    cd studio && npm run package    # after changes there, or of words in zasm
 
 - Commands for one kind of machine are debugger tools (`debugger::Tool`), not built-in
   commands.
@@ -63,8 +66,8 @@ Run from the project root, in the conda environment, before handing over code:
 - `docs/agent/plan/session-1.md`: scope of the first coding session.
 - `docs/agent/plan/decisions.md`: open and settled questions. Recommendations there
   are proposals until the owner agrees.
-- `docs/agent/plan/{emulator,display,debugger,hardware-tricks,assembler,toolchain,optimizations,rom}.md`: component designs.
-- `docs/agent/coding-style-{rust,zc,zx}.md`: coding styles. Read before writing code;
+- `docs/agent/plan/{emulator,display,debugger,hardware-tricks,assembler,toolchain,optimizations,rom,vscode}.md`: component designs.
+- `docs/agent/coding-style-{rust,typescript,zc,zx}.md`: coding styles. Read before writing code;
   ask the owner if the one you need is empty.
 
 ## Upkeep

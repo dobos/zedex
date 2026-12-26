@@ -1,6 +1,6 @@
 # VS Code extension
 
-Phase 4. The main decisions are agreed (D69 to D71); the layout below waits for confirmation. One extension for everything in this project: colours for our files, a viewer for
+Phase 4. The main decisions and the layout are agreed (D69 to D71). 4a is done; 4b is written and waits for the test of the owner. One extension for everything in this project: colours for our files, a viewer for
 screens, building, and the debugger. ZC joins in phase 5.
 
 ## Wishes of the owner
@@ -62,15 +62,18 @@ Like the usual scaffolding of the generator of Microsoft (`yo code`), without it
       README.md, CHANGELOG.md      shown in the Extensions panel
       LICENSE                      copy of that of the project
       icon.png                     drawn by us
+      rules/                       our own rules for eslint: names and documentation
       languages/                   comments, brackets, folding for each language
       syntaxes/                    colours for each language (TextMate grammars)
+      snippets/                    texts to insert, such as proc ... end proc
       src/extension.ts             start of the extension
-      src/screen/                  4b: viewer
+      src/screen/                  4b: viewer; page/ is the part that runs in the window
+      pages/                       HTML and styles of the pages
       src/building/                4c: tasks and messages
       src/debugging/               4d: starts the emulator and connects
       tests/                       tests that run without VS Code
       node_modules/, .npm-cache/   packages, not in git
-      build/                       extension.js and zedex.vsix, not in git
+      build/                       extension.cjs, screen.js and zedex.vsix, not in git
 
 The generator puts tests into `src/test/` and the result into `dist/`; we use the names of the rest of the project. It
 also makes a `.vscode/` of its own, which only counts if this directory is opened alone. The owner opens the whole project,
@@ -81,10 +84,16 @@ so `launch.json` and `tasks.json` for developing the extension belong to the `.v
 - Node.js 26 and npm 11 from `/opt/miniconda3/envs/node/bin`. Packages go to `studio/node_modules/`, and the cache of npm to
   `studio/.npm-cache/` through `studio/.npmrc`. Both are ignored by git; `package-lock.json` is committed.
 - Packages for development only: `typescript`, `esbuild` (one file from all sources), `@types/vscode`, `@types/node`, `@vscode/vsce`
-  (packs the extension), `eslint`, `prettier`, `vscode-textmate` and `vscode-oniguruma` (test the colours without VS Code).
+  (packs the extension), `eslint`, `prettier`, `vscode-textmate` and `vscode-oniguruma` (test the colours without VS Code), `jsdom`
+  (tests the page of the viewer without a browser).
   The finished extension contains none of them.
 - Tests run with the test runner of Node.js. What needs a window is kept thin and tested by the owner.
 - `npm run package` checks, tests, builds and writes `studio/build/zedex.vsix`.
+
+- `npm test` checks the colours of every word that `zasm` knows, of the examples, and of debug files and listings; also folding,
+  the snippets, the list of files in the package, and that the extension starts with a replacement for VS Code.
+- With a new version: change it in `package.json`, run `npm install --package-lock-only`, and describe it in `CHANGELOG.md`.
+- A new word in `zasm` also needs a place in `syntaxes/assembly.tmLanguage.json`; the tests tell.
 
 ## Installing and updating
 
@@ -144,6 +153,8 @@ Each step ends with a version that the owner installs and tests.
   `.dbg` files and listings.
 - Comments with `Ctrl+/`, brackets, folding and indentation of blocks such as `proc` ... `end proc`.
 - A test takes the words from the sources of `zasm`, so that no instruction or statement is forgotten.
+- Version 0.1.0 has the colours. 0.1.1 adds snippets and is there to practise an update.
+- **Done 2026-12-26:** the owner has seen the colours over SSH.
 - **Exit:** the owner has installed it over SSH, sees `demo.asm` in colours, and has installed one update.
 
 ### 4b. Screen viewer
@@ -153,7 +164,20 @@ Each step ends with a version that the owner installs and tests.
   length 6912, and the block behind it. The content decides, not the ending: `test.scr` is such a tape.
 - A `.tap` with several screens shows a list. `.tap` files open in the viewer only on request (`Open With`), because most
   of them are programs.
-- **Exit:** `test.scr` and the result of `dumpscreen` are shown correctly.
+- On a tape, only the size of a block counts, not its header or address: games often store their picture without a header.
+- `dumpscreen` writes PNG, which VS Code shows by itself. The debugger makes an `.scr` with `save FILE 4000 1B00`.
+- **Written 2026-12-26** as 0.2.0. The pictures of `test.scr` and of the running demo are equal to those of the emulator, pixel
+  by pixel. The look of the page was not tested, because the server has no browser.
+- **Exit:** `test.scr` and a file made with `save` are shown correctly.
+
+The owner may want a full editor for screens later. The code has room for it:
+
+- `screen.ts` knows where pixels and attributes are, `screenFile.ts` where each screen is in its file (`start`), so that
+  a changed screen can go back into its tape. Neither knows VS Code or the page.
+- `document.ts` owns the contents and tells all views when they change. An editor changes them there.
+- `viewer.ts` becomes a `CustomEditorProvider`, which adds saving, undo and redo. The page sends its changes as new kinds of
+  messages in `messages.ts`.
+- To write: tools on the page, checksums of tapes, and what happens when the file changes while it is edited.
 
 ### 4c. Building
 - Settings, a task that runs `zasm`, and its errors and warnings at their lines and in the Problems panel.

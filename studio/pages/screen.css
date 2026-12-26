@@ -1,0 +1,113 @@
+/* Look of the screen viewer, in the colours of VS Code. */
+
+html,
+body {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    display: flex;
+    flex-direction: column;
+    font-size: var(--vscode-font-size);
+}
+
+[hidden] {
+    display: none !important;
+}
+
+header,
+footer {
+    display: flex;
+    flex-wrap: wrap;
+    flex: none;
+    align-items: center;
+    padding: 4px 12px;
+}
+
+header {
+    gap: 6px;
+}
+
+footer {
+    gap: 2px 18px;
+    min-height: 1.5em;
+    border-top: 1px solid var(--vscode-panel-border);
+    font-family: var(--vscode-editor-font-family);
+}
+
+button,
+select {
+    padding: 3px 9px;
+    border: 1px solid var(--vscode-button-border, transparent);
+    border-radius: 2px;
+    background: var(--vscode-button-secondaryBackground);
+    color: var(--vscode-button-secondaryForeground);
+    font: inherit;
+}
+
+select {
+    background: var(--vscode-dropdown-background);
+    color: var(--vscode-dropdown-foreground);
+}
+
+button:hover {
+    background: var(--vscode-button-secondaryHoverBackground);
+}
+
+button[aria-pressed="true"] {
+    background: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+}
+
+button:focus-visible,
+select:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+}
+
+#scale {
+    min-width: 2.5em;
+    text-align: center;
+}
+
+#problem {
+    margin: 4px 12px;
+    color: var(--vscode-editorWarning-foreground);
+}
+
+/* Automatic margins center the picture, but keep all of it in reach when it is
+   larger than the tab. */
+#viewport {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 12px;
+}
+
+#picture {
+    position: relative;
+    flex: none;
+    margin: auto;
+}
+
+#pixels {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+    image-rendering: pixelated;
+}
+
+/* The lines lie on the picture and do not move its pixels. */
+#picture.has-grid::after {
+    position: absolute;
+    inset: 0;
+    background-image:
+        linear-gradient(to right, rgb(128 128 128 / 80%) 1px, transparent 1px),
+        linear-gradient(to bottom, rgb(128 128 128 / 80%) 1px, transparent 1px);
+    background-size: var(--cell) var(--cell);
+    content: "";
+    pointer-events: none;
+}

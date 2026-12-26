@@ -7,4 +7,6 @@
 !languages/**
 !snippets/**
 !syntaxes/**
+!pages/**
 !build/extension.cjs
+!build/screen.js

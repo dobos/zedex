@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta
+            http-equiv="Content-Security-Policy"
+            content="default-src 'none'; style-src {{source}}; script-src 'nonce-{{nonce}}'"
+        />
+        <title>Screen</title>
+        <link rel="stylesheet" href="{{style}}" />
+    </head>
+    <body>
+        <header>
+            <select id="screens" title="Screens in this file" hidden></select>
+            <button id="smaller" title="Smaller (-)">&minus;</button>
+            <span id="scale"></span>
+            <button id="larger" title="Larger (+)">+</button>
+            <button id="fit" title="Fit into the tab (0)">Fit</button>
+            <button id="grid" title="Show the character cells (G)">Grid</button>
+            <button id="flash" title="Let characters flash (F)">Flash</button>
+        </header>
+        <p id="problem" role="status" hidden></p>
+        <main id="viewport">
+            <div id="picture" hidden>
+                <canvas id="pixels" width="256" height="192"></canvas>
+            </div>
+        </main>
+        <footer id="details"></footer>
+        <script nonce="{{nonce}}" src="{{script}}"></script>
+    </body>
+</html>
