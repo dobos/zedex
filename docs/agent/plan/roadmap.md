@@ -4,7 +4,8 @@ Status: phase 1 and the first version of the debugger (phase 2) are done.
 
 Related: [overview](overview.md) (the brief), [decisions](decisions.md) (open
 questions), [emulator](emulator.md), [display](display.md), [debugger](debugger.md),
-[hardware tricks](hardware-tricks.md), [toolchain](toolchain.md),
+[hardware tricks](hardware-tricks.md), [assembler](assembler.md), [toolchain](toolchain.md),
+[optimizations](optimizations.md) (ideas for later),
 [rom](rom.md).
 
 ## Deliverables
@@ -27,8 +28,9 @@ by running it, so the emulator has to exist before the compiler does.
 | 0 | Plan | Done |
 | 1 | CPU, device interface, driver, screen to PNG | **Done** |
 | 2 | Debugger | **First version done**, being tested by the owner |
-| 3 | Assembler | After the first steps of phase 4 |
-| 4 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA, keyboard, web display and its keyboard **done**; contention, sound and tape are left, see [display](display.md) |
+| 3 | Assembler | **Next**, planned in [assembler](assembler.md) |
+| 3b | Debugger with symbols, and T-states between two stops; then VS Code: disassembly, stepping, registers, memory, assembly source | After the assembler, when it writes symbols |
+| 4 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA, keyboard, web display and its keyboard **done**, games load with the debugger command `tape`. Contention, sound and the tape signal are left; needed for phase 6. See [display](display.md) |
 | 5 | ZC compiler; needs 2 and 3 | |
 | 6 | ROM kernel; needs 4 and 5 | |
 | 7 | Language design, on paper; any time | |
@@ -42,7 +44,7 @@ language needs decides what ZC must be good at.
 
 ## Phases
 
-Current focus: the owner decides between the rest of phase 4 and the assembler. ROM size is not a
+Current focus: the plan of the assembler. ROM size is not a
 concern for now.
 
 Each phase ends when its exit test passes, not when the code is written.
@@ -68,10 +70,17 @@ Each phase ends when its exit test passes, not when the code is written.
 - **Exit:** a scripted session debugs a small program with no human input.
 
 ### 3. Assembler
-- Full instruction set, expressions, sections, includes, macros.
-- Emits binary, symbol file and listing; the debugger reads the symbols.
+- Three steps: core, structure, comfort. Details in [assembler](assembler.md).
+- Emits binary, TAP file, listing, header and debug file; the debugger reads the symbols.
 - **Exit:** every opcode encodes correctly against an independent reference;
   assemble, disassemble, reassemble is byte-identical.
+
+### 3b. Debugger with symbols, VS Code
+- Changes to the debugger first: symbols of the assembler, and the T-states since the last stop. See
+  "Measuring time" in [debugger](debugger.md).
+- Then the VS Code extension, which uses the same functions.
+- **Exit:** the owner steps through an assembled program in VS Code and sees its source, registers,
+  memory and T-states.
 
 ### 4. Spectrum hardware
 - ULA port, frame interrupt, border and keyboard (done); beeper.
@@ -85,7 +94,9 @@ Built in slices, each one tested by running compiled code in the emulator:
 1. `u8`/`u16`, globals, functions, `if`/`while`, inline asm.
 2. Pointers, arrays, structs, `const` data in ROM.
 3. Signed types, `switch`, multiply/divide helpers.
-4. Size optimisation: dead function removal, peephole pass, size report.
+4. Optimizations, in files of their own: unused functions, registers, small replacements; size report.
+
+Slices 1 to 3 have no optimizations at all; see "Compiler internals" in [toolchain](toolchain.md).
 - **Exit:** the test suite passes, and a trial driver (print a string, scan the
   keyboard) written in ZC is acceptably close in size to hand-written assembly.
   The trial is a go/no-go check on the 16K budget before phase 6.
@@ -110,13 +121,14 @@ editing; procedures; strings and arrays; graphics, sound and tape commands.
 - Profiling and size reduction; user manual.
 - **Exit:** runs from EPROM or a ROM cartridge interface on a real 48K machine.
 
-## Further machines (optional)
+## Further machines and programs (optional)
 
 Not needed for the ROM, so they never hold up the phases above. Each can be added at any
 time after the phase given. Details in [emulator](emulator.md).
 
 | Machine | After |
 |---|---|
+| ZC compiler on the Spectrum itself (Small ZC, see [toolchain](toolchain.md)) | Phase 5 |
 | CP/M with a terminal | Phase 3, because its BIOS needs our assembler |
 | Spectrum 128K, +2 | Phase 4. For ROM code, paged memory is a matter for the ZC design (D22) |
 
@@ -156,6 +168,7 @@ the command line with the same results.
     crates/assembler/     assembler
     crates/compiler/      ZC compiler
     scripts/              Python helpers, such as style checks
+    examples/             programs that show how to use the tools
     rom/                  ZC and asm sources of the ROM
     third_party/          externally supplied test data (not our code)
     docs/agent/           plans, notes, specifications

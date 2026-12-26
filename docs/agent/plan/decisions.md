@@ -9,6 +9,14 @@ Move each item to "Settled", with the date, once agreed.
 |---|---|---|
 | D2b | Debugger transport | TCP on `127.0.0.1`, from the standard library, which also works on Windows |
 
+## Blocks phase 3 (assembler)
+
+| # | Question | Recommendation |
+|---|---|---|
+| D39 | Names of the modern statements, as in [assembler](assembler.md) | As proposed |
+| D40 | `LD HL,"text"` stores the text, ending with 0, and loads its address | Yes |
+| D41 | Assembler support for calls | Names, scopes and `PUSH` of several registers; no hidden code |
+
 ## Blocks phase 4 (hardware)
 
 | # | Question | Recommendation |
@@ -20,9 +28,9 @@ Move each item to "Settled", with the date, once agreed.
 
 | # | Question | Recommendation |
 |---|---|---|
-| D5 | Static locals, with recursion only where marked | Yes; largest gain in size and speed |
 | D6 | 8-bit arithmetic without C's promotion to `int` | Yes, with a warning where a result may be cut off |
 | D7 | Whole-program compilation, no linker | Yes |
+| D38 | Calling convention of ZC | First byte argument in `A`, others in `HL`, `DE`, `BC`, then on the stack; see [assembler](assembler.md) |
 | D22 | How ZC handles the paged memory of the 128K | Open; decide with the ZC design |
 
 ## Blocks phase 6 (ROM kernel)
@@ -70,3 +78,10 @@ Move each item to "Settled", with the date, once agreed.
 | D35 | Two kinds of screenshot: the frame of the video device, for every machine, and Spectrum memory decoded as a screen. The 48K also runs without a ULA | 2026-12-25 |
 | D36 | `--speed real` or `full`, for all commands. Real is the default with a display. The ROM is developed at full speed without any pictures | 2026-12-25 |
 | D16 | Replaced by D31. No user interface now. The paused machine can write its screen to a PNG file. The design leaves room for a separate real-time display tool, possibly over TCP | 2026-12-25 |
+| D5 | ZC has locals on the stack, and arguments by value and by reference. Replaces the proposal of locals at fixed addresses | 2026-12-26 |
+| D37 | The assembler comes next, before VS Code | 2026-12-26 |
+| D42 | The assembler has classic and modern names for data, and string literals | 2026-12-26 |
+| D43 | Assembler and ZC compiler run on the PC. Porting them to the Z80 is possible later, if they stay simple enough | 2026-12-26 |
+| D44 | ZC stays close to assembly, like an early C compiler but simpler. Features that hide the layout or cost of data belong in the new language | 2026-12-26 |
+| D45 | In the ZC compiler, plain compilation is complete without optimizations, and these are in separate files; the code should teach how a compiler works | 2026-12-26 |
+| D46 | The syntax of ZC allows a compiler that runs on a 48K Spectrum on top of the original ROM. A subset, Small ZC, may have more restrictions, such as short names | 2026-12-26 |

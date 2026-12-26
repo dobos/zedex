@@ -76,3 +76,9 @@ Illustration only:
     end
 
     stars(100)
+
+## Topics to discuss with the language
+
+- How far it goes beyond ZC, and what it hides from the programmer.
+- Layout of arrays: padding to powers of two, or one array for each field. See
+  [optimizations](optimizations.md).

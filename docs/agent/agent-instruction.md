@@ -21,6 +21,8 @@ cross compiler for a simplified C (ZC).
   allowed too. Ask the owner if you need anything else installed or set up.
 - Only the emulator, assembler and cross compiler are written in Rust. ROM code is written in ZC with inline assembly and built with our own
   tools.
+- ZC compiler: keep plain compilation and optimizations strictly apart in the Rust code. The owner wants
+  to learn from it how a compiler works. Rules in `toolchain.md`, "Compiler internals".
 - Keep the Rust simple and easy to follow; the owner will ask about code that is unclear.
 - The emulator comes first. Its design must allow for other Z80 machines, such as
   CP/M with a terminal. Spectrum 16K and up; no ZX80, ZX81
@@ -60,7 +62,7 @@ Run from the project root, in the conda environment, before handing over code:
 - `docs/agent/plan/session-1.md`: scope of the first coding session.
 - `docs/agent/plan/decisions.md`: open and settled questions. Recommendations there
   are proposals until the owner agrees.
-- `docs/agent/plan/{emulator,display,debugger,hardware-tricks,toolchain,rom}.md`: component designs.
+- `docs/agent/plan/{emulator,display,debugger,hardware-tricks,assembler,toolchain,optimizations,rom}.md`: component designs.
 - `docs/agent/coding-style-{rust,zc,zx}.md`: coding styles. Read before writing code;
   ask the owner if the one you need is empty.
 

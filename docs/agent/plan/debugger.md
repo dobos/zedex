@@ -43,8 +43,8 @@ The return addresses need no agreed calling convention. The debugger watches the
 - Recording is always on under `--debug`, so calls are known even if someone attaches late.
 
 Arguments and local variables do depend on the ZC calling convention. They come with the
-debug file of the compiler. Locals at fixed addresses (D5) need no frame at all; only
-functions marked `recursive` need rules for where they save their locals.
+debug file of the compiler. Locals are on the stack at fixed offsets from `IX`, or in registers; see
+[assembler](assembler.md).
 
 ## First version
 
@@ -142,6 +142,23 @@ be changed later.
 - Key input, tape control, screen as text, snapshots.
 - Symbols from our assembler.
 
+## Measuring time
+
+Agreed for phase 3b, together with symbols and VS Code. Not before.
+
+1. **T-states since the last stop**, shown at every stop: breakpoint, `step`, `next`, `finish`, pause.
+   `next` on a `CALL` then shows what the whole routine costs. The core returns the number with the
+   reason of the stop, so that the console and VS Code can both show it.
+
+Candidate for later, not agreed:
+
+2. **`measure START END`** counts between two addresses while the machine runs: number of passes,
+   shortest, longest and average time. With symbols also `measure print_text`.
+
+Time spent in interrupts is part of the count. The core knows interrupts from the call frames, so it can
+show their time separately. Contention is not emulated yet, so code or data in `4000-7FFF` takes longer
+on a real machine.
+
 ## Later
 
 - ZC source lines, variables and types.
@@ -149,5 +166,4 @@ be changed later.
 - Execution profile and coverage by function.
 
 What this asks of the assembler and compiler: a debug file that maps addresses to source
-lines and names, with the type and location of each variable. Locals at fixed addresses
-(D5) make them easy to show.
+lines and names, with the type and location of each variable.
