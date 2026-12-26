@@ -31,10 +31,111 @@ pointers, the usual operators, declarations and comments.
 | Arithmetic | `u8 + u8` stays 8-bit unless widened by a cast or the target type | C's promotion to `int` is costly on a Z80. A deliberate difference from C |
 | Locals | On the stack, in registers where possible; `static` gives a fixed address | Wish of the owner; recursion works everywhere |
 | Arguments | By value or by reference; the first byte in `A`, others in `HL`, `DE`, `BC`, then on the stack | Small, fast calls, easy to use from assembly |
-| Data | `const` goes to ROM. Initialised RAM variables are an error | ROM code must set up RAM explicitly |
+| Data | `const` data stays with the code. Start values of variables: see "Placement" | ROM code must set up RAM explicitly |
 | Placement | A variable or function can be fixed at an address | Reset vectors, display file, system variables |
 | Preprocessor | `include`, constants, `if` on constants; no macros | Keeps the compiler small |
 | Order | Declare before use; local variables at the start of a function | Allows a compiler on the Spectrum, see below |
+
+### Sample programs
+
+In [examples/spectrum48/zc](../../../examples/spectrum48/zc/), written before the compiler to try the language (owner,
+2026-12-26). **Their notation is a proposal**, except for what is listed as agreed here. They were checked by
+translating them to C and running parts of them, and their `asm` blocks with `zasm`; `zc` does not exist yet.
+
+| File | Shows |
+|---|---|
+| `hardware.zc` | screen and ports, without a ROM |
+| `original_rom.zc` | ROM routines with their registers |
+| `sprite.zc`, `keyboard.zc` | pointers, tables, `switch` |
+| `game.zc` | a program for tape: sections in slow and fast memory, start values |
+| `line_editor.zc` | a ROM of its own: code at `0x0000` and `0x0038`, no start values |
+
+**Agreed:** assignments and `++` are statements, not values (D73); types are written in front, `u8[32] line` (D74);
+the calling convention (D38).
+
+### Registers of routines that are not ours
+
+The routines of the original ROM have no common convention, so each declaration names the registers, like
+`extern` in `zasm`. Proposal:
+
+    extern void beep(u16 pitch in HL, u16 cycles in DE) at 0x03B5 changes AF, BC, DE, HL, IX;
+    extern bool load_block(...) at 0x0556 returns CARRY changes AF, BC, DE, HL, IX;
+
+- `zc` loads the registers, and saves `IX` and `IY` around the call if they change. Without `in`, the convention
+  of ZC applies. Without `changes`, everything except `IX` and `IY` counts as changed.
+- A flag can be an argument or a result, as `bool`.
+- A routine with several results, or one that takes values from the calculator stack, needs a small `naked` function.
+- `at` with the address of an `RST` gives the short call.
+
+`naked`: the compiler adds nothing to the function, not even the `RET`. Its body is one `asm` block.
+
+### Placement
+
+Proposal, with the sections of `zasm`:
+
+    section slow, start = 0x7C00, size = 0x0400;
+    section fast, start = 0x8000, size = 0x1000;
+    section variables, start = 0x9000, size = 0x0100, reserve;
+    section fast;                       // from here on
+
+- Functions, constants and variables with a start value go into the current section without `reserve`.
+- Variables without a start value go into the current section with `reserve`, if there is one. So a file such as
+  `keyboard.zc` works in a program for tape and in a ROM.
+- `read_only` marks a ROM. A variable with a start value is an error there.
+- Start values are loaded with the program and not set again when it is started a second time.
+- Memory shared with the ULA (`4000-7FFF`) is only a section with another address. The compiler does not know that
+  it is slower.
+- The stack of a program for tape is below its lowest address, because the loader does `CLEAR start-1`. With a
+  section in slow memory, the stack is slow, too, unless the program moves it.
+- An `include` of the same file has no effect the second time.
+
+### Variables and `&`
+
+- A variable whose address is taken with `&` has a place in memory, in the stack frame, during the whole function.
+  The optimizer may keep it in a register between such calls, and then has to store it before and load it after.
+- A single small result is better returned than written through a pointer.
+
+### Constants and macros
+
+Proposal: `const u8 NAME = 5;` and `enum { A, B }` are only numbers and take no memory. `const` arrays and structs
+are stored. `inline` functions replace macros: their types are checked, and arguments are evaluated once. No text
+macros in ZC. Bit fields, `union`, `typedef`, `goto` and the comma operator are left out.
+
+### `switch`
+
+Proposal: a case ends where the next one begins, and can list several values. `break` then belongs to the loop
+around the `switch`. In C, an empty `case 'q':` runs into the next one; here it does nothing, so it gets a warning.
+
+### Arithmetic routines
+
+Wish of the owner (2026-12-26): the compiler is for every Z80, but uses routines of the ROM where they exist (D76).
+
+Proposal: the compiler knows no ROM. For `*`, `/`, `%` and shifts by a variable it calls routines with fixed names, such
+as `multiply_u16`. A library for every Z80 has them all, and only the used ones get into the program. If the program
+declares one of these names itself, with `extern` or as a function, that one is used. So the header of a ROM decides.
+
+- A routine must do exactly what the operator promises: the low 16 bits of the result, also after an overflow.
+- **`HL_HLxDE` (`30A9`) of the original ROM does not:** it stops at the first overflow with an unfinished value in
+  `HL`. It can be called by its name, but not stand behind `*`. The library has its own there.
+- The original ROM has no other integer routine for `*`, `/` or `%` among those we know; it divides in its calculator.
+
+### Floating point
+
+Wish of the owner: a type `f4`, with a stack of our own in our ROM, unlike that of the original ROM. The format is
+still open, see phase 5b in the [roadmap](roadmap.md). Proposal:
+
+- `f4` is one format of 4 bytes, the same on every machine. The operators call `add_f4` and so on, found like the
+  integer routines: in our ROM, or in the library.
+- The 5 bytes of the original ROM are another type: a struct with functions such as `add_rom_number`, which use its
+  calculator. No operators, and no silent change from one to the other.
+- How a ROM calculates, with a stack or without, is not part of the type. Only the 4 bytes and the calls are fixed.
+- To decide: the name. The 8 in `u8` counts bits, the 4 in `f4` bytes; `f32` would match.
+
+### Open questions
+
+- Order of operators: `&`, `^`, `|` before comparisons as in `zasm`, or as in C? Recommendation: as in `zasm`. The
+  samples have brackets and work with both.
+- Can a condition be a number (`if (count)`), or only a comparison or `bool`? Recommendation: only the latter.
 
 ## Small ZC: a compiler that runs on the Spectrum
 

@@ -115,7 +115,7 @@ addresses never changed. It has no common calling convention: each routine has i
 
 ## Calling convention of ZC
 
-Proposal, chosen to be easy to write by hand:
+Agreed (D38), chosen to be easy to write by hand:
 
 | | |
 |---|---|

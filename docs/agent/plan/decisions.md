@@ -30,8 +30,9 @@ Move each item to "Settled", with the date, once agreed.
 |---|---|---|
 | D6 | 8-bit arithmetic without C's promotion to `int` | Yes, with a warning where a result may be cut off |
 | D7 | Whole-program compilation, no linker | Yes |
-| D38 | Calling convention of ZC | First byte argument in `A`, others in `HL`, `DE`, `BC`, then on the stack; see [assembler](assembler.md) |
 | D22 | How ZC handles the paged memory of the 128K | Open; decide with the ZC design |
+| D77 | ZC: registers of ROM routines, `section`, start values, `switch` without fall-through, `inline` instead of macros | As in the sample programs, see [toolchain](toolchain.md) |
+| D78 | Floating-point type of ZC | `f4` with 4 bytes everywhere (wish of the owner), the 5 bytes of the original ROM as a separate type without operators; name `f4` or `f32`; format in phase 5b |
 
 ## Blocks phase 7 (ROM kernel)
 
@@ -110,3 +111,8 @@ Move each item to "Settled", with the date, once agreed.
 | D70 | The extension is called *Zedex Studio*, in code `zedex` with the publisher `dobos`. It stays in this repository, in a directory that is not called `vscode` | 2026-12-26 |
 | D71 | The emulator speaks the Debug Adapter Protocol itself, in Rust. The text protocol of `zdb` is not used for VS Code. TypeScript follows the style of our Rust | 2026-12-26 |
 | D72 | VS Code opens its dialog for files when a program needs a tape, already before ZC. This replaces that part of D64 | 2026-12-26 |
+| D38 | Calling convention of ZC: first byte argument in `A`, others in `HL`, `DE`, `BC`, then on the stack; see [assembler](assembler.md) | 2026-12-26 |
+| D73 | In ZC, assignments and `++` are statements, not values | 2026-12-26 |
+| D74 | ZC writes the whole type in front, as in C#: `u8[32] line`. Source files end with `.zc` | 2026-12-26 |
+| D75 | Examples for one machine are in a directory of that machine, `examples/spectrum48/` | 2026-12-26 |
+| D76 | ZC is a compiler for every Z80. Arithmetic routines of a ROM are used where they exist | 2026-12-26 |
