@@ -84,15 +84,7 @@ impl Tool for BasicTool {
         if line.is_empty() {
             return Err("basic needs a line".into());
         }
-        let parts = split_line(line);
-        check_characters(debugger.get_machine(), &parts)?;
-        prepare_editor(debugger, is_pausing)?;
-        for placed in parts {
-            let result = enter_part(debugger, placed.part, is_pausing);
-            result.map_err(|error| {
-                format!("{error}; not entered: {}", &line[placed.start..])
-            })?;
-        }
+        prepare_line(debugger, line, is_pausing)?;
         enter_keys(debugger, &[Key::Enter], is_pausing)?;
         let is_idle = run_until_idle(debugger, is_pausing)
             .map_err(|error| format!("the line was entered, then {error}"))?;
@@ -107,6 +99,33 @@ impl Tool for BasicTool {
         }
         Ok("entered\n".to_string())
     }
+}
+
+/// Enter a line, except for the ENTER at its end.
+///
+/// # Arguments
+/// * `debugger` - Debugger with the machine.
+/// * `line` - The line as a listing shows it.
+/// * `is_pausing` - Function that is asked regularly whether to pause.
+///
+/// # Errors
+/// Fails if the ROM does not wait for a line or does not take it, and if the
+/// machine stops.
+pub(crate) fn prepare_line(
+    debugger: &mut Debugger,
+    line: &str,
+    is_pausing: &mut dyn FnMut() -> bool,
+) -> Result<(), ToolError> {
+    let parts = split_line(line);
+    check_characters(debugger.get_machine(), &parts)?;
+    prepare_editor(debugger, is_pausing)?;
+    for placed in parts {
+        let result = enter_part(debugger, placed.part, is_pausing);
+        result.map_err(|error| {
+            format!("{error}; not entered: {}", &line[placed.start..])
+        })?;
+    }
+    Ok(())
 }
 
 /// Check that the keyboard has all characters.
@@ -290,9 +309,30 @@ fn run_until_idle(
     debugger: &mut Debugger,
     is_pausing: &mut dyn FnMut() -> bool,
 ) -> Result<bool, ToolError> {
+    run_until_address(debugger, IDLE_ADDRESS, is_pausing)
+}
+
+/// Run until an address is reached, but not for longer than some seconds of
+/// emulated time.
+///
+/// # Arguments
+/// * `debugger` - Debugger with the machine.
+/// * `address` - The address.
+/// * `is_pausing` - Function that is asked regularly whether to pause.
+///
+/// # Returns
+/// False if the address was not reached in this time.
+///
+/// # Errors
+/// Fails if the machine stops at a breakpoint or the user pauses it.
+pub(crate) fn run_until_address(
+    debugger: &mut Debugger,
+    address: u16,
+    is_pausing: &mut dyn FnMut() -> bool,
+) -> Result<bool, ToolError> {
     let mut checks = 0;
     let mut is_paused = false;
-    let reason = debugger.run(Goal::Address(IDLE_ADDRESS), &mut || {
+    let reason = debugger.run(Goal::Address(address), &mut || {
         checks += 1;
         is_paused = is_pausing();
         is_paused || checks > IDLE_CHECKS

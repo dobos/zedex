@@ -7,6 +7,7 @@ nothing here goes into our ROM.
 |---|---|---|---|
 | `zexall/` | Z80 instruction exercisers: `zexdoc.com` (documented flags), `zexall.com` (all flags), with sources | <https://github.com/agn453/ZEXALL>, branch `main` | GPL v2, see `LICENSE` |
 | `spectrum-roms/` | Original ZX Spectrum 48K ROM, `48.rom` | Debian package `spectrum-roms` 20081224-5 (non-free) | Copyright Amstrad, see `copyright`. Not committed to git |
+| `spectrum-games/` | Games as TAP files, to try the emulator | Added by the owner | Copyrighted. Not committed to git |
 | `z80-tests/` | 10 test cases for each of 1604 opcodes, `instruction-tests.txt`. Shortened and converted, not the original files | <https://github.com/SingleStepTests/z80>, by `scripts/fetch_instruction_tests.py` | MIT, see `LICENSE` |
 
 Each line of `instruction-tests.txt` is one case, with fields separated by `;`: name,

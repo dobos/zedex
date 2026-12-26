@@ -1,2 +1,3 @@
-# Copyrighted ROM images: keep out of git.
+# Copyrighted ROM images and games: keep out of git.
 *.rom
+/spectrum-games/

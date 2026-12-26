@@ -37,6 +37,14 @@ pub trait Tool {
         false
     }
 
+    /// Check whether the command runs the machine until the user pauses it.
+    ///
+    /// # Returns
+    /// True to tell the user how to pause.
+    fn is_endless(&self) -> bool {
+        false
+    }
+
     /// Carry out the command.
     ///
     /// # Arguments

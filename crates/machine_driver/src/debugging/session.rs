@@ -118,6 +118,9 @@ impl<'a> Session<'a> {
                     arguments
                 };
                 let console = &mut *self.console;
+                if tool.is_endless() {
+                    console.print_text(console.get_pause_hint());
+                }
                 tool.run(self.debugger, arguments, &mut || console.is_pausing())
             }
             None => Err(format!("unknown command {name}, try help").into()),

@@ -13,6 +13,7 @@ use spectrum::screen::DISPLAY_ADDRESS;
 use spectrum::spectrum_48k::{
     CLOCK_RATE, ROM_SIZE, build_machine, build_machine_without_ula,
 };
+use spectrum::tape::TapeTool;
 use spectrum::tools::{ScreenDumpTool, save_screen_memory};
 
 /// Description of the options of this machine.
@@ -75,8 +76,14 @@ fn run_spectrum(mut options: Options) -> Result<(), Box<dyn Error>> {
     } else {
         build_machine_without_ula(rom)?
     };
-    let machine = settings
-        .run(machine, vec![Box::new(BasicTool), Box::new(ScreenDumpTool)])?;
+    let machine = settings.run(
+        machine,
+        vec![
+            Box::new(BasicTool),
+            Box::new(TapeTool::default()),
+            Box::new(ScreenDumpTool),
+        ],
+    )?;
     if let Some(path) = picture_path {
         let path = Path::new(&path);
         if has_ula {

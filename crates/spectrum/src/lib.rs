@@ -8,5 +8,6 @@ pub mod keyboard;
 pub mod keywords;
 pub mod screen;
 pub mod spectrum_48k;
+pub mod tape;
 pub mod tools;
 pub mod ula;

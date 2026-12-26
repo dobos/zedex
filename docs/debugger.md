@@ -123,6 +123,27 @@ keyword, as on the real machine.
 - All keys are released when the page loses the focus.
 - Use it at real speed. At full speed, a short press lasts for many seconds of emulated time.
 
+## Loading a game from a tape file
+
+Start the emulator with the display, and connect with `zdb` from another terminal:
+
+    target/release/spectrum48 --rom third_party/spectrum-roms/48.rom --display web --debug wait
+    target/release/zdb
+
+Then enter:
+
+    tape third_party/spectrum-games/FRED.TAP
+
+`tape FILE` resets the machine, enters `LOAD ""` and runs. The blocks go into memory at once, without
+a tape signal. The game runs until `Ctrl+C`, as with `run`.
+
+- `tape` without a file runs on after a pause and still gives the game the rest of the tape. `run`
+  runs on without the tape.
+- Only TAP files work, and the file name may contain spaces.
+- It needs the original ROM. Games that read the tape with a routine of their own do not load: the
+  program waits for a signal. So does the ROM at the end of the tape; `Escape` in the browser ends
+  that.
+
 ## Speed
 
 | Option | Speed |
@@ -143,7 +164,7 @@ The results are the same at both speeds. For developing a ROM, leave out `--disp
     step
 
 `poke 8000 3E 05 76` enters a few bytes by hand. The debugger can also change ROM, which the
-Z80 cannot. File names must not contain spaces.
+Z80 cannot. File names must not contain spaces, except for `tape`.
 
 ## Scripts
 
@@ -181,5 +202,5 @@ turn, and `Ctrl+C` gives up.
 ## Limits
 
 - The picture is taken once per frame, so changes made while it is drawn do not show.
-- Memory contention, sound and tape are missing.
+- Memory contention, sound and the tape signal are missing.
 - `calls` knows only calls made since the emulator started or was reset.
