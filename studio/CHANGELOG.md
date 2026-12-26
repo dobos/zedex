@@ -1,5 +1,13 @@
 # Changes
 
+## 0.3.0
+
+- Building with `zasm`: a button above assembly sources, the command
+  `Zedex: Build Program`, and tasks for `Ctrl+Shift+B`.
+- Errors and warnings appear at their lines and in the Problems panel.
+- Settings `zedex.toolsDirectory`, `zedex.build.*` and
+  `zedex.assembler.arguments`.
+
 ## 0.2.0
 
 - A viewer for screens of the Spectrum: `.scr` files, and tapes (`.tap`) with

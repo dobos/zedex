@@ -10,7 +10,7 @@
   abbreviations are those of `scripts/check_style.py`.
 - Exceptions: `activate` and `deactivate`, and methods of interfaces of VS Code, whose names are given.
 - Types are nouns, without `I` in front: `Token`, not `IToken`.
-- File names use small letters, with `-` between words.
+- File names use `camelCase`, like the main thing in them: `screenFile.ts`.
 
 ## Documentation comments
 

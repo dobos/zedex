@@ -1,131 +1,13 @@
-// Runs the whole extension with a small replacement for VS Code.
+// Checks the parts of the extension that VS Code calls directly.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { runInThisContext } from "node:vm";
-import { build } from "esbuild";
 
 import type { ShowMessage } from "../src/screen/messages.ts";
 import { SCREEN_SIZE } from "../src/screen/screen.ts";
+import { FakeEmitter, FakeUri, startExtension, world } from "./editor.ts";
 import { EXTENSION_DIRECTORY } from "./tokenizer.ts";
-
-/** A replacement for the addresses of files in VS Code. */
-class FakeUri {
-    readonly path: string;
-    constructor(path: string) {
-        this.path = path;
-    }
-    static readonly joinPath = (base: FakeUri, ...parts: string[]): FakeUri => {
-        const url = new URL(parts.join("/"), `file://${base.path}/`);
-        return new FakeUri(url.pathname.replace(/\/$/, ""));
-    };
-    readonly toString = (): string => `file://${this.path}`;
-}
-
-/** A replacement for the events of VS Code. */
-class FakeEmitter<T> {
-    readonly listeners = new Set<(value: T) => void>();
-    readonly event = (
-        listener: (value: T) => void,
-    ): { dispose: () => void } => {
-        this.listeners.add(listener);
-        return { dispose: () => this.listeners.delete(listener) };
-    };
-    readonly fire = (value: T): void => {
-        for (const listener of this.listeners) {
-            listener(value);
-        }
-    };
-    readonly dispose = (): void => {
-        this.listeners.clear();
-    };
-}
-
-/** The functions of the viewer that VS Code calls. */
-interface Viewer {
-    openCustomDocument: (uri: FakeUri) => Promise<{ dispose: () => void }>;
-    resolveCustomEditor: (document: object, panel: object) => Promise<void>;
-}
-
-const EXTENSION_PATH = fileURLToPath(EXTENSION_DIRECTORY).replace(/\/$/, "");
-
-/** What the replacement knows and what the extension did with it. */
-const world = {
-    files: new Map<string, Uint8Array>(),
-    commands: new Map<string, () => void>(),
-    viewers: new Map<string, Viewer>(),
-    messages: [] as string[],
-    changes: new FakeEmitter<FakeUri>(),
-};
-
-const replacement = {
-    Uri: FakeUri,
-    EventEmitter: FakeEmitter,
-    RelativePattern: Object,
-    env: { remoteName: "ssh-remote" },
-    commands: {
-        registerCommand: (name: string, action: () => void) => {
-            world.commands.set(name, action);
-        },
-    },
-    window: {
-        showInformationMessage: (message: string) => {
-            world.messages.push(message);
-        },
-        registerCustomEditorProvider: (type: string, viewer: Viewer) => {
-            world.viewers.set(type, viewer);
-        },
-    },
-    workspace: {
-        createFileSystemWatcher: () => ({
-            onDidChange: world.changes.event,
-            onDidCreate: () => undefined,
-            dispose: () => undefined,
-        }),
-        getConfiguration: () => ({ get: () => 5 }),
-        fs: {
-            readFile: (uri: FakeUri) => {
-                const bytes = uri.path.startsWith(EXTENSION_PATH)
-                    ? readFileSync(uri.path)
-                    : world.files.get(uri.path);
-                return bytes
-                    ? Promise.resolve(bytes)
-                    : Promise.reject(new Error("no such file"));
-            },
-        },
-    },
-};
-
-/** Build the extension and start it with the replacement. */
-async function startExtension(): Promise<void> {
-    const result = await build({
-        entryPoints: [`${EXTENSION_PATH}/src/extension.ts`],
-        bundle: true,
-        platform: "node",
-        format: "cjs",
-        external: ["vscode"],
-        write: false,
-    });
-    const require = createRequire(import.meta.url);
-    const module: { exports: { activate?: (context: unknown) => void } } = {
-        exports: {},
-    };
-    const code = result.outputFiles[0]?.text ?? "";
-    const run = runInThisContext(
-        `(function (module, exports, require) {${code}\n})`,
-    ) as (...values: unknown[]) => void;
-    run(module, module.exports, (name: string): unknown =>
-        name === "vscode" ? replacement : (require(name) as unknown),
-    );
-    module.exports.activate?.({
-        subscriptions: [],
-        extensionUri: new FakeUri(EXTENSION_PATH),
-        extension: { packageJSON: { version: "1.2.3" } },
-    });
-}
 
 await startExtension();
 
@@ -150,6 +32,7 @@ test("every viewer of the manifest exists", () => {
 test("the viewer sends the screen, also after changes", async () => {
     const viewer = world.viewers.get("zedex.screen");
     assert.ok(viewer);
+    world.settings.set("zedex.screen.scale", 5);
     const uri = new FakeUri("/work/title[1].scr");
     // Files arrive in the array type of Node.js.
     world.files.set(uri.path, Buffer.alloc(SCREEN_SIZE));

@@ -2,6 +2,7 @@
 
 import * as vscode from "vscode";
 
+import { Builder, TASK_TYPE } from "./building/builder.ts";
 import { ScreenViewer, VIEWER_TYPES } from "./screen/viewer.ts";
 
 /**
@@ -19,7 +20,15 @@ export function activate(context: vscode.ExtensionContext): void {
             supportsMultipleEditorsPerDocument: true,
         }),
     );
-    context.subscriptions.push(command, ...registrations);
+    const builder = new Builder(context.workspaceState);
+    context.subscriptions.push(
+        command,
+        ...registrations,
+        vscode.tasks.registerTaskProvider(TASK_TYPE, builder),
+        vscode.commands.registerCommand("zedex.build", () =>
+            builder.runBuild(),
+        ),
+    );
 }
 
 /**

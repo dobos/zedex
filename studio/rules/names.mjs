@@ -28,7 +28,12 @@ const QUESTION_WORDS = new Set(["is", "has", "can"]);
 const STANDARD_PREFIXES = new Set(["from", "to", "as", "into"]);
 
 /** Names that VS Code asks for. */
-const REQUIRED_NAMES = new Set(["activate", "deactivate", "dispose"]);
+const REQUIRED_NAMES = new Set([
+    "activate",
+    "deactivate",
+    "dispose",
+    "provideTasks",
+]);
 
 /**
  * Split a name into its words.

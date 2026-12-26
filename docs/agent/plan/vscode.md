@@ -1,6 +1,6 @@
 # VS Code extension
 
-Phase 4. The main decisions and the layout are agreed (D69 to D71). 4a is done; 4b is written and waits for the test of the owner. One extension for everything in this project: colours for our files, a viewer for
+Phase 4. The main decisions and the layout are agreed (D69 to D71). 4a is done; 4b and 4c are written; 4c waits for the test of the owner. One extension for everything in this project: colours for our files, a viewer for
 screens, building, and the debugger. ZC joins in phase 5.
 
 ## Wishes of the owner
@@ -123,7 +123,8 @@ Sketch; each step adds only what it needs.
 |---|---|
 | `zedex.toolsDirectory` | directory of `zasm` and the emulators, for example `target/release` |
 | `zedex.rom` | ROM of the emulated machine |
-| `zedex.assembler.arguments` | more options for `zasm` |
+| `zedex.build.program`, `.outputDirectory`, `.results` | what is built, where it goes, and what is written |
+| `zedex.assembler.arguments` | more options for `zasm`; ZC gets `zedex.compiler.arguments` |
 | `zedex.screen.scale` | size of the pictures in the viewer |
 
 `.asm` and `.inc` are also claimed by other extensions. `files.associations` in the settings of the project makes the
@@ -180,6 +181,15 @@ The owner may want a full editor for screens later. The code has room for it:
 - To write: tools on the page, checksums of tapes, and what happens when the file changes while it is edited.
 
 ### 4c. Building
+- **Written 2026-12-26** as 0.3.0, tested with the real `zasm`, but not in a window of VS Code. Manual: `studio/README.md`.
+- A task runs the tool itself (`CustomExecution`), so that it can make the directory and explain a missing tool. `F5` in 4d
+  can start the same task first.
+- **Room for ZC:** `src/building/tools.ts` has one entry per tool: name, endings of main files, results with their options,
+  and the setting for more options. `zc` needs a second entry there, its language and the button in `package.json`, and that setting.
+  The matchers already accept messages with columns and numbers with other letters, so `zc` should write
+  `FILE:LINE:COLUMN: error NUMBER: TEXT`.
+- `zasm` has no columns in its messages, so that the whole line is marked. Columns could come with 4h.
+- In workspaces that are not trusted, colours and screens work, but not building.
 - Settings, a task that runs `zasm`, and its errors and warnings at their lines and in the Problems panel.
 - **Exit:** `Ctrl+Shift+B` assembles the demo, and an error can be clicked.
 

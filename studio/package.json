@@ -2,7 +2,7 @@
   "name": "zedex",
   "displayName": "Zedex Studio",
   "description": "Z80 assembly for the ZX Spectrum with the tools of the zedex project",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "dobos",
   "license": "MIT",
   "repository": {
@@ -28,6 +28,19 @@
   ],
   "type": "module",
   "main": "./build/extension.cjs",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Building needs trust, because it starts programs that the settings name.",
+      "restrictedConfigurations": [
+        "zedex.toolsDirectory",
+        "zedex.assembler.arguments"
+      ]
+    }
+  },
+  "activationEvents": [
+    "onTaskType:zedex"
+  ],
   "contributes": {
     "customEditors": [
       {
@@ -54,6 +67,60 @@
     "configuration": {
       "title": "Zedex Studio",
       "properties": {
+        "zedex.toolsDirectory": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Directory of zasm and the other tools of zedex, for example target/release. Starts at the directory of the project. If it is empty, the tools are searched in PATH."
+        },
+        "zedex.build.program": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Main file of the project. If it is empty, the open file is built, or the last program if the open file is only a part of one."
+        },
+        "zedex.build.outputDirectory": {
+          "type": "string",
+          "default": "build",
+          "scope": "resource",
+          "description": "Directory of the results. Starts at the directory of the project."
+        },
+        "zedex.build.results": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "tape",
+              "binary",
+              "debugFile",
+              "listing",
+              "header"
+            ],
+            "enumDescriptions": [
+              "Tape file (.tap) with a BASIC loader; the program needs a label main",
+              "Machine code (.bin)",
+              "Names and source lines for the debugger (.dbg)",
+              "Addresses, bytes, T-states and source (.lst)",
+              "Everything marked with export (.inc)"
+            ]
+          },
+          "default": [
+            "tape",
+            "debugFile"
+          ],
+          "scope": "resource",
+          "description": "What a build writes."
+        },
+        "zedex.assembler.arguments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "More options for zasm, such as --sizes."
+        },
         "zedex.screen.scale": {
           "type": "integer",
           "default": 3,
@@ -65,6 +132,12 @@
       }
     },
     "commands": [
+      {
+        "command": "zedex.build",
+        "title": "Build Program",
+        "category": "Zedex",
+        "icon": "$(tools)"
+      },
       {
         "command": "zedex.showVersion",
         "title": "Show Version",
@@ -125,6 +198,101 @@
         "language": "zedex-listing",
         "scopeName": "source.zedex-listing",
         "path": "./syntaxes/listing.tmLanguage.json"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "zedex.build",
+          "when": "resourceLangId == zedex-asm && resourceScheme == file",
+          "group": "navigation"
+        }
+      ]
+    },
+    "taskDefinitions": [
+      {
+        "type": "zedex",
+        "required": [
+          "program"
+        ],
+        "properties": {
+          "program": {
+            "type": "string",
+            "description": "Main file of the program."
+          },
+          "outputDirectory": {
+            "type": "string",
+            "description": "Directory of the results, instead of zedex.build.outputDirectory."
+          },
+          "results": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "tape",
+                "binary",
+                "debugFile",
+                "listing",
+                "header"
+              ],
+              "enumDescriptions": [
+                "Tape file (.tap) with a BASIC loader; the program needs a label main",
+                "Machine code (.bin)",
+                "Names and source lines for the debugger (.dbg)",
+                "Addresses, bytes, T-states and source (.lst)",
+                "Everything marked with export (.inc)"
+              ]
+            },
+            "description": "What to write, instead of zedex.build.results."
+          },
+          "arguments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "More options for the tool, instead of those in the settings."
+          }
+        }
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "zedex",
+        "label": "Messages of the zedex tools",
+        "owner": "zedex",
+        "source": "zedex",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^(.+?):(\\d+)(?::(\\d+))?: (error|warning) ([A-Z]+\\d+): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "code": 5,
+          "message": 6
+        }
+      },
+      {
+        "name": "zedex-file",
+        "label": "Messages of the zedex tools about whole files",
+        "owner": "zedex",
+        "source": "zedex",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^(.+\\.\\w+): (error|warning) ([A-Z]+\\d+): (.*)$",
+          "kind": "file",
+          "file": 1,
+          "severity": 2,
+          "code": 3,
+          "message": 4
+        }
       }
     ]
   },
