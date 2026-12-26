@@ -1,0 +1,10 @@
+**
+!package.json
+!README.md
+!CHANGELOG.md
+!LICENSE
+!icon.png
+!languages/**
+!snippets/**
+!syntaxes/**
+!build/extension.cjs

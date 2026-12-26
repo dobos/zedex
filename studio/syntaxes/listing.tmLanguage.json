@@ -1,0 +1,32 @@
+{
+  "name": "Zedex Listing",
+  "scopeName": "source.zedex-listing",
+  "patterns": [
+    {
+      "match": "^; .*$",
+      "name": "comment.line.semicolon.zedex-listing"
+    },
+    {
+      "comment": "Further bytes of the line above.",
+      "match": "^ {6}(?:(\\.\\.\\. \\d+ bytes)|([0-9A-F]{2}(?: [0-9A-F]{2})*))$",
+      "captures": {
+        "1": { "name": "comment.line.zedex-listing" },
+        "2": { "name": "constant.numeric.hex.bytes.zedex-listing" }
+      }
+    },
+    {
+      "comment": "Address, bytes or value, time, line, + if inserted; then the source, which the grammar of the assembler continues.",
+      "begin": "^(?:([0-9A-F]{4})| {4}) {2}(?:(= -?\\d+)|([0-9A-F]{2}(?: [0-9A-F]{2}){0,3}))? +(?:(\\d+(?:/\\d+)?) +)?(\\d+)(\\+)?(?: |$)",
+      "beginCaptures": {
+        "1": { "name": "constant.numeric.hex.address.zedex-listing" },
+        "2": { "name": "variable.other.constant.value.zedex-listing" },
+        "3": { "name": "string.other.bytes.zedex-listing" },
+        "4": { "name": "constant.numeric.decimal.time.zedex-listing" },
+        "5": { "name": "comment.line.number.zedex-listing" },
+        "6": { "name": "keyword.other.inserted.zedex-listing" }
+      },
+      "end": "$",
+      "patterns": [{ "include": "source.zedex-asm" }]
+    }
+  ]
+}

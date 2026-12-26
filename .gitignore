@@ -1,3 +1,6 @@
 /target/
 __pycache__/
 .zdb_history
+/studio/node_modules/
+/studio/.npm-cache/
+/studio/build/

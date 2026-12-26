@@ -1,0 +1,65 @@
+{
+  "name": "Zedex Debug File",
+  "scopeName": "source.zedex-debug",
+  "patterns": [
+    {
+      "match": "^(zasm-debug) (\\d+)$",
+      "captures": {
+        "1": { "name": "keyword.control.zedex-debug" },
+        "2": { "name": "constant.numeric.decimal.zedex-debug" }
+      }
+    },
+    {
+      "match": "^(area|shared) ([0-9A-F]+) ([0-9A-F]+)(?: (.+))?$",
+      "captures": {
+        "1": { "name": "keyword.other.zedex-debug" },
+        "2": { "name": "constant.numeric.hex.zedex-debug" },
+        "3": { "name": "constant.numeric.hex.zedex-debug" },
+        "4": { "name": "entity.name.namespace.zedex-debug" }
+      }
+    },
+    {
+      "match": "^(label|external) ([0-9A-F]+) (.+)$",
+      "captures": {
+        "1": { "name": "keyword.other.zedex-debug" },
+        "2": { "name": "constant.numeric.hex.zedex-debug" },
+        "3": { "name": "entity.name.function.zedex-debug" }
+      }
+    },
+    {
+      "match": "^(proc) ([0-9A-F]+) ([0-9A-F]+) (.+)$",
+      "captures": {
+        "1": { "name": "keyword.other.zedex-debug" },
+        "2": { "name": "constant.numeric.hex.zedex-debug" },
+        "3": { "name": "constant.numeric.hex.zedex-debug" },
+        "4": { "name": "entity.name.function.zedex-debug" }
+      }
+    },
+    {
+      "match": "^(constant) (-?\\d+) (.+)$",
+      "captures": {
+        "1": { "name": "keyword.other.zedex-debug" },
+        "2": { "name": "constant.numeric.decimal.zedex-debug" },
+        "3": { "name": "variable.other.constant.zedex-debug" }
+      }
+    },
+    {
+      "match": "^(file) (\\d+) (.+)$",
+      "captures": {
+        "1": { "name": "keyword.other.zedex-debug" },
+        "2": { "name": "constant.numeric.decimal.zedex-debug" },
+        "3": { "name": "string.unquoted.path.zedex-debug" }
+      }
+    },
+    {
+      "match": "^(code|origin|used) ([0-9A-F]+) ([0-9A-F]+) (\\d+) (\\d+)$",
+      "captures": {
+        "1": { "name": "keyword.other.zedex-debug" },
+        "2": { "name": "constant.numeric.hex.zedex-debug" },
+        "3": { "name": "constant.numeric.hex.zedex-debug" },
+        "4": { "name": "constant.numeric.decimal.zedex-debug" },
+        "5": { "name": "constant.numeric.decimal.zedex-debug" }
+      }
+    }
+  ]
+}

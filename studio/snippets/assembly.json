@@ -1,0 +1,42 @@
+{
+  "Routine": {
+    "prefix": "proc",
+    "body": ["proc ${1:name}", "    $0", "    RET", "end proc"],
+    "description": "A routine"
+  },
+  "Macro": {
+    "prefix": "macro",
+    "body": ["macro ${1:name} ${2:parameter}", "    $0", "end macro"],
+    "description": "A macro; every use inserts its lines"
+  },
+  "Condition": {
+    "prefix": "if",
+    "body": ["if ${1:DEBUG}", "    $0", "end if"],
+    "description": "Lines that are only assembled under a condition"
+  },
+  "Condition with two branches": {
+    "prefix": "ifelse",
+    "body": ["if ${1:DEBUG}", "    $2", "else", "    $0", "end if"],
+    "description": "One of two groups of lines"
+  },
+  "Repetition": {
+    "prefix": "repeat",
+    "body": ["repeat ${1:8}, ${2:index}", "    $0", "end repeat"],
+    "description": "Lines that are assembled several times"
+  },
+  "Structure": {
+    "prefix": "struct",
+    "body": [
+      "struct ${1:Name}",
+      "    ${2:member}:     ${3|byte,word|}",
+      "    $0",
+      "end struct"
+    ],
+    "description": "Names for the offsets in a block of memory"
+  },
+  "Section": {
+    "prefix": "section",
+    "body": ["section ${1:code}, start = ${2:0x8000}, size = ${3:0x1000}"],
+    "description": "A part of the memory"
+  }
+}

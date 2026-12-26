@@ -44,6 +44,19 @@ Assemble a program ([manual](docs/assembler.md)) and make a tape of it:
 
 Then start it with the debugger command `tape run target/hello.tap`.
 
+## VS Code extension
+
+*Zedex Studio* in [studio](studio/README.md) shows our files in colours; a debugger will follow. It needs Node.js 22.18
+or newer:
+
+    cd studio
+    npm ci
+    npm run package
+
+Install or update it from the project root in the terminal of VS Code, then run `Developer: Reload Window`:
+
+    code --install-extension studio/build/zedex.vsix --force
+
 ## Test
 
     cargo test

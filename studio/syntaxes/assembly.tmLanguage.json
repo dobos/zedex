@@ -1,0 +1,531 @@
+{
+  "name": "Zedex Assembly",
+  "scopeName": "source.zedex-asm",
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#labels"
+    },
+    {
+      "include": "#definitions"
+    },
+    {
+      "include": "#statements"
+    },
+    {
+      "include": "#operands"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "match": ";.*$",
+          "name": "comment.line.semicolon.zedex-asm"
+        }
+      ]
+    },
+    "texts": {
+      "patterns": [
+        {
+          "comment": "The letter in front selects how the text ends.",
+          "begin": "(?<![\\w.])([zcmZCM])?(\")",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.string.zedex-asm"
+            },
+            "2": {
+              "name": "punctuation.definition.string.begin.zedex-asm"
+            }
+          },
+          "end": "(\")|$",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.end.zedex-asm"
+            }
+          },
+          "name": "string.quoted.double.zedex-asm",
+          "patterns": [
+            {
+              "include": "#escapes"
+            }
+          ]
+        },
+        {
+          "match": "'(?:\\\\x[0-9A-Fa-f]{2}|\\\\.|[^\\\\'])'",
+          "name": "string.quoted.single.zedex-asm"
+        }
+      ]
+    },
+    "escapes": {
+      "patterns": [
+        {
+          "match": "\\\\(?:x[0-9A-Fa-f]{2}|[n\"'\\\\])",
+          "name": "constant.character.escape.zedex-asm"
+        },
+        {
+          "match": "\\\\.",
+          "name": "invalid.illegal.escape.zedex-asm"
+        }
+      ]
+    },
+    "labels": {
+      "patterns": [
+        {
+          "comment": "The colon of a constant in classic form.",
+          "match": "(?i)(?:^|\\G)\\s*([a-z_]\\w*)\\s*(:)(?=\\s*equ\\b)",
+          "captures": {
+            "1": {
+              "name": "variable.other.constant.zedex-asm"
+            },
+            "2": {
+              "name": "punctuation.separator.zedex-asm"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:^|\\G)\\s*(\\.\\w+)\\s*(:)",
+          "captures": {
+            "1": {
+              "name": "entity.name.label.local.zedex-asm"
+            },
+            "2": {
+              "name": "punctuation.separator.label.zedex-asm"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:^|\\G)\\s*([a-z_]\\w*)\\s*(:)",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.label.zedex-asm"
+            },
+            "2": {
+              "name": "punctuation.separator.label.zedex-asm"
+            }
+          }
+        }
+      ]
+    },
+    "definitions": {
+      "patterns": [
+        {
+          "match": "(?i)(?:^|\\G|(?<=:))\\s*([A-Za-z_]\\w*)\\s+(equ)\\b",
+          "captures": {
+            "1": {
+              "name": "variable.other.constant.zedex-asm"
+            },
+            "2": {
+              "name": "keyword.control.zedex-asm"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:^|\\G|(?<=:))\\s*(equ)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.control.zedex-asm"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:^|\\G|(?<=:))\\s*(?:(export)\\s+)?(?:(optional)\\s+)?(const)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.zedex-asm"
+            },
+            "2": {
+              "name": "keyword.control.zedex-asm"
+            },
+            "3": {
+              "name": "keyword.control.zedex-asm"
+            },
+            "4": {
+              "name": "variable.other.constant.zedex-asm"
+            }
+          }
+        },
+        {
+          "begin": "(?i)(?:^|\\G|(?<=:))\\s*(?:(export)\\s+)?(?:(optional)\\s+)?(proc)\\s+([A-Za-z_]\\w*)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.zedex-asm"
+            },
+            "2": {
+              "name": "keyword.control.zedex-asm"
+            },
+            "3": {
+              "name": "keyword.control.zedex-asm"
+            },
+            "4": {
+              "name": "entity.name.function.zedex-asm"
+            }
+          },
+          "end": "(?=;)|$",
+          "patterns": [
+            {
+              "include": "#interfaces"
+            },
+            {
+              "include": "#operands"
+            }
+          ]
+        },
+        {
+          "begin": "(?i)(?:^|\\G|(?<=:))\\s*(extern)\\s+([A-Za-z_]\\w*)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.zedex-asm"
+            },
+            "2": {
+              "name": "entity.name.function.zedex-asm"
+            }
+          },
+          "end": "(?=;)|$",
+          "patterns": [
+            {
+              "include": "#interfaces"
+            },
+            {
+              "include": "#operands"
+            }
+          ]
+        },
+        {
+          "begin": "(?i)(?:^|\\G|(?<=:))\\s*(?:(export)\\s+)?(?:(optional)\\s+)?(macro)\\s+([A-Za-z_]\\w*)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.zedex-asm"
+            },
+            "2": {
+              "name": "keyword.control.zedex-asm"
+            },
+            "3": {
+              "name": "keyword.control.zedex-asm"
+            },
+            "4": {
+              "name": "entity.name.function.macro.zedex-asm"
+            }
+          },
+          "end": "(?=;)|$",
+          "patterns": [
+            {
+              "include": "#parameters"
+            }
+          ]
+        },
+        {
+          "begin": "(?i)(?:^|\\G|(?<=:))\\s*(?:(export)\\s+)?(?:(optional)\\s+)?(struct)\\s+([A-Za-z_]\\w*)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.zedex-asm"
+            },
+            "2": {
+              "name": "keyword.control.zedex-asm"
+            },
+            "3": {
+              "name": "keyword.control.zedex-asm"
+            },
+            "4": {
+              "name": "entity.name.type.struct.zedex-asm"
+            }
+          },
+          "end": "(?=;)|$",
+          "patterns": [
+            {
+              "include": "#operands"
+            }
+          ]
+        },
+        {
+          "begin": "(?i)(?:^|\\G|(?<=:))\\s*(section)\\s+([A-Za-z_]\\w*)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.zedex-asm"
+            },
+            "2": {
+              "name": "entity.name.namespace.section.zedex-asm"
+            }
+          },
+          "end": "(?=;)|$",
+          "patterns": [
+            {
+              "include": "#settings"
+            },
+            {
+              "include": "#operands"
+            }
+          ]
+        },
+        {
+          "match": "(?i)(?:^|\\G|(?<=:))\\s*(export)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.zedex-asm"
+            },
+            "2": {
+              "name": "entity.name.function.zedex-asm"
+            }
+          }
+        },
+        {
+          "begin": "(?i)(?:^|\\G|(?<=:))\\s*(default_text)\\b",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.zedex-asm"
+            }
+          },
+          "end": "(?=;)|$",
+          "patterns": [
+            {
+              "include": "#forms"
+            }
+          ]
+        }
+      ]
+    },
+    "interfaces": {
+      "patterns": [
+        {
+          "match": "(?i)(?<![\\w.])(returns|changes)(?![\\w.])",
+          "name": "keyword.control.zedex-asm"
+        }
+      ]
+    },
+    "parameters": {
+      "patterns": [
+        {
+          "match": "[A-Za-z_]\\w*",
+          "name": "variable.parameter.zedex-asm"
+        },
+        {
+          "include": "#signs"
+        }
+      ]
+    },
+    "settings": {
+      "patterns": [
+        {
+          "match": "(?i)(?<![\\w.])(?:(?:start|size|file)(?=\\s*=)|reserve(?![\\w.]))",
+          "name": "storage.modifier.zedex-asm"
+        }
+      ]
+    },
+    "forms": {
+      "patterns": [
+        {
+          "match": "(?i)(?<![\\w.])(?:plain|zero|counted|marked)(?![\\w.])",
+          "name": "constant.language.form.zedex-asm"
+        }
+      ]
+    },
+    "statements": {
+      "patterns": [
+        {
+          "match": "(?i)(?:^|\\G|(?<=:))\\s*(end)(?:\\s+(if|macro|proc|relocate|repeat|struct))?(?![\\w.])",
+          "captures": {
+            "1": {
+              "name": "keyword.control.zedex-asm"
+            },
+            "2": {
+              "name": "keyword.control.zedex-asm"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:^|\\G|(?<=:))\\s*(align|assert|else|export|if|include|include_binary|incbin|line|optional|org|pad_to|relocate|repeat|strings)(?![\\w.])",
+          "captures": {
+            "1": {
+              "name": "keyword.control.zedex-asm"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:^|\\G|(?<=:))\\s*(byte|db|defb|word|dw|defw|space|ds|defs|text|dm|defm|zero_text|counted_text|marked_text|\\.ascii|\\.asciz|\\.ascic|\\.ascim)(?![\\w.])",
+          "captures": {
+            "1": {
+              "name": "storage.type.data.zedex-asm"
+            }
+          }
+        },
+        {
+          "comment": "Instructions with a target.",
+          "begin": "(?i)(?:^|\\G|(?<=:))\\s*(call|djnz|jp|jr|jump|rst)(?![\\w.])",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.flow.zedex-asm"
+            }
+          },
+          "end": "(?=;)|$",
+          "patterns": [
+            {
+              "include": "#operands"
+            },
+            {
+              "include": "#targets"
+            }
+          ]
+        },
+        {
+          "match": "(?i)(?:^|\\G|(?<=:))\\s*(halt|ret|reti|retn)(?![\\w.])",
+          "captures": {
+            "1": {
+              "name": "keyword.control.flow.zedex-asm"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:^|\\G|(?<=:))\\s*(adc|add|and|bit|ccf|cp|cpd|cpdr|cpi|cpir|cpl|daa|dec|di|ei|ex|exx|im|in|inc|ind|indr|ini|inir|ld|ldd|lddr|ldi|ldir|neg|nop|or|otdr|otir|out|outd|outi|pop|push|res|rl|rla|rlc|rlca|rld|rr|rra|rrc|rrca|rrd|sbc|scf|set|sla|sll|sra|srl|sub|xor)(?![\\w.])",
+          "captures": {
+            "1": {
+              "name": "keyword.other.instruction.zedex-asm"
+            }
+          }
+        },
+        {
+          "comment": "Any other word at the beginning is the use of a macro.",
+          "match": "(?i)(?:^|\\G|(?<=:))\\s*([A-Za-z_]\\w*)(?![\\w.])",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.macro.use.zedex-asm"
+            }
+          }
+        }
+      ]
+    },
+    "targets": {
+      "patterns": [
+        {
+          "match": "(?<![\\w.])\\.\\w+",
+          "name": "entity.name.label.local.zedex-asm"
+        },
+        {
+          "match": "(?<![\\w.])[A-Za-z_]\\w*(?:\\.\\w+)?",
+          "name": "entity.name.function.target.zedex-asm"
+        }
+      ]
+    },
+    "operands": {
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#texts"
+        },
+        {
+          "include": "#numbers"
+        },
+        {
+          "include": "#registers"
+        },
+        {
+          "include": "#functions"
+        },
+        {
+          "include": "#names"
+        },
+        {
+          "include": "#signs"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "match": "(?i)(?<![\\w.$])0x[0-9a-f]+(?!\\w)",
+          "name": "constant.numeric.hex.zedex-asm"
+        },
+        {
+          "match": "(?i)(?<![\\w.$])0b[01]+(?!\\w)",
+          "name": "constant.numeric.binary.zedex-asm"
+        },
+        {
+          "match": "(?i)\\$[0-9a-f]+(?!\\w)",
+          "name": "constant.numeric.hex.zedex-asm"
+        },
+        {
+          "comment": "Directly behind a value, % is the rest of a division.",
+          "match": "(?<![\\w)'$])%[01]+(?!\\w)",
+          "name": "constant.numeric.binary.zedex-asm"
+        },
+        {
+          "match": "(?i)(?<![\\w.$])[0-9][0-9a-f]*h(?!\\w)",
+          "name": "constant.numeric.hex.zedex-asm"
+        },
+        {
+          "match": "(?<![\\w.$])[0-9]+(?!\\w)",
+          "name": "constant.numeric.decimal.zedex-asm"
+        },
+        {
+          "match": "(?i)\\$(?![0-9a-f])",
+          "name": "variable.language.address.zedex-asm"
+        },
+        {
+          "match": "(?<![\\w.])[0-9]\\w*",
+          "name": "invalid.illegal.number.zedex-asm"
+        }
+      ]
+    },
+    "registers": {
+      "patterns": [
+        {
+          "match": "(?i)(?<![\\w.])(?:af'|(?:a|f|b|c|d|e|h|l|i|r|af|bc|de|hl|sp|ix|iy|ixh|ixl|iyh|iyl)(?![\\w.]))",
+          "name": "variable.other.register.zedex-asm"
+        },
+        {
+          "match": "(?i)(?<![\\w.])(?:nz|z|nc|po|pe|p|m)(?![\\w.])",
+          "name": "constant.language.condition.zedex-asm"
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "match": "(?i)(?<![\\w.])(?:high|low|sizeof)(?![\\w.])",
+          "name": "support.function.zedex-asm"
+        }
+      ]
+    },
+    "names": {
+      "patterns": [
+        {
+          "match": "(?<![\\w.])\\.\\w+",
+          "name": "entity.name.label.local.zedex-asm"
+        },
+        {
+          "match": "(?<![\\w.])([A-Za-z_]\\w*)(\\.)(\\w+)",
+          "captures": {
+            "1": {
+              "name": "variable.other.object.zedex-asm"
+            },
+            "2": {
+              "name": "punctuation.accessor.zedex-asm"
+            },
+            "3": {
+              "name": "variable.other.property.zedex-asm"
+            }
+          }
+        }
+      ]
+    },
+    "signs": {
+      "patterns": [
+        {
+          "match": "<<|>>|<=|>=|==|!=|&&|\\|\\||[-+*/%&|^~!<>=]",
+          "name": "keyword.operator.zedex-asm"
+        },
+        {
+          "match": ",",
+          "name": "punctuation.separator.comma.zedex-asm"
+        },
+        {
+          "match": "[()]",
+          "name": "punctuation.section.parens.zedex-asm"
+        }
+      ]
+    }
+  }
+}
