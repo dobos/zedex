@@ -5,6 +5,7 @@ use emulator::debugger::{Debugger, StopReason, Tool, ToolError};
 use emulator::drive::{DriveAction, Request};
 
 use super::commands::COMMANDS;
+use super::completion::complete_command;
 use super::console::Console;
 use super::text::{format_instruction, format_main_registers};
 use crate::display::LiveDisplay;
@@ -82,7 +83,10 @@ impl<'a> Session<'a> {
             if let Some(display) = self.display {
                 display.show_current_picture(self.debugger.get_machine());
             }
-            let Some(line) = self.console.read_command() else {
+            let (debugger, tools) = (&*self.debugger, &*self.tools);
+            let mut complete =
+                |line: &str| complete_command(debugger, tools, line);
+            let Some(line) = self.console.read_command(&mut complete) else {
                 return Ending::Closed;
             };
             if let Some(display) = self.display {

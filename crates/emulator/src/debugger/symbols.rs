@@ -237,6 +237,29 @@ impl Symbols {
         self.tables.clear();
     }
 
+    /// List the names that can be used as addresses.
+    ///
+    /// # Returns
+    /// Names of labels and routines, and of constants that are not too small
+    /// to be an address.
+    pub fn list_address_names(&self) -> Vec<&str> {
+        let mut names = Vec::new();
+        for (_, table) in &self.tables {
+            for (name, value) in &table.values {
+                let Ok(value) = u16::try_from(*value) else {
+                    continue;
+                };
+                let is_address = value >= LOWEST_ADDRESS_IN_NUMBERS
+                    || table.labels.get(&value) == Some(name)
+                    || table.externals.get(&value) == Some(name);
+                if is_address {
+                    names.push(name.as_str());
+                }
+            }
+        }
+        names
+    }
+
     /// Find the value of a name.
     ///
     /// # Arguments

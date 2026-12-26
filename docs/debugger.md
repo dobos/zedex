@@ -32,10 +32,20 @@ The addresses belong to the original 48K ROM.
 
 | Key | What it does |
 |---|---|
+| `Tab` | completes the word before the cursor |
 | Up, Down | recalls earlier commands |
 | `Ctrl+R` | searches the history |
 | `Ctrl+C` | pauses the running machine; at the prompt, discards the line |
 | `Ctrl+D` | ends the emulator, like `quit`; in `zdb`, leaves like `detach` |
+
+**Completion with `Tab`** works for commands, options, registers, keys, files and the names of a program: `br`, `Tab`,
+`print_`, `Tab` gives `break print_text`. If there are several possibilities, the first `Tab` enters what they have in
+common, and the second one lists them.
+
+- Local labels such as `main.next` appear once you have typed the dot: `main.`, `Tab`.
+- `$`, `Tab` lists the registers whose value can be used as a number.
+- Upper and lower case only matter if a name fits exactly: `break cls_l`, `Tab` finds `CLS_LOWER`.
+- After `!`, `Tab` completes files. Files with `remote:` are not completed.
 
 The history is kept in `.zdb_history` in the current directory, up to 1000 commands. Use
 `--debug-history FILE` for another file.

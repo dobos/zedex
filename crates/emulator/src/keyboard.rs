@@ -56,6 +56,17 @@ const KEY_NAMES: [(&str, Key); 11] = [
 ];
 
 impl Key {
+    /// List the names of all keys that have more than one character.
+    ///
+    /// # Returns
+    /// The names. A machine may not have all of these keys.
+    pub fn list_names() -> Vec<String> {
+        let names = KEY_NAMES.iter().map(|(name, _)| (*name).to_string());
+        names
+            .chain((1..=12).map(|number| format!("f{number}")))
+            .collect()
+    }
+
     /// Find a key by its name.
     ///
     /// # Arguments

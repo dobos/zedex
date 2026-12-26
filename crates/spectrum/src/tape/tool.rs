@@ -58,6 +58,19 @@ impl Tool for TapeTool {
         "[COMMAND]"
     }
 
+    fn list_usages(&self) -> Vec<&str> {
+        vec![
+            "help",
+            "eject",
+            "on",
+            "off",
+            "run [--stop] FILE",
+            "play FILE",
+            "record [--replace] [--append] [--all] FILE",
+            "rec [--replace] [--append] [--all] FILE",
+        ]
+    }
+
     fn get_summary(&self) -> &str {
         "load and save with TAP files; see tape help"
     }

@@ -104,3 +104,4 @@ Move each item to "Settled", with the date, once agreed.
 | D64 | Loading and saving first work only in the debugger. No dialogs in VS Code or in the browser, no games with their own loader and no contention before ZC. `tape run FILE` replaces `tape FILE` | 2026-12-26 |
 | D65 | `!command` runs on the side of `zdb`, never over TCP. Files are on the side of `zdb` by default, also written `local:FILE`; `remote:FILE` is on the side of the emulator. Both are built before ZC | 2026-12-26 |
 | D66 | Phase 3b is the debugger with Tab completion, source lines, T-states and macros. VS Code is a phase of its own, 4, before ZC (5). The rest of the Spectrum hardware moves from 4 to 6, and the ROM and all after it move by one. Earlier entries use the old numbers | 2026-12-26 |
+| D67 | `step` and `next` stay with instructions; `line` and `nextline` step by source line. `zdb` may send the source and symbol files that belong to a debug file the user has loaded | 2026-12-26 |

@@ -114,7 +114,7 @@ pub const COMMANDS: &[Command] = &[
         "copy a file into memory", load_file),
     build_command("save", "", "FILE ADDRESS SIZE",
         "write memory to a file", save_file),
-    build_command("symbols", "", "[FILE|clear|--list [TEXT]]",
+    build_command("symbols", "", "[FILE|clear|--list [NAME]]",
         "load names from a debug file of zasm, list or forget them",
         manage_symbols),
     build_command("calls", "c", "[--raw]",

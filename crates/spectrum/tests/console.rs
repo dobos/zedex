@@ -454,3 +454,29 @@ fn verify_tape_options() {
     let options = ["--tape", "missing.tap", "--screenshot", &picture];
     assert!(!run(&options, "").0);
 }
+
+/// Verify that a client gets completions between two commands.
+#[test]
+fn verify_completion() {
+    let mut child = start_driver(&["--debug", "wait", "--debug-port", "0"]);
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let line = wait_for_line(&mut output, "listens on");
+    let address = line.rsplit(' ').next().unwrap().to_string();
+    let mut client = Client::connect(&address);
+    let mut replies = BufReader::new(client.stream.try_clone().unwrap());
+    for (line, expected) in [
+        ("tape r", "5 nofiles rec record run"),
+        ("tape run my ga", "9 files "),
+        ("dump ro", "5 nofiles rom.contents"),
+        ("press esc", "6 nofiles escape"),
+        ("press f12", "6 nofiles "),
+    ] {
+        client.send_line(&format!("\u{1}complete {line}."));
+        let mut reply = String::new();
+        replies.read_line(&mut reply).unwrap();
+        assert_eq!(reply, format!("\u{1}completion {expected}\n"));
+    }
+    assert!(client.send_command("registers").contains("T-states: 0 "));
+    client.send_line("quit");
+    assert!(child.wait().unwrap().success());
+}

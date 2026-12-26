@@ -7,6 +7,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 use std::time::Duration;
 
+use terminal::completion::Completion;
 use terminal::transfer::{ANNOUNCEMENT, FileReply, FileRequest, TRANSFER_MARK};
 
 /// Time in which a client has to announce that it can transfer files. If it
@@ -113,11 +114,23 @@ impl ClientLink {
 
     /// Wait for the next command.
     ///
+    /// # Arguments
+    /// * `complete` - Function that completes a command. The client may ask
+    ///   for this while the user types.
+    ///
     /// # Returns
     /// The command, or nothing if the client has gone away.
-    pub fn receive_line(&mut self) -> Option<String> {
+    pub fn receive_line(
+        &mut self,
+        complete: &mut dyn FnMut(&str) -> Completion,
+    ) -> Option<String> {
         loop {
             let line = self.lines.recv().ok()?;
+            if let Some(text) = Completion::decode_request(&line) {
+                let reply = format!("{}\n", complete(text).encode());
+                self.output.write_all(reply.as_bytes()).ok()?;
+                continue;
+            }
             if !self.handle_transfer_line(&line) {
                 return Some(line);
             }

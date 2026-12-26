@@ -31,8 +31,9 @@ of the shell on this computer.
   --history FILE  command history (default: .zdb_history in the current
                   directory)
 
-Up and Down recall commands, Ctrl+C pauses the running machine, Ctrl+D leaves
-and lets the machine run. Commands can also come from a script: zdb < FILE";
+Tab completes commands, names and files, Up and Down recall commands, Ctrl+C
+pauses the running machine, Ctrl+D leaves and lets the machine run. Commands can
+also come from a script: zdb < FILE";
 
 /// TCP port if none is given, the same as that of the emulators.
 const DEFAULT_PORT: u16 = 4848;
@@ -114,9 +115,13 @@ fn talk_from_terminal(
                 println!("{PROMPT}{line}");
                 line
             }
-            None => terminal
-                .read_line(PROMPT, connection.get_suggestion())
-                .unwrap_or(LEAVE_COMMAND.to_string()),
+            None => {
+                let suggestion = connection.get_suggestion().to_string();
+                let mut complete = |line: &str| connection.complete(line);
+                terminal
+                    .read_line(PROMPT, &suggestion, &mut complete)
+                    .unwrap_or(LEAVE_COMMAND.to_string())
+            }
         };
         let is_interrupted = || terminal.take_interrupt();
         if !execute_line(&mut connection, &line, &mut script, &is_interrupted)?

@@ -38,6 +38,16 @@ pub trait Tool {
         false
     }
 
+    /// List the ways to write the arguments, for completion with Tab.
+    ///
+    /// # Returns
+    /// A text like that of `get_arguments` for each way. Words in capitals
+    /// stand for something else: `FILE`, `ADDRESS`, `VALUE`, `NAME`,
+    /// `REGISTER` and `KEY` are completed.
+    fn list_usages(&self) -> Vec<&str> {
+        vec![self.get_arguments()]
+    }
+
     /// Check whether the command runs the machine until the user pauses it.
     ///
     /// # Arguments

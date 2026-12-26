@@ -1,6 +1,7 @@
 //! Running a machine under the debugger.
 
 mod commands;
+mod completion;
 mod console;
 mod keys;
 mod session;

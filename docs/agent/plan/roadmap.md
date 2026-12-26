@@ -32,7 +32,7 @@ by running it, so the emulator has to exist before the compiler does.
 | 3 | Assembler | **In progress**: steps 1 to 3 of 5 done, with names in the debugger, see [assembler](assembler.md) |
 | 3a | Loading and saving through the ROM, with requests to the user, see [media](media.md) | **Done**; dialogs come later |
 | 3a+ | `!command` in `zdb` and the console; files on the computer of `zdb`, or with `remote:` on that of the emulator | **Done** |
-| 3b | Debugger with source lines, T-states between two stops, stepping by line and through macros | Next |
+| 3b | Debugger with source lines, T-states between two stops, stepping by line and through macros | **In progress**: completion with Tab is done |
 | 4 | VS Code: debugging in the editor, first for assembly; needs 3b | After 3b |
 | 5 | ZC compiler; needs 3 and 3b. ZC source then also appears in VS Code | After 4 |
 | 5b | Floating-point numbers: a discussion with the owner, then a plan for assembler, ZC and ROM | After 4 and 5 work with the original 48K ROM |
@@ -94,7 +94,7 @@ Each phase ends when its exit test passes, not when the code is written.
 ### 3b. Debugger with source lines
 The debug file already has the source line of each instruction. Five steps, all in `zdb` and the console;
 details in "Source lines" in [debugger](debugger.md):
-1. **Completion** with Tab: commands, subcommands and options, labels, local files.
+1. **Completion (done)** with Tab: commands, subcommands and options, labels, local files.
 2. **T-states** since the last stop, shown at every stop.
 3. **Source lines:** each stop shows file, line and text; breakpoints at a line; a command that lists the source.
 4. **Stepping by line**, into or over calls, and over a whole macro.

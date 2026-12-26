@@ -15,16 +15,16 @@ MAX_WIDTH = 80
 # Verbs that our own functions may start with.
 VERBS = set(
     """accept acknowledge add adjust advance announce answer apply ask assemble assert assign
-    begin build calculate call change check close collect combine complement compute
-    connect copy correct count create debug decode decrement delete describe detach
-    disassemble discard draw dump eject encode end enter exchange execute explain fetch
-    fill find finish format get go handle hold increment input insert jump leave list
-    load locate manage match measure name notice notify observe open output pack parse
-    peek place play poke pop prepare press print propose push quit read receive record
-    refresh release remember remove repeat report request reset resolve restart restore
-    return rotate run save search select send serve set shift show skip split start step
-    store strip subtract suggest switch take talk test translate type update verify wait
-    write""".split()
+    begin build calculate call change check close collect combine complement complete
+    compute connect copy correct count create debug decode decrement delete describe
+    detach disassemble discard draw dump edit eject encode end enter exchange execute
+    explain fetch fill find finish format get go handle hold increment input insert jump
+    leave list load locate manage match measure name notice notify observe open output
+    pack parse peek place play poke pop prepare press print propose push quit read
+    receive record refresh release remember remove repeat report request reset resolve
+    restart restore return rotate run save search select send serve set shift show skip
+    split start step store strip subtract suggest switch take talk test translate type
+    update verify wait write""".split()
 )
 # Questions that return true or false.
 QUESTION_WORDS = {"is", "has", "can"}

@@ -2,9 +2,10 @@
 
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::TcpStream;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use terminal::SUGGESTION_MARK;
+use terminal::completion::Completion;
 use terminal::transfer::{ANNOUNCEMENT, FileReply, FileRequest, TRANSFER_MARK};
 
 use crate::file_server::FileServer;
@@ -16,6 +17,8 @@ pub const PROMPT: &str = "> ";
 const CHECK_INTERVAL: Duration = Duration::from_millis(50);
 /// Time in which the rest of a line follows its beginning.
 const REST_INTERVAL: Duration = Duration::from_millis(5);
+/// Longest time to wait for a completion.
+const COMPLETION_INTERVAL: Duration = Duration::from_secs(2);
 /// Time after which a debugger without greeting is taken to be busy.
 const GREETING_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -48,6 +51,8 @@ pub struct Connection {
     /// Command that the debugger has suggested since the last one was sent.
     suggestion: String,
     files: FileServer,
+    /// Answer of the debugger to the last request for a completion.
+    completion: Option<Completion>,
     /// True if a reply to `pause` may still come.
     has_paused: bool,
 }
@@ -69,6 +74,7 @@ impl Connection {
             unfinished_line: Vec::new(),
             suggestion: String::new(),
             files: FileServer::default(),
+            completion: None,
             has_paused: false,
         })
     }
@@ -112,6 +118,37 @@ impl Connection {
         self.files.remember_line(line);
         self.write_line(line);
         Ok(())
+    }
+
+    /// Ask the debugger how a command could go on.
+    ///
+    /// # Arguments
+    /// * `line` - What the user has typed so far.
+    ///
+    /// # Returns
+    /// The completion, without files. It is empty if there is no answer; the
+    /// next command shows what is wrong.
+    pub fn complete(&mut self, line: &str) -> Completion {
+        self.completion = None;
+        self.write_line(&Completion::encode_request(line));
+        let start_time = Instant::now();
+        while self.completion.is_none()
+            && start_time.elapsed() < COMPLETION_INTERVAL
+        {
+            // The only other text is a late reply to `pause`.
+            let is_printed = match self.receive_data(CHECK_INTERVAL) {
+                Ok(ReceivedData::Bytes(bytes)) => {
+                    self.print_lines(&bytes, &mut io::sink()).is_ok()
+                }
+                Ok(ReceivedData::Nothing) => true,
+                Ok(ReceivedData::End) | Err(_) => false,
+            };
+            if !is_printed {
+                break;
+            }
+        }
+        self.unfinished_line.clear();
+        self.completion.take().unwrap_or_default()
     }
 
     /// Ask the debugger to pause the running machine.
@@ -250,6 +287,13 @@ impl Connection {
             let line = &self.unfinished_line[line_start..line_end];
             if line.starts_with(&[TRANSFER_MARK as u8]) {
                 let line = String::from_utf8_lossy(line);
+                let completion = Completion::decode(line.trim_end());
+                if completion.is_some() {
+                    self.completion = completion;
+                    line_start = line_end;
+                    search_start = line_end;
+                    continue;
+                }
                 let reply = match FileRequest::decode(line.trim_end()) {
                     Some(request) => self.files.answer_request(&request),
                     None => FileReply::Failed(
@@ -368,6 +412,24 @@ mod tests {
         assert_eq!(connection.get_suggestion(), "tape play ");
         connection.send_command("run").unwrap();
         assert_eq!(connection.get_suggestion(), "");
+    }
+
+    /// Verify that a completion is found behind a late reply.
+    #[test]
+    fn verify_completion() {
+        let (mut connection, mut debugger) = open_pair();
+        let expected = Completion {
+            start: 2,
+            words: vec!["break".to_string()],
+            has_files: false,
+        };
+        let reply = format!("not running\n> {}\n", expected.encode());
+        // The debugger sends its prompt again before the completion.
+        let reply = reply.replace("> ", "> \n");
+        debugger.write_all(reply.as_bytes()).unwrap();
+        assert_eq!(connection.complete("  br"), expected);
+        drop(debugger);
+        assert_eq!(connection.complete("  br"), Completion::default());
     }
 
     /// Verify that Ctrl+C is reported while the debugger is silent.

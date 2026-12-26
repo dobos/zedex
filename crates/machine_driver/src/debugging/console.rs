@@ -7,6 +7,7 @@ use std::sync::mpsc::Receiver;
 
 use crate::client_link::{ClientLink, read_lines};
 use crate::files::FileAccess;
+use terminal::completion::Completion;
 use terminal::{SUGGESTION_MARK, Terminal};
 
 /// Text that asks for a command. Programs can use it as end marker.
@@ -122,9 +123,16 @@ impl Console {
 
     /// Ask for the next command.
     ///
+    /// # Arguments
+    /// * `complete` - Function that completes a command when the user presses
+    ///   Tab.
+    ///
     /// # Returns
     /// The command, or nothing at the end of the input.
-    pub fn read_command(&mut self) -> Option<String> {
+    pub fn read_command(
+        &mut self,
+        complete: &mut dyn FnMut(&str) -> Completion,
+    ) -> Option<String> {
         let suggestion = std::mem::take(&mut self.suggestion);
         if let Some(line) = self.pending.pop_front() {
             self.print_text(&format!("{PROMPT}{line}\n"));
@@ -132,7 +140,7 @@ impl Console {
         }
         let line = match &mut self.source {
             InputSource::Terminal(terminal) => {
-                terminal.read_line(PROMPT, &suggestion)
+                terminal.read_line(PROMPT, &suggestion, complete)
             }
             InputSource::Script(lines) => {
                 let line = lines.recv().ok();
@@ -149,7 +157,7 @@ impl Console {
                 let prompt = format!("{PROMPT}{line_end}");
                 let result = self.output.write_all(prompt.as_bytes());
                 self.has_ended |= result.is_err();
-                waiting_line.or_else(|| link.receive_line())
+                waiting_line.or_else(|| link.receive_line(complete))
             }
         };
         line.filter(|_| !self.has_ended)

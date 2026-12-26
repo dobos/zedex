@@ -161,11 +161,13 @@ be changed later.
 
 ## Source lines
 
-Phase 3b; proposed, not agreed yet. The debug file already has a `code` record for each instruction. Its
+Phase 3b, agreed. Completion is done, the rest is open. The debug file already has a `code` record for each instruction. Its
 paths are as given to `zasm`, so sources are looked for from the directory of `zdb`, then from that of the debug file.
 
-- **Completion:** on Tab, `zdb` sends the line so far, and the emulator answers with possible endings. Each command describes the
-  kind of its arguments. Only local file names are completed by `zdb`; `remote:` files are left out.
+- **Completion** (done): on Tab, `zdb` sends the line so far, and the emulator answers with possible words
+  (`machine_driver/src/debugging/completion.rs`). They come from the arguments in the help text of each command, so
+  a new command needs nothing else; a tool with subcommands lists them in `Tool::list_usages`. The program at the terminal
+  adds local files (`terminal/src/completion.rs`). `remote:` files are left out.
 - **At each stop:** file, line and text of the source above the instruction, if a debug file knows the address.
 - **`break FILE:LINE`**, and `list` for the source around PC, a label or a line.
 - **`line` and `nextline`** step to the next source line, into or over calls. `step` and `next` stay with instructions. Code

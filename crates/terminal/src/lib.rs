@@ -1,5 +1,6 @@
 //! How a person talks to our programs: options and typed commands.
 
+pub mod completion;
 pub mod options;
 pub mod shell;
 mod terminal;
