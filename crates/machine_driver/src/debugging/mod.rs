@@ -3,6 +3,7 @@
 mod commands;
 mod completion;
 mod console;
+mod frames;
 mod keys;
 mod session;
 mod symbol_files;

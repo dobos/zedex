@@ -23,6 +23,20 @@ pub struct CallFrame {
     pub is_interrupt: bool,
 }
 
+/// A stack frame is a routine that has not ended, with its part of the stack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StackFrame {
+    /// The next instruction, or in an outer frame the call that has not
+    /// returned or the instruction before which an interrupt came.
+    pub address: u16,
+    /// Lowest address of what the routine has on the stack. It ends below the
+    /// return address of the entry.
+    pub stack_start: u16,
+    /// The call that has begun the routine, or nothing if it was not
+    /// recorded.
+    pub entry: Option<CallFrame>,
+}
+
 /// A call stack holds the frames recorded so far.
 #[derive(Default)]
 pub(super) struct CallStack {

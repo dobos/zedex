@@ -5,6 +5,9 @@ use emulator::debugger::register_access::{REGISTER_NAMES, write_register};
 use emulator::debugger::symbols::{SourcePlace, Symbols};
 use emulator::debugger::{Goal, LineMode, StopReason, ToolError};
 
+use super::frames::{
+    select_called, select_caller, show_calls, show_frame, show_stack,
+};
 use super::keys::{press_keys, release_keys, type_text};
 use super::session::{Ending, Session};
 use super::symbol_files::{load_matching_symbols, load_symbols};
@@ -16,8 +19,8 @@ use super::text::{
 };
 use crate::pictures::encode_screenshot;
 
-/// Entries shown by `history` and `disassemble` if no number is given.
-const DEFAULT_LINES: u64 = 16;
+/// Entries shown by commands such as `history` if no number is given.
+pub const DEFAULT_LINES: u64 = 16;
 /// Lines that `list` shows before the one that was asked for.
 const LINES_BEFORE: usize = 5;
 /// Bytes shown by `dump` if no size is given.
@@ -128,6 +131,14 @@ pub const COMMANDS: &[Command] = &[
         manage_symbols),
     build_command("calls", "c", "[--raw]",
         "show the calls that have not returned", show_calls),
+    build_command("up", "", "",
+        "look at the caller, for list, disassemble and stack", select_caller),
+    build_command("down", "", "",
+        "look at the called routine again", select_called),
+    build_command("frame", "", "[NUMBER]",
+        "look at a routine by its number in calls", show_frame),
+    build_command("stack", "", "[COUNT] [--raw]",
+        "show the stack, with return addresses", show_stack),
     build_command("history", "h", "[COUNT] [--raw]",
         "show the last instructions executed", show_history),
     build_command("devices", "", "",
@@ -181,7 +192,7 @@ pub fn check_count(
 ///
 /// # Returns
 /// The names to show, and the other arguments.
-fn take_raw_option<'a>(
+pub fn take_raw_option<'a>(
     symbols: &'a Symbols,
     arguments: &[&'a str],
 ) -> (&'a Symbols, Vec<&'a str>) {
@@ -210,7 +221,7 @@ fn take_raw_option<'a>(
 ///
 /// # Errors
 /// Fails if the argument is not a number.
-fn parse_optional(
+pub fn parse_optional(
     session: &Session,
     text: Option<&&str>,
     default: u64,
@@ -597,7 +608,7 @@ fn list_source(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 0, 2)?;
     let count = parse_optional(session, arguments.get(1), DEFAULT_LINES)?;
     let symbols = &session.debugger.symbols;
-    let pc = session.debugger.get_pc();
+    let pc = session.get_frame_address();
     let text = arguments.first();
     let source_line = match text {
         Some(text) => parse_source_line(text)?,
@@ -650,7 +661,7 @@ fn show_instructions(
     check_count(&arguments, 0, 2)?;
     let mut address = match arguments.first() {
         Some(text) => parse_address(session.debugger, text)?,
-        None => session.debugger.get_pc(),
+        None => session.get_frame_address(),
     };
     let count = parse_optional(session, arguments.get(1), DEFAULT_LINES)?;
     let mut text = String::new();
@@ -919,42 +930,6 @@ fn list_names(symbols: &Symbols, part: &str) -> String {
         text += "no names\n";
     }
     text
-}
-
-/// Carry out `calls`.
-///
-/// # Arguments
-/// * `session` - The session.
-/// * `arguments` - None expected.
-///
-/// # Returns
-/// Text to show, the innermost call first.
-///
-/// # Errors
-/// Fails if there are arguments.
-fn show_calls(session: &mut Session, arguments: &[&str]) -> CommandResult {
-    let (symbols, arguments) =
-        take_raw_option(&session.debugger.symbols, arguments);
-    check_count(&arguments, 0, 0)?;
-    let mut text = String::new();
-    for (number, frame) in session.debugger.get_calls().iter().rev().enumerate()
-    {
-        let kind = if frame.is_interrupt {
-            "interrupted at"
-        } else {
-            "called from"
-        };
-        text += &format!(
-            "{number:3}  {}  {kind} {}, returns to {}\n",
-            format_address(symbols, frame.target),
-            format_address(symbols, frame.origin),
-            format_address(symbols, frame.return_address)
-        );
-    }
-    if text.is_empty() {
-        text += "no calls\n";
-    }
-    Ok(text)
 }
 
 /// Carry out `history`.

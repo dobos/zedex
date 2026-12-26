@@ -319,6 +319,36 @@ the directory where `zdb` or the console was started, then from that of the debu
 - `zdb` sends a source to the emulator only if it is listed in a debug file (`.dbg`) that was sent, and is below the
   directory of `zdb` or of the debug file.
 
+## Callers and the stack
+
+At a stop inside a routine, look at the routines that have called it:
+
+| Command | Purpose |
+|---|---|
+| `calls` | list all frames; `>` marks the selected one |
+| `up`, `down` | select the caller, or go back towards the current routine |
+| `frame 2` | select a frame by its number in `calls`; 0 is the current routine |
+| `stack` | show the stack from the selected frame on; `stack 40` shows more, `--raw` hides the names |
+
+`list` and `disassemble` without an address show the selected frame. Nothing is executed, and as soon as the
+machine runs or you change PC or SP, frame 0 is selected again.
+
+    > stack 5
+    frame 0, at 8097 draw_row.next, demo.asm:156
+      7FE1  18    <- sp
+      7FE2  83F4  <- ix
+      7FE4  803E  returns to 803E main+3E, demo.asm:93
+    frame 1, at 803B main+3B, demo.asm:92
+      7FE6  002A
+      7FE8  2D2B  STACK_BC
+
+- Each line is a 16-bit value, with the name if it is exactly that of an address. `sp`, `ix` and `iy` are marked.
+- A single byte stands alone if the number of bytes before a return address is odd, as after `DEC SP`.
+- **Registers are always those of now.** What a caller had in a register is only known if it is on the stack.
+- `dump $sp 40` shows the same memory as bytes.
+- Return addresses are known only for recorded calls. A return address that a program pushes itself is shown as a value.
+- `changed from` means that the program has overwritten the return address of a call, as the calculator of the ROM does.
+
 ## What does the code cost?
 
 Every stop shows the time since the machine stopped before. The numbers are decimal:

@@ -251,6 +251,10 @@ Sketch: `debug_type` and `debug_variable`, which create no bytes and only go to 
 address, an offset from `IX`, a register or `none`, and is valid until the next line for the same variable or
 the end of the `proc`.
 
+The sketch is not enough for variables that are pushed before a call or exchanged with the second register set. They
+need places relative to the return address, two places at once, and names such as `bc'`. See "Local variables of ZC"
+in [debugger](debugger.md).
+
 ## Tests
 
 - Every instruction: assemble, disassemble, compare. Encoder and disassembler share no code.

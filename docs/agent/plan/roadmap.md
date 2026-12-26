@@ -98,6 +98,7 @@ Done, all in `zdb` and the console; details in "Source lines" in [debugger](debu
 3. **Source lines:** each stop shows file, line and text; breakpoints at a line; a command that lists the source.
 4. **Stepping by line**, into or over calls, and over a whole macro.
 5. **Where a macro is used**, next to the line inside it, also for nested macros. The debug file has a new record for it.
+6. **Frames:** `up`, `down`, `frame N`, and `stack` with the return addresses.
 - **Exit:** the owner steps through an assembled program by source line in `zdb` and sees what each line costs in
   T-states.
 
@@ -111,6 +112,7 @@ The dialogs for tapes in [media](media.md) come after ZC. ZC source needs no new
   memory and T-states.
 
 ### 5. ZC compiler
+Includes local variables in the debugger, see "Local variables of ZC" in [debugger](debugger.md).
 Built in slices, each one tested by running compiled code in the emulator:
 1. `u8`/`u16`, globals, functions, `if`/`while`, inline asm.
 2. Pointers, arrays, structs, `const` data in ROM.

@@ -38,6 +38,8 @@ pub struct Session<'a> {
     pub(super) argument_text: String,
     /// Time of the machine when the current command began.
     start_time: RunTime,
+    /// Number of the frame that the user looks at, 0 for the current routine.
+    pub(super) frame: usize,
 }
 
 impl<'a> Session<'a> {
@@ -68,6 +70,7 @@ impl<'a> Session<'a> {
             files,
             ending: None,
             argument_text: String::new(),
+            frame: 0,
         }
     }
 
@@ -98,7 +101,11 @@ impl<'a> Session<'a> {
             if let Some(display) = self.display {
                 display.update_keys(self.debugger.get_machine_mut());
             }
+            let place = self.get_place();
             let result = self.execute_line(&line);
+            if self.get_place() != place {
+                self.frame = 0;
+            }
             let text = result.unwrap_or_else(|error| format!("! {error}\n"));
             self.console.print_text(&text);
             if let Some(request) = self.debugger.take_new_request() {
@@ -106,6 +113,25 @@ impl<'a> Session<'a> {
             }
         }
         self.ending.unwrap_or(Ending::Closed)
+    }
+
+    /// Get what is different after the machine has run.
+    ///
+    /// # Returns
+    /// The time, PC and SP.
+    fn get_place(&self) -> (RunTime, u16, u16) {
+        let sp = self.debugger.get_machine().cpu.registers.sp;
+        (self.debugger.get_run_time(), self.debugger.get_pc(), sp)
+    }
+
+    /// Get the address at which the selected frame stands.
+    ///
+    /// # Returns
+    /// PC, or in an outer frame the address of the call.
+    pub(super) fn get_frame_address(&self) -> u16 {
+        let frames = self.debugger.list_frames();
+        let frame = frames.get(self.frame);
+        frame.map_or(self.debugger.get_pc(), |frame| frame.address)
     }
 
     /// Tell the user what the program needs and how to serve it.

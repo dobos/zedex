@@ -185,6 +185,61 @@ there with fewer and fewer directories of their own (`list_source_places` in `te
   directory or that of the debug file. A debug file that the emulator has written does not count.
 - A warning is shown if a source is newer than the debug file.
 
+## Frames and the stack
+
+Done after phase 3b. `Debugger::list_frames` gives each routine that has not ended with its place, its part of the stack
+and the call that began it; VS Code needs the same for its call stack. The commands `up`, `down`, `frame` and
+`stack` are in `machine_driver/src/debugging/frames.rs`.
+
+## Local variables of ZC
+
+Notes for phase 5, nothing is built yet. The statements for `zasm` are sketched in "Debug information of ZC" in
+[assembler](assembler.md).
+
+**Variables that survive a call are on the stack** (note of the owner). In the convention of ZC, a routine may change every
+register except `IX`, `IY` and `SP`. So the caller has to push each variable that it still needs before the `CALL`,
+and `zc` knows where it is. With a record of this, the debugger can show these variables in outer frames.
+
+- **A variable moves:** from a register to the stack at `PUSH`, and back at `POP`. Each place is valid for a range of
+  addresses. An outer frame stands at its `CALL`, so the range on the stack has to include the `CALL`.
+- **It can be in two places at once,** between `PUSH` and `CALL`. The current frame can use either, an outer frame only
+  the one on the stack. A command that changes a variable has to change all places.
+- **Places on the stack** are best given relative to the return address of the routine. The debugger knows it from
+  the call frame (`StackFrame::entry`), also for routines that do not use `IX`.
+- **Bytes:** after `PUSH BC`, `B` is in the high byte, one address above `C`. After `PUSH AF`, `A` is in the high byte.
+- **A variable that is not needed after the call is not saved.** The debugger says `not available`. It must never show
+  what is in the register now, because that belongs to the called routine.
+
+**Exchanged registers.** A variable can move without being copied:
+
+| Instruction | What changes places |
+|---|---|
+| `EX AF,AF'` | `A` and the flags with `A'` and `F'` |
+| `EXX` | `BC`, `DE`, `HL` with `BC'`, `DE'`, `HL'` |
+| `EX DE,HL` | `DE` with `HL` |
+| `EX (SP),HL`, also with `IX`, `IY` | the register with the top of the stack |
+
+- The Z80 does not tell which set is in use, so the debugger cannot find out either. `zc` has to end the old places and
+  begin new ones at each exchange. Places therefore need the names `a'`, `bc'` and so on, which the debugger already
+  uses for registers.
+- Where two paths of the program meet, both must have exchanged the same sets. This is a rule for `zc` itself.
+- The second set does not survive a call either: "everything else may change" includes it. It must also be left alone
+  by interrupts, and `HL'` has to be unchanged on return to BASIC.
+
+**Cases in which the stack does not help:**
+
+- **Interrupts** come between any two instructions, so the interrupted routine has saved nothing.
+- **Routines that change few registers.** If `zc` uses the lists behind `changes`, it can keep a variable in a register
+  during a call. It is then in that register or where an inner routine has saved it.
+- **`IX` of an outer frame**, if an inner routine has a frame of its own.
+
+**Proposal: copy all registers into each call frame** when the call or interrupt begins. The debugger sees every call, so this
+needs no help from `zc` and also works for assembly.
+- It solves all three cases, and exchanged registers need nothing extra in outer frames: the copy has both sets.
+- For a variable that was pushed, the place on the stack still counts, because it may have been changed since.
+- A register that was not saved can be shown as `at the call`, since the called routine may change it.
+- Cost: some 30 bytes for each frame, and time for each call, only under `--debug`. To be measured.
+
 ## Measuring time
 
 Phase 3b, points 1 and 2 are done.

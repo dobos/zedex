@@ -113,6 +113,17 @@ fn verify_calls() {
     assert_eq!((frames[0].origin, frames[0].target), (0x0000, 0x0100));
     assert_eq!(frames[0].return_address, 0x0003);
     assert_eq!((frames[1].origin, frames[1].target), (0x0100, 0x0028));
+    let frames: Vec<_> = debugger
+        .list_frames()
+        .iter()
+        .map(|frame| (frame.address, frame.stack_start, frame.entry.is_some()))
+        .collect();
+    let expected = [
+        (0x0028, 0xFFFC, true),
+        (0x0100, 0xFFFE, true),
+        (0x0000, 0x0000, false),
+    ];
+    assert_eq!(frames, expected);
 
     debugger.reset();
     debugger.get_machine_mut().cpu.registers.sp = 0;

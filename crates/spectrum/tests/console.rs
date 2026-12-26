@@ -333,6 +333,63 @@ fn verify_source_commands() {
     }
 }
 
+/// Verify selecting frames and showing the stack.
+#[test]
+fn verify_frames() {
+    let path = get_path("frames.dbg");
+    let source = get_path("frames.asm");
+    let text = format!(
+        "zasm-debug 1\narea 8000 20\nproc 8000 8 main\nproc 8010 6 sub\n\
+         label 8018 leaf\nfile 1 {source}\ncode 8003 1 1 2\n\
+         code 8004 3 1 3\n"
+    );
+    fs::write(&path, text).unwrap();
+    fs::write(&source, "main:\n  PUSH HL\n  CALL sub\n").unwrap();
+    // main: LD HL,leaf; PUSH HL; CALL sub; NOP
+    // sub: PUSH IX; DEC SP; CALL leaf. leaf: NOP
+    let output = run_script(&format!(
+        "poke 8000 21 18 80 E5 CD 10 80 00\n\
+         poke 8010 DD E5 3B CD 18 80\nsymbols {path}\nset pc main\n\
+         set sp 9000\nset ix 8FFB\npoke 8FF9 77\nstack 1\ncalls\nup\n\
+         until leaf\ndown\nframe 3\nup\nup\nup\ncalls\nlist\nstack 1\n\
+         disassemble\nstep\nframe\nstack 7\nup\nstack 1 --raw\n\
+         poke 8FFC 09\nstack 3\n\
+         set pc main\nframe\n"
+    ));
+    for expected in [
+        "> stack 1\nframe 0, at 8000 main\n  9000  00",
+        "> calls\nno calls\n> up\n! the last frame is 0\n",
+        "> down\n! this is the innermost frame\n",
+        "> frame 3\n! the last frame is 2\n",
+        "> up\nframe 1 of 2, calling at\nsub+3:\n8013  CD 18 80 ",
+        "> up\nframe 2 of 2, calling at\nmain+4:\nframes.asm:3    CALL sub\n\
+         8004  CD 10 80     CALL sub\n> up\n! the last frame is 2\n",
+        "> calls\n  0  8018 leaf  called from 8013 sub+3, \
+         returns to 8016 sub+6\n",
+        "\n  1  8010 sub  called from 8004 main+4, returns to 8007 main+7\n\
+         > 2  8004 main+4  first call known\n",
+        "> list\nframes.asm\n     1  main:\n     2    PUSH HL\n>    3  ",
+        "> stack 1\nframe 2, at 8004 main+4, frames.asm:3\n\
+         \x20 8FFE  8018  leaf\n",
+        "> disassemble\n8004  CD",
+        // The machine has run, so the current routine is selected again.
+        "> frame\nframe 0 of 2, now at\nleaf+1:\n",
+        "> stack 7\nframe 0, at 8019 leaf+1\n\
+         \x20 8FF7  8016  returns to 8016 sub+6  <- sp\n\
+         frame 1, at 8013 sub+3\n\
+         \x20 8FF9  77\n\
+         \x20 8FFA  8FFB  <- ix at the high byte\n\
+         \x20 8FFC  8007  returns to 8007 main+7\n\
+         frame 2, at 8004 main+4, frames.asm:3\n\
+         \x20 8FFE  8018  leaf\n",
+        "> stack 1 --raw\nframe 1, at 8013\n",
+        "8FFC  8009  returns to 8009 main+9, changed from 8007\n",
+        "> frame\nframe 0 of 2, now at\nmain:\n",
+    ] {
+        assert!(output.contains(expected), "{expected}: {output}");
+    }
+}
+
 /// Verify names from a debug file in all commands that show addresses.
 #[test]
 fn verify_symbols() {
@@ -373,12 +430,12 @@ fn verify_symbols() {
         "main:\n8000  CD 04 80     CALL add\n",
         "breakpoint reached\n",
         "add:\n8004  00           NOP\n",
-        "  0  8004 add  called from 8000 main, returns to 8003 main+3\n",
+        "> 0  8004 add  called from 8000 main, returns to 8003 main+3\n",
         "add.end:\n8005  C9           RET\n",
         "main:\n8000  CD 04 80     CALL add\n8003  C9           RET\n",
         "8000  CD 04 80     CALL add\n",
         "8000  CD 04 80     CALL 0x8004\n",
-        "  0  8004  called from 8000, returns to 8003\n",
+        "> 0  8004  called from 8000, returns to 8003\n",
         "--raw 1\n8000  CD 04 80     CALL 0x8004\n",
         "8004: 00",
         "0ADD: ",

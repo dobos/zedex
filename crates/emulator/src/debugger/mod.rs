@@ -10,7 +10,7 @@ pub mod register_access;
 pub mod symbols;
 mod tool;
 
-pub use calls::CallFrame;
+pub use calls::{CallFrame, StackFrame};
 pub use history::{HistoryEntry, HistoryEvent};
 pub use tool::{Tool, ToolError};
 
@@ -201,6 +201,33 @@ impl Debugger {
     /// The frames, the oldest first.
     pub fn get_calls(&self) -> &VecDeque<CallFrame> {
         self.calls.get_frames()
+    }
+
+    /// List the routines that have not ended.
+    ///
+    /// # Returns
+    /// At least one frame, that of the current routine first and the
+    /// outermost one last. Values of registers are only known now, not for
+    /// the outer frames.
+    pub fn list_frames(&self) -> Vec<StackFrame> {
+        let mut address = self.get_pc();
+        let mut stack_start = self.machine.cpu.registers.sp;
+        let mut frames = Vec::new();
+        for call in self.calls.get_frames().iter().rev() {
+            frames.push(StackFrame {
+                address,
+                stack_start,
+                entry: Some(*call),
+            });
+            address = call.origin;
+            stack_start = call.stack_address.wrapping_add(2);
+        }
+        frames.push(StackFrame {
+            address,
+            stack_start,
+            entry: None,
+        });
+        frames
     }
 
     /// Get the most recent steps.
