@@ -149,16 +149,22 @@ impl<'a> Session<'a> {
     /// The text.
     pub(super) fn describe_state(&self) -> String {
         let machine = self.debugger.get_machine();
-        let instruction = self.debugger.disassemble(self.debugger.get_pc());
+        let pc = self.debugger.get_pc();
+        let symbols = &self.debugger.symbols;
+        let instruction = self.debugger.disassemble(pc);
+        let place = match symbols.describe_address(pc) {
+            Some(name) => format!("{name}:\n"),
+            None => String::new(),
+        };
         let halted = if machine.cpu.is_halted {
             "(halted)\n"
         } else {
             ""
         };
         format!(
-            "{}{halted}{}",
+            "{}{halted}{place}{}",
             format_main_registers(machine),
-            format_instruction(&instruction)
+            format_instruction(symbols, &instruction)
         )
     }
 }

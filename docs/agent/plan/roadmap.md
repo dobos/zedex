@@ -28,14 +28,18 @@ by running it, so the emulator has to exist before the compiler does.
 | 0 | Plan | Done |
 | 1 | CPU, device interface, driver, screen to PNG | **Done** |
 | 2 | Debugger | **First version done**, being tested by the owner |
-| 3 | Assembler | **In progress**: step 1 of 3 done, see [assembler](assembler.md) |
-| 3b | Debugger with symbols, and T-states between two stops; then VS Code: disassembly, stepping, registers, memory, assembly source | After the assembler, when it writes symbols |
+| 3 | Assembler | **In progress**: steps 1 and 2 of 4 done, with names in the debugger, see [assembler](assembler.md) |
+| 3b | Debugger with source lines, and T-states between two stops; then VS Code: disassembly, stepping, registers, memory, assembly source | After step 3 of the assembler |
 | 4 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA, keyboard, web display and its keyboard **done**, games load with the debugger command `tape`. Contention, sound and the tape signal are left; needed for phase 6. See [display](display.md) |
 | 5 | ZC compiler; needs 2 and 3 | |
+| 5b | Floating-point numbers: a discussion with the owner, then a plan for assembler, ZC and ROM | After 3b and 5 work with the original 48K ROM |
 | 6 | ROM kernel; needs 4 and 5 | |
 | 7 | Language design, on paper; any time | |
 | 8 | Language implementation | |
 | 9 | Release on real hardware | |
+
+**Order set by the owner (2026-12-26):** first ZC and the VS Code debugger, both with the original 48K ROM.
+Only then floating point, and the ROM of our own.
 
 Phases 3 and 4 do not depend on each other, so their order can change.
 
@@ -75,8 +79,8 @@ Each phase ends when its exit test passes, not when the code is written.
 - **Exit:** every opcode encodes correctly against an independent reference;
   assemble, disassemble, reassemble is byte-identical.
 
-### 3b. Debugger with symbols, VS Code
-- Changes to the debugger first: symbols of the assembler, and the T-states since the last stop. See
+### 3b. Debugger with source lines, VS Code
+- Changes to the debugger first: source lines from the debug file (names are done), and the T-states since the last stop. See
   "Measuring time" in [debugger](debugger.md).
 - Then the VS Code extension, which uses the same functions.
 - **Exit:** the owner steps through an assembled program in VS Code and sees its source, registers,
@@ -100,6 +104,18 @@ Slices 1 to 3 have no optimizations at all; see "Compiler internals" in [toolcha
 - **Exit:** the test suite passes, and a trial driver (print a string, scan the
   keyboard) written in ZC is acceptably close in size to hand-written assembly.
   The trial is a go/no-go check on the 16K budget before phase 6.
+
+### 5b. Floating-point numbers
+A discussion first; nothing is decided. No code and no notation in the assembler before that. Questions:
+- Are they needed at all, or is fixed point enough? It is smaller and faster, but has a limited range.
+- Which format? The 5 bytes of the original ROM, whose routines could then be used; 4 bytes like IEEE 754, as
+  on the PC; or a format of our own that suits the Z80.
+- Who calculates? The calculator of the original ROM (`RST 0x28`) for programs that run with it, a library
+  linked to the program, or our ROM. What does each cost in bytes and T-states?
+- Assembler: constants such as `3.14` in data. Calculations in expressions too, or only plain numbers?
+- ZC: a type `float`, how it is passed and returned, and conversion from and to integers and text.
+- The new language: which numbers does it have? This decides D13.
+- **Exit:** the owner has chosen, and the plans of assembler, ZC and ROM are updated.
 
 ### 6. ROM kernel
 - Reset, RAM test, interrupts, screen console, font, keyboard, line editor, tape,

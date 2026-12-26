@@ -6,8 +6,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use assembler::assembler::{Image, Program, SourceError, assemble};
+use assembler::assembler::assemble;
 use assembler::listing::write_listing;
+use assembler::program::{Image, Program, SourceError};
 use emulator::debugger::{Debugger, Tool};
 use emulator::machine::Machine;
 use spectrum::spectrum_48k::build_machine;
@@ -47,7 +48,7 @@ fn assemble_files(
 /// All bytes.
 fn assemble_text(source: &str) -> Image {
     match assemble_files(&[("test.asm", source.as_bytes())]) {
-        Ok(program) => program.build_image().unwrap(),
+        Ok(program) => program.image.unwrap(),
         Err(errors) => panic!("{source}\n{}", errors[0]),
     }
 }
@@ -147,10 +148,10 @@ fn verify_errors() {
         (
             "byte 1\norg 0\nbyte 2",
             3,
-            "overwrites bytes from test.asm:1",
+            "needs the same memory as test.asm:1",
         ),
         ("const X = Y\nconst Y = X", 1, "depends on itself"),
-        ("routine x", 1, "routine is not available yet"),
+        ("macro x", 1, "macro is not available yet"),
         ("include \"test.asm\"", 1, "too many files"),
         ("include \"other.asm\"", 1, "other.asm cannot be read"),
         ("LD A,\u{201C}x", 1, "\u{201C}"),
@@ -197,7 +198,7 @@ fn verify_include() {
         ("a/lib/x.asm", b"const X = 9\ninclude_binary \"x.bin\""),
         ("a/lib/x.bin", &[1, 2, 13, 10]),
     ]);
-    let image = program.unwrap().build_image().unwrap();
+    let image = program.unwrap().image.unwrap();
     assert_eq!(image.bytes, [1, 2, 13, 10, 9]);
 }
 
@@ -271,21 +272,23 @@ fn verify_failure() {
 
     let (status, text) = run_zasm(&[source_name, "--output", source_name]);
     assert_eq!(status, Some(2));
-    assert!(text.contains("is the source file"), "{text}");
+    assert!(text.contains("is a source file"), "{text}");
 }
 
-/// Verify that the first program of the manual prints its text.
-#[test]
-fn verify_hello() {
+/// Assemble an example, load it from a tape and let it run.
+///
+/// # Arguments
+/// * `name` - Name of the example without its ending.
+///
+/// # Returns
+/// The text on the screen.
+fn run_example(name: &str) -> Vec<String> {
     let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    let tape = directory.join("hello.tap");
+    let tape = directory.join(name).with_extension("tap");
     let tape_name = tape.to_str().unwrap();
-    let source = format!("{PROJECT}/examples/assembler/hello.asm");
+    let source = format!("{PROJECT}/examples/assembler/{name}.asm");
     let (status, text) = run_zasm(&[&source, "--tap", tape_name]);
-    assert_eq!(
-        (status, text.as_str()),
-        (Some(0), "23 bytes, 0x8000 to 0x8016\n")
-    );
+    assert_eq!(status, Some(0), "{text}");
 
     let rom = fs::read(format!("{PROJECT}/third_party/spectrum-roms/48.rom"))
         .expect("ROM");
@@ -299,10 +302,23 @@ fn verify_hello() {
     TapeTool::default()
         .run(&mut debugger, &[tape_name], &mut is_pausing)
         .unwrap();
-
     let lines = read_screen(debugger.get_machine(), &rom);
-    assert_eq!(lines[..4], ["", "Bytes: hello", "Hello!", ""]);
     assert!(lines[23].starts_with("0 OK"), "{}", lines[23]);
+    lines
+}
+
+/// Verify that the first program of the manual prints its text.
+#[test]
+fn verify_hello() {
+    let lines = run_example("hello");
+    assert_eq!(lines[..4], ["", "Bytes: hello", "Hello!", ""]);
+}
+
+/// Verify the example with sections, routines and structures.
+#[test]
+fn verify_messages() {
+    let lines = run_example("messages");
+    assert_eq!(lines[2..7], ["Blue", "Red", "Green", "3", ""]);
 }
 
 /// Read the text on the screen by comparing it with the font of the ROM.

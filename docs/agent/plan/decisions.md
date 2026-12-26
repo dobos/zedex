@@ -46,7 +46,7 @@ Move each item to "Settled", with the date, once agreed.
 |---|---|---|
 | D11 | What is the language for: games, learning, general use? | Owner's choice; it drives D12-D15 |
 | D12 | Style: structured BASIC-like, C-like, Forth-like, Lisp-like | Structured BASIC-like, no line numbers |
-| D13 | Numbers: 16-bit integer, 32-bit, fixed point, floating point | 16-bit integer first; reconsider when real ROM sizes are known |
+| D13 | Numbers: 16-bit integer, 32-bit, fixed point, floating point | 16-bit integer first; floating point is discussed in phase 5b of the [roadmap](roadmap.md) |
 | D14 | Execution: bytecode or direct token interpretation | Bytecode |
 | D15 | Program editing: full-screen editor or line editor | Full-screen if the budget allows; the line editor comes first |
 

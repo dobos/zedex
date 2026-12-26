@@ -14,6 +14,8 @@ pub enum Expression {
     CurrentAddress,
     /// The value of a label or constant.
     Name(String),
+    /// The size of a structure, routine or section.
+    Size(String),
     /// An operation on one value.
     Unary(UnaryOperation, Box<Expression>),
     /// An operation on two values.
@@ -107,6 +109,9 @@ const BINARY_OPERATIONS: [&[(&str, BinaryOperation)]; 9] = [
     ],
 ];
 
+/// Index of the comparisons in `BINARY_OPERATIONS`.
+const COMPARISON_RANK: usize = 2;
+
 /// A name source gives the assembler's names their values.
 pub trait NameSource {
     /// Find the value of a name.
@@ -120,6 +125,18 @@ pub trait NameSource {
     /// # Errors
     /// Fails if the name has no value.
     fn find_value(&self, name: &str) -> Result<i32, String>;
+
+    /// Find the size of a structure, routine or section.
+    ///
+    /// # Arguments
+    /// * `name` - The name as it was written.
+    ///
+    /// # Returns
+    /// The number of bytes.
+    ///
+    /// # Errors
+    /// Fails if the name has no size.
+    fn find_size(&self, name: &str) -> Result<i32, String>;
 }
 
 impl Expression {
@@ -164,6 +181,7 @@ impl Expression {
             Self::Number(value) => Ok(*value),
             Self::CurrentAddress => Ok(address),
             Self::Name(name) => names.find_value(name),
+            Self::Size(name) => names.find_size(name),
             Self::Unary(operation, operand) => {
                 let value = operand.calculate(names, address)?;
                 calculate_unary(*operation, value)
@@ -174,6 +192,29 @@ impl Expression {
                 calculate_binary(*operation, left, right)
             }
         }
+    }
+
+    /// Describe a comparison with the values of both sides.
+    ///
+    /// # Arguments
+    /// * `names` - Where names get their values.
+    /// * `address` - Address of the current statement.
+    ///
+    /// # Returns
+    /// A text such as `5 <= 3`, or nothing if this is no comparison.
+    pub fn describe_comparison(
+        &self,
+        names: &dyn NameSource,
+        address: i32,
+    ) -> Option<String> {
+        let Self::Binary(operation, left, right) = self else {
+            return None;
+        };
+        let mut comparisons = BINARY_OPERATIONS[COMPARISON_RANK].iter();
+        let (sign, _) = comparisons.find(|(_, other)| other == operation)?;
+        let left = left.calculate(names, address).ok()?;
+        let right = right.calculate(names, address).ok()?;
+        Some(format!("{left} {sign} {right}"))
     }
 }
 
@@ -378,7 +419,28 @@ impl Parser<'_> {
         Ok(expression)
     }
 
-    /// Parse a name or one of the functions `low` and `high`.
+    /// Parse the brackets behind `sizeof`.
+    ///
+    /// # Returns
+    /// The expression.
+    ///
+    /// # Errors
+    /// Fails if there is anything but a name in brackets.
+    fn parse_size(&mut self) -> Result<Expression, String> {
+        let [
+            Token::Sign("("),
+            Token::Name(name),
+            Token::Sign(")"),
+            rest @ ..,
+        ] = self.rest
+        else {
+            return Err("sizeof needs a name in brackets".to_string());
+        };
+        self.rest = rest;
+        Ok(Expression::Size(name.clone()))
+    }
+
+    /// Parse a name or one of the functions `low`, `high` and `sizeof`.
     ///
     /// # Arguments
     /// * `name` - The name.
@@ -392,9 +454,7 @@ impl Parser<'_> {
         let operation = match name.to_ascii_lowercase().as_str() {
             "low" => UnaryOperation::LowByte,
             "high" => UnaryOperation::HighByte,
-            "sizeof" => {
-                return Err("sizeof is not available yet".to_string());
-            }
+            "sizeof" => return self.parse_size(),
             _ if is_reserved(name) => {
                 return Err(format!("{name} is not a value"));
             }
@@ -490,6 +550,10 @@ mod tests {
                 "table" => Ok(0x1234),
                 _ => Err(format!("{name} is not defined")),
             }
+        }
+
+        fn find_size(&self, name: &str) -> Result<i32, String> {
+            Err(format!("{name} has no size"))
         }
     }
 

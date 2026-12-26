@@ -2,13 +2,13 @@
 
 `zasm` translates Z80 assembly into machine code for the ZX Spectrum and other Z80 computers.
 
-> **Partly available.** This manual describes the finished version. These parts work now:
+> **Partly available.** This manual describes the finished version. Not available yet:
 >
-> - all instructions, labels, constants and expressions (without `sizeof`)
-> - all statements under [Data](#data), and `org`, `include`, `include_binary`
-> - the options `--output`, `--tap` and `--listing`
+> - `macro`, `repeat`, `jump`, `relocate`, `optional`, `line`
+> - `LD HL,"text"` with `strings` and `default_text`
+> - the option `--sizes`
 >
-> For the other statements, `zasm` says that they are not available yet. Details of these may still change.
+> `zasm` says so if you use them. Their details may still change.
 
 New to the Z80? Read [z80.md](z80.md) first. It also lists all instructions.
 
@@ -43,7 +43,8 @@ After `cargo build --release`, the program is `target/release/zasm`.
 Then load it with the debugger command `tape hello.tap`. [debugger.md](debugger.md) explains how to start
 the emulator.
 
-A larger example that uses nearly everything is [demo.asm](../examples/assembler/demo.asm).
+[messages.asm](../examples/assembler/messages.asm) shows sections, routines and structures. A larger example
+that uses nearly everything is [demo.asm](../examples/assembler/demo.asm), but it needs the missing parts.
 
 ## Options
 
@@ -51,10 +52,10 @@ A larger example that uses nearly everything is [demo.asm](../examples/assembler
 
 | Option | Writes |
 |---|---|
-| `--output FILE` | the machine code |
+| `--output FILE` | the machine code; sections with a file of their own go to the same directory |
 | `--tap FILE` | a tape file with a BASIC loader, which starts the program at the label `main` |
 | `--listing FILE` | addresses, bytes, T-states and source, line by line |
-| `--debug-file FILE` | names and source lines for the debugger |
+| `--debug-file FILE` | names and source lines for the debugger; with the name of the program and the ending `.dbg`, it is loaded together with it |
 | `--header FILE` | everything marked with `export`, for use in other programs |
 | `--sizes` | the size of each routine and the space left, on the screen |
 
@@ -89,9 +90,10 @@ All sources are assembled together: name the main file, and it includes the othe
     const LIMIT = 24        ; a constant
 
 - A name consists of letters, digits and `_`, and does not begin with a digit.
-- A name can be used before the line that defines it, except in `org` and `space`.
-- A **local label** begins with a dot and belongs to the label or routine above it. Each routine can
-  have its own `.next`.
+- A name can be used before the line that defines it, except in `org`, `align`, `pad_to`, `space`, `if`, and
+  in the first line of a section or structure.
+- A **local label** begins with a dot and belongs to the routine around it, or else to the label above it.
+  Each routine can have its own `.next`.
 - Registers, conditions, `low`, `high` and `sizeof` cannot be names. `C`, for example, is taken.
 
 ## Numbers and expressions
@@ -159,7 +161,7 @@ Both forms can be mixed. `NAME EQU 5` is the classic form of `const NAME = 5`. `
 | Statement | Effect |
 |---|---|
 | `org 0x8000` | continue at this address |
-| `align 256` | continue at the next multiple of 256 |
+| `align 256` | fill up to the next multiple of 256 with 0 |
 | `pad_to 0x0038` | fill up to this address with 0; an error if it is already behind |
 | `include "file.asm"` | insert another source file; its path is relative to the file with this line |
 
@@ -178,9 +180,12 @@ A section is an area of memory with a limit. Use sections to keep code and varia
     section code
         LD HL,(score)
 
-- The first line for a section defines it. Later, its name alone switches to it.
+- The first line for a section defines it and needs `start` and `size`. Later, its name alone switches to
+  it, and the code continues where the section was left.
+- `org` must stay inside the current section. Without any section, the whole memory is available.
 - It is an error if a section becomes too full.
-- `reserve` is for variables: the names get addresses, but nothing is written to the file. **The memory
+- `reserve` is for variables: the names get addresses, but nothing is written to the file. Only `space`
+  without a value is possible there. **The memory
   has no defined contents at the start**, so the program must set it.
 - In the file, gaps between sections are filled with 0.
 
@@ -189,12 +194,18 @@ A section is an area of memory with a limit. Use sections to keep code and varia
     section level1, start = 0xC000, size = 0x2000, file = "level1.bin"
     section level2, start = 0xC000, size = 0x2000, file = "level2.bin"
 
-- All other sections go to the file of `--output`.
+- All other sections go to the file of `--output`. The parts are written next to it.
 - Sections in different files can use the same addresses. The assembler does not notice if the program
   uses a part that is not loaded.
 - `sizeof(level1)` is the number of bytes to load.
-- With `--tap`, these parts follow the main program on the tape, in the order of the source. The program
-  loads them itself.
+- With `--tap`, these parts follow the main program on the tape, in the order of the source. Each is one
+  block without a header, and the program loads it itself:
+
+        LD IX,0xC000            ; where to load
+        LD DE,sizeof(level1)    ; how many bytes
+        LD A,0xFF               ; a data block
+        SCF                     ; load, do not compare
+        CALL 0x0556             ; ROM: carry is set if it worked
 
 ## Routines
 
@@ -206,7 +217,14 @@ A section is an area of memory with a limit. Use sections to keep code and varia
     end
 
 This is like a label, but the assembler also knows where the routine ends. Local labels cannot be used
-outside, and the size appears in the size report. `routine` creates no code: `RET` is up to you.
+outside, and `sizeof(print_text)` is the number of bytes. `routine` creates no code: `RET` is up to you.
+A routine cannot contain another one.
+
+The registers can be added as information for people and for `--header`:
+
+    routine print_text (HL text) changes AF, HL
+
+Each register in the brackets has one word for its meaning. Both parts can be left out.
 
 `optional routine NAME` is left out if nothing uses it. This suits files with useful routines that are
 included as a whole.
@@ -223,7 +241,7 @@ included as a whole.
 - `struct Frame = -2` lets the offsets begin at -2, for local variables on the stack.
 
 Use them with `IX`: `LD L,(IX+Note.cycles)`. A structure is only a set of numbers. To reserve memory for
-one, write `space sizeof(Note)`.
+one, write `space sizeof(Note)`. A structure can contain `if`, but no other statements.
 
 ## Conditions, repetition and macros
 
@@ -247,12 +265,14 @@ one, write `space sizeof(Note)`.
         wait_frames 50          ; inserts the lines above, with B = 50
 
 - Every block ends with `end`. If one is missing, the error names the line where the block begins.
-- The assembler evaluates `if` while it translates. It is not a test at run time.
+- A block must end in the file where it begins.
+- The assembler evaluates `if` while it translates. It is not a test at run time. Lines that are left out are
+  not checked.
 - A macro parameter is a whole operand: a number, an expression, a register or a text.
 - Local labels in a macro are new each time it is used.
 - Each use inserts the code again. For longer code, a routine saves memory.
 
-`assert $ <= 0x0038` stops with an error if the condition is not true.
+`assert $ <= 0x0038` is an error if the condition is not true. The message shows both values.
 
 ## Jumps
 
@@ -284,7 +304,12 @@ debugger and the ZC compiler. The assembler does not load or save them.
 [spectrum48.inc](../examples/assembler/spectrum48.inc) has some routines of the original ROM. While you use
 that ROM with interrupts on, leave `IY` unchanged.
 
-To offer your own routines to other programs, write `export` in front: `export routine print_text`.
+To offer your own routines and constants to other programs, write `export` in front:
+
+    export routine print_text (HL text) changes AF, HL
+    export const LIMIT = 24
+    export table                ; something defined elsewhere
+
 `--header` then creates such a file.
 
 ## Errors

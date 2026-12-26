@@ -5,111 +5,34 @@
 //! never depends on them. After it, all labels are known, and the second pass
 //! fills in the values.
 
-use std::cell::RefCell;
-use std::collections::BTreeMap;
-use std::fmt;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::expression::{Expression, NameSource};
+use crate::blocks::{BlockKind, BlockStack};
+use crate::expression::Expression;
 use crate::instruction::{Part, ValueKind};
-use crate::lexer::read_tokens;
+use crate::interface::Interface;
+use crate::lexer::{Token, read_tokens};
+use crate::names::{
+    NameEntry, NameKind, NameTable, ScopedNames, get_full_name,
+};
+use crate::program::{
+    Area, Image, Program, ProgramLine, ProgramPart, SourceError, Symbol,
+};
+use crate::sections::{MEMORY_SIZE, Section};
 use crate::source::split_lines;
-use crate::statement::{Statement, parse_line};
-use crate::timing::{Time, measure_time};
+use crate::statement::{
+    SectionSettings, Statement, find_block_word, get_statement_word,
+    parse_field, parse_line,
+};
+use crate::timing::measure_time;
 
-/// Size of the memory of a Z80.
-const MEMORY_SIZE: i32 = 0x10000;
 /// How deep files can include each other. More is probably a circle.
 const INCLUDE_LIMIT: usize = 16;
 
 /// A file reader returns the contents of a file.
 pub type FileReader<'a> = &'a dyn Fn(&Path) -> io::Result<Vec<u8>>;
-
-/// A source error tells what is wrong in which line.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SourceError {
-    /// The file.
-    pub path: PathBuf,
-    /// The line, counted from 1, or 0 for the file as a whole.
-    pub line: usize,
-    /// What is wrong.
-    pub message: String,
-}
-
-impl fmt::Display for SourceError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let path = self.path.display();
-        match self.line {
-            0 => write!(formatter, "{path}: error: {}", self.message),
-            line => write!(formatter, "{path}:{line}: error: {}", self.message),
-        }
-    }
-}
-
-/// A program is the result of the assembler.
-#[derive(Debug, Default)]
-pub struct Program {
-    /// All lines in the order in which they were read.
-    pub lines: Vec<ProgramLine>,
-    /// Addresses of labels and values of constants. Local labels have the
-    /// name of their label in front: `print.next`.
-    pub names: BTreeMap<String, i32>,
-}
-
-/// A program line shows what became of a line of the source.
-#[derive(Debug)]
-pub struct ProgramLine {
-    /// The file.
-    pub path: PathBuf,
-    /// The line, counted from 1.
-    pub number: usize,
-    /// The line as it was written.
-    pub text: Vec<u8>,
-    /// Address of the first byte or of the label.
-    pub address: Option<i32>,
-    /// The bytes.
-    pub bytes: Vec<u8>,
-    /// Time of the instructions.
-    pub time: Option<Time>,
-    /// Value of a constant.
-    pub value: Option<i32>,
-}
-
-/// An image is a block of memory.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Image {
-    /// Address of the first byte.
-    pub start: u16,
-    /// The bytes.
-    pub bytes: Vec<u8>,
-}
-
-impl Program {
-    /// Collect all bytes into one block.
-    ///
-    /// # Returns
-    /// The block, with 0 in the gaps, or nothing if there are no bytes.
-    pub fn build_image(&self) -> Option<Image> {
-        let filled = || self.lines.iter().filter(|line| !line.bytes.is_empty());
-        let get_range = |line: &ProgramLine| {
-            let start = line.address.unwrap_or_default() as usize;
-            start..start + line.bytes.len()
-        };
-        let start = filled().map(|line| get_range(line).start).min()?;
-        let end = filled().map(|line| get_range(line).end).max()?;
-        let mut bytes = vec![0; end - start];
-        for line in filled() {
-            let range = get_range(line);
-            bytes[range.start - start..range.end - start]
-                .copy_from_slice(&line.bytes);
-        }
-        Some(Image {
-            start: start as u16,
-            bytes,
-        })
-    }
-}
 
 /// Translate a program.
 ///
@@ -121,17 +44,21 @@ impl Program {
 /// The program.
 ///
 /// # Errors
-/// Fails with all errors that were found.
+/// Fails with all errors that were found, in the order of files and lines.
 pub fn assemble(
     path: &Path,
     read_file: FileReader,
 ) -> Result<Program, Vec<SourceError>> {
     let mut assembler = Assembler {
         read_file,
+        files: BTreeSet::from([path.to_path_buf()]),
         lines: Vec::new(),
         names: NameTable::default(),
+        exports: Vec::new(),
         errors: Vec::new(),
-        address: 0,
+        sections: vec![Section::default()],
+        section: 0,
+        blocks: BlockStack::default(),
         scope: String::new(),
     };
     let contents = read_file(path).map_err(|error| {
@@ -150,13 +77,15 @@ struct PlacedLine {
     path: PathBuf,
     number: usize,
     text: Vec<u8>,
+    /// Index of the section.
+    section: usize,
     address: i32,
     scope: String,
     has_label: bool,
     content: Content,
 }
 
-/// The content of a line is what will become bytes.
+/// The content of a line is what the second pass has to work on.
 enum Content {
     /// Nothing.
     Empty,
@@ -166,10 +95,14 @@ enum Content {
     Data(Vec<Part>),
     /// The same value several times.
     Space(usize, Expression),
+    /// Memory for variables, without any bytes.
+    Reserved(usize),
     /// The name of a constant, in full.
     Constant(String),
     /// Bytes from a file.
     Binary(Vec<u8>),
+    /// A condition that has to be true.
+    Assertion(Expression),
 }
 
 impl Content {
@@ -179,12 +112,12 @@ impl Content {
     /// The number of bytes.
     fn get_size(&self) -> usize {
         match self {
-            Self::Empty | Self::Constant(_) => 0,
+            Self::Empty | Self::Constant(_) | Self::Assertion(_) => 0,
             Self::Code(instructions) => {
                 instructions.iter().flatten().map(Part::get_size).sum()
             }
             Self::Data(parts) => parts.iter().map(Part::get_size).sum(),
-            Self::Space(size, _) => *size,
+            Self::Space(size, _) | Self::Reserved(size) => *size,
             Self::Binary(bytes) => bytes.len(),
         }
     }
@@ -193,44 +126,76 @@ impl Content {
 /// An assembler holds everything that is known so far.
 struct Assembler<'a> {
     read_file: FileReader<'a>,
+    /// All files that were read.
+    files: BTreeSet<PathBuf>,
     lines: Vec<PlacedLine>,
     names: NameTable,
+    /// Names for other programs, with the file and line that say so.
+    exports: Vec<(String, PathBuf, usize)>,
     errors: Vec<SourceError>,
-    /// Address of the next byte.
-    address: i32,
-    /// The last label that is not local.
+    /// All sections. The first one has no name.
+    sections: Vec<Section>,
+    /// Index of the current section.
+    section: usize,
+    blocks: BlockStack,
+    /// The routine or label to which local names belong.
     scope: String,
 }
 
+/// The first pass.
 impl Assembler<'_> {
-    /// Carry out the first pass for a file.
+    /// Report an error.
+    ///
+    /// # Arguments
+    /// * `path` - The file.
+    /// * `line` - The line.
+    /// * `message` - What is wrong.
+    fn report_error(&mut self, path: &Path, line: usize, message: String) {
+        self.errors.push(SourceError {
+            path: path.to_path_buf(),
+            line,
+            message,
+        });
+    }
+
+    /// Get the address of the next byte.
+    ///
+    /// # Returns
+    /// The address in the current section.
+    fn get_address(&self) -> i32 {
+        self.sections[self.section].address
+    }
+
+    /// Place all lines of a file.
     ///
     /// # Arguments
     /// * `path` - The file.
     /// * `contents` - Its contents.
     /// * `depth` - 1 for the main file, and 1 more for each `include`.
     fn place_file(&mut self, path: &Path, contents: &[u8], depth: usize) {
+        let outside = self.blocks.open_file();
         for (index, text) in split_lines(contents).into_iter().enumerate() {
             let line = PlacedLine {
                 path: path.to_path_buf(),
                 number: index + 1,
                 text: text.to_vec(),
-                address: self.address,
+                section: self.section,
+                address: self.get_address(),
                 scope: String::new(),
                 has_label: false,
                 content: Content::Empty,
             };
             if let Err(message) = self.place_line(line, depth) {
-                self.errors.push(SourceError {
-                    path: path.to_path_buf(),
-                    line: index + 1,
-                    message,
-                });
+                self.report_error(path, index + 1, message);
             }
+        }
+        for block in self.blocks.close_file(outside) {
+            let message = format!("this {} has no end", block.word);
+            self.report_error(path, block.line, message);
         }
     }
 
-    /// Carry out the first pass for a line.
+    /// Place a line.
     ///
     /// # Arguments
     /// * `placed` - The line, still without its content.
@@ -240,67 +205,524 @@ impl Assembler<'_> {
     /// Fails if the line is wrong.
     fn place_line(
         &mut self,
-        mut placed: PlacedLine,
+        placed: PlacedLine,
         depth: usize,
     ) -> Result<(), String> {
-        let line = parse_line(&read_tokens(&placed.text)?);
-        if let Some(label) = &line.label {
-            if !label.starts_with('.') {
-                self.scope.clone_from(label);
-            }
-            let name = get_full_name(&self.scope, label);
-            let value = Expression::Number(self.address);
-            self.names.add_name(name, value, &placed, &self.scope)?;
-            placed.has_label = true;
+        let tokens = read_tokens(&placed.text);
+        if self.blocks.is_skipping() {
+            // These lines may contain anything, but blocks are counted.
+            self.skip_line(&tokens.unwrap_or_default(), placed.number)?;
+            self.lines.push(placed);
+            return Ok(());
         }
-        placed.scope.clone_from(&self.scope);
+        let tokens = tokens?;
+        let word = get_statement_word(&tokens);
+        let is_field = self.blocks.find_struct().is_some()
+            && !["IF", "ELSE", "END", "ASSERT"].contains(&word.as_str());
+        if is_field {
+            return self.place_field(placed, &tokens);
+        }
+        self.place_statement(placed, &tokens, depth)
+    }
 
+    /// Look for the beginning and the end of blocks in lines that are left
+    /// out.
+    ///
+    /// # Arguments
+    /// * `tokens` - Tokens of the line.
+    /// * `line` - The line.
+    ///
+    /// # Errors
+    /// Fails if `else` or `end` has no block.
+    fn skip_line(
+        &mut self,
+        tokens: &[Token],
+        line: usize,
+    ) -> Result<(), String> {
+        if let Some(word) = find_block_word(tokens) {
+            self.blocks.open_block(BlockKind::Skipped, &word, line);
+            return Ok(());
+        }
+        match get_statement_word(tokens).as_str() {
+            "ELSE" => self.blocks.switch_condition(),
+            "END" => self.blocks.close_block().map(|_| ()),
+            _ => Ok(()),
+        }
+    }
+
+    /// Place a line of a structure.
+    ///
+    /// # Arguments
+    /// * `placed` - The line.
+    /// * `tokens` - Its tokens.
+    ///
+    /// # Errors
+    /// Fails if it is not a field.
+    fn place_field(
+        &mut self,
+        mut placed: PlacedLine,
+        tokens: &[Token],
+    ) -> Result<(), String> {
+        let field = parse_field(tokens)?;
+        if let Some(field) = field {
+            let size = self.calculate_now(&field.size)?;
+            check_size(size)?;
+            let Some(block) = self.blocks.find_struct() else {
+                return Ok(());
+            };
+            let BlockKind::Struct { name, offset, .. } = &mut block.kind else {
+                return Ok(());
+            };
+            let field_offset = *offset;
+            *offset += size;
+            if let Some(field_name) = field.name {
+                let name = format!("{name}.{field_name}");
+                let value = Expression::Number(field_offset);
+                self.add_name(&placed, &name, NameKind::Field, value)?;
+                placed.content = Content::Constant(name);
+            }
+        }
+        self.lines.push(placed);
+        Ok(())
+    }
+
+    /// Place a line that is not part of a structure.
+    ///
+    /// # Arguments
+    /// * `placed` - The line, still without its content.
+    /// * `tokens` - Its tokens.
+    /// * `depth` - How deep the file is included.
+    ///
+    /// # Errors
+    /// Fails if the line is wrong.
+    fn place_statement(
+        &mut self,
+        mut placed: PlacedLine,
+        tokens: &[Token],
+        depth: usize,
+    ) -> Result<(), String> {
+        let line = parse_line(tokens);
+        let label = match &line.label {
+            Some(label) => self.place_label(&mut placed, label),
+            None => Ok(()),
+        };
+        placed.scope.clone_from(&self.scope);
+        let count = self.blocks.count_blocks();
         let mut included = None;
-        placed.content = match line.statement? {
+        let result = line.statement.and_then(|statement| {
+            self.place_content(&mut placed, statement, depth, &mut included)
+        });
+        if result.is_err()
+            && let Some(word) = find_block_word(tokens)
+            && self.blocks.count_blocks() == count
+        {
+            // Without this block, its end would be reported too.
+            let kind = match word.as_str() {
+                "IF" | "ROUTINE" => BlockKind::Condition {
+                    is_active: true,
+                    has_else: false,
+                },
+                _ => BlockKind::Skipped,
+            };
+            self.blocks.open_block(kind, &word, placed.number);
+        }
+        // A wrong statement is more important than a wrong label.
+        placed.content = result?;
+        label?;
+
+        let size = placed.content.get_size();
+        let section = &mut self.sections[placed.section];
+        section.advance(size, &placed.path, placed.number);
+        self.lines.push(placed);
+        if let Some((path, contents)) = included {
+            self.place_file(&path, &contents, depth + 1);
+        }
+        Ok(())
+    }
+
+    /// Define the label of a line.
+    ///
+    /// # Arguments
+    /// * `placed` - The line.
+    /// * `label` - The label as it was written.
+    ///
+    /// # Errors
+    /// Fails if the name already exists.
+    ///
+    /// # Details
+    /// In a routine, all local labels belong to the routine, also behind
+    /// another label.
+    fn place_label(
+        &mut self,
+        placed: &mut PlacedLine,
+        label: &str,
+    ) -> Result<(), String> {
+        let is_local = label.starts_with('.');
+        if !is_local && self.blocks.find_routine().is_none() {
+            self.scope = label.to_string();
+        }
+        placed.has_label = true;
+        let value = Expression::Number(placed.address);
+        self.add_name(placed, label, NameKind::Label, value)
+    }
+
+    /// Add a name that has a value.
+    ///
+    /// # Arguments
+    /// * `placed` - The line that defines it.
+    /// * `name` - The name as it was written.
+    /// * `kind` - What it stands for.
+    /// * `value` - Its value.
+    ///
+    /// # Errors
+    /// Fails if the name already exists.
+    fn add_name(
+        &mut self,
+        placed: &PlacedLine,
+        name: &str,
+        kind: NameKind,
+        value: Expression,
+    ) -> Result<(), String> {
+        let entry = self.build_entry(placed, name, kind, Some(value));
+        self.names.add_name(get_full_name(&self.scope, name), entry)
+    }
+
+    /// Build the entry of a name.
+    ///
+    /// # Arguments
+    /// * `placed` - The line that defines it.
+    /// * `name` - The name as it was written.
+    /// * `kind` - What it stands for.
+    /// * `value` - Its value, if it has one.
+    ///
+    /// # Returns
+    /// The entry, without registers.
+    fn build_entry(
+        &self,
+        placed: &PlacedLine,
+        name: &str,
+        kind: NameKind,
+        value: Option<Expression>,
+    ) -> NameEntry {
+        NameEntry {
+            kind,
+            value,
+            address: placed.address,
+            scope: self.scope.clone(),
+            is_local: name.starts_with('.'),
+            interface: Interface::default(),
+            path: placed.path.clone(),
+            line: placed.number,
+        }
+    }
+
+    /// Carry out what a statement asks for.
+    ///
+    /// # Arguments
+    /// * `placed` - The line. Its address changes with `org`.
+    /// * `statement` - The statement.
+    /// * `depth` - How deep the file is included.
+    /// * `included` - Receives the path and contents of another source file.
+    ///
+    /// # Returns
+    /// What is left for the second pass.
+    ///
+    /// # Errors
+    /// Fails if the statement is not possible here.
+    fn place_content(
+        &mut self,
+        placed: &mut PlacedLine,
+        statement: Statement,
+        depth: usize,
+        included: &mut Option<(PathBuf, Vec<u8>)>,
+    ) -> Result<Content, String> {
+        let content = match statement {
             Statement::Empty => Content::Empty,
             Statement::Code(instructions) => Content::Code(instructions),
             Statement::Data(parts) => Content::Data(parts),
             Statement::Space(size, value) => {
                 let size = self.calculate_now(&size)?;
-                if !(0..=MEMORY_SIZE).contains(&size) {
-                    return Err(format!("{size} is not a possible size"));
+                check_size(size)?;
+                let is_reserved = self.sections[self.section].is_reserved;
+                if is_reserved && value.is_some() {
+                    return Err(self.describe_reserved_section());
                 }
-                Content::Space(size as usize, value)
+                build_space(size, value)
+            }
+            Statement::Align(step) => {
+                let step = self.calculate_now(&step)?;
+                if !(1..=MEMORY_SIZE).contains(&step) {
+                    return Err(format!("align cannot use {step}"));
+                }
+                build_space((-self.get_address()).rem_euclid(step), None)
+            }
+            Statement::PadTo(address) => {
+                let address = self.calculate_now(&address)?;
+                self.build_padding(address)?
             }
             Statement::Origin(address) => {
                 let address = self.calculate_now(&address)?;
-                if !(0..MEMORY_SIZE).contains(&address) {
-                    return Err(format!("{address} is not an address"));
-                }
-                self.address = address;
+                self.sections[self.section].set_address(address)?;
                 placed.address = address;
                 Content::Empty
             }
+            Statement::Section(name, settings) => {
+                self.switch_section(placed, name, settings)?;
+                Content::Empty
+            }
+            Statement::Routine(name, interface) => {
+                self.begin_routine(placed, name, interface)?;
+                Content::Empty
+            }
+            Statement::Struct(name, start) => {
+                self.begin_struct(placed, name, &start)?;
+                Content::Empty
+            }
+            Statement::If(condition) => {
+                let kind = BlockKind::Condition {
+                    is_active: self.calculate_now(&condition)? != 0,
+                    has_else: false,
+                };
+                self.blocks.open_block(kind, "if", placed.number);
+                Content::Empty
+            }
+            Statement::Else => {
+                self.blocks.switch_condition()?;
+                Content::Empty
+            }
+            Statement::End => {
+                self.end_block()?;
+                Content::Empty
+            }
+            Statement::Assert(condition) => Content::Assertion(condition),
             Statement::Constant(name, value) => {
-                let name = get_full_name(&self.scope, &name);
-                let scope = &self.scope;
-                self.names.add_name(name.clone(), value, &placed, scope)?;
+                self.add_name(placed, &name, NameKind::Constant, value)?;
+                Content::Constant(get_full_name(&self.scope, &name))
+            }
+            Statement::External(name, address, interface) => {
+                let kind = NameKind::External;
+                let mut entry =
+                    self.build_entry(placed, &name, kind, Some(address));
+                entry.interface = interface;
+                self.names.add_name(name.clone(), entry)?;
                 Content::Constant(name)
+            }
+            Statement::Export(name, statement) => {
+                let content = match statement {
+                    Some(statement) => {
+                        self.place_content(placed, *statement, depth, included)?
+                    }
+                    None => Content::Empty,
+                };
+                let path = placed.path.clone();
+                self.exports.push((name, path, placed.number));
+                content
             }
             Statement::Include(name) => {
                 if depth == INCLUDE_LIMIT {
                     return Err("too many files include each other".to_string());
                 }
-                included = Some(self.read_other_file(&placed.path, &name)?);
+                *included = Some(self.read_other_file(&placed.path, &name)?);
                 Content::Empty
             }
             Statement::IncludeBinary(name) => {
                 Content::Binary(self.read_other_file(&placed.path, &name)?.1)
             }
         };
-        let size = placed.content.get_size() as i32;
-        self.lines.push(placed);
-        if self.address + size > MEMORY_SIZE {
-            return Err("this goes beyond address 0xFFFF".to_string());
+        if !self.sections[self.section].is_reserved {
+            return Ok(content);
         }
-        self.address += size;
-        if let Some((path, contents)) = included {
-            self.place_file(&path, &contents, depth + 1);
+        match content {
+            Content::Space(size, _) => Ok(Content::Reserved(size)),
+            _ if content.get_size() > 0 => {
+                Err(self.describe_reserved_section())
+            }
+            _ => Ok(content),
+        }
+    }
+
+    /// Describe that the current section cannot hold bytes.
+    ///
+    /// # Returns
+    /// The message.
+    fn describe_reserved_section(&self) -> String {
+        format!(
+            "section {} only reserves memory; use space without a value",
+            self.sections[self.section].name
+        )
+    }
+
+    /// Build the bytes up to an address.
+    ///
+    /// # Arguments
+    /// * `address` - Where the next line goes.
+    ///
+    /// # Returns
+    /// The bytes.
+    ///
+    /// # Errors
+    /// Fails if the address is not in this section or already behind.
+    fn build_padding(&self, address: i32) -> Result<Content, String> {
+        let section = &self.sections[self.section];
+        if address > section.limit {
+            return Err(format!(
+                "0x{address:04X} is beyond the end of the section"
+            ));
+        }
+        let size = address - section.address;
+        if size < 0 {
+            return Err(format!(
+                "the code already goes to 0x{:04X}, {} bytes beyond \
+                 0x{address:04X}",
+                section.address, -size
+            ));
+        }
+        Ok(build_space(size, None))
+    }
+
+    /// Switch to a section, and create it if this is its first line.
+    ///
+    /// # Arguments
+    /// * `placed` - The line. It moves to the section.
+    /// * `name` - Name of the section.
+    /// * `settings` - The settings in its first line.
+    ///
+    /// # Errors
+    /// Fails if a setting is wrong, or if this is not the first line and it
+    /// has settings, or the other way round.
+    fn switch_section(
+        &mut self,
+        placed: &mut PlacedLine,
+        name: String,
+        settings: Option<SectionSettings>,
+    ) -> Result<(), String> {
+        let index = self.sections.iter().position(|other| other.name == name);
+        self.section = match (index, settings) {
+            (Some(index), None) => index,
+            (None, None) => {
+                return Err(format!(
+                    "the first line for section {name} needs start = ADDRESS \
+                     and size = BYTES"
+                ));
+            }
+            (_, Some(settings)) => {
+                let start = self.calculate_now(&settings.start)?;
+                let size = self.calculate_now(&settings.size)?;
+                let is_possible = (0..MEMORY_SIZE).contains(&start)
+                    && (1..=MEMORY_SIZE - start).contains(&size);
+                if !is_possible {
+                    return Err("a section must be between 0 and 0xFFFF and \
+                                have a size"
+                        .to_string());
+                }
+                let kind = NameKind::Section;
+                let entry = self.build_entry(placed, &name, kind, None);
+                self.names.add_name(name.clone(), entry)?;
+                let mut section = Section::new(name, start, size);
+                section.is_reserved = settings.is_reserved;
+                section.file = settings.file;
+                self.sections.push(section);
+                self.sections.len() - 1
+            }
+        };
+        placed.section = self.section;
+        placed.address = self.get_address();
+        Ok(())
+    }
+
+    /// Begin a routine.
+    ///
+    /// # Arguments
+    /// * `placed` - The line.
+    /// * `name` - Name of the routine.
+    /// * `interface` - Its registers.
+    ///
+    /// # Errors
+    /// Fails if the name exists or another routine has not ended.
+    fn begin_routine(
+        &mut self,
+        placed: &mut PlacedLine,
+        name: String,
+        interface: Interface,
+    ) -> Result<(), String> {
+        if let Some(other) = self.blocks.find_routine() {
+            return Err(format!(
+                "the routine in line {} has not ended yet",
+                other.line
+            ));
+        }
+        let previous_scope = std::mem::replace(&mut self.scope, name.clone());
+        let kind = BlockKind::Routine {
+            name: name.clone(),
+            start: placed.address,
+            section: placed.section,
+            previous_scope,
+        };
+        self.blocks.open_block(kind, "routine", placed.number);
+        placed.has_label = true;
+        placed.scope.clone_from(&name);
+        let value = Expression::Number(placed.address);
+        let mut entry =
+            self.build_entry(placed, &name, NameKind::Routine, Some(value));
+        entry.interface = interface;
+        self.names.add_name(name, entry)
+    }
+
+    /// Begin a structure.
+    ///
+    /// # Arguments
+    /// * `placed` - The line.
+    /// * `name` - Name of the structure.
+    /// * `start` - Offset of the first field.
+    ///
+    /// # Errors
+    /// Fails if the name exists or the offset is not known yet.
+    fn begin_struct(
+        &mut self,
+        placed: &PlacedLine,
+        name: String,
+        start: &Expression,
+    ) -> Result<(), String> {
+        let start = self.calculate_now(start)?;
+        let entry = self.build_entry(placed, &name, NameKind::Struct, None);
+        self.names.add_name(name.clone(), entry)?;
+        let kind = BlockKind::Struct {
+            name,
+            start,
+            offset: start,
+        };
+        self.blocks.open_block(kind, "struct", placed.number);
+        Ok(())
+    }
+
+    /// End the innermost block.
+    ///
+    /// # Errors
+    /// Fails if there is no block, or if a routine ends in another section.
+    fn end_block(&mut self) -> Result<(), String> {
+        match self.blocks.close_block()?.kind {
+            BlockKind::Routine {
+                name,
+                start,
+                section,
+                previous_scope,
+            } => {
+                self.scope = previous_scope;
+                let size = self.get_address() - start;
+                if section != self.section || size < 0 {
+                    return Err(format!(
+                        "routine {name} must end in the section where it \
+                         begins, behind its first address"
+                    ));
+                }
+                self.names.set_size(&name, size);
+            }
+            BlockKind::Struct {
+                name,
+                start,
+                offset,
+            } => self.names.set_size(&name, offset - start),
+            BlockKind::Condition { .. } | BlockKind::Skipped => {}
         }
         Ok(())
     }
@@ -317,7 +739,7 @@ impl Assembler<'_> {
     /// # Errors
     /// Fails if the file cannot be read.
     fn read_other_file(
-        &self,
+        &mut self,
         path: &Path,
         name: &str,
     ) -> Result<(PathBuf, Vec<u8>), String> {
@@ -325,6 +747,7 @@ impl Assembler<'_> {
         let contents = (self.read_file)(&path).map_err(|error| {
             format!("{} cannot be read: {error}", path.display())
         })?;
+        self.files.insert(path.clone());
         Ok((path, contents))
     }
 
@@ -344,13 +767,16 @@ impl Assembler<'_> {
             scope: &self.scope,
         };
         expression
-            .calculate(&names, self.address)
+            .calculate(&names, self.get_address())
             .map_err(|message| {
                 format!("{message} (this value is needed before later lines)")
             })
     }
+}
 
-    /// Carry out the second pass.
+/// The second pass.
+impl Assembler<'_> {
+    /// Fill in all values.
     ///
     /// # Returns
     /// The program.
@@ -358,51 +784,234 @@ impl Assembler<'_> {
     /// # Errors
     /// Fails with all errors of both passes.
     fn finish(mut self) -> Result<Program, Vec<SourceError>> {
-        let mut program = Program::default();
-        // Index of the line that filled each address.
-        let mut owners: Vec<Option<usize>> = vec![None; MEMORY_SIZE as usize];
-        for (index, placed) in self.lines.iter().enumerate() {
-            let mut report = |message| {
+        for section in &self.sections {
+            if !section.name.is_empty() {
+                let size = section.end - section.start;
+                self.names.set_size(&section.name, size);
+            }
+            if let Some((path, line)) = &section.overflow {
                 self.errors.push(SourceError {
+                    path: path.clone(),
+                    line: *line,
+                    message: section.describe_overflow(),
+                });
+            }
+        }
+        let mut lines = Vec::new();
+        for placed in &self.lines {
+            match placed.fill_values(&self.names) {
+                Ok(line) => lines.push(line),
+                Err(message) => self.errors.push(SourceError {
                     path: placed.path.clone(),
                     line: placed.number,
                     message,
-                });
-            };
-            let line = match placed.fill_values(&self.names) {
-                Ok(line) => line,
-                Err(message) => {
-                    report(message);
-                    continue;
-                }
-            };
-            let start = placed.address as usize;
-            let end = (start + line.bytes.len()).min(owners.len());
-            if let Some(owner) = owners[start..end].iter().find_map(|o| *o) {
-                let owner = &self.lines[owner];
-                report(format!(
-                    "this overwrites bytes from {}:{}",
-                    owner.path.display(),
-                    owner.number
-                ));
+                }),
             }
-            owners[start..end].fill(Some(index));
-            program.lines.push(line);
         }
+        self.check_overlaps();
+        self.check_exports();
         if !self.errors.is_empty() {
-            // Bring the errors of both passes together.
-            self.errors.sort_by(|first, second| {
-                (&first.path, first.line).cmp(&(&second.path, second.line))
-            });
+            self.errors.sort();
             return Err(self.errors);
         }
-        for name in self.names.entries.keys() {
-            if let Ok(value) = self.names.find_full_name(name) {
-                program.names.insert(name.clone(), value);
+
+        let mut parts = Vec::new();
+        for section in &self.sections {
+            if let Some(file) = &section.file
+                && !parts.iter().any(|part: &ProgramPart| part.file == *file)
+                && let Some(image) = self.build_image(Some(file), &lines)
+            {
+                let file = file.clone();
+                parts.push(ProgramPart { file, image });
             }
         }
-        Ok(program)
+        Ok(Program {
+            image: self.build_image(None, &lines),
+            parts,
+            names: self.build_symbols(),
+            areas: self.build_areas(),
+            lines,
+            files: self.files,
+        })
     }
+
+    /// Check that no two lines need the same memory.
+    ///
+    /// # Details
+    /// Sections with different files are not in memory at the same time, so
+    /// each file is checked for itself.
+    fn check_overlaps(&mut self) {
+        // For each file, the index of the line that uses each address.
+        let mut owners: BTreeMap<Option<&String>, Vec<Option<usize>>> =
+            BTreeMap::new();
+        for (index, placed) in self.lines.iter().enumerate() {
+            let size = placed.content.get_size();
+            let file = self.sections[placed.section].file.as_ref();
+            let owners = owners
+                .entry(file)
+                .or_insert_with(|| vec![None; MEMORY_SIZE as usize]);
+            let start = (placed.address as usize).min(owners.len());
+            let end = (start + size).min(owners.len());
+            let owner = owners[start..end].iter().find_map(|owner| *owner);
+            owners[start..end].fill(Some(index));
+            if let Some(owner) = owner {
+                let owner = &self.lines[owner];
+                self.errors.push(SourceError {
+                    path: placed.path.clone(),
+                    line: placed.number,
+                    message: format!(
+                        "this needs the same memory as {}:{}",
+                        owner.path.display(),
+                        owner.number
+                    ),
+                });
+            }
+        }
+    }
+
+    /// Check that all exported names exist and can be exported.
+    fn check_exports(&mut self) {
+        for (name, path, line) in &self.exports {
+            let message = match self.names.get_entries().get(name) {
+                None => self.names.describe_missing_name(name),
+                Some(entry) if entry.value.is_none() => {
+                    format!("{name} has no value, so it cannot be exported")
+                }
+                Some(_) => continue,
+            };
+            self.errors.push(SourceError {
+                path: path.clone(),
+                line: *line,
+                message,
+            });
+        }
+    }
+
+    /// Collect the bytes that go to the same file.
+    ///
+    /// # Arguments
+    /// * `file` - Name of the file, or nothing for the main one.
+    /// * `lines` - All lines with their bytes.
+    ///
+    /// # Returns
+    /// The bytes with 0 in the gaps, or nothing if there are none.
+    ///
+    /// # Details
+    /// A section with a name is stored from its start, even if its first
+    /// bytes are further behind.
+    fn build_image(
+        &self,
+        file: Option<&String>,
+        lines: &[ProgramLine],
+    ) -> Option<Image> {
+        let mut start = usize::MAX;
+        let mut end = 0;
+        let mut used = Vec::new();
+        for (placed, line) in self.lines.iter().zip(lines) {
+            let section = &self.sections[placed.section];
+            if section.file.as_ref() != file || line.bytes.is_empty() {
+                continue;
+            }
+            let address = placed.address as usize;
+            let first = if section.name.is_empty() {
+                address
+            } else {
+                section.start as usize
+            };
+            start = start.min(first);
+            end = end.max(address + line.bytes.len());
+            used.push((address, &line.bytes));
+        }
+        if used.is_empty() {
+            return None;
+        }
+        let mut bytes = vec![0; end - start];
+        for (address, contents) in used {
+            let offset = address - start;
+            bytes[offset..offset + contents.len()].copy_from_slice(contents);
+        }
+        Some(Image {
+            start: start as u16,
+            bytes,
+        })
+    }
+
+    /// Collect all names that have a value.
+    ///
+    /// # Returns
+    /// The names with their meaning.
+    fn build_symbols(&self) -> BTreeMap<String, Symbol> {
+        let mut symbols = BTreeMap::new();
+        for (name, entry) in self.names.get_entries() {
+            if entry.value.is_none() {
+                continue;
+            }
+            // Constants that nobody uses may have a wrong value.
+            let Ok(value) = self.names.find_full_name(name) else {
+                continue;
+            };
+            let symbol = Symbol {
+                kind: entry.kind,
+                value,
+                size: self.names.get_size(name),
+                interface: entry.interface.clone(),
+                is_exported: self.exports.iter().any(|(e, ..)| e == name),
+            };
+            symbols.insert(name.clone(), symbol);
+        }
+        symbols
+    }
+
+    /// Collect the memory that each section uses.
+    ///
+    /// # Returns
+    /// The areas in the order of the source, without empty ones.
+    fn build_areas(&self) -> Vec<Area> {
+        let mut areas = Vec::new();
+        for (index, section) in self.sections.iter().enumerate() {
+            let used = || {
+                self.lines.iter().filter(move |line| {
+                    line.section == index && line.content.get_size() > 0
+                })
+            };
+            let start = used().map(|line| line.address).min();
+            if let Some(start) = start {
+                areas.push(Area {
+                    name: section.name.clone(),
+                    start,
+                    end: section.end,
+                });
+            }
+        }
+        areas
+    }
+}
+
+/// Check the size of reserved memory.
+///
+/// # Arguments
+/// * `size` - The number of bytes.
+///
+/// # Errors
+/// Fails if it is negative or larger than the memory.
+fn check_size(size: i32) -> Result<(), String> {
+    if (0..=MEMORY_SIZE).contains(&size) {
+        Ok(())
+    } else {
+        Err(format!("{size} is not a possible size"))
+    }
+}
+
+/// Build reserved bytes.
+///
+/// # Arguments
+/// * `size` - How many.
+/// * `value` - Their value, or nothing for 0.
+///
+/// # Returns
+/// The content of the line.
+fn build_space(size: i32, value: Option<Expression>) -> Content {
+    Content::Space(size as usize, value.unwrap_or(Expression::Number(0)))
 }
 
 impl PlacedLine {
@@ -415,7 +1024,8 @@ impl PlacedLine {
     /// The finished line.
     ///
     /// # Errors
-    /// Fails if a name is not defined or a value does not fit.
+    /// Fails if a name is not defined, a value does not fit or an assertion
+    /// is wrong.
     fn fill_values(&self, table: &NameTable) -> Result<ProgramLine, String> {
         let names = ScopedNames {
             table,
@@ -431,7 +1041,7 @@ impl PlacedLine {
             value: None,
         };
         match &self.content {
-            Content::Empty => {}
+            Content::Empty | Content::Reserved(_) => {}
             Content::Code(instructions) => {
                 for parts in instructions {
                     let bytes = self.encode_parts(parts, &names)?;
@@ -452,8 +1062,20 @@ impl PlacedLine {
                 line.value = Some(table.find_full_name(name)?);
             }
             Content::Binary(bytes) => line.bytes.clone_from(bytes),
+            Content::Assertion(condition) => {
+                if condition.calculate(&names, self.address)? == 0 {
+                    let values =
+                        condition.describe_comparison(&names, self.address);
+                    return Err(match values {
+                        Some(values) => {
+                            format!("the condition is not true: {values}")
+                        }
+                        None => "the condition is not true".to_string(),
+                    });
+                }
+            }
         }
-        if self.has_label || !line.bytes.is_empty() {
+        if self.has_label || self.content.get_size() > 0 {
             line.address = Some(self.address);
         }
         Ok(line)
@@ -486,137 +1108,5 @@ impl PlacedLine {
             }
         }
         Ok(bytes)
-    }
-}
-
-/// Get the full name of a label or constant.
-///
-/// # Arguments
-/// * `scope` - The label to which local names belong.
-/// * `name` - The name as it was written.
-///
-/// # Returns
-/// The name, with the scope in front if it is local.
-fn get_full_name(scope: &str, name: &str) -> String {
-    if name.starts_with('.') {
-        format!("{scope}{name}")
-    } else {
-        name.to_string()
-    }
-}
-
-/// A name table holds all labels and constants.
-#[derive(Default)]
-struct NameTable {
-    entries: BTreeMap<String, NameEntry>,
-    /// Constants that are being calculated, to find circles.
-    active: RefCell<Vec<String>>,
-}
-
-/// A name entry belongs to one label or constant.
-///
-/// A constant is calculated only when it is needed, so it can use names that
-/// are defined behind it.
-struct NameEntry {
-    value: Expression,
-    address: i32,
-    scope: String,
-    path: PathBuf,
-    line: usize,
-}
-
-impl NameTable {
-    /// Add a label or constant.
-    ///
-    /// # Arguments
-    /// * `name` - The full name.
-    /// * `value` - The value.
-    /// * `line` - The line that defines it.
-    /// * `scope` - The label to which local names in the value belong.
-    ///
-    /// # Errors
-    /// Fails if the name already exists.
-    fn add_name(
-        &mut self,
-        name: String,
-        value: Expression,
-        line: &PlacedLine,
-        scope: &str,
-    ) -> Result<(), String> {
-        if let Some(entry) = self.entries.get(&name) {
-            return Err(format!(
-                "{name} is already defined in {}:{}",
-                entry.path.display(),
-                entry.line
-            ));
-        }
-        let entry = NameEntry {
-            value,
-            address: line.address,
-            scope: scope.to_string(),
-            path: line.path.clone(),
-            line: line.number,
-        };
-        self.entries.insert(name, entry);
-        Ok(())
-    }
-
-    /// Find the value of a full name.
-    ///
-    /// # Arguments
-    /// * `name` - The full name.
-    ///
-    /// # Returns
-    /// The value.
-    ///
-    /// # Errors
-    /// Fails if the name does not exist or its value needs itself.
-    fn find_full_name(&self, name: &str) -> Result<i32, String> {
-        let Some(entry) = self.entries.get(name) else {
-            return Err(self.describe_missing_name(name));
-        };
-        if self.active.borrow().iter().any(|active| active == name) {
-            return Err(format!("the value of {name} depends on itself"));
-        }
-        self.active.borrow_mut().push(name.to_string());
-        let names = ScopedNames {
-            table: self,
-            scope: &entry.scope,
-        };
-        let value = entry.value.calculate(&names, entry.address);
-        self.active.borrow_mut().pop();
-        value
-    }
-
-    /// Describe a name that does not exist.
-    ///
-    /// # Arguments
-    /// * `name` - The full name.
-    ///
-    /// # Returns
-    /// The message. It mentions a name that differs only in its case.
-    fn describe_missing_name(&self, name: &str) -> String {
-        let similar = self
-            .entries
-            .keys()
-            .find(|other| other.eq_ignore_ascii_case(name));
-        match similar {
-            Some(other) => {
-                format!("{name} is not defined, but there is {other}")
-            }
-            None => format!("{name} is not defined"),
-        }
-    }
-}
-
-/// Scoped names know to which label local names belong.
-struct ScopedNames<'a> {
-    table: &'a NameTable,
-    scope: &'a str,
-}
-
-impl NameSource for ScopedNames<'_> {
-    fn find_value(&self, name: &str) -> Result<i32, String> {
-        self.table.find_full_name(&get_full_name(self.scope, name))
     }
 }

@@ -259,3 +259,84 @@ fn verify_listening() {
     client.send_line("quit");
     assert!(child.wait().unwrap().success());
 }
+
+/// Verify names from a debug file in all commands that show addresses.
+#[test]
+fn verify_symbols() {
+    let path = get_path("names.dbg");
+    let text = "zasm-debug 1\narea 8000 8\nroutine 8000 4 main\n\
+                routine 8004 2 add\nlabel 8005 add.end\nconstant 5 FIVE\n";
+    fs::write(&path, text).unwrap();
+    // CALL add; RET; add: NOP; .end: RET
+    let output = run_script(&format!(
+        "poke 8000 CD 04 80 C9 00 C9\n\
+         break add\n\
+         symbols {path}\n\
+         break add\n\
+         set pc main\n\
+         run\n\
+         calls\n\
+         step\n\
+         break\n\
+         disassemble main 2\n\
+         history 2\n\
+         history --raw 2\n\
+         calls --raw\n\
+         disassemble main --raw 1\n\
+         peek main+4\n\
+         peek 0xadd\n\
+         symbols\n\
+         break nowhere\n\
+         symbols clear\n\
+         symbols {path}x\n\
+         break main\n"
+    ));
+    for expected in [
+        "breakpoint at 0ADD\n",
+        "4 names loaded (decimal)\n",
+        "breakpoint at 8004 add\n",
+        "main:\n8000  CD 04 80     CALL add\n",
+        "breakpoint reached\n",
+        "add:\n8004  00           NOP\n",
+        "  0  8004 add  called from 8000 main, returns to 8003 main+3\n",
+        "add.end:\n8005  C9           RET\n",
+        "main:\n8000  CD 04 80     CALL add\n8003  C9           RET\n",
+        "8000  CD 04 80     CALL add\n",
+        "8000  CD 04 80     CALL 0x8004\n",
+        "  0  8004  called from 8000, returns to 8003\n",
+        "--raw 1\n8000  CD 04 80     CALL 0x8004\n",
+        "8004: 00",
+        "0ADD: ",
+        "  0005  FIVE\n  8000  main\n  8004  add\n  8005  add.end\n",
+        "! nowhere is neither a number nor a name\n",
+        "all names forgotten\n",
+        "! main is neither a number nor a name\n",
+    ] {
+        assert!(output.contains(expected), "{expected}\n{output}");
+    }
+}
+
+/// Verify that `load` finds the names of a program.
+#[test]
+fn verify_names_of_file() {
+    let names = get_path("named_program.dbg");
+    let program = get_path("named_program.bin");
+    fs::write(&names, "zasm-debug 1\narea 8000 2\nlabel 8001 end\n").unwrap();
+    fs::write(&program, [0, 0xC9]).unwrap();
+    // Files written this quickly after each other can have the same time.
+    let file = fs::File::options().write(true).open(&names).unwrap();
+    file.set_modified(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap();
+    let output = run_script(&format!(
+        "load {program} 9000\nload {program} 8000\ndisassemble end 1\n"
+    ));
+    let output = output.replace(&names, "named_program.dbg");
+    for expected in [
+        "no names loaded: named_program.dbg belongs to a program at",
+        "1 names loaded from named_program.dbg (decimal)\n",
+        "end:\n8001  C9           RET\n",
+    ] {
+        assert!(output.contains(expected), "{expected}\n{output}");
+    }
+    assert!(output.contains("names are older"), "{output}");
+}

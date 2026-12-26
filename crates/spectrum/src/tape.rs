@@ -10,6 +10,7 @@ use std::path::Path;
 use emulator::debugger::{Debugger, Goal, StopReason, Tool, ToolError};
 use emulator::keyboard::Key;
 use emulator::machine::Machine;
+use machine_driver::debugging::{get_debug_path, load_matching_symbols};
 use machine_driver::running::read_file;
 
 use crate::basic::{prepare_line, run_until_address};
@@ -27,6 +28,10 @@ const LOAD_CODE: [u8; 8] = [0x14, 0x08, 0x15, 0xF3, 0x3E, 0x0F, 0xD3, 0xFE];
 const LOAD_END_ADDRESS: u16 = 0x053F;
 /// Bit of F with the carry.
 const CARRY_BIT: u8 = 0x01;
+/// Option that stops at the first instruction of the program.
+const STOP_OPTION: &str = "--stop";
+/// Label where programs of our assembler start.
+const START_NAME: &str = "main";
 /// First bytes of a file in the TZX format.
 const TZX_START: &[u8] = b"ZXTape!";
 
@@ -127,6 +132,8 @@ impl Tape {
 #[derive(Default)]
 pub struct TapeTool {
     tape: Option<Tape>,
+    /// The debug file of the program on the tape, whether it exists or not.
+    debug_file: Option<String>,
 }
 
 impl Tool for TapeTool {
@@ -135,7 +142,7 @@ impl Tool for TapeTool {
     }
 
     fn get_arguments(&self) -> &str {
-        "[FILE]"
+        "[[--stop] FILE]"
     }
 
     fn get_summary(&self) -> &str {
@@ -160,17 +167,70 @@ impl Tool for TapeTool {
         if debugger.get_machine().copy_memory(LOAD_ADDRESS, size) != LOAD_CODE {
             return Err("tape needs the original 48K ROM".into());
         }
-        let path = arguments.first().copied().unwrap_or("").trim();
+        let text = arguments.first().copied().unwrap_or("").trim();
+        let (path, is_stopping) = match text.split_once(char::is_whitespace) {
+            Some((STOP_OPTION, path)) => (path.trim_start(), true),
+            _ => (text, false),
+        };
+        if path == STOP_OPTION {
+            return Err("tape --stop needs a file".into());
+        }
         if path.is_empty() {
             let tape = self.tape.as_mut().ok_or("tape needs a file")?;
-            return Ok(run_with_tape(debugger, tape, is_pausing));
+            return Ok(run_with_tape(debugger, tape, None, is_pausing));
         }
-        let tape = Tape::from_bytes(&read_file(Path::new(path))?)?;
+        let path = Path::new(path);
+        let tape = Tape::from_bytes(&read_file(path)?)?;
+        let names = self.update_names(debugger, path);
+        let start = if is_stopping {
+            Some(self.find_start(debugger)?)
+        } else {
+            None
+        };
         let tape = self.tape.insert(tape);
         debugger.reset();
         enter_load_command(debugger, is_pausing)
             .map_err(|error| format!("LOAD \"\" was not entered: {error}"))?;
-        Ok(run_with_tape(debugger, tape, is_pausing))
+        Ok(names + &run_with_tape(debugger, tape, start, is_pausing))
+    }
+}
+
+impl TapeTool {
+    /// Load the names of a new tape and forget those of the previous one.
+    ///
+    /// # Arguments
+    /// * `debugger` - The debugger.
+    /// * `path` - The new tape.
+    ///
+    /// # Returns
+    /// Text to show; empty if there are no names.
+    fn update_names(&mut self, debugger: &mut Debugger, path: &Path) -> String {
+        let debug_file = get_debug_path(path).display().to_string();
+        if let Some(previous) = self.debug_file.replace(debug_file) {
+            debugger.symbols.remove_table(&previous);
+        }
+        load_matching_symbols(debugger, path, None)
+    }
+
+    /// Find the first instruction of the program on the tape.
+    ///
+    /// # Arguments
+    /// * `debugger` - The debugger with the names of the program.
+    ///
+    /// # Returns
+    /// Its address.
+    ///
+    /// # Errors
+    /// Fails if there is no debug file with the label `main`.
+    fn find_start(&self, debugger: &Debugger) -> Result<u16, String> {
+        let file = self.debug_file.as_deref().unwrap_or_default();
+        debugger
+            .symbols
+            .find_value_in(file, START_NAME)
+            .and_then(|address| u16::try_from(address).ok())
+            .ok_or_else(|| {
+                format!("tape --stop needs the label {START_NAME} in {file}")
+            })
     }
 }
 
@@ -202,6 +262,7 @@ fn enter_load_command(
 /// # Arguments
 /// * `debugger` - Debugger with the machine.
 /// * `tape` - The tape.
+/// * `start` - Address at which to stop once, or nothing.
 /// * `is_pausing` - Function that is asked regularly whether to pause.
 ///
 /// # Returns
@@ -213,8 +274,15 @@ fn enter_load_command(
 fn run_with_tape(
     debugger: &mut Debugger,
     tape: &mut Tape,
+    start: Option<u16>,
     is_pausing: &mut dyn FnMut() -> bool,
 ) -> String {
+    // A breakpoint of the user at the same address has to stay.
+    let own_breakpoint =
+        start.filter(|address| !debugger.get_breakpoints().contains(address));
+    if let Some(address) = own_breakpoint {
+        debugger.add_breakpoint(address);
+    }
     let reason = loop {
         if debugger.get_pc() == LOAD_ADDRESS
             && let Some(block) = tape.read_block()
@@ -227,9 +295,21 @@ fn run_with_tape(
             StopReason::Pause => break "paused",
         }
     };
+    let pc = debugger.get_pc();
+    let reason = if own_breakpoint == Some(pc) {
+        "stopped"
+    } else {
+        reason
+    };
+    if let Some(address) = own_breakpoint {
+        debugger.remove_breakpoint(address);
+    }
+    let place = match debugger.symbols.describe_address(pc) {
+        Some(name) => format!("{pc:04X} {name}"),
+        None => format!("{pc:04X}"),
+    };
     format!(
-        "{reason} at {:04X}, {} of {} tape blocks read (decimal)\n",
-        debugger.get_pc(),
+        "{reason} at {place}, {} of {} tape blocks read (decimal)\n",
         tape.position,
         tape.blocks.len()
     )

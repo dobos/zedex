@@ -137,6 +137,17 @@ fn find_named_operand(name: &str) -> Option<Operand> {
         .map(|(_, operand)| operand.clone())
 }
 
+/// Check whether a name is a register.
+///
+/// # Arguments
+/// * `name` - The name.
+///
+/// # Returns
+/// True for all registers, also those with 16 bits.
+pub fn is_register(name: &str) -> bool {
+    !matches!(find_named_operand(name), None | Some(Operand::Condition(_)))
+}
+
 /// Check whether a name cannot be used for a label or constant.
 ///
 /// # Arguments

@@ -3,20 +3,26 @@
 use std::env;
 use std::error::Error;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use assembler::assembler::{Program, assemble};
+use assembler::assembler::assemble;
+use assembler::debug_file::build_debug_file;
+use assembler::header::build_header;
 use assembler::listing::write_listing;
+use assembler::program::{Image, Program};
 use assembler::tape::build_tape;
 use terminal::options::{Options, UsageError, report_error};
 
 const USAGE: &str = "\
 usage: zasm FILE [OPTIONS]
 
-  --output FILE   write the machine code
-  --tap FILE      write a tape file for the ZX Spectrum, which starts at main
-  --listing FILE  write addresses, bytes, T-states and source";
+  --output FILE      write the machine code; sections with a file of their own
+                     go to the same directory
+  --tap FILE         write a tape file for the ZX Spectrum, starting at main
+  --listing FILE     write addresses, bytes, T-states and source
+  --debug-file FILE  write names and source lines for the debugger
+  --header FILE      write what is marked with export, for other programs";
 
 /// Run the assembler.
 ///
@@ -61,13 +67,9 @@ fn run_assembler(
     let output = options.take_value("--output");
     let tap = options.take_value("--tap");
     let listing = options.take_value("--listing");
+    let header = options.take_value("--header");
+    let debug_file = options.take_value("--debug-file");
     options.check_all_taken()?;
-    for result in [&output, &tap, &listing].into_iter().flatten() {
-        if is_same_file(path, Path::new(result)) {
-            let message = format!("{result} is the source file");
-            return Err(UsageError::new(message).into());
-        }
-    }
 
     let program = match assemble(path, &|path| fs::read(path)) {
         Ok(program) => program,
@@ -79,32 +81,98 @@ fn run_assembler(
         }
     };
     // Build everything before the first file is written.
-    let tape = match &tap {
-        Some(_) => build_program_tape(path, &program)?,
-        None => Vec::new(),
-    };
-    let mut listing_text = Vec::new();
-    write_listing(&program, &mut listing_text)?;
-    let image = program.build_image();
-    let description = match &image {
-        Some(image) => format!(
+    let mut results: Vec<(PathBuf, Vec<u8>)> = Vec::new();
+    if let Some(output) = output {
+        let output = PathBuf::from(output);
+        for part in &program.parts {
+            let path = output.with_file_name(&part.file);
+            results.push((path, part.image.bytes.clone()));
+        }
+        let image = program.image.as_ref();
+        let bytes = image.map(|image| image.bytes.clone());
+        results.push((output, bytes.unwrap_or_default()));
+    }
+    if let Some(tap) = tap {
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        results.push((tap.into(), build_tape(&name, &program)?));
+    }
+    if let Some(listing) = listing {
+        let mut text = Vec::new();
+        write_listing(&program, &mut text)?;
+        results.push((listing.into(), text));
+    }
+    if let Some(header) = header {
+        let text = build_header(&program, path)?;
+        results.push((header.into(), text.into_bytes()));
+    }
+    if let Some(debug_file) = debug_file {
+        let text = build_debug_file(&program);
+        results.push((debug_file.into(), text.into_bytes()));
+    }
+    check_results(&program, &results)?;
+    for (path, contents) in results {
+        fs::write(&path, contents).map_err(|error| {
+            format!("cannot write {}: {error}", path.display())
+        })?;
+    }
+    print!("{}", describe_program(&program));
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Check that no result would overwrite a source file or another result.
+///
+/// # Arguments
+/// * `program` - The program.
+/// * `results` - The files to write.
+///
+/// # Errors
+/// Fails if two files are the same.
+fn check_results(
+    program: &Program,
+    results: &[(PathBuf, Vec<u8>)],
+) -> Result<(), UsageError> {
+    for (index, (path, _)) in results.iter().enumerate() {
+        let name = path.display();
+        if program.files.iter().any(|file| is_same_file(path, file)) {
+            let message = format!("{name} is a source file");
+            return Err(UsageError::new(message));
+        }
+        let is_repeated = results[..index]
+            .iter()
+            .any(|(other, _)| other == path || is_same_file(path, other));
+        if is_repeated {
+            let message = format!("{name} is used for two results");
+            return Err(UsageError::new(message));
+        }
+    }
+    Ok(())
+}
+
+/// Describe the size and place of a program.
+///
+/// # Arguments
+/// * `program` - The program.
+///
+/// # Returns
+/// One line for the program, and one for each part that is loaded later.
+fn describe_program(program: &Program) -> String {
+    let describe_image = |image: &Image| {
+        format!(
             "{} bytes, 0x{:04X} to 0x{:04X}",
             image.bytes.len(),
             image.start,
             usize::from(image.start) + image.bytes.len() - 1
-        ),
-        None => "no machine code".to_string(),
+        )
     };
-    let code = image.map(|image| image.bytes).unwrap_or_default();
-    let results = [(output, code), (tap, tape), (listing, listing_text)];
-    for (result, contents) in results {
-        if let Some(result) = result {
-            fs::write(&result, contents)
-                .map_err(|error| format!("cannot write {result}: {error}"))?;
-        }
+    let mut text = match &program.image {
+        Some(image) => describe_image(image) + "\n",
+        None => "no machine code\n".to_string(),
+    };
+    for part in &program.parts {
+        let description = describe_image(&part.image);
+        text += &format!("{}: {description}\n", part.file);
     }
-    println!("{description}");
-    Ok(ExitCode::SUCCESS)
+    text
 }
 
 /// Check whether two paths lead to the same file.
@@ -120,28 +188,4 @@ fn is_same_file(first: &Path, second: &Path) -> bool {
         (Ok(first), Ok(second)) => first == second,
         _ => false,
     }
-}
-
-/// Build the tape file of a program.
-///
-/// # Arguments
-/// * `path` - The main source file, which gives the tape its name.
-/// * `program` - The program.
-///
-/// # Returns
-/// Contents of the file.
-///
-/// # Errors
-/// Fails if the program does not suit a tape.
-fn build_program_tape(
-    path: &Path,
-    program: &Program,
-) -> Result<Vec<u8>, String> {
-    let image = program.build_image().ok_or("there is no machine code")?;
-    let main = program
-        .names
-        .get("main")
-        .ok_or("a tape needs the label main, where the program starts")?;
-    let name = path.file_stem().unwrap_or_default().to_string_lossy();
-    build_tape(&name, &image, *main)
 }

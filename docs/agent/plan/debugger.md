@@ -140,11 +140,12 @@ be changed later.
 - Checks for ROM development: write to ROM, read of RAM never written, stack outside a
   given range.
 - Key input, tape control, screen as text, snapshots.
-- Symbols from our assembler.
+- Symbols from our assembler (done: command `symbols`; `tape` and `load` find the debug file by its name).
+  Every later command that loads a program does the same with `load_matching_symbols`.
 
 ## Measuring time
 
-Agreed for phase 3b, together with symbols and VS Code. Not before.
+Agreed for phase 3b, together with source lines and VS Code. Not before.
 
 1. **T-states since the last stop**, shown at every stop: breakpoint, `step`, `next`, `finish`, pause.
    `next` on a `CALL` then shows what the whole routine costs. The core returns the number with the

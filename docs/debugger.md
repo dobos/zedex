@@ -137,6 +137,8 @@ Then enter:
 `tape FILE` resets the machine, enters `LOAD ""` and runs. The blocks go into memory at once, without
 a tape signal. The game runs until `Ctrl+C`, as with `run`.
 
+- `tape --stop FILE` stops at the first instruction of a program made with `zasm`; see
+  [names](#names-instead-of-addresses).
 - `tape` without a file runs on after a pause and still gives the game the rest of the tape. `run`
   runs on without the tape.
 - Only TAP files work, and the file name may contain spaces.
@@ -165,6 +167,39 @@ The results are the same at both speeds. For developing a ROM, leave out `--disp
 
 `poke 8000 3E 05 76` enters a few bytes by hand. The debugger can also change ROM, which the
 Z80 cannot. File names must not contain spaces, except for `tape`.
+
+## Names instead of addresses
+
+`zasm` writes the names of a program to a debug file:
+
+    target/release/zasm examples/assembler/messages.asm --tap target/messages.tap --debug-file target/messages.dbg
+
+**`tape` and `load` load the names by themselves** if the debug file is next to the program and has the same
+name with the ending `.dbg`. To set breakpoints before the program starts:
+
+    tape --stop target/messages.tap
+    break print_text
+    tape
+
+`--stop` loads the program and stops at its first instruction, the label `main`. `tape` then lets it run.
+A debug file with another name is loaded with `symbols FILE`.
+
+- `tape` with another tape forgets the names of the previous one. After `load`, names are used only if the
+  program was assembled for this address.
+- A message warns if the debug file is older than the program: you may have assembled without `--debug-file`.
+- Names work wherever an address is expected: `break print_text`, `dump printed`, `set pc main`. They are
+  the same as in the source, with upper and lower case. A local label needs its routine:
+  `print_text.next`.
+- `main+5` is 5 bytes behind `main`. The number is hexadecimal, as everywhere.
+- `disassemble`, `history`, `calls` and every stop show names: `CALL print_text`, or `print_text+4:` for the
+  place where the machine stopped.
+- **A name can look like a number**, for example `add`. The name is used then; write `0xadd` for the number.
+- `calls --raw`, `disassemble main 10 --raw` and `history --raw` show only numbers.
+- `symbols` lists all names, and `symbols clear` forgets them. After assembling again, load the program or
+  the file again; it replaces the old names. Files of several programs can be loaded together. Breakpoints
+  stay at their addresses.
+- Where several parts of a program use the same memory in turn, addresses are shown without names, because
+  the debugger does not know which part is loaded.
 
 ## Scripts
 

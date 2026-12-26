@@ -6,6 +6,7 @@
 mod calls;
 mod history;
 pub mod register_access;
+pub mod symbols;
 mod tool;
 
 pub use calls::CallFrame;
@@ -19,6 +20,7 @@ use crate::disassembler::Disassembly;
 use crate::machine::Machine;
 use calls::CallStack;
 use history::History;
+use symbols::Symbols;
 
 /// Steps between two checks for a pause request.
 const PAUSE_INTERVAL: u32 = 4096;
@@ -57,6 +59,8 @@ pub struct Debugger {
     breakpoints: BTreeSet<u16>,
     calls: CallStack,
     history: History,
+    /// Names of addresses.
+    pub symbols: Symbols,
 }
 
 impl Debugger {
@@ -74,6 +78,7 @@ impl Debugger {
             breakpoints: BTreeSet::new(),
             calls: CallStack::default(),
             history: History::default(),
+            symbols: Symbols::default(),
         }
     }
 
@@ -109,7 +114,8 @@ impl Debugger {
         self.machine.cpu.registers.pc
     }
 
-    /// Reset the machine and forget calls and history. Breakpoints stay.
+    /// Reset the machine and forget calls and history. Breakpoints and
+    /// names stay.
     pub fn reset(&mut self) {
         self.machine.reset();
         self.calls = CallStack::default();

@@ -3,7 +3,7 @@
 use std::io::{self, Write};
 use std::path::Path;
 
-use crate::assembler::{Program, ProgramLine};
+use crate::program::{Program, ProgramLine};
 
 /// How many bytes one row shows.
 const ROW_SIZE: usize = 4;

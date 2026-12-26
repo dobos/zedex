@@ -1,6 +1,6 @@
 # Assembler `zasm`
 
-Status: step 1 is done (2026-12-26). The other steps each need the go-ahead of the owner.
+Status: steps 1 and 2 are done (2026-12-26). The other steps each need the go-ahead of the owner.
 
 The manual is [docs/assembler.md](../../assembler.md). It describes the finished version.
 
@@ -94,6 +94,7 @@ faster tables, and the interrupt table of mode 2 needs a page of its own.
 ## Headers
 
 - `extern NAME = ADDRESS (REGISTERS) changes REGISTERS` describes a routine that exists elsewhere.
+- `routine NAME (REGISTERS) changes REGISTERS` takes the same lists, so that `--header` can pass them on.
 - `export` marks what others may use. `zasm --header FILE` writes these as `extern` lines, so the
   header of our ROM is always generated and never out of date.
 - The register lists do not change any code. The debugger can show them, and ZC needs them to call
@@ -170,6 +171,10 @@ The owner wants to know more before this is decided. Topics:
 
 No object files and no linker: all sources are assembled together.
 
+The debug file is text with one fact per line. The format is described in
+`crates/assembler/src/debug_file.rs`; the debugger reads it in `crates/emulator/src/debugger/symbols.rs`. It already
+has the source line of each instruction, which the debugger skips until phase 3b.
+
 ## Later on the Z80
 
 To keep this possible, the notation has a small core: instructions, labels, constants, expressions,
@@ -183,9 +188,9 @@ Each step ends with something the owner can try.
 
 1. **Core. Done.** All instructions, labels, expressions, data, strings, several files, error messages.
    Binary, listing and TAP file. *Test:* a small program started with `tape`.
-2. **Structure.** Sections, also with files of their own, routines, structs, conditions,
-   assertions, placement, headers, debug file.
-   *Test:* `break print_text` and names in the disassembly of `zdb`.
+2. **Structure. Done.** Sections, also with files of their own, routines, structs, conditions,
+   assertions, placement, headers, debug file,
+   names in the debugger. *Test:* `break print_text` and names in the disassembly of `zdb`.
 3. **Comfort.** Macros, repetition, `jump`, string literals as addresses, optional routines,
    relocated code, size report. *Test:* `demo.asm` runs.
 4. **Self-modifying code.** `LD A,{limit: 0}`, a name for a number inside an instruction. To be discussed

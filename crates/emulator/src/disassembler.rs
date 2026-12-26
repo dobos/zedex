@@ -7,6 +7,19 @@ use crate::cpu::instruction::{
     ShiftOperation,
 };
 
+/// An address use tells what an instruction does with an address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AddressUse {
+    /// It jumps there or calls a routine there.
+    Jump,
+    /// It calls a routine with `RST`. The text shows only two digits.
+    Restart,
+    /// It reads or writes the memory there.
+    Memory,
+    /// It loads the number into a register. It can be an address or not.
+    Number,
+}
+
 /// A disassembly is one instruction in readable form.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Disassembly {
@@ -16,6 +29,8 @@ pub struct Disassembly {
     pub bytes: Vec<u8>,
     /// The instruction in Zilog's notation. Numbers are hexadecimal.
     pub text: String,
+    /// The address or 16-bit number in the text, if there is one.
+    pub address_operand: Option<(u16, AddressUse)>,
 }
 
 impl Disassembly {
@@ -36,12 +51,14 @@ impl Disassembly {
             read,
             next: address,
             bytes: Vec::new(),
+            address_operand: None,
         };
         let text = reader.decode_instruction();
         Self {
             address,
             bytes: reader.bytes,
             text,
+            address_operand: reader.address_operand,
         }
     }
 
@@ -59,6 +76,7 @@ struct CodeReader<'a> {
     read: &'a dyn Fn(u16) -> u8,
     next: u16,
     bytes: Vec<u8>,
+    address_operand: Option<(u16, AddressUse)>,
 }
 
 impl CodeReader<'_> {
@@ -83,12 +101,17 @@ impl CodeReader<'_> {
 
     /// Read a word operand.
     ///
+    /// # Arguments
+    /// * `address_use` - What the instruction does with it.
+    ///
     /// # Returns
     /// The number as text.
-    fn read_word(&mut self) -> String {
+    fn read_word(&mut self, address_use: AddressUse) -> String {
         let low = self.read_byte();
         let high = self.read_byte();
-        format!("0x{:04X}", u16::from_le_bytes([low, high]))
+        let value = u16::from_le_bytes([low, high]);
+        self.address_operand = Some((value, address_use));
+        format!("0x{value:04X}")
     }
 
     /// Read the offset of a relative jump.
@@ -97,7 +120,9 @@ impl CodeReader<'_> {
     /// The target address as text.
     fn read_target(&mut self) -> String {
         let offset = self.read_byte() as i8;
-        format!("0x{:04X}", self.next.wrapping_add_signed(offset.into()))
+        let target = self.next.wrapping_add_signed(offset.into());
+        self.address_operand = Some((target, AddressUse::Jump));
+        format!("0x{target:04X}")
     }
 
     /// Read the offset of an indexed operand, if there is one.
@@ -143,7 +168,9 @@ impl CodeReader<'_> {
         match pointer {
             Pointer::Bc => "(BC)".to_string(),
             Pointer::De => "(DE)".to_string(),
-            Pointer::Immediate => format!("({})", self.read_word()),
+            Pointer::Immediate => {
+                format!("({})", self.read_word(AddressUse::Memory))
+            }
         }
     }
 
@@ -278,13 +305,16 @@ impl CodeReader<'_> {
             I::StoreInRefreshRegister => "LD R,A".to_string(),
 
             I::LoadPairImmediate(pair) => {
-                format!("LD {},{}", format_pair(pair), self.read_word())
+                let number = self.read_word(AddressUse::Number);
+                format!("LD {},{number}", format_pair(pair))
             }
             I::LoadPair(pair) => {
-                format!("LD {},({})", format_pair(pair), self.read_word())
+                let address = self.read_word(AddressUse::Memory);
+                format!("LD {},({address})", format_pair(pair))
             }
             I::StorePair(pair) => {
-                format!("LD ({}),{}", self.read_word(), format_pair(pair))
+                let address = self.read_word(AddressUse::Memory);
+                format!("LD ({address}),{}", format_pair(pair))
             }
             I::LoadStackPointer => format!("LD SP,{index}"),
             I::Push(pair) => format!("PUSH {}", format_pair(pair)),
@@ -333,7 +363,7 @@ impl CodeReader<'_> {
             }
 
             I::Jump(condition) => {
-                let target = self.read_word();
+                let target = self.read_word(AddressUse::Jump);
                 format!("JP {}{target}", get_condition_text(condition))
             }
             I::JumpToIndex => format!("JP ({index})"),
@@ -343,7 +373,7 @@ impl CodeReader<'_> {
             }
             I::DecrementAndJump => format!("DJNZ {}", self.read_target()),
             I::Call(condition) => {
-                let target = self.read_word();
+                let target = self.read_word(AddressUse::Jump);
                 format!("CALL {}{target}", get_condition_text(condition))
             }
             I::Return => "RET".to_string(),
@@ -355,7 +385,10 @@ impl CodeReader<'_> {
                 Some(0x4D) => "RETI".to_string(),
                 _ => "RETN".to_string(),
             },
-            I::Restart(address) => format!("RST 0x{address:02X}"),
+            I::Restart(address) => {
+                self.address_operand = Some((address, AddressUse::Restart));
+                format!("RST 0x{address:02X}")
+            }
 
             I::InputImmediate => format!("IN A,({})", self.read_number()),
             I::OutputImmediate => format!("OUT ({}),A", self.read_number()),

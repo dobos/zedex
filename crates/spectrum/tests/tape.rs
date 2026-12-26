@@ -107,3 +107,56 @@ fn verify_tape() {
     let machine = debugger.get_machine();
     assert_eq!(machine.copy_memory(0x9000, 3), [7, 8, 9]);
 }
+
+/// Verify that names next to a tape are loaded and leave with the tape.
+#[test]
+fn verify_names() {
+    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let get_path = |name: &str| directory.join(name).display().to_string();
+    fs::write(get_path("named.tap"), build_tape()).unwrap();
+    fs::write(get_path("unnamed.tap"), build_tape()).unwrap();
+    let names = "zasm-debug 1\narea 8000 10\nlabel 8000 main\n";
+    fs::write(get_path("named.dbg"), names).unwrap();
+    let rom = fs::read(ROM_FILE).expect("ROM");
+    let mut debugger = Debugger::new(build_machine(rom).unwrap());
+    debugger.add_breakpoint(0x800A);
+    let mut tool = TapeTool::default();
+    let mut load = |name: &str, debugger: &mut Debugger| {
+        let argument = match name.strip_prefix("--stop ") {
+            Some(name) => format!("--stop  {}", get_path(name)),
+            None => get_path(name),
+        };
+        tool.run(debugger, &[&argument], &mut || false).unwrap()
+    };
+
+    let text = load("named.tap", &mut debugger);
+    assert!(text.starts_with("1 names loaded from "), "{text}");
+    assert!(text.contains("reached at 800A main+A, 4 of 5"), "{text}");
+    let text = load("unnamed.tap", &mut debugger);
+    assert!(text.starts_with("breakpoint reached at 800A, "), "{text}");
+
+    // Stop at the first instruction, without a breakpoint that stays.
+    let text = load("--stop named.tap", &mut debugger);
+    assert!(text.contains("stopped at 8000 main, 4 of 5"), "{text}");
+    assert_eq!(debugger.get_breakpoints().len(), 1);
+    debugger.add_breakpoint(0x8000);
+    let text = load("--stop named.tap", &mut debugger);
+    assert!(text.contains("breakpoint reached at 8000 main"), "{text}");
+    assert_eq!(debugger.get_breakpoints().len(), 2);
+    debugger.remove_breakpoint(0x8000);
+
+    // A program without its names is still loaded.
+    fs::write(get_path("named.dbg"), "damaged").unwrap();
+    let text = load("named.tap", &mut debugger);
+    assert!(text.starts_with("no names loaded: "), "{text}");
+    assert!(text.contains("reached at 800A, 4 of 5"), "{text}");
+
+    // Without names, there is no place to stop, and the machine stays as it is.
+    let argument = format!("--stop {}", get_path("unnamed.tap"));
+    let pc = debugger.get_pc();
+    for argument in [argument.as_str(), "--stop"] {
+        let result = tool.run(&mut debugger, &[argument], &mut || false);
+        assert!(result.is_err(), "{argument}");
+    }
+    assert_eq!(debugger.get_pc(), pc);
+}

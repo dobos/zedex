@@ -4,6 +4,7 @@ mod commands;
 mod console;
 mod keys;
 mod session;
+mod symbol_files;
 mod text;
 
 use std::error::Error;
@@ -19,6 +20,7 @@ use crate::options::{Options, UsageError};
 use console::Console;
 pub use keys::hold_keys;
 use session::{Ending, Session};
+pub use symbol_files::{get_debug_path, load_matching_symbols};
 pub use text::parse_address;
 
 use terminal::{DEFAULT_HISTORY, Terminal};

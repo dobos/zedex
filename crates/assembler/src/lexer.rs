@@ -98,14 +98,28 @@ impl Lexer<'_> {
                 }
             }
             b'.' | b'_' | b'A'..=b'Z' | b'a'..=b'z' => {
-                Token::Name(self.read_word())
+                Token::Name(self.read_name())
             }
             _ => self.read_sign()?,
         };
         Ok(Some(token))
     }
 
-    /// Read a name or a number.
+    /// Read a name, which can have a second part, as in `Note.pitch`.
+    ///
+    /// # Returns
+    /// The name.
+    fn read_name(&mut self) -> String {
+        let mut name = self.read_word();
+        if let [b'.', next, ..] = self.rest
+            && (next.is_ascii_alphabetic() || *next == b'_')
+        {
+            name += &self.read_word();
+        }
+        name
+    }
+
+    /// Read one part of a name, or a number.
     ///
     /// # Returns
     /// The first character and all letters, digits and `_` behind it.

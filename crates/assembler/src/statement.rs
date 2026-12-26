@@ -2,6 +2,7 @@
 
 use crate::expression::{Expression, describe_token};
 use crate::instruction::{Part, ValueKind, encode, is_instruction};
+use crate::interface::Interface;
 use crate::lexer::Token;
 use crate::operand::{Operand, is_reserved};
 use crate::text::TextForm;
@@ -15,8 +16,31 @@ pub enum Statement {
     Code(Vec<Vec<Part>>),
     /// Data.
     Data(Vec<Part>),
-    /// Reserved bytes: how many, and their value.
-    Space(Expression, Expression),
+    /// Reserved bytes: how many, and their value if one is given.
+    Space(Expression, Option<Expression>),
+    /// Continue at the next multiple of a number.
+    Align(Expression),
+    /// Fill up to an address.
+    PadTo(Expression),
+    /// Switch to a section. The first line for it has the settings.
+    Section(String, Option<SectionSettings>),
+    /// The beginning of a routine with its registers.
+    Routine(String, Interface),
+    /// The beginning of a structure with the offset of its first field.
+    Struct(String, Expression),
+    /// The beginning of lines that are used only if a value is not 0.
+    If(Expression),
+    /// The beginning of lines for the opposite case.
+    Else,
+    /// The end of a block.
+    End,
+    /// A condition that has to be true.
+    Assert(Expression),
+    /// A routine outside of the program, with its address and registers.
+    External(String, Expression, Interface),
+    /// A name for other programs, and the statement that defines it if that
+    /// is in the same line.
+    Export(String, Option<Box<Statement>>),
     /// A new address.
     Origin(Expression),
     /// A constant with its name.
@@ -35,28 +59,125 @@ pub struct Line {
     pub statement: Result<Statement, String>,
 }
 
+/// A section setting is what the first line for a section says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SectionSettings {
+    /// The first address.
+    pub start: Expression,
+    /// The largest size.
+    pub size: Expression,
+    /// True for variables, which get addresses but no bytes.
+    pub is_reserved: bool,
+    /// Name of a file of its own.
+    pub file: Option<String>,
+}
+
+/// A field is a line in a structure.
+pub struct Field {
+    /// The name, or nothing for unused bytes.
+    pub name: Option<String>,
+    /// The number of bytes.
+    pub size: Expression,
+}
+
 /// Statements that are described in the manual but not implemented yet.
-const LATER_STATEMENTS: [&str; 19] = [
-    "ALIGN",
-    "ASSERT",
-    "DEFAULT_TEXT",
-    "ELSE",
-    "END",
-    "EXPORT",
-    "EXTERN",
-    "IF",
-    "JUMP",
-    "LINE",
-    "MACRO",
-    "OPTIONAL",
-    "PAD_TO",
-    "RELOCATE",
-    "REPEAT",
-    "ROUTINE",
-    "SECTION",
+#[rustfmt::skip]
+const LATER_STATEMENTS: [&str; 8] = [
+    "DEFAULT_TEXT", "JUMP", "LINE", "MACRO", "OPTIONAL", "RELOCATE", "REPEAT",
     "STRINGS",
-    "STRUCT",
 ];
+
+/// Statements that begin a block.
+const BLOCK_WORDS: [&str; 7] = [
+    "IF", "MACRO", "OPTIONAL", "RELOCATE", "REPEAT", "ROUTINE", "STRUCT",
+];
+
+/// Remove the label from a line.
+///
+/// # Arguments
+/// * `tokens` - Tokens of the line.
+///
+/// # Returns
+/// The tokens of the statement.
+fn strip_label(tokens: &[Token]) -> &[Token] {
+    match tokens {
+        [Token::Name(_), Token::Sign(":"), rest @ ..] => rest,
+        _ => tokens,
+    }
+}
+
+/// Get the first word of a statement.
+///
+/// # Arguments
+/// * `tokens` - Tokens of the line.
+///
+/// # Returns
+/// The word in upper case, or an empty text.
+pub fn get_statement_word(tokens: &[Token]) -> String {
+    match strip_label(tokens) {
+        [Token::Name(word), ..] => word.to_ascii_uppercase(),
+        _ => String::new(),
+    }
+}
+
+/// Find the word with which a line begins a block.
+///
+/// # Arguments
+/// * `tokens` - Tokens of the line. The rest of it can be wrong.
+///
+/// # Returns
+/// The word in upper case, or nothing if there is no block.
+pub fn find_block_word(tokens: &[Token]) -> Option<String> {
+    let word = match strip_label(tokens) {
+        [Token::Name(export), rest @ ..]
+            if export.eq_ignore_ascii_case("export") =>
+        {
+            get_statement_word(rest)
+        }
+        rest => get_statement_word(rest),
+    };
+    BLOCK_WORDS.contains(&word.as_str()).then_some(word)
+}
+
+/// Find out what a line in a structure means.
+///
+/// # Arguments
+/// * `tokens` - Tokens of the line.
+///
+/// # Returns
+/// The field, or nothing for an empty line.
+///
+/// # Errors
+/// Fails if the line is not a field.
+pub fn parse_field(tokens: &[Token]) -> Result<Option<Field>, String> {
+    let name = match tokens {
+        [] => return Ok(None),
+        [Token::Name(name), Token::Sign(":"), ..] if !name.contains('.') => {
+            Some(name.clone())
+        }
+        _ => None,
+    };
+    let size = match strip_label(tokens) {
+        [Token::Name(word)] => match word.to_ascii_uppercase().as_str() {
+            "BYTE" | "DB" | "DEFB" => Some(Expression::Number(1)),
+            "WORD" | "DW" | "DEFW" => Some(Expression::Number(2)),
+            _ => None,
+        },
+        [Token::Name(word), size @ ..]
+            if ["SPACE", "DS", "DEFS"]
+                .contains(&word.to_ascii_uppercase().as_str()) =>
+        {
+            Some(Expression::parse(size)?)
+        }
+        _ => None,
+    };
+    match size {
+        Some(size) => Ok(Some(Field { name, size })),
+        None => Err("a structure consists of fields such as x: byte, \
+                     y: word or z: space 5"
+            .to_string()),
+    }
+}
 
 /// Find out what a line means.
 ///
@@ -105,6 +226,9 @@ fn check_name(name: &str) -> Result<(), String> {
     }
     if name == "." {
         return Err("a name is missing behind the dot".to_string());
+    }
+    if name.rfind('.').is_some_and(|position| position > 0) {
+        return Err(format!("{name}: a new name can only begin with a dot"));
     }
     Ok(())
 }
@@ -161,6 +285,20 @@ fn parse_statement(tokens: &[Token]) -> Result<Statement, String> {
             _ => Err("const needs a name, = and a value".to_string()),
         },
         "ORG" => Expression::parse(rest).map(Statement::Origin),
+        "ALIGN" => Expression::parse(rest).map(Statement::Align),
+        "PAD_TO" => Expression::parse(rest).map(Statement::PadTo),
+        "ASSERT" => Expression::parse(rest).map(Statement::Assert),
+        "IF" => Expression::parse(rest).map(Statement::If),
+        "ELSE" => check_line_end(word, rest).map(|()| Statement::Else),
+        "END" => check_line_end(word, rest).map(|()| Statement::End),
+        "SECTION" => parse_section(rest),
+        "STRUCT" => parse_struct(rest),
+        "ROUTINE" => {
+            let (name, rest) = split_name(word, rest)?;
+            Ok(Statement::Routine(name, Interface::parse(rest)?))
+        }
+        "EXTERN" => parse_external(rest),
+        "EXPORT" => parse_export(rest),
         "INCLUDE" => parse_file_name(word, rest).map(Statement::Include),
         "INCLUDE_BINARY" | "INCBIN" => {
             parse_file_name(word, rest).map(Statement::IncludeBinary)
@@ -180,6 +318,200 @@ fn parse_statement(tokens: &[Token]) -> Result<Statement, String> {
         _ => Err(format!(
             "there is no instruction or statement {word}; a label needs a colon"
         )),
+    }
+}
+
+/// Check that nothing follows a word.
+///
+/// # Arguments
+/// * `word` - The word.
+/// * `rest` - The tokens behind it.
+///
+/// # Errors
+/// Fails if there are any.
+fn check_line_end(word: &str, rest: &[Token]) -> Result<(), String> {
+    match rest.first() {
+        None => Ok(()),
+        Some(token) => Err(format!(
+            "{} is not expected behind {word}",
+            describe_token(token)
+        )),
+    }
+}
+
+/// Take the name that a statement defines.
+///
+/// # Arguments
+/// * `word` - The statement.
+/// * `tokens` - Tokens behind it.
+///
+/// # Returns
+/// The name and the other tokens.
+///
+/// # Errors
+/// Fails if there is no name, or it is local or has another meaning.
+fn split_name<'a>(
+    word: &str,
+    tokens: &'a [Token],
+) -> Result<(String, &'a [Token]), String> {
+    let Some((Token::Name(name), rest)) = tokens.split_first() else {
+        return Err(format!("{word} needs a name"));
+    };
+    check_name(name)?;
+    if name.starts_with('.') {
+        return Err(format!("{word} needs a name without a dot"));
+    }
+    Ok((name.clone(), rest))
+}
+
+/// Parse `section`.
+///
+/// # Arguments
+/// * `tokens` - Tokens behind the word.
+///
+/// # Returns
+/// The statement.
+///
+/// # Errors
+/// Fails if a setting is wrong or missing.
+fn parse_section(tokens: &[Token]) -> Result<Statement, String> {
+    let mut items = split_list(tokens).into_iter();
+    let (name, rest) = split_name("section", items.next().unwrap_or(&[]))?;
+    if let Some(token) = rest.first() {
+        let token = describe_token(token);
+        return Err(format!("a comma is expected before {token}"));
+    }
+    let mut start = None;
+    let mut size = None;
+    let mut is_reserved = false;
+    let mut file = None;
+    let mut has_settings = false;
+    for item in items {
+        has_settings = true;
+        let word = match item {
+            [Token::Name(word), ..] => word.to_ascii_lowercase(),
+            _ => String::new(),
+        };
+        let is_repeated = match (word.as_str(), &item[item.len().min(1)..]) {
+            ("start", [Token::Sign("="), value @ ..]) => {
+                start.replace(Expression::parse(value)?).is_some()
+            }
+            ("size", [Token::Sign("="), value @ ..]) => {
+                size.replace(Expression::parse(value)?).is_some()
+            }
+            ("file", [Token::Sign("="), value @ ..]) => {
+                let name = parse_file_name("file", value)?;
+                if name.is_empty() || name.contains(['/', '\\', ':']) {
+                    return Err("the file of a section needs a name without \
+                                a directory"
+                        .to_string());
+                }
+                file.replace(name).is_some()
+            }
+            ("reserve", []) => std::mem::replace(&mut is_reserved, true),
+            _ => {
+                return Err("a section has the settings start = ADDRESS, \
+                            size = BYTES, reserve and file = \"NAME\""
+                    .to_string());
+            }
+        };
+        if is_repeated {
+            return Err(format!("{word} is given twice"));
+        }
+    }
+    if !has_settings {
+        return Ok(Statement::Section(name, None));
+    }
+    if is_reserved && file.is_some() {
+        return Err("a section with reserve has no bytes for a file".into());
+    }
+    let settings = SectionSettings {
+        start: start.ok_or("the section needs start = ADDRESS")?,
+        size: size.ok_or("the section needs size = BYTES")?,
+        is_reserved,
+        file,
+    };
+    Ok(Statement::Section(name, Some(settings)))
+}
+
+/// Parse `struct`.
+///
+/// # Arguments
+/// * `tokens` - Tokens behind the word.
+///
+/// # Returns
+/// The statement.
+///
+/// # Errors
+/// Fails if the name or the first offset is wrong.
+fn parse_struct(tokens: &[Token]) -> Result<Statement, String> {
+    let (name, rest) = split_name("struct", tokens)?;
+    let start = match rest {
+        [] => Expression::Number(0),
+        [Token::Sign("="), value @ ..] => Expression::parse(value)?,
+        [token, ..] => {
+            let token = describe_token(token);
+            return Err(format!("{token} is not expected here"));
+        }
+    };
+    Ok(Statement::Struct(name, start))
+}
+
+/// Parse `extern`.
+///
+/// # Arguments
+/// * `tokens` - Tokens behind the word.
+///
+/// # Returns
+/// The statement.
+///
+/// # Errors
+/// Fails if the name, the address or the registers are wrong.
+///
+/// # Details
+/// The address ends before the bracket or the word `changes`, so it cannot
+/// contain brackets itself.
+fn parse_external(tokens: &[Token]) -> Result<Statement, String> {
+    let (name, rest) = split_name("extern", tokens)?;
+    let [Token::Sign("="), rest @ ..] = rest else {
+        return Err("extern needs a name, = and an address".to_string());
+    };
+    let is_interface = |token: &Token| match token {
+        Token::Sign(sign) => *sign == "(",
+        Token::Name(name) => name.eq_ignore_ascii_case("changes"),
+        _ => false,
+    };
+    let end = rest.iter().position(is_interface).unwrap_or(rest.len());
+    let (address, interface) = rest.split_at(end);
+    let address = Expression::parse(address)?;
+    let interface = Interface::parse(interface)?;
+    Ok(Statement::External(name, address, interface))
+}
+
+/// Parse `export`.
+///
+/// # Arguments
+/// * `tokens` - Tokens behind the word: a name, or the definition of a
+///   routine or constant.
+///
+/// # Returns
+/// The statement.
+///
+/// # Errors
+/// Fails if anything else is exported.
+fn parse_export(tokens: &[Token]) -> Result<Statement, String> {
+    if let [Token::Name(_)] = tokens {
+        let (name, _) = split_name("export", tokens)?;
+        return Ok(Statement::Export(name, None));
+    }
+    let statement = parse_statement(tokens)?;
+    match &statement {
+        Statement::Routine(name, _) | Statement::Constant(name, _)
+            if !name.starts_with('.') =>
+        {
+            Ok(Statement::Export(name.clone(), Some(Box::new(statement))))
+        }
+        _ => Err("export needs a name, a routine or a constant".to_string()),
     }
 }
 
@@ -286,11 +618,11 @@ fn parse_space(tokens: &[Token]) -> Result<Statement, String> {
     match split_list(tokens)[..] {
         [size] => {
             let size = Expression::parse(size)?;
-            Ok(Statement::Space(size, Expression::Number(0)))
+            Ok(Statement::Space(size, None))
         }
         [size, value] => Ok(Statement::Space(
             Expression::parse(size)?,
-            Expression::parse(value)?,
+            Some(Expression::parse(value)?),
         )),
         _ => Err("space needs a size, and can have a value".to_string()),
     }

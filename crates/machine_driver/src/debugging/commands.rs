@@ -4,13 +4,16 @@ use std::fs;
 use std::path::Path;
 
 use emulator::debugger::register_access::{REGISTER_NAMES, write_register};
+use emulator::debugger::symbols::Symbols;
 use emulator::debugger::{Goal, StopReason, ToolError};
 
 use super::keys::{press_keys, release_keys, type_text};
 use super::session::{Ending, Session};
+use super::symbol_files::{load_matching_symbols, load_symbols};
 use super::text::{
-    format_all_registers, format_dump, format_instruction, parse_address,
-    parse_byte, parse_number,
+    format_address, format_all_registers, format_dump, format_instruction,
+    format_named_instruction, parse_address, parse_byte, parse_number,
+    parse_value,
 };
 use crate::pictures::save_screenshot;
 use crate::running::{read_file, write_file};
@@ -19,6 +22,11 @@ use crate::running::{read_file, write_file};
 const DEFAULT_LINES: u64 = 16;
 /// Bytes shown by `dump` if no size is given.
 const DEFAULT_DUMP_SIZE: u64 = 64;
+
+/// Option that shows addresses as numbers only.
+const RAW_OPTION: &str = "--raw";
+/// What `--raw` uses instead of the names of the program.
+static NO_SYMBOLS: Symbols = Symbols::new();
 
 /// A command result is text to show, or an error to report.
 pub type CommandResult = Result<String, ToolError>;
@@ -92,7 +100,7 @@ pub const COMMANDS: &[Command] = &[
     build_command("set", "", "REGISTER VALUE",
         "change a register, or one of a device: DEVICE.REGISTER",
         set_register),
-    build_command("disassemble", "d", "[ADDRESS] [COUNT]",
+    build_command("disassemble", "d", "[ADDRESS] [COUNT] [--raw]",
         "show instructions", show_instructions),
     build_command("dump", "m", "ADDRESS|DEVICE.AREA [SIZE]",
         "show memory, or memory inside a device", dump_memory),
@@ -106,9 +114,12 @@ pub const COMMANDS: &[Command] = &[
         "copy a file into memory", load_file),
     build_command("save", "", "FILE ADDRESS SIZE",
         "write memory to a file", save_file),
-    build_command("calls", "c", "",
+    build_command("symbols", "", "[FILE|clear]",
+        "load names from a debug file of zasm, list or forget them",
+        manage_symbols),
+    build_command("calls", "c", "[--raw]",
         "show the calls that have not returned", show_calls),
-    build_command("history", "h", "[COUNT]",
+    build_command("history", "h", "[COUNT] [--raw]",
         "show the last instructions executed", show_history),
     build_command("devices", "", "",
         "show the devices and their registers", show_devices),
@@ -151,6 +162,31 @@ pub fn check_count(
         return Err("too many arguments, see help".into());
     }
     Ok(())
+}
+
+/// Take `--raw` out of the arguments, which hides all names.
+///
+/// # Arguments
+/// * `symbols` - The names of the debugger.
+/// * `arguments` - The arguments. The option can be anywhere.
+///
+/// # Returns
+/// The names to show, and the other arguments.
+fn take_raw_option<'a>(
+    symbols: &'a Symbols,
+    arguments: &[&'a str],
+) -> (&'a Symbols, Vec<&'a str>) {
+    let is_option = |argument: &&str| *argument == RAW_OPTION;
+    let others = arguments
+        .iter()
+        .copied()
+        .filter(|a| !is_option(a))
+        .collect();
+    if arguments.iter().any(is_option) {
+        (&NO_SYMBOLS, others)
+    } else {
+        (symbols, others)
+    }
 }
 
 /// Parse an optional number.
@@ -358,13 +394,17 @@ fn set_breakpoint(session: &mut Session, arguments: &[&str]) -> CommandResult {
     if let Some(text) = arguments.first() {
         let address = parse_address(session.debugger, text)?;
         session.debugger.add_breakpoint(address);
-        return Ok(format!("breakpoint at {address:04X}\n"));
+        let place = format_address(&session.debugger.symbols, address);
+        return Ok(format!("breakpoint at {place}\n"));
     }
     let debugger = &session.debugger;
     let lines: String = debugger
         .get_breakpoints()
         .iter()
-        .map(|&address| format_instruction(&debugger.disassemble(address)))
+        .map(|&address| {
+            let instruction = debugger.disassemble(address);
+            format_named_instruction(&debugger.symbols, &instruction)
+        })
         .collect();
     if lines.is_empty() {
         return Ok("no breakpoints\n".to_string());
@@ -431,7 +471,7 @@ fn show_registers(session: &mut Session, arguments: &[&str]) -> CommandResult {
 fn set_register(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 2, 2)?;
     let name = arguments[0].to_lowercase();
-    let number = parse_number(session.debugger, arguments[1])?;
+    let number = parse_value(session.debugger, arguments[1])?;
     let machine = session.debugger.get_machine_mut();
     if let Some((device, register)) = name.split_once('.') {
         let is_changed = u32::try_from(number).is_ok_and(|value| {
@@ -469,7 +509,9 @@ fn show_instructions(
     session: &mut Session,
     arguments: &[&str],
 ) -> CommandResult {
-    check_count(arguments, 0, 2)?;
+    let (symbols, arguments) =
+        take_raw_option(&session.debugger.symbols, arguments);
+    check_count(&arguments, 0, 2)?;
     let mut address = match arguments.first() {
         Some(text) => parse_address(session.debugger, text)?,
         None => session.debugger.get_pc(),
@@ -478,7 +520,7 @@ fn show_instructions(
     let mut text = String::new();
     for _ in 0..count.min(0x10000) {
         let instruction = session.debugger.disassemble(address);
-        text += &format_instruction(&instruction);
+        text += &format_named_instruction(symbols, &instruction);
         address = instruction.get_end();
     }
     Ok(text)
@@ -625,11 +667,16 @@ fn fill_memory(session: &mut Session, arguments: &[&str]) -> CommandResult {
 ///
 /// # Errors
 /// Fails if the file cannot be read or does not fit.
+///
+/// # Details
+/// If a debug file of the same program is next to it, its names are loaded.
 fn load_file(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 2, 2)?;
     let address = parse_address(session.debugger, arguments[1])?;
-    let bytes = read_file(Path::new(arguments[0]))?;
-    change_memory(session, address, &bytes)
+    let path = Path::new(arguments[0]);
+    let text = change_memory(session, address, &read_file(path)?)?;
+    let names = load_matching_symbols(session.debugger, path, Some(address));
+    Ok(text + &names)
 }
 
 /// Carry out `save`.
@@ -658,6 +705,46 @@ fn save_file(session: &mut Session, arguments: &[&str]) -> CommandResult {
     Ok(format!("{size} bytes saved (decimal)\n"))
 }
 
+/// Carry out `symbols`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - A file, `clear`, or nothing to list all names.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if the file cannot be read or is no debug file.
+fn manage_symbols(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 0, 1)?;
+    match arguments.first() {
+        None => {}
+        Some(&"clear") => {
+            session.debugger.symbols.remove_all();
+            return Ok("all names forgotten\n".to_string());
+        }
+        Some(path) => {
+            let count = load_symbols(session.debugger, path)?;
+            return Ok(format!("{count} names loaded (decimal)\n"));
+        }
+    }
+    let mut text = String::new();
+    for (file, names) in session.debugger.symbols.list_names() {
+        text += &format!("{file}\n");
+        for (name, value) in names {
+            text += &match u16::try_from(value) {
+                Ok(value) => format!("  {value:04X}  {name}\n"),
+                Err(_) => format!("  #{value}  {name}\n"),
+            };
+        }
+    }
+    if text.is_empty() {
+        text += "no names\n";
+    }
+    Ok(text)
+}
+
 /// Carry out `calls`.
 ///
 /// # Arguments
@@ -670,7 +757,9 @@ fn save_file(session: &mut Session, arguments: &[&str]) -> CommandResult {
 /// # Errors
 /// Fails if there are arguments.
 fn show_calls(session: &mut Session, arguments: &[&str]) -> CommandResult {
-    check_count(arguments, 0, 0)?;
+    let (symbols, arguments) =
+        take_raw_option(&session.debugger.symbols, arguments);
+    check_count(&arguments, 0, 0)?;
     let mut text = String::new();
     for (number, frame) in session.debugger.get_calls().iter().rev().enumerate()
     {
@@ -680,8 +769,10 @@ fn show_calls(session: &mut Session, arguments: &[&str]) -> CommandResult {
             "called from"
         };
         text += &format!(
-            "{number:3}  {:04X}  {kind} {:04X}, returns to {:04X}\n",
-            frame.target, frame.origin, frame.return_address
+            "{number:3}  {}  {kind} {}, returns to {}\n",
+            format_address(symbols, frame.target),
+            format_address(symbols, frame.origin),
+            format_address(symbols, frame.return_address)
         );
     }
     if text.is_empty() {
@@ -702,14 +793,16 @@ fn show_calls(session: &mut Session, arguments: &[&str]) -> CommandResult {
 /// # Errors
 /// Fails if the arguments are wrong.
 fn show_history(session: &mut Session, arguments: &[&str]) -> CommandResult {
-    check_count(arguments, 0, 1)?;
+    let (symbols, arguments) =
+        take_raw_option(&session.debugger.symbols, arguments);
+    check_count(&arguments, 0, 1)?;
     let count = parse_optional(session, arguments.first(), DEFAULT_LINES)?;
     let entries = session.debugger.get_history();
     let skipped = entries.len().saturating_sub(count as usize);
     let mut text = String::new();
     for entry in entries.iter().skip(skipped) {
         let line = match entry.disassemble() {
-            Some(instruction) => format_instruction(&instruction),
+            Some(instruction) => format_instruction(symbols, &instruction),
             None => format!("{:04X}  (interrupt)\n", entry.address),
         };
         text += &format!("{:>10}  {line}", entry.clock);
@@ -863,6 +956,8 @@ fn show_help(session: &mut Session, _arguments: &[&str]) -> CommandResult {
         text += &format!("   {usage:<34} {}\n", tool.get_summary());
     }
     text += "\nAll numbers, also counts, are hexadecimal: 1F or 0x1F.\n\
-             Write #31 for decimal and $hl for the value of a register.\n";
+             Write #31 for decimal and $hl for the value of a register.\n\
+             An address can also be a name, such as main or main+5.\n\
+             --raw shows addresses without names.\n";
     Ok(text)
 }

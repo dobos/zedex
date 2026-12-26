@@ -2,6 +2,7 @@
 
 use emulator::debugger::Debugger;
 use emulator::debugger::register_access::read_register;
+use emulator::debugger::symbols::Symbols;
 use emulator::disassembler::Disassembly;
 use emulator::machine::Machine;
 
@@ -33,19 +34,49 @@ pub fn parse_number(debugger: &Debugger, text: &str) -> Result<u64, String> {
     number.ok_or_else(|| format!("{text} is not a number"))
 }
 
+/// Parse a value that can be a name.
+///
+/// # Arguments
+/// * `debugger` - Debugger that knows registers and names.
+/// * `text` - A name such as `main`, a name with an offset such as `main+5`,
+///   or a number as for `parse_number`.
+///
+/// # Returns
+/// The value.
+///
+/// # Errors
+/// Fails if this is neither a name nor a number.
+///
+/// # Details
+/// A name can look like a hexadecimal number, for example `add`. The name is
+/// used then, and `0xadd` is the number.
+pub fn parse_value(debugger: &Debugger, text: &str) -> Result<u64, String> {
+    let (name, offset) = match text.split_once('+') {
+        Some((name, offset)) => (name, parse_number(debugger, offset)?),
+        None => (text, 0),
+    };
+    let value = match debugger.symbols.find_value(name) {
+        Some(value) => u64::try_from(value)
+            .map_err(|_| format!("{name} is {value}, not an address"))?,
+        None => parse_number(debugger, name)
+            .map_err(|_| format!("{name} is neither a number nor a name"))?,
+    };
+    Ok(value.saturating_add(offset))
+}
+
 /// Parse a 16-bit address.
 ///
 /// # Arguments
-/// * `debugger` - Debugger whose registers can be named.
-/// * `text` - A number as for `parse_number`.
+/// * `debugger` - Debugger that knows registers and names.
+/// * `text` - A name or number as for `parse_value`.
 ///
 /// # Returns
 /// The address.
 ///
 /// # Errors
-/// Fails if the text is not a number or too large.
+/// Fails if the text is neither a name nor a number, or too large.
 pub fn parse_address(debugger: &Debugger, text: &str) -> Result<u16, String> {
-    let number = parse_number(debugger, text)?;
+    let number = parse_value(debugger, text)?;
     u16::try_from(number).map_err(|_| format!("{text} is above FFFF"))
 }
 
@@ -65,14 +96,52 @@ pub fn parse_byte(debugger: &Debugger, text: &str) -> Result<u8, String> {
     u8::try_from(number).map_err(|_| format!("{text} is above FF"))
 }
 
+/// Format an address together with its name.
+///
+/// # Arguments
+/// * `symbols` - All names.
+/// * `address` - The address.
+///
+/// # Returns
+/// The number, and a name such as `main+5` behind it if there is one.
+pub fn format_address(symbols: &Symbols, address: u16) -> String {
+    match symbols.describe_address(address) {
+        Some(name) => format!("{address:04X} {name}"),
+        None => format!("{address:04X}"),
+    }
+}
+
+/// Format an instruction with the name of its address in a line before it.
+///
+/// # Arguments
+/// * `symbols` - All names.
+/// * `instruction` - The instruction.
+///
+/// # Returns
+/// One line of text, or two if the address has a name.
+pub fn format_named_instruction(
+    symbols: &Symbols,
+    instruction: &Disassembly,
+) -> String {
+    let text = format_instruction(symbols, instruction);
+    match symbols.find_name(instruction.address) {
+        Some(name) => format!("{name}:\n{text}"),
+        None => text,
+    }
+}
+
 /// Format an instruction with its address and bytes.
 ///
 /// # Arguments
+/// * `symbols` - Names for the addresses in the instruction.
 /// * `instruction` - The instruction.
 ///
 /// # Returns
 /// One line of text.
-pub fn format_instruction(instruction: &Disassembly) -> String {
+pub fn format_instruction(
+    symbols: &Symbols,
+    instruction: &Disassembly,
+) -> String {
     let bytes: Vec<String> = instruction
         .bytes
         .iter()
@@ -82,7 +151,7 @@ pub fn format_instruction(instruction: &Disassembly) -> String {
         "{:04X}  {:<12} {}\n",
         instruction.address,
         bytes.join(" "),
-        instruction.text
+        symbols.format_instruction(instruction)
     )
 }
 

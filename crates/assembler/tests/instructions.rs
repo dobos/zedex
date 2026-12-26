@@ -6,7 +6,8 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use assembler::assembler::{Program, assemble};
+use assembler::assembler::assemble;
+use assembler::program::Program;
 use assembler::timing::measure_time;
 use emulator::cpu::Cpu;
 use emulator::disassembler::Disassembly;
@@ -83,7 +84,7 @@ fn verify_instructions() {
     for instruction in &instructions {
         let text = &instruction.text;
         let program = assemble_text(&format!("org {ADDRESS}\n{text}"));
-        let bytes = program.build_image().unwrap().bytes;
+        let bytes = program.image.unwrap().bytes;
         if bytes == instruction.bytes {
             continue;
         }
@@ -116,7 +117,7 @@ fn verify_rom() {
         let is_unique = {
             let text =
                 format!("org {}\n{}", instruction.address, instruction.text);
-            let image = assemble_text(&text).build_image().unwrap();
+            let image = assemble_text(&text).image.unwrap();
             image.bytes == instruction.bytes
         };
         if is_unique {
@@ -128,7 +129,7 @@ fn verify_rom() {
         }
         source.push('\n');
     }
-    let image = assemble_text(&source).build_image().unwrap();
+    let image = assemble_text(&source).image.unwrap();
     assert_eq!(image.start, 0);
     assert!(image.bytes[..rom.len()] == rom, "the ROM is different");
 }

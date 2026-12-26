@@ -1,0 +1,172 @@
+//! Blocks that begin with a word such as `routine` and end with `end`.
+
+/// A block kind tells what to do with the lines in a block and at its end.
+pub enum BlockKind {
+    /// A routine.
+    Routine {
+        /// The name.
+        name: String,
+        /// Address of its first byte.
+        start: i32,
+        /// Index of the section where it begins.
+        section: usize,
+        /// Label to which local names belonged before.
+        previous_scope: String,
+    },
+    /// A structure.
+    Struct {
+        /// The name.
+        name: String,
+        /// Offset of the first field.
+        start: i32,
+        /// Offset of the next field.
+        offset: i32,
+    },
+    /// A part of `if`.
+    Condition {
+        /// True if the lines of this part are used.
+        is_active: bool,
+        /// True behind `else`.
+        has_else: bool,
+    },
+    /// Lines that are not used at all.
+    Skipped,
+}
+
+/// A block is still waiting for its `end`.
+pub struct Block {
+    /// What kind of block it is.
+    pub kind: BlockKind,
+    /// The word with which it began.
+    pub word: String,
+    /// The line with this word.
+    pub line: usize,
+}
+
+/// A block stack holds all blocks that are still open, the innermost last.
+#[derive(Default)]
+pub struct BlockStack {
+    blocks: Vec<Block>,
+    /// Number of blocks that were open when the current file began. The file
+    /// cannot end these.
+    outside: usize,
+}
+
+impl BlockStack {
+    /// Begin a block.
+    ///
+    /// # Arguments
+    /// * `kind` - What kind of block it is.
+    /// * `word` - The word with which it begins.
+    /// * `line` - The line.
+    pub fn open_block(&mut self, kind: BlockKind, word: &str, line: usize) {
+        let word = word.to_ascii_lowercase();
+        self.blocks.push(Block { kind, word, line });
+    }
+
+    /// End the innermost block.
+    ///
+    /// # Returns
+    /// The block.
+    ///
+    /// # Errors
+    /// Fails if this file has no open block.
+    pub fn close_block(&mut self) -> Result<Block, String> {
+        if self.blocks.len() <= self.outside {
+            return Err("there is no block that could end here".to_string());
+        }
+        self.blocks
+            .pop()
+            .ok_or_else(|| "there is no block".to_string())
+    }
+
+    /// Count the open blocks.
+    ///
+    /// # Returns
+    /// The number of blocks.
+    pub fn count_blocks(&self) -> usize {
+        self.blocks.len()
+    }
+
+    /// Change to the other part of an `if`.
+    ///
+    /// # Errors
+    /// Fails if the innermost block is not an `if` or already had an `else`.
+    pub fn switch_condition(&mut self) -> Result<(), String> {
+        let is_own = self.blocks.len() > self.outside;
+        match self.blocks.last_mut().map(|block| &mut block.kind) {
+            Some(BlockKind::Condition { has_else: true, .. }) if is_own => {
+                Err("this if already has an else".to_string())
+            }
+            Some(BlockKind::Condition {
+                is_active,
+                has_else,
+            }) if is_own => {
+                *is_active = !*is_active;
+                *has_else = true;
+                Ok(())
+            }
+            // An `if` inside of skipped lines.
+            Some(BlockKind::Skipped) => Ok(()),
+            _ => Err("else needs an if before it".to_string()),
+        }
+    }
+
+    /// Check whether the current lines are left out.
+    ///
+    /// # Returns
+    /// True if any block around them is not used.
+    pub fn is_skipping(&self) -> bool {
+        self.blocks.iter().any(|block| {
+            matches!(
+                block.kind,
+                BlockKind::Skipped
+                    | BlockKind::Condition {
+                        is_active: false,
+                        ..
+                    }
+            )
+        })
+    }
+
+    /// Find the routine around the current line.
+    ///
+    /// # Returns
+    /// The block, or nothing outside of routines.
+    pub fn find_routine(&self) -> Option<&Block> {
+        let is_routine =
+            |block: &&Block| matches!(block.kind, BlockKind::Routine { .. });
+        self.blocks.iter().rev().find(is_routine)
+    }
+
+    /// Find the structure around the current line.
+    ///
+    /// # Returns
+    /// The block, or nothing outside of structures.
+    pub fn find_struct(&mut self) -> Option<&mut Block> {
+        let is_struct =
+            |block: &&mut Block| matches!(block.kind, BlockKind::Struct { .. });
+        self.blocks.iter_mut().rev().find(is_struct)
+    }
+
+    /// Begin a file.
+    ///
+    /// # Returns
+    /// A number to give to `close_file`.
+    pub fn open_file(&mut self) -> usize {
+        std::mem::replace(&mut self.outside, self.blocks.len())
+    }
+
+    /// End a file.
+    ///
+    /// # Arguments
+    /// * `outside` - The result of `open_file`.
+    ///
+    /// # Returns
+    /// The blocks that the file did not end.
+    pub fn close_file(&mut self, outside: usize) -> Vec<Block> {
+        let blocks = self.blocks.split_off(self.outside);
+        self.outside = outside;
+        blocks
+    }
+}

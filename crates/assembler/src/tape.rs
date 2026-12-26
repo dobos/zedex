@@ -1,6 +1,6 @@
 //! Tape files for the ZX Spectrum, with a BASIC program that loads the code.
 
-use crate::assembler::Image;
+use crate::program::{Image, Program};
 
 /// Lowest address of a program. The BASIC loader and its variables are below.
 const LOWEST_ADDRESS: u16 = 0x5E00;
@@ -16,8 +16,7 @@ const USR: u8 = 0xC0;
 ///
 /// # Arguments
 /// * `name` - Name of the program. The tape has room for 10 characters.
-/// * `image` - The machine code.
-/// * `main` - Address where the program starts.
+/// * `program` - The program. It starts at `main`.
 ///
 /// # Returns
 /// Contents of the file, in the TAP format.
@@ -25,11 +24,41 @@ const USR: u8 = 0xC0;
 /// # Errors
 /// Fails if the code would overwrite the loader, or does not contain the
 /// start.
-pub fn build_tape(
-    name: &str,
-    image: &Image,
-    main: i32,
-) -> Result<Vec<u8>, String> {
+///
+/// # Details
+/// The parts that are loaded later follow as single blocks without a header,
+/// as the ROM routine at 0556 reads them.
+pub fn build_tape(name: &str, program: &Program) -> Result<Vec<u8>, String> {
+    let image = program.image.as_ref().ok_or("there is no machine code")?;
+    let main = program
+        .names
+        .get("main")
+        .ok_or("a tape needs the label main, where the program starts")?
+        .value;
+    check_image(image, main)?;
+    let loader = build_loader(image.start, main as u16);
+    let size = loader.len() as u16;
+    let mut tape = Vec::new();
+    // Line 10 starts by itself. The variables follow behind the program.
+    add_file(&mut tape, 0, name, [10, size], &loader);
+    // The ROM does not use the second value of a code file.
+    add_file(&mut tape, 3, name, [image.start, 0x8000], &image.bytes);
+    for part in &program.parts {
+        add_block(&mut tape, 0xFF, &part.image.bytes);
+    }
+    Ok(tape)
+}
+
+/// Check that a program can be started from a tape.
+///
+/// # Arguments
+/// * `image` - The machine code.
+/// * `main` - Address where the program starts.
+///
+/// # Errors
+/// Fails if the code would overwrite the loader, or does not contain the
+/// start.
+fn check_image(image: &Image, main: i32) -> Result<(), String> {
     if image.start < LOWEST_ADDRESS {
         return Err(format!(
             "a program on tape must begin at 0x{LOWEST_ADDRESS:X} or higher, \
@@ -41,14 +70,7 @@ pub fn build_tape(
     if !(0..image.bytes.len() as i32).contains(&offset) {
         return Err("main is outside of the program".to_string());
     }
-    let loader = build_loader(image.start, main as u16);
-    let size = loader.len() as u16;
-    let mut tape = Vec::new();
-    // Line 10 starts by itself. The variables follow behind the program.
-    add_file(&mut tape, 0, name, [10, size], &loader);
-    // The ROM does not use the second value of a code file.
-    add_file(&mut tape, 3, name, [image.start, 0x8000], &image.bytes);
-    Ok(tape)
+    Ok(())
 }
 
 /// Build the BASIC loader.
