@@ -1,11 +1,10 @@
 //! The debugger command `tape`.
 
-use std::path::{Path, PathBuf};
-
 use emulator::debugger::{Debugger, Goal, StopReason, Tool, ToolError};
 use emulator::drive::{DriveAction, Request};
 use emulator::keyboard::Key;
-use machine_driver::debugging::{get_debug_path, load_matching_symbols};
+use machine_driver::debugging::load_matching_symbols;
+use machine_driver::files::{FileAccess, UserFile};
 
 use super::drive::{DRIVE_NAME, RecordMode, TapeDrive};
 use crate::basic::{prepare_line, run_until_address};
@@ -22,6 +21,7 @@ const UNKNOWN_NAME: &str = "unnamed";
 /// A tape tool inserts tapes and starts what is on them.
 pub struct TapeTool {
     drive: TapeDrive,
+    files: FileAccess,
     /// The debug files of the tapes, whether they exist or not.
     debug_files: Vec<String>,
 }
@@ -35,12 +35,17 @@ impl TapeTool {
     /// # Returns
     /// The tool.
     pub fn new(drive: TapeDrive) -> Self {
-        let tape_path = drive.get_tape_path();
-        let debug_files = tape_path
-            .map(|path| get_debug_path(&path).display().to_string())
+        let files = drive.get_files();
+        let debug_files = drive
+            .get_tape_file()
+            .map(|file| files.describe(&file.get_debug_file()))
             .into_iter()
             .collect();
-        Self { drive, debug_files }
+        Self {
+            drive,
+            files,
+            debug_files,
+        }
     }
 }
 
@@ -70,20 +75,17 @@ impl Tool for TapeTool {
         if request.drive != DRIVE_NAME {
             return None;
         }
-        let directory = self.drive.get_directory();
         let name = request.name.as_deref().map(build_file_name);
         if request.action == DriveAction::Save {
-            let name = name.unwrap_or(UNKNOWN_NAME.to_string());
-            let path = find_free_path(&directory, &name);
-            return Some(format!("tape record {}", path.display()));
+            let file = self.find_free_file(name.as_deref());
+            let name = self.files.describe(&file);
+            return Some(format!("tape record {name}"));
         }
-        let path = name
-            .map(|name| directory.join(name).with_added_extension(FILE_ENDING))
-            .filter(|path| path.exists());
-        Some(match path {
-            Some(path) => format!("tape play {}", path.display()),
-            None => "tape play ".to_string(),
-        })
+        let file = name
+            .map(|name| self.propose_tape(&name))
+            .filter(|file| matches!(self.files.check(file), Ok(Some(_))));
+        let name = file.map(|file| self.files.describe(&file));
+        Some(format!("tape play {}", name.unwrap_or_default()))
     }
 
     fn run(
@@ -138,6 +140,35 @@ tape on                     serve the ROM again
 ";
 
 impl TapeTool {
+    /// Name a tape file next to the last file.
+    ///
+    /// # Arguments
+    /// * `name` - Its name without ending.
+    ///
+    /// # Returns
+    /// The file. It may not exist.
+    fn propose_tape(&self, name: &str) -> UserFile {
+        self.drive.propose_file(&format!("{name}.{FILE_ENDING}"))
+    }
+
+    /// Find a tape file that does not exist yet.
+    ///
+    /// # Arguments
+    /// * `name` - Its name without ending, if the program has one.
+    ///
+    /// # Returns
+    /// The file, with a number if the name is taken.
+    fn find_free_file(&self, name: Option<&str>) -> UserFile {
+        let name = name.unwrap_or(UNKNOWN_NAME);
+        let mut file = self.propose_tape(name);
+        let mut number = 2;
+        while matches!(self.files.check(&file), Ok(Some(_))) {
+            file = self.propose_tape(&format!("{name}-{number}"));
+            number += 1;
+        }
+        file
+    }
+
     /// Carry out `tape run`.
     ///
     /// # Arguments
@@ -163,12 +194,12 @@ impl TapeTool {
         if path.is_empty() {
             return Err("tape run needs a file".into());
         }
-        let path = Path::new(path);
-        self.drive.insert_tape(path)?;
-        for file in self.debug_files.drain(..) {
-            debugger.symbols.remove_table(&file);
+        let tape = self.files.locate(path);
+        self.drive.insert_tape(&tape)?;
+        for name in self.debug_files.drain(..) {
+            debugger.symbols.remove_table(&name);
         }
-        let names = self.load_names(debugger, path);
+        let names = self.load_names(debugger, &tape);
         let start = if is_stopping {
             Some(self.find_start(debugger)?)
         } else {
@@ -204,9 +235,9 @@ impl TapeTool {
         if text.is_empty() {
             return Err("tape play needs a file".into());
         }
-        let path = Path::new(text);
-        let count = self.drive.insert_tape(path)?;
-        let names = self.load_names(debugger, path);
+        let tape = self.files.locate(text);
+        let count = self.drive.insert_tape(&tape)?;
+        let names = self.load_names(debugger, &tape);
         let hint = describe_next_step(debugger);
         Ok(format!("{names}{text}: {count} blocks (decimal){hint}\n"))
     }
@@ -250,8 +281,11 @@ impl TapeTool {
         if path.is_empty() {
             return Err("tape record needs a file".into());
         }
-        self.drive
-            .start_recording(Path::new(path), mode, is_for_all)?;
+        self.drive.start_recording(
+            &self.files.locate(path),
+            mode,
+            is_for_all,
+        )?;
         let range = if is_for_all {
             "everything that is saved"
         } else {
@@ -265,16 +299,20 @@ impl TapeTool {
     ///
     /// # Arguments
     /// * `debugger` - The debugger.
-    /// * `path` - The tape.
+    /// * `tape` - The tape.
     ///
     /// # Returns
     /// Text to show; empty if there are no names.
-    fn load_names(&mut self, debugger: &mut Debugger, path: &Path) -> String {
-        let debug_file = get_debug_path(path).display().to_string();
+    fn load_names(
+        &mut self,
+        debugger: &mut Debugger,
+        tape: &UserFile,
+    ) -> String {
+        let debug_file = self.files.describe(&tape.get_debug_file());
         if !self.debug_files.contains(&debug_file) {
             self.debug_files.push(debug_file);
         }
-        load_matching_symbols(debugger, path, None)
+        load_matching_symbols(debugger, &self.files, tape, None)
     }
 
     /// Find the first instruction of the program on the tape.
@@ -414,26 +452,6 @@ fn build_file_name(name: &str) -> String {
     }
 }
 
-/// Find a file that does not exist yet.
-///
-/// # Arguments
-/// * `directory` - Where it will be.
-/// * `name` - Its name without ending.
-///
-/// # Returns
-/// The path, with a number if the name is taken.
-fn find_free_path(directory: &Path, name: &str) -> PathBuf {
-    let build_path =
-        |name: &str| directory.join(name).with_added_extension(FILE_ENDING);
-    let mut path = build_path(name);
-    let mut number = 2;
-    while path.exists() {
-        path = build_path(&format!("{name}-{number}"));
-        number += 1;
-    }
-    path
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -452,13 +470,5 @@ mod tests {
         ] {
             assert_eq!(build_file_name(name), expected);
         }
-    }
-
-    /// Verify that existing files are left alone.
-    #[test]
-    fn verify_free_path() {
-        let directory = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let path = find_free_path(directory, "new v1.0");
-        assert_eq!(path, directory.join("new v1.0.tap"));
     }
 }

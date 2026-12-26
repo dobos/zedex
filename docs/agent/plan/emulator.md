@@ -22,7 +22,7 @@ Written in Rust. Libraries beyond the standard library are kept to a minimum.
 ## CPU core
 
 - Each memory access, I/O access and internal delay reports its T-states to the
-  machine. Contention can then be added in phase 4 without rewriting the core.
+  machine. Contention can then be added in phase 6 without rewriting the core.
 - Includes undocumented opcodes, flag bits 3 and 5, MEMPTR (WZ), the R register,
   the interrupt delay after `EI`, and IM 0/1/2.
 - Has no knowledge of any particular machine.
@@ -124,7 +124,7 @@ A small invented plug-in ROM in the unit tests will prove this in the first sess
 |---|---|---|
 | Test machine | Flat 64K RAM, minimal CP/M print call for ZEX | First session |
 | Spectrum 16K | As the 48K, but nothing at `8000-FFFF` | With the 48K, only a smaller RAM |
-| Spectrum 48K | ROM, RAM and ULA; then keyboard, tape, beeper | First session, then phase 4 |
+| Spectrum 48K | ROM, RAM and ULA; then keyboard, tape, beeper | First session, then phase 6 |
 | CP/M machine | 64K RAM, console port, disk images | After the assembler |
 | Spectrum 128K, +2 | Memory paging, AY sound chip, slightly different timing | Later |
 | Spectrum +2A, +3 | Further hardware | Put aside |

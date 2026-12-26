@@ -26,7 +26,7 @@ continued at the end of the routine. The transfer itself was right and stayed. W
 - It could not save.
 
 **Scope:** only the standard way to load and save, through the routines of the ROM. Games with a loader of
-their own are not part of this; they need the tape signal of phase 4.
+their own are not part of this; they need the tape signal of phase 6.
 
 ## The idea: the ROM is patched, but from outside
 
@@ -70,8 +70,8 @@ The answer of a drive at an address is one of three:
 | Served | the bytes are copied, registers are set, `PC` is at the end of the routine | goes on there |
 | Waiting | a medium is needed | stops **before** the instruction, with a request |
 
-`TapeDrive` reads and writes the files itself. The page of step 4 will need a second way that takes bytes, because the
-browser may run on another computer.
+`TapeDrive` reads and writes files through `FileAccess` of `machine_driver`, so they can also be on the computer of `zdb`. The
+page of step 4 can become a further place there.
 
 ### Request: a description for the user, in `emulator`
 
@@ -207,7 +207,7 @@ can do the same.
 - For loading, the file is only suggested if it exists. Otherwise the line has `tape play ` and waits for the name.
 - The emulator sends the suggestion as a visible line of text. `zdb` recognizes it and fills the input line.
   `rustyline` can do this. With a simple program such as `nc`, the user still sees what to type.
-- File names are relative to the directory of the emulator, as in all commands.
+- Files are on the side of `zdb` by default, as in all commands. Existing names are checked there too.
 
 The commands follow a tape recorder. `tape` stays a tool that the `spectrum` crate plugs into the debugger, so
 the debugger itself has no command for tapes:
@@ -322,7 +322,7 @@ Each step ends with something the owner can try.
 3. **VS Code**, after ZC.
 4. **Web page.** Window with the request and file dialog. The page may only send a file while a request is
    open, with the same checks as for keys.
-5. **Our own ROM**: its profile from the debug file, in phase 6.
-6. **Pulses**, together with the rest of phase 4.
+5. **Our own ROM**: its profile from the debug file, in phase 7.
+6. **Pulses**, together with the rest of phase 6.
 
 The speed was measured before and after step 1: the additional lookup costs about 2%; the limit was 3%.

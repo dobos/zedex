@@ -3,8 +3,10 @@
 //! The program of a machine builds the machine and knows its own options. It
 //! leaves the rest to this library, so that every machine can be debugged.
 
+mod client_link;
 pub mod debugging;
 pub mod display;
+pub mod files;
 mod key_player;
 pub mod pictures;
 pub mod running;
@@ -24,6 +26,7 @@ use emulator::machine::Machine;
 
 use debugging::{DebugMode, debug_machine};
 use display::{LiveDisplay, take_display_port};
+use files::FileAccess;
 use options::{Options, UsageError, report_error};
 use running::{RunLimit, run_machine};
 use speed::{Pacer, Speed};
@@ -123,6 +126,7 @@ impl RunSettings {
     /// * `tools` - Debugger commands that this machine adds.
     /// * `programs` - Files that are in the memory of the machine from the
     ///   start, such as its ROM. The debugger looks for their names.
+    /// * `files` - Access to the files of the user, shared with the tools.
     ///
     /// # Returns
     /// The machine in its last state.
@@ -135,6 +139,7 @@ impl RunSettings {
         mut machine: Machine,
         tools: Vec<Box<dyn Tool>>,
         programs: &[&Path],
+        files: &FileAccess,
     ) -> Result<Machine, Box<dyn Error>> {
         let display = match self.display_port {
             Some(port) => Some(LiveDisplay::start(&machine, port)?),
@@ -144,7 +149,8 @@ impl RunSettings {
         match self.mode {
             RunMode::Limited(limit) => Ok(run_machine(machine, limit)),
             RunMode::Debugged(mode) => {
-                debug_machine(machine, tools, programs, mode, display.as_ref())
+                let display = display.as_ref();
+                debug_machine(machine, tools, programs, mode, display, files)
             }
         }
     }

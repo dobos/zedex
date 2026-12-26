@@ -1,8 +1,5 @@
 //! The commands that work with every machine.
 
-use std::fs;
-use std::path::Path;
-
 use emulator::debugger::HistoryEvent;
 use emulator::debugger::register_access::{REGISTER_NAMES, write_register};
 use emulator::debugger::symbols::Symbols;
@@ -16,8 +13,7 @@ use super::text::{
     format_named_instruction, parse_address, parse_byte, parse_number,
     parse_value,
 };
-use crate::pictures::save_screenshot;
-use crate::running::{read_file, write_file};
+use crate::pictures::encode_screenshot;
 
 /// Entries shown by `history` and `disassemble` if no number is given.
 const DEFAULT_LINES: u64 = 16;
@@ -677,9 +673,11 @@ fn fill_memory(session: &mut Session, arguments: &[&str]) -> CommandResult {
 fn load_file(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 2, 2)?;
     let address = parse_address(session.debugger, arguments[1])?;
-    let path = Path::new(arguments[0]);
-    let text = change_memory(session, address, &read_file(path)?)?;
-    let names = load_matching_symbols(session.debugger, path, Some(address));
+    let files = session.files;
+    let file = files.locate(arguments[0]);
+    let text = change_memory(session, address, &files.read(&file)?)?;
+    let names =
+        load_matching_symbols(session.debugger, files, &file, Some(address));
     Ok(text + &names)
 }
 
@@ -705,7 +703,8 @@ fn save_file(session: &mut Session, arguments: &[&str]) -> CommandResult {
     let bytes: Vec<u8> = (start..start + size as usize)
         .map(|address| machine.peek_memory(address as u16))
         .collect();
-    write_file(Path::new(arguments[0]), &bytes)?;
+    let file = session.files.locate(arguments[0]);
+    session.files.write(&file, &bytes)?;
     Ok(format!("{size} bytes saved (decimal)\n"))
 }
 
@@ -749,8 +748,9 @@ fn manage_symbols(session: &mut Session, arguments: &[&str]) -> CommandResult {
             session.debugger.symbols.remove_all();
             Ok("all names forgotten\n".to_string())
         }
-        Some(path) => {
-            let count = load_symbols(session.debugger, path)?;
+        Some(name) => {
+            let file = session.files.locate(name);
+            let count = load_symbols(session.debugger, session.files, &file)?;
             Ok(format!("{count} names loaded (decimal)\n"))
         }
     }
@@ -913,9 +913,10 @@ fn show_devices(session: &mut Session, arguments: &[&str]) -> CommandResult {
 /// Fails if the file cannot be read.
 fn execute_script(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 1, 1)?;
-    let script = fs::read_to_string(arguments[0])
-        .map_err(|error| format!("{}: {error}", arguments[0]))?;
-    session.console.insert_script(&script);
+    let script = session.files.read(&session.files.locate(arguments[0]))?;
+    session
+        .console
+        .insert_script(&String::from_utf8_lossy(&script));
     Ok(String::new())
 }
 
@@ -932,8 +933,9 @@ fn execute_script(session: &mut Session, arguments: &[&str]) -> CommandResult {
 /// Fails if the machine has no video device or the file cannot be written.
 fn take_screenshot(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 1, 1)?;
-    let path = Path::new(arguments[0]);
-    save_screenshot(session.debugger.get_machine(), path)?;
+    let picture = encode_screenshot(session.debugger.get_machine())?;
+    let file = session.files.locate(arguments[0]);
+    session.files.write(&file, &picture)?;
     Ok(format!("screen saved to {}\n", arguments[0]))
 }
 
@@ -1002,6 +1004,10 @@ fn show_help(session: &mut Session, _arguments: &[&str]) -> CommandResult {
     text += "\nAll numbers, also counts, are hexadecimal: 1F or 0x1F.\n\
              Write #31 for decimal and $hl for the value of a register.\n\
              An address can also be a name, such as main or main+5.\n\
-             --raw shows addresses without names.\n";
+             --raw shows addresses without names.\n\
+             \n\
+             Files are on your computer, and remote:FILE on that of the\n\
+             emulator.\n\
+             !COMMAND runs a command of the shell on your computer.\n";
     Ok(text)
 }

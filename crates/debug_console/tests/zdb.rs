@@ -3,14 +3,23 @@
 use std::fs;
 use std::io::Write;
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use emulator::debugger::Tool;
 use machine_driver::debugging::{DebugMode, debug_machine};
+use machine_driver::files::FileAccess;
+use spectrum::basic::BasicTool;
 use spectrum::spectrum_48k::{ROM_SIZE, build_machine};
+use spectrum::tape::{TapeDrive, TapeTool};
 use spectrum::tools::ScreenDumpTool;
+
+const ROM_FILE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../third_party/spectrum-roms/48.rom"
+);
 
 /// Find a TCP port that nobody uses.
 ///
@@ -30,7 +39,21 @@ fn find_port() -> u16 {
 /// # Returns
 /// What the program printed and its exit status.
 fn run_zdb(port: u16, script: &str) -> Output {
+    run_zdb_in(Path::new("."), port, script)
+}
+
+/// Run `zdb` with a script in a certain directory.
+///
+/// # Arguments
+/// * `directory` - The directory.
+/// * `port` - Port of the debugger.
+/// * `script` - Commands, one per line.
+///
+/// # Returns
+/// What the program printed and its exit status.
+fn run_zdb_in(directory: &Path, port: u16, script: &str) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_zdb"))
+        .current_dir(directory)
         .args(["--port", &port.to_string()])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -74,9 +97,10 @@ fn verify_sessions() {
     let emulator = thread::spawn(move || {
         // The ROM contains only NOP instructions and never stops.
         let machine = build_machine(vec![0; ROM_SIZE]).unwrap();
-        let tools = vec![Box::new(ScreenDumpTool) as _];
-        debug_machine(machine, tools, &[], DebugMode::Wait(port), None)
-            .unwrap();
+        let files = FileAccess::default();
+        let tools = vec![Box::new(ScreenDumpTool::new(files.clone())) as _];
+        let mode = DebugMode::Wait(port);
+        debug_machine(machine, tools, &[], mode, None, &files).unwrap();
     });
 
     let output = run_script(
@@ -106,8 +130,9 @@ fn verify_open_input() {
     let port = find_port();
     let emulator = thread::spawn(move || {
         let machine = build_machine(vec![0; ROM_SIZE]).unwrap();
-        debug_machine(machine, vec![], &[], DebugMode::Wait(port), None)
-            .unwrap();
+        let mode = DebugMode::Wait(port);
+        let files = FileAccess::default();
+        debug_machine(machine, vec![], &[], mode, None, &files).unwrap();
     });
     run_script(port, "");
     let mut child = Command::new(env!("CARGO_BIN_EXE_zdb"))
@@ -120,6 +145,125 @@ fn verify_open_input() {
     input.write_all(b"quit\n").unwrap();
     assert!(child.wait().unwrap().success());
     drop(input);
+    emulator.join().unwrap();
+}
+
+/// Start an emulator with a tape drive in a thread.
+///
+/// # Arguments
+/// * `port` - Port of the debugger.
+///
+/// # Returns
+/// The thread, which ends with `quit`.
+fn start_emulator(port: u16) -> JoinHandle<()> {
+    thread::spawn(move || {
+        let rom = fs::read(ROM_FILE).expect("ROM");
+        let mut machine = build_machine(rom).unwrap();
+        let files = FileAccess::default();
+        let drive = TapeDrive::connect(&mut machine, &files);
+        let tools: Vec<Box<dyn Tool>> =
+            vec![Box::new(BasicTool), Box::new(TapeTool::new(drive))];
+        let mode = DebugMode::Wait(port);
+        debug_machine(machine, tools, &[], mode, None, &files).unwrap();
+    })
+}
+
+/// Create an empty directory for a test.
+///
+/// # Arguments
+/// * `name` - Its name.
+///
+/// # Returns
+/// Its path.
+fn create_directory(name: &str) -> PathBuf {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = fs::remove_dir_all(&path);
+    fs::create_dir(&path).unwrap();
+    path
+}
+
+/// Verify files on both sides, which have different directories here.
+#[test]
+fn verify_files() {
+    let port = find_port();
+    let emulator = start_emulator(port);
+    run_script(port, "");
+    let near = create_directory("near");
+    let far = create_directory("far").display().to_string();
+    fs::write(near.join("a.bin"), [0x3E, 0x05]).unwrap();
+    let names = "zasm-debug 1\narea 8000 2\nlabel 8000 start\n";
+    fs::write(near.join("a.dbg"), names).unwrap();
+    // The shell works in a script of this side, but not in one of the other.
+    fs::write(near.join("near.txt"), "!echo from near\nset a 77\n").unwrap();
+    fs::write(format!("{far}/far.txt"), "!echo from far\n").unwrap();
+    let output = run_zdb_in(
+        &near,
+        port,
+        &format!(
+            "load a.bin 8000\npeek start\nsave local:b.bin 8000 2\n\
+             save remote:{far}/c.bin 8000 2\nload remote:{far}/c.bin 9000\n\
+             peek 9000\nload missing.bin 8000\nload remote:a.bin 8000\n\
+             source near.txt\nsource remote:{far}/far.txt\n!exit 3\n\
+             !cp b.bin d.bin\nload d.bin A000\npeek A001\n"
+        ),
+    );
+    let output = String::from_utf8(output.stdout).unwrap();
+    for text in [
+        "1 names loaded from a.dbg",
+        "> peek start\n8000: 3E",
+        "9000: 3E",
+        "! missing.bin: No such file",
+        "! remote:a.bin: No such file",
+        "\nfrom near\n> set a 77",
+        "! commands of the shell work only in zdb",
+        "! the command failed: exit status: 3",
+        "A001: 05",
+    ] {
+        assert!(output.contains(text), "{text}: {output}");
+    }
+    assert!(!output.contains("\nfrom far"));
+    assert!(!output.contains('\u{1}'));
+    assert_eq!(fs::read(near.join("b.bin")).unwrap(), [0x3E, 0x05]);
+    assert_eq!(fs::read(format!("{far}/c.bin")).unwrap(), [0x3E, 0x05]);
+    run_zdb(port, "quit\n");
+    emulator.join().unwrap();
+}
+
+/// Verify that a recording survives when `zdb` leaves in the middle.
+#[test]
+fn verify_interrupted_recording() {
+    let port = find_port();
+    let emulator = start_emulator(port);
+    run_script(port, "");
+    let directory = create_directory("recording");
+    fs::write(directory.join("x.tap"), "in the way").unwrap();
+    // Stop when the header is saved, but not the data.
+    let output = run_zdb_in(
+        &directory,
+        port,
+        "cycles #10000000\nbasic SAVE \"x\"CODE 0,5\npress enter\n\
+         tape record x-2.tap\nstep\nbreak 04C2\nrun\n",
+    );
+    let output = String::from_utf8(output.stdout).unwrap();
+    let suggestion = "suggestion: tape record x-2.tap\n";
+    assert!(output.contains(suggestion), "{output}");
+    assert!(output.contains("breakpoint reached"), "{output}");
+    let header = fs::read(directory.join("x-2.tap")).unwrap();
+    assert_eq!(header.len(), 21);
+
+    // The machine went on, and waits because zdb is gone.
+    let output = run_zdb_in(
+        &directory,
+        port,
+        "tape record y.tap\ndelete all\ncycles #10000000\ntape\n",
+    );
+    let output = String::from_utf8(output.stdout).unwrap();
+    assert!(output.contains("zdb, which is not connected"), "{output}");
+    assert!(output.contains("not recording"), "{output}");
+    let tape = fs::read(directory.join("y.tap")).unwrap();
+    assert_eq!(tape[..21], header);
+    assert_eq!(tape.len(), 21 + 9);
+    run_zdb(port, "quit\n");
     emulator.join().unwrap();
 }
 

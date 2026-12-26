@@ -13,6 +13,7 @@ name = "assembler"
 version = "0.1.0"
 dependencies = [
  "emulator",
+ "machine_driver",
  "spectrum",
  "terminal",
 ]
@@ -77,6 +78,7 @@ dependencies = [
 name = "debug_console"
 version = "0.1.0"
 dependencies = [
+ "emulator",
  "machine_driver",
  "spectrum",
  "terminal",

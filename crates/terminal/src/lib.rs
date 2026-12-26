@@ -1,7 +1,9 @@
 //! How a person talks to our programs: options and typed commands.
 
 pub mod options;
+pub mod shell;
 mod terminal;
+pub mod transfer;
 
 pub use terminal::{DEFAULT_HISTORY, Terminal};
 

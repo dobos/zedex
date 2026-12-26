@@ -1,21 +1,16 @@
 //! Finding and loading the debug files that belong to programs.
 
-use std::fs;
-use std::path::{Path, PathBuf};
-
 use emulator::debugger::Debugger;
 use emulator::debugger::symbols::SymbolTable;
 
-use crate::running::read_file;
-
-/// Ending of the names of debug files.
-const DEBUG_FILE_ENDING: &str = "dbg";
+use crate::files::{FileAccess, UserFile};
 
 /// Load the names in a debug file.
 ///
 /// # Arguments
 /// * `debugger` - The debugger that receives them.
-/// * `path` - The debug file.
+/// * `files` - Access to the files of the user.
+/// * `file` - The debug file.
 ///
 /// # Returns
 /// The number of names.
@@ -24,11 +19,12 @@ const DEBUG_FILE_ENDING: &str = "dbg";
 /// Fails if the file cannot be read or is no debug file.
 pub fn load_symbols(
     debugger: &mut Debugger,
-    path: &str,
+    files: &FileAccess,
+    file: &UserFile,
 ) -> Result<usize, String> {
-    let table = read_table(Path::new(path))?;
+    let table = read_table(files, file)?;
     let count = table.count_names();
-    debugger.symbols.add_table(path, table);
+    debugger.symbols.add_table(&files.describe(file), table);
     Ok(count)
 }
 
@@ -36,6 +32,7 @@ pub fn load_symbols(
 ///
 /// # Arguments
 /// * `debugger` - The debugger that receives them.
+/// * `files` - Access to the files of the user.
 /// * `program` - File of the program. The debug file has the same name with
 ///   the ending `dbg`.
 /// * `address` - Where the program was loaded, if the user chose it.
@@ -48,15 +45,21 @@ pub fn load_symbols(
 /// works without them.
 pub fn load_matching_symbols(
     debugger: &mut Debugger,
-    program: &Path,
+    files: &FileAccess,
+    program: &UserFile,
     address: Option<u16>,
 ) -> String {
-    let path = get_debug_path(program);
-    if path == program || !path.exists() {
+    let file = program.get_debug_file();
+    if file == *program {
         return String::new();
     }
-    let name = path.display().to_string();
-    let table = match read_table(&path) {
+    let time = match files.check(&file) {
+        Ok(Some(time)) => time,
+        Ok(None) => return String::new(),
+        Err(error) => return format!("no names loaded: {error}\n"),
+    };
+    let name = files.describe(&file);
+    let table = match read_table(files, &file) {
         Ok(table) => table,
         Err(error) => return format!("no names loaded: {error}\n"),
     };
@@ -67,7 +70,9 @@ pub fn load_matching_symbols(
     }
     let count = table.count_names();
     debugger.symbols.add_table(&name, table);
-    let warning = if is_older(&path, program) {
+    // The assembler writes the debug file last.
+    let program_time = files.check(program).unwrap_or(None);
+    let warning = if program_time.is_some_and(|other| time < other) {
         "careful, the names are older than the program\n"
     } else {
         ""
@@ -75,46 +80,22 @@ pub fn load_matching_symbols(
     format!("{count} names loaded from {name} (decimal)\n{warning}")
 }
 
-/// Get the path of the debug file that belongs to a program.
-///
-/// # Arguments
-/// * `program` - File of the program.
-///
-/// # Returns
-/// The path. The file may not exist.
-pub fn get_debug_path(program: &Path) -> PathBuf {
-    program.with_extension(DEBUG_FILE_ENDING)
-}
-
 /// Read a debug file.
 ///
 /// # Arguments
-/// * `path` - The file.
+/// * `files` - Access to the files of the user.
+/// * `file` - The file.
 ///
 /// # Returns
 /// The names.
 ///
 /// # Errors
 /// Fails if the file cannot be read or is no debug file.
-fn read_table(path: &Path) -> Result<SymbolTable, String> {
-    let bytes = read_file(path)?;
+fn read_table(
+    files: &FileAccess,
+    file: &UserFile,
+) -> Result<SymbolTable, String> {
+    let bytes = files.read(file)?;
     SymbolTable::from_text(&String::from_utf8_lossy(&bytes))
-        .map_err(|error| format!("{}: {error}", path.display()))
-}
-
-/// Check whether a file is older than another one.
-///
-/// # Arguments
-/// * `path` - The file.
-/// * `other` - The other file.
-///
-/// # Returns
-/// True if it was written before the other one. The assembler writes the
-/// debug file last.
-fn is_older(path: &Path, other: &Path) -> bool {
-    let get_time = |path: &Path| fs::metadata(path)?.modified();
-    match (get_time(path), get_time(other)) {
-        (Ok(first), Ok(second)) => first < second,
-        _ => false,
-    }
+        .map_err(|error| format!("{}: {error}", files.describe(file)))
 }

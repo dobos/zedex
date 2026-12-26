@@ -279,8 +279,7 @@ or `--debug listen` (runs at once). In another one, connect:
 `zdb` works like the console in the emulator, with the same keys and the same history file.
 
 - `Ctrl+D` or `detach` leaves the machine running. `quit` ends the emulator.
-- The commands are carried out in the emulator, so **file names are relative to the directory in
-  which the emulator was started**.
+- Files in commands are on the computer of `zdb`; see the next section.
 - `--port N` connects to another port, chosen with `--debug-port N` in the emulator. `--history
   FILE` selects another history file.
 - `zdb < script.txt` executes a script. At its end the machine runs on.
@@ -290,7 +289,44 @@ If the connection is lost, the machine pauses. The port stays open for the next 
 debugger can be attached at a time, only from the same computer; a second `zdb` waits for its
 turn, and `Ctrl+C` gives up.
 
-`nc 127.0.0.1 4848` works too, without the keys. There, enter `pause` to stop the machine.
+`nc 127.0.0.1 4848` works too, without the keys. There, enter `pause` to stop the machine. `nc` cannot transfer
+files, so all files need `remote:`.
+
+### Files here and there
+
+The emulator and `zdb` can run on different computers or in different directories. A prefix tells where a file is:
+
+| Name | The file is |
+|---|---|
+| `game.tap` or `local:game.tap` | on the computer of `zdb`, relative to the directory in which `zdb` was started |
+| `remote:game.tap` | on the computer of the emulator, relative to the directory in which the emulator was started |
+
+- Both work in every command that uses files: `load`, `save`, `symbols`, `source`, `screenshot`, `dumpscreen` and `tape`.
+  A debug file is looked for next to its program.
+- With `--debug console` there is only one computer, and both prefixes mean the same.
+- Options of the emulator, such as `--tape FILE`, always name files of the emulator. The debugger shows them with
+  `remote:`.
+- If `zdb` leaves while a program saves to a local file, the machine waits. Connect again and enter `tape record` with
+  a new name; nothing is lost.
+- **`zdb` protects your files:** the emulator can only use files that you have named in a command, and the debug
+  files next to them. It can also ask whether a file exists, for its suggestions.
+
+For another computer, forward the port first, then start `zdb` as usual:
+
+    ssh -L 4848:127.0.0.1:4848 SERVER
+
+## Commands of the shell
+
+A line that begins with `!` is a command of the shell, as in gdb. So you can assemble without leaving the debugger:
+
+    !target/release/zasm hello.asm --tap hello.tap --debug-file hello.dbg
+    tape run --stop hello.tap
+
+- It runs on the computer of `zdb`, in the directory in which `zdb` was started; with `--debug console`, in that of
+  the emulator. `Ctrl+C` ends it.
+- Each command has a shell of its own, so `!cd` has no lasting effect.
+- It also works in scripts. In a script on the other side, `source remote:FILE`, it is refused, because the port of
+  the debugger has no password.
 
 ## Limits
 

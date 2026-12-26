@@ -31,27 +31,28 @@ by running it, so the emulator has to exist before the compiler does.
 | 2 | Debugger | **First version done**, being tested by the owner |
 | 3 | Assembler | **In progress**: steps 1 to 3 of 5 done, with names in the debugger, see [assembler](assembler.md) |
 | 3a | Loading and saving through the ROM, with requests to the user, see [media](media.md) | **Done**; dialogs come later |
-| 3a+ | `!command` in `zdb` and the console; files from the computer of `zdb` with `local:` | Before ZC; waits for the go-ahead of the owner |
-| 3b | Debugger with source lines, and T-states between two stops; then VS Code: disassembly, stepping, registers, memory, assembly source | After 3a |
-| 4 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA, keyboard, web display and its keyboard **done**, games load through the ROM (3a). Contention, sound and the tape signal are left; needed for phase 6. See [display](display.md) |
-| 5 | ZC compiler; needs 2 and 3 | |
-| 5b | Floating-point numbers: a discussion with the owner, then a plan for assembler, ZC and ROM | After 3b and 5 work with the original 48K ROM |
-| 6 | ROM kernel; needs 4 and 5 | |
-| 7 | Language design, on paper; any time | |
-| 8 | Language implementation | |
-| 9 | Release on real hardware | |
+| 3a+ | `!command` in `zdb` and the console; files on the computer of `zdb`, or with `remote:` on that of the emulator | **Done** |
+| 3b | Debugger with source lines, T-states between two stops, stepping by line and through macros | Next |
+| 4 | VS Code: debugging in the editor, first for assembly; needs 3b | After 3b |
+| 5 | ZC compiler; needs 3 and 3b. ZC source then also appears in VS Code | After 4 |
+| 5b | Floating-point numbers: a discussion with the owner, then a plan for assembler, ZC and ROM | After 4 and 5 work with the original 48K ROM |
+| 6 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA, keyboard, web display and its keyboard **done**, games load through the ROM (3a). Contention, sound and the tape signal are left; needed for phase 7. See [display](display.md) |
+| 7 | ROM kernel; needs 5 and 6 | |
+| 8 | Language design, on paper; any time | |
+| 9 | Language implementation | |
+| 10 | Release on real hardware | |
 
-**Order set by the owner (2026-12-26):** first ZC and the VS Code debugger, both with the original 48K ROM.
+**Order set by the owner (2026-12-26):** first the VS Code debugger, then ZC, both with the original 48K ROM.
 Only then floating point, and the ROM of our own.
 
-Phases 3 and 4 do not depend on each other, so their order can change.
+The rest of the Spectrum hardware (6) waits until the ROM needs it.
 
-Phase 7 is design only and should start early, alongside phases 1-5: what the
+Phase 8 is design only and should start early, alongside phases 1-5: what the
 language needs decides what ZC must be good at.
 
 ## Phases
 
-Current focus: the assembler. ROM size is not a
+Current focus: phase 3b. ROM size is not a
 concern for now.
 
 Each phase ends when its exit test passes, not when the code is written.
@@ -72,7 +73,7 @@ Each phase ends when its exit test passes, not when the code is written.
 - The first version described in [debugger](debugger.md), over TCP and from a script file.
 - Built in this order: disassembler; debugger core (step, breakpoints, registers, memory,
   history, call frames); text console for terminal and script files; TCP; inspection of devices.
-- Needs no ULA. Commands that count frames come with phase 4.
+- Needs no ULA. Commands that count frames come with phase 6.
 - The second version follows in steps, as the assembler and Spectrum hardware need it.
 - **Exit:** a scripted session debugs a small program with no human input.
 
@@ -87,30 +88,28 @@ Each phase ends when its exit test passes, not when the code is written.
 - **Exit:** a BASIC program is saved under the suggested name and loaded again; a game in two files asks for
   the second one.
 
-### 3a+. Shell commands and local files
-- `!command` runs in `zdb`, or in the emulator with `--debug console`. It is refused over TCP, because the port has no
-  password.
-- `local:FILE` in any debugger command means a file on the computer of `zdb`. The emulator asks `zdb` for the bytes, or
-  sends them to be stored, as lines of text in the same connection.
-- All file access of the debugger and the tape drive goes through one place for this.
-- `zdb` announces that it can do this; other clients get an error. It only touches files that the user has named, and the
-  debug file next to them. A recording is not lost with the connection.
-- **Exit:** with `zdb` in another directory than the emulator, a program is assembled with `!zasm`, started
-  with `tape run local:FILE`, and saves to a local file.
+### 3a+. Shell commands and files of `zdb` (done)
+`!command` and the prefixes `local:` (default) and `remote:`; see "Files and shell" in [debugger](debugger.md).
 
-### 3b. Debugger with source lines, VS Code
-- Changes to the debugger first: source lines from the debug file (names are done), and the T-states since the last stop. See
-  "Measuring time" in [debugger](debugger.md). Also the line that uses a macro, next to the line inside it.
-- Then the VS Code extension, which uses the same functions.
-- **Exit:** the owner steps through an assembled program in VS Code and sees its source, registers,
+### 3b. Debugger with source lines
+The debug file already has the source line of each instruction. Five steps, all in `zdb` and the console;
+details in "Source lines" in [debugger](debugger.md):
+1. **Completion** with Tab: commands, subcommands and options, labels, local files.
+2. **T-states** since the last stop, shown at every stop.
+3. **Source lines:** each stop shows file, line and text; breakpoints at a line; a command that lists the source.
+4. **Stepping by line**, into or over calls, and over a whole macro.
+5. **Where a macro is used**, next to the line inside it, also for nested macros. Needs a new record in the debug file.
+- **Exit:** the owner steps through an assembled program by source line in `zdb` and sees what each line costs in
+  T-states.
+
+### 4. VS Code
+An extension that uses the same functions as `zdb`, see [debugger](debugger.md). Two steps:
+1. Basics: start and attach, breakpoints in the editor, stepping by line and by instruction, registers, call stack.
+2. The rest: memory, disassembly, the commands of the machine in the debug console of VS Code.
+
+The dialogs for tapes in [media](media.md) come after ZC. ZC source needs no new functions, only the debug file of `zc`.
+- **Exit:** the owner steps through an assembled program in VS Code and sees source, registers,
   memory and T-states.
-
-### 4. Spectrum hardware
-- ULA port, frame interrupt, border and keyboard (done); beeper.
-- Contention, tape at pulse level, TAP files.
-- Screen output as PNG files and live in a web browser, for any machine with a video device.
-- **Exit:** the original 48K ROM, if supplied by the owner, boots, accepts typed
-  BASIC, and saves and reloads a program by tape.
 
 ### 5. ZC compiler
 Built in slices, each one tested by running compiled code in the emulator:
@@ -122,7 +121,7 @@ Built in slices, each one tested by running compiled code in the emulator:
 Slices 1 to 3 have no optimizations at all; see "Compiler internals" in [toolchain](toolchain.md).
 - **Exit:** the test suite passes, and a trial driver (print a string, scan the
   keyboard) written in ZC is acceptably close in size to hand-written assembly.
-  The trial is a go/no-go check on the 16K budget before phase 6.
+  The trial is a go/no-go check on the 16K budget before phase 7.
 
 ### 5b. Floating-point numbers
 A discussion first; nothing is decided. No code and no notation in the assembler before that. Questions:
@@ -136,22 +135,29 @@ A discussion first; nothing is decided. No code and no notation in the assembler
 - The new language: which numbers does it have? This decides D13.
 - **Exit:** the owner has chosen, and the plans of assembler, ZC and ROM are updated.
 
-### 6. ROM kernel
+### 6. Spectrum hardware
+- ULA port, frame interrupt, border and keyboard (done); beeper.
+- Contention, tape at pulse level, TAP files.
+- Screen output as PNG files and live in a web browser, for any machine with a video device.
+- **Exit:** the original 48K ROM, if supplied by the owner, boots, accepts typed
+  BASIC, and saves and reloads a program by tape.
+
+### 7. ROM kernel
 - Reset, RAM test, interrupts, screen console, font, keyboard, line editor, tape,
   beeper, error handling.
 - **Exit:** boots to a prompt in the emulator; edits a line; saves and loads a
   memory block by tape.
 
-### 7. Language design (paper)
+### 8. Language design (paper)
 - Data types, syntax, editing model, error model, memory layout, bytecode.
 - **Exit:** a language reference plus about ten sample programs the owner likes.
 
-### 8. Language implementation
+### 9. Language implementation
 Slices: expressions at the prompt; variables and control flow; stored programs and
 editing; procedures; strings and arrays; graphics, sound and tape commands.
 - **Exit:** all sample programs run; the image fits 16K.
 
-### 9. Hardening and release
+### 10. Hardening and release
 - Tests on a second, independent emulator, then real hardware.
 - Profiling and size reduction; user manual.
 - **Exit:** runs from EPROM or a ROM cartridge interface on a real 48K machine.
@@ -175,7 +181,7 @@ time after the phase given. Details in [emulator](emulator.md).
 |---|---|
 | ZC compiler on the Spectrum itself (Small ZC, see [toolchain](toolchain.md)) | Phase 5 |
 | CP/M with a terminal | Phase 3, because its BIOS needs our assembler |
-| Spectrum 128K, +2 | Phase 4. For ROM code, paged memory is a matter for the ZC design (D22) |
+| Spectrum 128K, +2 | Phase 6. For ROM code, paged memory is a matter for the ZC design (D22) |
 
 ## Unit tests
 
@@ -237,4 +243,4 @@ Requested from the owner:
   from the activated environment, or be told where its `cargo` is.
 - A git repository in the project root.
 - Nothing further for test data: ZEXDOC, ZEXALL and the 48K ROM are in `third_party/`.
-- Optional packages: a second Spectrum emulator (such as FUSE) for phase 9.
+- Optional packages: a second Spectrum emulator (such as FUSE) for phase 10.

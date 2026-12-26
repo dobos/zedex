@@ -7,6 +7,7 @@ use emulator::debugger::{Debugger, Goal, StopReason, Tool};
 use emulator::drive::DriveAction;
 use emulator::keyboard::Key;
 use machine_driver::debugging::hold_keys;
+use machine_driver::files::FileAccess;
 use spectrum::basic::BasicTool;
 use spectrum::spectrum_48k::build_machine;
 use spectrum::tape::{TapeDrive, TapeTool};
@@ -103,7 +104,7 @@ fn count_blocks(mut bytes: &[u8]) -> usize {
 fn build_debugger() -> (Debugger, TapeTool) {
     let rom = fs::read(ROM_FILE).expect("ROM");
     let mut machine = build_machine(rom).unwrap();
-    let drive = TapeDrive::connect(&mut machine);
+    let drive = TapeDrive::connect(&mut machine, &FileAccess::default());
     (Debugger::new(machine), TapeTool::new(drive))
 }
 

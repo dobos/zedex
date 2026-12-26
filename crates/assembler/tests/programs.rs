@@ -12,6 +12,7 @@ use assembler::program::{Image, Program, SourceMessage};
 use emulator::debugger::{Debugger, Goal, Tool};
 use emulator::keyboard::Key;
 use emulator::machine::Machine;
+use machine_driver::files::FileAccess;
 use spectrum::spectrum_48k::build_machine;
 use spectrum::tape::{TapeDrive, TapeTool};
 
@@ -295,7 +296,8 @@ fn run_example(name: &str, key: Option<Key>) -> Vec<String> {
         checks.set(checks.get() + 1);
         checks.get() > 1000
     };
-    let drive = TapeDrive::connect(debugger.get_machine_mut());
+    let drive =
+        TapeDrive::connect(debugger.get_machine_mut(), &FileAccess::default());
     let command = format!("run {tape_name}");
     TapeTool::new(drive)
         .run(&mut debugger, &[&command], &mut is_pausing)

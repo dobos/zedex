@@ -1,22 +1,16 @@
 //! Reading commands from a terminal, a script or a connection.
 
 use std::collections::VecDeque;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, Write};
 use std::net::TcpStream;
-use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::thread;
+use std::sync::mpsc::Receiver;
 
+use crate::client_link::{ClientLink, read_lines};
+use crate::files::FileAccess;
 use terminal::{SUGGESTION_MARK, Terminal};
 
 /// Text that asks for a command. Programs can use it as end marker.
 const PROMPT: &str = "> ";
-
-/// A command line is one line of input.
-struct CommandLine {
-    text: String,
-    /// True if the user cannot see the line yet.
-    is_hidden: bool,
-}
 
 /// An input source is where commands come from.
 enum InputSource {
@@ -24,14 +18,16 @@ enum InputSource {
     Terminal(Box<Terminal>),
     /// A script; a thread passes on its lines and disconnects at its end.
     Script(Receiver<String>),
-    /// A TCP connection, read in the same way.
-    Connection(Receiver<String>),
+    /// A TCP connection. The link is in the access to the files, which uses
+    /// the same connection.
+    Connection(FileAccess),
 }
 
 /// A console exchanges text with the user.
 pub struct Console {
     source: InputSource,
-    pending: VecDeque<CommandLine>,
+    /// Lines of scripts that are executed first.
+    pending: VecDeque<String>,
     output: Box<dyn Write>,
     /// Text that is in the input line of the terminal from the start.
     suggestion: String,
@@ -65,15 +61,22 @@ impl Console {
     ///
     /// # Arguments
     /// * `stream` - The connection.
+    /// * `has_files` - True if the client can transfer files.
+    /// * `files` - Access to the files of the user, which gets this link.
     ///
     /// # Returns
     /// The console.
     ///
     /// # Errors
     /// Fails if the connection does not work.
-    pub fn open_connection(stream: TcpStream) -> io::Result<Self> {
+    pub fn open_connection(
+        stream: TcpStream,
+        has_files: bool,
+        files: &FileAccess,
+    ) -> io::Result<Self> {
         let output = Box::new(stream.try_clone()?);
-        let source = InputSource::Connection(read_lines(stream));
+        *files.get_link() = Some(ClientLink::new(stream, has_files)?);
+        let source = InputSource::Connection(files.clone());
         Ok(Self::open(source, output))
     }
 
@@ -124,9 +127,8 @@ impl Console {
     pub fn read_command(&mut self) -> Option<String> {
         let suggestion = std::mem::take(&mut self.suggestion);
         if let Some(line) = self.pending.pop_front() {
-            let shown = if line.is_hidden { &line.text } else { "" };
-            self.print_text(&format!("{PROMPT}{shown}\n"));
-            return (!self.has_ended).then_some(line.text);
+            self.print_text(&format!("{PROMPT}{line}\n"));
+            return (!self.has_ended).then_some(line);
         }
         let line = match &mut self.source {
             InputSource::Terminal(terminal) => {
@@ -138,11 +140,16 @@ impl Console {
                 self.print_text(&format!("{PROMPT}{shown}\n"));
                 line
             }
-            InputSource::Connection(lines) => {
-                let prompt = PROMPT.as_bytes();
-                let result = self.output.write_all(prompt);
+            InputSource::Connection(files) => {
+                let mut link = files.get_link();
+                let link = link.as_mut()?;
+                // A line that came early is already on the user's screen.
+                let waiting_line = link.take_waiting_line();
+                let line_end = if waiting_line.is_some() { "\n" } else { "" };
+                let prompt = format!("{PROMPT}{line_end}");
+                let result = self.output.write_all(prompt.as_bytes());
                 self.has_ended |= result.is_err();
-                lines.recv().ok()
+                waiting_line.or_else(|| link.receive_line())
             }
         };
         line.filter(|_| !self.has_ended)
@@ -170,10 +177,7 @@ impl Console {
     /// * `script` - The commands, one per line.
     pub fn insert_script(&mut self, script: &str) {
         for line in script.lines().rev() {
-            self.pending.push_front(CommandLine {
-                text: line.trim().to_string(),
-                is_hidden: true,
-            });
+            self.pending.push_front(line.trim().to_string());
         }
     }
 
@@ -198,44 +202,12 @@ impl Console {
     /// Other commands wait until the machine stops. A script cannot pause the
     /// machine.
     pub fn is_pausing(&mut self) -> bool {
-        let lines = match &self.source {
-            InputSource::Terminal(terminal) => {
-                return terminal.take_interrupt();
-            }
-            InputSource::Script(_) => return false,
-            InputSource::Connection(lines) => lines,
-        };
-        loop {
-            match lines.try_recv() {
-                Ok(text) if text == "pause" => return true,
-                Ok(text) => self.pending.push_back(CommandLine {
-                    text,
-                    is_hidden: false,
-                }),
-                Err(TryRecvError::Empty) => return false,
-                Err(TryRecvError::Disconnected) => return true,
+        match &self.source {
+            InputSource::Terminal(terminal) => terminal.take_interrupt(),
+            InputSource::Script(_) => false,
+            InputSource::Connection(files) => {
+                files.get_link().as_mut().is_none_or(ClientLink::is_pausing)
             }
         }
     }
-}
-
-/// Read lines in a thread of its own.
-///
-/// # Arguments
-/// * `input` - Where the lines come from.
-///
-/// # Returns
-/// A channel that delivers the lines.
-fn read_lines(input: impl Read + Send + 'static) -> Receiver<String> {
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        for line in BufReader::new(input).split(b'\n') {
-            let Ok(line) = line else { return };
-            let text = String::from_utf8_lossy(&line).trim().to_string();
-            if sender.send(text).is_err() {
-                return;
-            }
-        }
-    });
-    receiver
 }

@@ -16,7 +16,7 @@ Move each item to "Settled", with the date, once agreed.
 | D47 | Hidden code in the assembler, such as calls with arguments in one line | To discuss, see [assembler](assembler.md) |
 | D48 | `LD A,{limit: 0}`, a name for a number inside an instruction | Later, together with self-modifying code (owner, 2026-12-26) |
 
-## Blocks phase 4 (hardware)
+## Blocks phase 6 (hardware)
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -33,7 +33,7 @@ Move each item to "Settled", with the date, once agreed.
 | D38 | Calling convention of ZC | First byte argument in `A`, others in `HL`, `DE`, `BC`, then on the stack; see [assembler](assembler.md) |
 | D22 | How ZC handles the paged memory of the 128K | Open; decide with the ZC design |
 
-## Blocks phase 6 (ROM kernel)
+## Blocks phase 7 (ROM kernel)
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -41,7 +41,7 @@ Move each item to "Settled", with the date, once agreed.
 | D9 | Original tape encoding | Yes |
 | D10 | Support 16K machines | No, but detect them and report clearly |
 
-## Blocks phase 8 (language)
+## Blocks phase 9 (language)
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -102,4 +102,5 @@ Move each item to "Settled", with the date, once agreed.
 | D62 | Statements that describe variables and types for the debugger are designed with the ZC compiler, not before | 2026-12-26 |
 | D63 | Each error and warning has a fixed number: `Z0203` for `zasm`, `C0203` for `zc`. See [assembler](assembler.md) and [toolchain](toolchain.md) | 2026-12-26 |
 | D64 | Loading and saving first work only in the debugger. No dialogs in VS Code or in the browser, no games with their own loader and no contention before ZC. `tape run FILE` replaces `tape FILE` | 2026-12-26 |
-| D65 | `!command` runs on the side of `zdb`, never over TCP. `local:FILE` transfers files between `zdb` and the emulator. Both are built before ZC | 2026-12-26 |
+| D65 | `!command` runs on the side of `zdb`, never over TCP. Files are on the side of `zdb` by default, also written `local:FILE`; `remote:FILE` is on the side of the emulator. Both are built before ZC | 2026-12-26 |
+| D66 | Phase 3b is the debugger with Tab completion, source lines, T-states and macros. VS Code is a phase of its own, 4, before ZC (5). The rest of the Spectrum hardware moves from 4 to 6, and the ROM and all after it move by one. Earlier entries use the old numbers | 2026-12-26 |

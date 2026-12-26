@@ -8,7 +8,7 @@ use std::{env, fs};
 use emulator::video::Frame;
 use spectrum::screen::{BORDER_HEIGHT, BORDER_WIDTH, HEIGHT, WIDTH};
 use spectrum::spectrum_48k::{build_machine, build_machine_without_ula};
-use spectrum::tools::save_screen_memory;
+use spectrum::tools::encode_screen_memory;
 
 const ROM_FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -185,9 +185,10 @@ fn verify_boot_without_ula() {
     machine.run_cycles(10_500_000);
     assert!(machine.get_frame().is_none());
     let path = get_path("memory.png");
-    save_screen_memory(&machine, 0x4000, &path).unwrap();
+    let picture = encode_screen_memory(&machine, 0x4000).unwrap();
+    fs::write(&path, picture).unwrap();
     check_copyright_screen(&read_png(&path), &rom);
-    assert!(save_screen_memory(&machine, 0xF000, &path).is_err());
+    assert!(encode_screen_memory(&machine, 0xF000).is_err());
 }
 
 /// Verify the driver with a run limited by T-states.

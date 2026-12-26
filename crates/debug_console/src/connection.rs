@@ -5,6 +5,9 @@ use std::net::TcpStream;
 use std::time::Duration;
 
 use terminal::SUGGESTION_MARK;
+use terminal::transfer::{ANNOUNCEMENT, FileReply, FileRequest, TRANSFER_MARK};
+
+use crate::file_server::FileServer;
 
 /// Text at the start of a line with which the debugger asks for a command.
 pub const PROMPT: &str = "> ";
@@ -44,6 +47,9 @@ pub struct Connection {
     unfinished_line: Vec<u8>,
     /// Command that the debugger has suggested since the last one was sent.
     suggestion: String,
+    files: FileServer,
+    /// True if a reply to `pause` may still come.
+    has_paused: bool,
 }
 
 impl Connection {
@@ -62,7 +68,17 @@ impl Connection {
             stream: TcpStream::connect(("127.0.0.1", port))?,
             unfinished_line: Vec::new(),
             suggestion: String::new(),
+            files: FileServer::default(),
+            has_paused: false,
         })
+    }
+
+    /// Tell the debugger that it can ask for files of this computer.
+    ///
+    /// # Details
+    /// This has to be the first line that is sent.
+    pub fn announce_files(&mut self) {
+        self.write_line(ANNOUNCEMENT);
     }
 
     /// Check whether the debugger is serving someone else.
@@ -81,15 +97,37 @@ impl Connection {
         }
     }
 
-    /// Send one line.
+    /// Send a command. The debugger may then use the files that it names.
+    ///
+    /// # Arguments
+    /// * `line` - The command, without line end.
+    ///
+    /// # Errors
+    /// Fails if the connection does not work.
+    pub fn send_command(&mut self, line: &str) -> io::Result<()> {
+        if std::mem::take(&mut self.has_paused) {
+            self.discard_late_replies()?;
+        }
+        self.suggestion.clear();
+        self.files.remember_line(line);
+        self.write_line(line);
+        Ok(())
+    }
+
+    /// Ask the debugger to pause the running machine.
+    pub fn send_pause(&mut self) {
+        self.has_paused = true;
+        self.write_line("pause");
+    }
+
+    /// Write one line to the debugger.
     ///
     /// # Arguments
     /// * `line` - The line, without line end.
     ///
     /// # Details
     /// A lost connection is noticed when the reply is read.
-    pub fn send_line(&mut self, line: &str) {
-        self.suggestion.clear();
+    fn write_line(&mut self, line: &str) {
         let _ = self.stream.write_all(format!("{line}\n").as_bytes());
     }
 
@@ -155,7 +193,7 @@ impl Connection {
     /// # Details
     /// If the machine stops just when the user presses Ctrl+C, the debugger
     /// answers the late `pause` with a reply that nobody waits for.
-    pub fn discard_late_replies(&mut self) -> io::Result<()> {
+    fn discard_late_replies(&mut self) -> io::Result<()> {
         while let ReceivedData::Bytes(_) = self.receive_data(REST_INTERVAL)? {}
         Ok(())
     }
@@ -186,7 +224,8 @@ impl Connection {
 
     /// Print all complete lines and keep the rest.
     ///
-    /// A command that is suggested in them is remembered.
+    /// A command that is suggested in them is remembered. Requests for files
+    /// are answered and not printed.
     ///
     /// # Arguments
     /// * `bytes` - Bytes that have arrived.
@@ -199,24 +238,38 @@ impl Connection {
         bytes: &[u8],
         output: &mut dyn Write,
     ) -> io::Result<()> {
+        // Only the new bytes can contain the next line end.
+        let mut line_start = 0;
+        let mut search_start = self.unfinished_line.len();
         self.unfinished_line.extend_from_slice(bytes);
-        let line_end =
-            self.unfinished_line.iter().rposition(|byte| *byte == b'\n');
-        if let Some(position) = line_end {
-            let rest = self.unfinished_line.split_off(position + 1);
-            output.write_all(&self.unfinished_line)?;
-            output.flush()?;
-            let text = String::from_utf8_lossy(&self.unfinished_line);
-            let suggestion = text
-                .lines()
-                .rev()
-                .find_map(|line| line.strip_prefix(SUGGESTION_MARK));
-            if let Some(command) = suggestion {
-                self.suggestion = command.to_string();
+        while let Some(offset) = self.unfinished_line[search_start..]
+            .iter()
+            .position(|byte| *byte == b'\n')
+        {
+            let line_end = search_start + offset + 1;
+            let line = &self.unfinished_line[line_start..line_end];
+            if line.starts_with(&[TRANSFER_MARK as u8]) {
+                let line = String::from_utf8_lossy(line);
+                let reply = match FileRequest::decode(line.trim_end()) {
+                    Some(request) => self.files.answer_request(&request),
+                    None => FileReply::Failed(
+                        "this zdb does not know the request".to_string(),
+                    ),
+                };
+                self.write_line(&reply.encode());
+            } else {
+                output.write_all(line)?;
+                let line = String::from_utf8_lossy(line);
+                let line = line.trim_end_matches(['\r', '\n']);
+                if let Some(command) = line.strip_prefix(SUGGESTION_MARK) {
+                    self.suggestion = command.to_string();
+                }
             }
-            self.unfinished_line = rest;
+            line_start = line_end;
+            search_start = line_end;
         }
-        Ok(())
+        self.unfinished_line.drain(..line_start);
+        output.flush()
     }
 }
 
@@ -313,7 +366,7 @@ mod tests {
         let (text, _) = read_text(&mut connection);
         assert_eq!(text, "text\nsuggestion: tape play \n");
         assert_eq!(connection.get_suggestion(), "tape play ");
-        connection.send_line("run");
+        connection.send_command("run").unwrap();
         assert_eq!(connection.get_suggestion(), "");
     }
 

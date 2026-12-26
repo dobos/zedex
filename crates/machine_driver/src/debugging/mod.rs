@@ -7,6 +7,8 @@ mod session;
 mod symbol_files;
 mod text;
 
+use crate::client_link::{Greeting, receive_greeting};
+use crate::files::{FileAccess, UserFile};
 use std::error::Error;
 use std::io::{self, IsTerminal};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -20,7 +22,7 @@ use crate::options::{Options, UsageError};
 use console::Console;
 pub use keys::hold_keys;
 use session::{Ending, Session};
-pub use symbol_files::{get_debug_path, load_matching_symbols};
+pub use symbol_files::load_matching_symbols;
 pub use text::parse_address;
 
 use terminal::{DEFAULT_HISTORY, Terminal};
@@ -95,6 +97,7 @@ impl DebugMode {
 ///   start, such as its ROM. Their names are loaded if there are any.
 /// * `mode` - How the user reaches the debugger.
 /// * `display` - Live display of the machine, if there is one.
+/// * `files` - Access to the files of the user, shared with the tools.
 ///
 /// # Returns
 /// The machine in its last state.
@@ -107,10 +110,15 @@ pub fn debug_machine(
     programs: &[&Path],
     mode: DebugMode,
     display: Option<&LiveDisplay>,
+    files: &FileAccess,
 ) -> Result<Machine, Box<dyn Error>> {
     let mut debugger = Debugger::new(machine);
     for program in programs {
-        print!("{}", load_matching_symbols(&mut debugger, program, None));
+        let file = UserFile::new(program);
+        print!(
+            "{}",
+            load_matching_symbols(&mut debugger, files, &file, None)
+        );
     }
     match mode {
         DebugMode::Console(history_path) => {
@@ -119,14 +127,34 @@ pub fn debug_machine(
             } else {
                 Console::open_script()
             };
-            Session::new(&mut debugger, &mut tools, &mut console, display)
-                .run();
+            Session::new(
+                &mut debugger,
+                &mut tools,
+                &mut console,
+                display,
+                files,
+            )
+            .run();
         }
         DebugMode::Wait(port) => {
-            serve_debugger(&mut debugger, &mut tools, port, true, display)?;
+            serve_debugger(
+                &mut debugger,
+                &mut tools,
+                port,
+                true,
+                display,
+                files,
+            )?;
         }
         DebugMode::Listen(port) => {
-            serve_debugger(&mut debugger, &mut tools, port, false, display)?;
+            serve_debugger(
+                &mut debugger,
+                &mut tools,
+                port,
+                false,
+                display,
+                files,
+            )?;
         }
     }
     Ok(debugger.into_machine())
@@ -140,6 +168,7 @@ pub fn debug_machine(
 /// * `port` - Port to use, or 0 for any free one.
 /// * `is_paused` - True to wait for the first connection.
 /// * `display` - Live display of the machine, if there is one.
+/// * `files` - Access to the files of the user.
 ///
 /// # Errors
 /// Fails if the port cannot be used.
@@ -153,6 +182,7 @@ fn serve_debugger(
     port: u16,
     mut is_paused: bool,
     display: Option<&LiveDisplay>,
+    files: &FileAccess,
 ) -> Result<(), Box<dyn Error>> {
     let listener = TcpListener::bind(("127.0.0.1", port))
         .map_err(|error| format!("port {port}: {error}"))?;
@@ -165,12 +195,19 @@ fn serve_debugger(
             println!("machine is running");
             run_until_connected(debugger, &listener)?
         };
-        if is_abandoned(&stream)? {
+        let greeting = receive_greeting(&stream)?;
+        if greeting == Greeting::Abandoned {
             continue;
         }
         println!("debugger attached");
-        let mut console = Console::open_connection(stream.try_clone()?)?;
-        let ending = Session::new(debugger, tools, &mut console, display).run();
+        let mut console = Console::open_connection(
+            stream.try_clone()?,
+            greeting == Greeting::WithFiles,
+            files,
+        )?;
+        let ending =
+            Session::new(debugger, tools, &mut console, display, files).run();
+        *files.get_link() = None;
         // The other side may be gone already, so errors do not matter.
         let _ = stream.shutdown(Shutdown::Both);
         match ending {
@@ -180,26 +217,6 @@ fn serve_debugger(
         }
         println!("debugger detached");
     }
-}
-
-/// Check whether the other side left before it was served.
-///
-/// # Arguments
-/// * `stream` - The connection.
-///
-/// # Returns
-/// True if the connection is already closed.
-///
-/// # Errors
-/// Fails if the mode of the connection cannot be changed.
-fn is_abandoned(stream: &TcpStream) -> io::Result<bool> {
-    stream.set_nonblocking(true)?;
-    let is_closed = match stream.peek(&mut [0]) {
-        Ok(size) => size == 0,
-        Err(error) => error.kind() != io::ErrorKind::WouldBlock,
-    };
-    stream.set_nonblocking(false)?;
-    Ok(is_closed)
 }
 
 /// Run the machine until someone connects.

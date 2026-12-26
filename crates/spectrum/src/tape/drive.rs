@@ -4,12 +4,12 @@
 //! the drive copies it at once and lets the ROM go on at the end of its
 //! routine. All results are those of the ROM.
 
-use std::path::{Path, PathBuf};
+use std::fmt::Display;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use emulator::drive::{Drive, DriveAction, DriveAnswer, Request};
 use emulator::machine::Machine;
-use machine_driver::running::{read_file, write_file};
+use machine_driver::files::{FileAccess, UserFile};
 
 use super::Tape;
 use super::profile::{Header, OriginalRom, RomProfile};
@@ -45,18 +45,22 @@ pub enum RecordMode {
 
 /// A recording is a file that receives what the program saves.
 struct Recording {
-    path: PathBuf,
+    file: UserFile,
     /// Contents of the file so far.
     bytes: Vec<u8>,
+    /// Where the last header begins in it.
+    file_start: usize,
     /// True to go on after the first file of the program.
     is_for_all: bool,
     /// Length of the data that belongs to the last header.
     expected_size: Option<u16>,
+    /// True if the last block could not be written.
+    has_failed: bool,
 }
 
 /// A loaded tape knows where it came from.
 struct LoadedTape {
-    path: PathBuf,
+    file: UserFile,
     tape: Tape,
 }
 
@@ -66,8 +70,9 @@ struct TapeState {
     is_on: bool,
     tape: Option<LoadedTape>,
     recording: Option<Recording>,
-    /// Directory of the last file.
-    directory: PathBuf,
+    /// The last file, whose directory is used for the next one.
+    last_file: Option<UserFile>,
+    files: FileAccess,
 }
 
 /// A tape drive serves the tape routines of the ROM.
@@ -84,16 +89,18 @@ impl TapeDrive {
     ///
     /// # Arguments
     /// * `machine` - The machine.
+    /// * `files` - Access to the files of the user.
     ///
     /// # Returns
     /// A handle for the drive. It is switched on and has no tape.
-    pub fn connect(machine: &mut Machine) -> Self {
+    pub fn connect(machine: &mut Machine, files: &FileAccess) -> Self {
         let state = TapeState {
             profile: Box::new(OriginalRom),
             is_on: true,
             tape: None,
             recording: None,
-            directory: PathBuf::new(),
+            last_file: None,
+            files: files.clone(),
         };
         let drive = Self {
             state: Arc::new(Mutex::new(state)),
@@ -144,7 +151,7 @@ impl TapeDrive {
     /// Insert a tape for loading.
     ///
     /// # Arguments
-    /// * `path` - The TAP file.
+    /// * `file` - The TAP file.
     ///
     /// # Returns
     /// The number of blocks.
@@ -152,14 +159,14 @@ impl TapeDrive {
     /// # Errors
     /// Fails if the file cannot be read or is no tape. The earlier tape stays
     /// then.
-    pub fn insert_tape(&self, path: &Path) -> Result<usize, String> {
-        let tape = Tape::from_bytes(&read_file(path)?)
-            .map_err(|error| format!("{}: {error}", path.display()))?;
-        let count = tape.blocks.len();
+    pub fn insert_tape(&self, file: &UserFile) -> Result<usize, String> {
         let mut state = self.get_state();
-        state.remember_directory(path);
+        let tape = Tape::from_bytes(&state.files.read(file)?)
+            .map_err(|error| state.name_error(file, error))?;
+        let count = tape.blocks.len();
+        state.last_file = Some(file.clone());
         state.tape = Some(LoadedTape {
-            path: path.to_path_buf(),
+            file: file.clone(),
             tape,
         });
         Ok(count)
@@ -168,7 +175,7 @@ impl TapeDrive {
     /// Choose the file for what the program saves next.
     ///
     /// # Arguments
-    /// * `path` - The TAP file. It is written with the first block.
+    /// * `file` - The TAP file. It is written with the first block.
     /// * `mode` - What happens if it exists.
     /// * `is_for_all` - True for everything that is saved from now on, false
     ///   for one file of the program.
@@ -176,34 +183,53 @@ impl TapeDrive {
     /// # Errors
     /// Fails if the file exists and must stay, or is no tape that could be
     /// continued.
+    ///
+    /// # Details
+    /// If the earlier file could not be written, the header of the block that
+    /// still waits is taken over, because it would be useless without it.
     pub fn start_recording(
         &self,
-        path: &Path,
+        file: &UserFile,
         mode: RecordMode,
         is_for_all: bool,
     ) -> Result<(), String> {
-        let name = path.display();
-        let bytes = match (mode, path.exists()) {
+        let mut state = self.get_state();
+        let is_existing = state.files.check(file)?.is_some();
+        let mut bytes = match (mode, is_existing) {
             (RecordMode::New, true) => {
-                return Err(format!(
-                    "{name} exists; use --replace or --append"
-                ));
+                let message = "it exists; use --replace or --append";
+                return Err(state.name_error(file, message));
             }
             (RecordMode::Append, true) => {
-                let bytes = read_file(path)?;
+                let bytes = state.files.read(file)?;
                 Tape::from_bytes(&bytes)
-                    .map_err(|error| format!("{name}: {error}"))?;
+                    .map_err(|error| state.name_error(file, error))?;
                 bytes
             }
             _ => Vec::new(),
         };
-        let mut state = self.get_state();
-        state.remember_directory(path);
+        let mut file_start = bytes.len();
+        let mut expected_size = None;
+        if let Some(earlier) = &state.recording
+            && earlier.has_failed
+            && earlier.expected_size.is_some()
+        {
+            expected_size = earlier.expected_size;
+            let header = &earlier.bytes[earlier.file_start..];
+            if bytes.ends_with(header) {
+                file_start -= header.len();
+            } else {
+                bytes.extend(header);
+            }
+        }
+        state.last_file = Some(file.clone());
         state.recording = Some(Recording {
-            path: path.to_path_buf(),
+            file: file.clone(),
             bytes,
+            file_start,
             is_for_all,
-            expected_size: None,
+            expected_size,
+            has_failed: false,
         });
         Ok(())
     }
@@ -215,23 +241,36 @@ impl TapeDrive {
         state.recording = None;
     }
 
-    /// Get the directory of the last file.
+    /// Name a file next to the last one, or in the current directory.
+    ///
+    /// # Arguments
+    /// * `name` - Its name.
     ///
     /// # Returns
-    /// The directory, or an empty path for the current one.
-    pub fn get_directory(&self) -> PathBuf {
-        self.get_state().directory.clone()
+    /// The file. It may not exist.
+    pub fn propose_file(&self, name: &str) -> UserFile {
+        let state = self.get_state();
+        match &state.last_file {
+            Some(file) => file.get_neighbour(name),
+            None => state.files.propose(name),
+        }
     }
 
     /// Get the file of the tape for loading.
     ///
     /// # Returns
-    /// Its path, or nothing if no tape is inserted.
-    pub fn get_tape_path(&self) -> Option<PathBuf> {
-        self.get_state()
-            .tape
-            .as_ref()
-            .map(|loaded| loaded.path.clone())
+    /// The file, or nothing if no tape is inserted.
+    pub fn get_tape_file(&self) -> Option<UserFile> {
+        let state = self.get_state();
+        state.tape.as_ref().map(|loaded| loaded.file.clone())
+    }
+
+    /// Get the access to the files of the user.
+    ///
+    /// # Returns
+    /// A handle for the access that the drive uses.
+    pub fn get_files(&self) -> FileAccess {
+        self.get_state().files.clone()
     }
 
     /// Describe the drive to the user.
@@ -244,7 +283,7 @@ impl TapeDrive {
             None => "no tape inserted\n".to_string(),
             Some(loaded) => format!(
                 "playing {}, {} of {} blocks read (decimal)\n",
-                loaded.path.display(),
+                state.files.describe(&loaded.file),
                 loaded.tape.position,
                 loaded.tape.blocks.len()
             ),
@@ -257,7 +296,8 @@ impl TapeDrive {
                 } else {
                     "the next file"
                 };
-                format!("recording {range} to {}\n", recording.path.display())
+                let name = state.files.describe(&recording.file);
+                format!("recording {range} to {name}\n")
             }
         };
         if !state.is_on {
@@ -288,12 +328,16 @@ impl Drive for TapeDrive {
 }
 
 impl TapeState {
-    /// Remember where the user keeps the tapes.
+    /// Add the name of a file to an error.
     ///
     /// # Arguments
-    /// * `path` - The last file that was used.
-    fn remember_directory(&mut self, path: &Path) {
-        self.directory = path.parent().unwrap_or(Path::new("")).to_path_buf();
+    /// * `file` - The file.
+    /// * `error` - The error.
+    ///
+    /// # Returns
+    /// The message for the user.
+    fn name_error(&self, file: &UserFile, error: impl Display) -> String {
+        format!("{}: {error}", self.files.describe(file))
     }
 
     /// Give the ROM the next block of the tape.
@@ -312,7 +356,10 @@ impl TapeState {
         }
         let reason = match &self.tape {
             None => "no tape is inserted".to_string(),
-            Some(tape) => format!("{} is at its end", tape.path.display()),
+            Some(loaded) => {
+                let name = self.files.describe(&loaded.file);
+                format!("{name} is at its end")
+            }
         };
         let header = self.profile.find_wanted_header(machine);
         let registers = &machine.cpu.registers;
@@ -372,7 +419,9 @@ impl TapeState {
         let contents = machine.copy_memory(address, size);
         let old_size = recording.bytes.len();
         add_block(&mut recording.bytes, kind, &contents);
-        if let Err(error) = write_file(&recording.path, &recording.bytes) {
+        let result = self.files.write(&recording.file, &recording.bytes);
+        recording.has_failed = result.is_err();
+        if let Err(error) = result {
             // The program still waits with this block, so the user can try
             // again or choose another file.
             recording.bytes.truncate(old_size);
@@ -381,6 +430,9 @@ impl TapeState {
                 header,
                 Some(error),
             ));
+        }
+        if header.is_some() {
+            recording.file_start = old_size;
         }
         recording.expected_size = header.map(|header| header.size);
         if recording.expected_size.is_none() && !recording.is_for_all {

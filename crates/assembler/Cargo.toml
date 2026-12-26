@@ -13,6 +13,7 @@ terminal = { path = "../terminal" }
 # Only the tests know the emulator: it checks the output of the assembler.
 [dev-dependencies]
 emulator = { path = "../emulator" }
+machine_driver = { path = "../machine_driver" }
 spectrum = { path = "../spectrum" }
 
 [lints]

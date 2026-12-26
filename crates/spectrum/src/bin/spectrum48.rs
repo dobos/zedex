@@ -4,9 +4,10 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use machine_driver::files::{FileAccess, UserFile};
 use machine_driver::options::{Options, UsageError};
-use machine_driver::pictures::save_screenshot;
-use machine_driver::running::{RunLimit, read_file};
+use machine_driver::pictures::encode_screenshot;
+use machine_driver::running::{RunLimit, read_file, write_file};
 use machine_driver::{RunSettings, run_program};
 use spectrum::basic::BasicTool;
 use spectrum::screen::DISPLAY_ADDRESS;
@@ -14,7 +15,7 @@ use spectrum::spectrum_48k::{
     CLOCK_RATE, ROM_SIZE, build_machine, build_machine_without_ula,
 };
 use spectrum::tape::{RecordMode, TapeDrive, TapeTool};
-use spectrum::tools::{ScreenDumpTool, save_screen_memory};
+use spectrum::tools::{ScreenDumpTool, encode_screen_memory};
 
 /// Description of the options of this machine.
 const USAGE: &str = "\
@@ -80,33 +81,36 @@ fn run_spectrum(mut options: Options) -> Result<(), Box<dyn Error>> {
     } else {
         build_machine_without_ula(rom)?
     };
-    let drive = TapeDrive::connect(&mut machine);
+    let files = FileAccess::default();
+    let drive = TapeDrive::connect(&mut machine, &files);
     let mut programs = vec![rom_path.as_path()];
     if let Some(path) = &tape_path {
         drive.check_rom(&machine)?;
-        drive.insert_tape(path)?;
+        drive.insert_tape(&UserFile::new(path))?;
         programs.push(path);
     }
     if let Some(path) = record_path {
         drive.check_rom(&machine)?;
-        drive.start_recording(Path::new(&path), RecordMode::New, true)?;
+        let file = UserFile::new(Path::new(&path));
+        drive.start_recording(&file, RecordMode::New, true)?;
     }
     let machine = settings.run(
         machine,
         vec![
             Box::new(BasicTool),
             Box::new(TapeTool::new(drive)),
-            Box::new(ScreenDumpTool),
+            Box::new(ScreenDumpTool::new(files.clone())),
         ],
         &programs,
+        &files,
     )?;
     if let Some(path) = picture_path {
-        let path = Path::new(&path);
-        if has_ula {
-            save_screenshot(&machine, path)?;
+        let picture = if has_ula {
+            encode_screenshot(&machine)?
         } else {
-            save_screen_memory(&machine, DISPLAY_ADDRESS, path)?;
-        }
+            encode_screen_memory(&machine, DISPLAY_ADDRESS)?
+        };
+        write_file(Path::new(&path), &picture)?;
     }
     Ok(())
 }

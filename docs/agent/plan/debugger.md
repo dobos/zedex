@@ -82,13 +82,27 @@ All paths are below `crates/`.
 | `emulator/src/disassembler.rs` | Disassembler; uses the instruction decoder of the CPU |
 | `machine_driver/src/debugging/` | Console, TCP, commands and their text |
 | `terminal` | Line editing, history and Ctrl+C |
-| `debug_console` | The program `zdb`: sends lines, prints replies, sends `pause` on Ctrl+C |
+| `machine_driver/src/client_link.rs` | Connection to a client, with commands and files |
+| `debug_console` | The program `zdb`: sends lines, prints replies, sends `pause` on Ctrl+C, serves files |
 | `spectrum/src/tools.rs` | Tools of the Spectrum |
 
 **Tools** are commands that only some machines have. A tool implements the trait
 `debugger::Tool` (name, arguments, summary, run) and is passed to `RunSettings::run` by the program
 of the machine. It then appears in `help`. The first one is `ScreenDumpTool` in
 `crates/spectrum/src/tools.rs`. VS Code can offer the same tools later.
+
+## Files and shell
+
+- All files of the user go through `FileAccess` (`machine_driver/src/files.rs`). `locate` turns a name with or without
+  prefix into a `UserFile`, which remembers its side. Commands, tools and drives share one access; a new tool must not
+  use `std::fs`.
+- Over TCP, `zdb` first sends the line `\x01files`. Then the debugger may send lines `check NAME`, `read NAME` and `write HEX
+  NAME`, each after `\x01`, while it carries out a command or runs the machine. `zdb` answers each with one line. The format is
+  in `terminal/src/transfer.rs`.
+- `zdb` does not know the commands. It allows a file if its name is made of whole words of a command that was sent
+  (`debug_console/src/file_server.rs`).
+- `zdb` carries out `!` and local `source` itself. So the names in a local script count as entered by the user.
+- The emulator refuses `!` over TCP.
 
 ## How `basic` waits for the ROM
 
@@ -145,9 +159,25 @@ be changed later.
   The program of a machine passes the files it starts with, such as the ROM, to `RunSettings::run`, which
   does the same with them. So the debugger itself knows nothing about a certain machine.
 
+## Source lines
+
+Phase 3b; proposed, not agreed yet. The debug file already has a `code` record for each instruction. Its
+paths are as given to `zasm`, so sources are looked for from the directory of `zdb`, then from that of the debug file.
+
+- **Completion:** on Tab, `zdb` sends the line so far, and the emulator answers with possible endings. Each command describes the
+  kind of its arguments. Only local file names are completed by `zdb`; `remote:` files are left out.
+- **At each stop:** file, line and text of the source above the instruction, if a debug file knows the address.
+- **`break FILE:LINE`**, and `list` for the source around PC, a label or a line.
+- **`line` and `nextline`** step to the next source line, into or over calls. `step` and `next` stay with instructions. Code
+  without source, such as the ROM, is passed over.
+- **Macros:** a new record gives the line of the use, also for nested macros. `nextline` passes a macro as one line.
+- **Permission:** `zdb` sends sources that are listed in a debug file it has sent, if they are below its own
+  directory or that of the debug file.
+- A warning is shown if a source is newer than the debug file.
+
 ## Measuring time
 
-Agreed for phase 3b, together with source lines and VS Code. Not before.
+Agreed for phase 3b, together with source lines.
 
 1. **T-states since the last stop**, shown at every stop: breakpoint, `step`, `next`, `finish`, pause.
    `next` on a `CALL` then shows what the whole routine costs. The core returns the number with the
@@ -169,7 +199,7 @@ on a real machine.
 ## Later
 
 - ZC source lines, variables and types.
-- VS Code integration: breakpoints in the editor, stepping by source line.
+- VS Code integration (phase 4): breakpoints in the editor, stepping by source line.
 - Execution profile and coverage by function.
 
 What this asks of the assembler and compiler: a debug file that maps addresses to source

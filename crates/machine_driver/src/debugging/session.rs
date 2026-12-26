@@ -8,6 +8,8 @@ use super::commands::COMMANDS;
 use super::console::Console;
 use super::text::{format_instruction, format_main_registers};
 use crate::display::LiveDisplay;
+use crate::files::FileAccess;
+use terminal::shell::{SHELL_MARK, run_shell_command};
 
 /// An ending tells how a session came to its end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +28,7 @@ pub struct Session<'a> {
     pub(super) tools: &'a mut [Box<dyn Tool>],
     pub(super) console: &'a mut Console,
     pub(super) display: Option<&'a LiveDisplay>,
+    pub(super) files: &'a FileAccess,
     pub(super) ending: Option<Ending>,
     /// Arguments of the current command as they were entered.
     pub(super) argument_text: String,
@@ -39,6 +42,7 @@ impl<'a> Session<'a> {
     /// * `tools` - Commands that the machine adds.
     /// * `console` - Where the user is.
     /// * `display` - Live display of the machine, if there is one.
+    /// * `files` - Access to the files of the user.
     ///
     /// # Returns
     /// The session.
@@ -47,12 +51,14 @@ impl<'a> Session<'a> {
         tools: &'a mut [Box<dyn Tool>],
         console: &'a mut Console,
         display: Option<&'a LiveDisplay>,
+        files: &'a FileAccess,
     ) -> Self {
         Self {
             debugger,
             tools,
             console,
             display,
+            files,
             ending: None,
             argument_text: String::new(),
         }
@@ -124,6 +130,16 @@ impl<'a> Session<'a> {
     /// # Errors
     /// Fails if the command is unknown or reports an error.
     fn execute_line(&mut self, line: &str) -> Result<String, ToolError> {
+        if let Some(command) = line.trim_start().strip_prefix(SHELL_MARK) {
+            // The port has no password, so nobody gets a shell through it.
+            if self.console.can_detach() {
+                let message = "commands of the shell work only in zdb and \
+                               with --debug console";
+                return Err(message.into());
+            }
+            run_shell_command(command)?;
+            return Ok(String::new());
+        }
         let words: Vec<&str> = line.split_whitespace().collect();
         let Some((&name, arguments)) = words.split_first() else {
             return Ok(String::new());

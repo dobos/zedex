@@ -1,41 +1,25 @@
-//! Saving pictures as PNG files.
+//! Pictures as PNG files.
 
 use std::error::Error;
-use std::path::Path;
 
 use emulator::machine::Machine;
 use emulator::video::Frame;
 
-use crate::running::write_file;
-
-/// Save what the screen of a machine shows.
+/// Encode what the screen of a machine shows as a PNG file.
 ///
 /// # Arguments
 /// * `machine` - The machine.
-/// * `path` - The file. An existing file is replaced.
+///
+/// # Returns
+/// The contents of the file.
 ///
 /// # Errors
-/// Fails if the machine has no video device or the file cannot be written.
-pub fn save_screenshot(
-    machine: &Machine,
-    path: &Path,
-) -> Result<(), Box<dyn Error>> {
+/// Fails if the machine has no video device.
+pub fn encode_screenshot(machine: &Machine) -> Result<Vec<u8>, Box<dyn Error>> {
     let frame = machine
         .get_frame()
         .ok_or("this machine has no video device")?;
-    save_frame(&frame, path)
-}
-
-/// Save a picture as a PNG file.
-///
-/// # Arguments
-/// * `frame` - The picture.
-/// * `path` - The file. An existing file is replaced.
-///
-/// # Errors
-/// Fails if the PNG library reports an error or the file cannot be written.
-pub fn save_frame(frame: &Frame, path: &Path) -> Result<(), Box<dyn Error>> {
-    Ok(write_file(path, &encode_png(frame)?)?)
+    Ok(encode_frame(&frame)?)
 }
 
 /// Encode a picture as a PNG file.
@@ -48,7 +32,7 @@ pub fn save_frame(frame: &Frame, path: &Path) -> Result<(), Box<dyn Error>> {
 ///
 /// # Errors
 /// Fails if the PNG library reports an error.
-fn encode_png(frame: &Frame) -> Result<Vec<u8>, png::EncodingError> {
+pub fn encode_frame(frame: &Frame) -> Result<Vec<u8>, png::EncodingError> {
     let (bits, packed) = frame.pack_pixels();
     let depth = match bits {
         1 => png::BitDepth::One,
@@ -95,7 +79,7 @@ mod tests {
                 palette: (0..colours).map(|red| [red as u8, 1, 2]).collect(),
                 pixels: pixels.clone(),
             };
-            let file = encode_png(&frame).unwrap();
+            let file = encode_frame(&frame).unwrap();
             let mut decoder = png::Decoder::new(std::io::Cursor::new(file));
             decoder.set_transformations(png::Transformations::EXPAND);
             let mut reader = decoder.read_info().unwrap();
