@@ -8,7 +8,8 @@
 //!
 //! it makes the name `lives`, the sign `-=`, the number 1 and the sign `;`.
 //! Spaces and comments are gone after it, and the next stage does not have to
-//! care how a number was written.
+//! care how a number was written. Only `1.5` stays a text: its value depends on
+//! the type that it will get.
 //!
 //! The lexer does not know what makes sense: `; 5 while` are three good
 //! tokens. After a mistake it goes on, so that all mistakes are found at once.
@@ -41,8 +42,11 @@ pub enum TokenKind {
     Name(String),
     /// A word with a fixed meaning.
     Keyword(Keyword),
-    /// A number.
+    /// A whole number.
     Number(i64),
+    /// A number with a fraction or an exponent, as it was written. Its bytes
+    /// depend on the type that the program wants, which is not known yet.
+    Fraction(String),
     /// A character in single quotes.
     Character(u8),
     /// A text in double quotes, without a 0 at its end.
@@ -65,6 +69,7 @@ impl fmt::Display for TokenKind {
             Self::Name(name) => write!(formatter, "name       {name}"),
             Self::Keyword(word) => write!(formatter, "keyword    {word}"),
             Self::Number(value) => write!(formatter, "number     {value}"),
+            Self::Fraction(text) => write!(formatter, "fraction   {text}"),
             Self::Character(byte) => {
                 write!(formatter, "character  {}", byte.escape_ascii())
             }
@@ -234,7 +239,7 @@ impl<'a> Lexer<'a> {
                     None => TokenKind::Name(word),
                 }
             }
-            [b'0'..=b'9', ..] => TokenKind::Number(self.read_number()),
+            [b'0'..=b'9', ..] => self.read_number(),
             [b'"', ..] => TokenKind::Text(self.read_text()),
             [b'\'', ..] => TokenKind::Character(self.read_character()),
             [b'#', ..] => return self.read_directive(),
@@ -326,20 +331,31 @@ impl<'a> Lexer<'a> {
     /// Read a number.
     ///
     /// # Returns
-    /// Its value, or 0 after a mistake.
-    fn read_number(&mut self) -> i64 {
+    /// A whole number or one with a fraction. After a mistake it is 0.
+    fn read_number(&mut self) -> TokenKind {
         let place = self.find_place();
-        let word = self.read_word();
-        if let [b'.', b'0'..=b'9', ..] = self.get_rest() {
+        let mut word = self.read_word();
+        while let [b'.', b'0'..=b'9', ..] = self.get_rest() {
             self.position += 1;
-            self.read_word();
-            let text = "numbers with a fraction do not exist yet";
-            self.report(place, MessageKind::WrongNumber, text);
-            return 0;
+            word = format!("{word}.{}", self.read_word());
         }
-        parse_number(&word).unwrap_or_else(|(kind, text)| {
+        let is_hexadecimal = word.starts_with("0x") || word.starts_with("0X");
+        let has_exponent = !is_hexadecimal && word.ends_with(['e', 'E']);
+        if let [sign @ (b'+' | b'-'), b'0'..=b'9', ..] = self.get_rest()
+            && has_exponent
+        {
+            word.push(char::from(*sign));
+            self.position += 1;
+            word.push_str(&self.read_word());
+        }
+        let result = if is_fraction(&word) {
+            Ok(TokenKind::Fraction(word))
+        } else {
+            parse_number(&word).map(TokenKind::Number)
+        };
+        result.unwrap_or_else(|(kind, text)| {
             self.report(place, kind, text);
-            0
+            TokenKind::Number(0)
         })
     }
 
@@ -529,7 +545,34 @@ impl<'a> Lexer<'a> {
     }
 }
 
-/// Find the value of a number.
+/// Check whether a word is a number with a fraction or an exponent.
+///
+/// # Arguments
+/// * `word` - The number as it was written.
+///
+/// # Returns
+/// True for `1.5`, `1.5e-3` and `1e6`, false for everything else.
+fn is_fraction(word: &str) -> bool {
+    let has_digits = |text: &str| {
+        !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
+    };
+    let (number, exponent) = match word.split_once(['e', 'E']) {
+        Some((number, exponent)) => (number, Some(exponent)),
+        None => (word, None),
+    };
+    let (whole, part) = match number.split_once('.') {
+        Some((whole, part)) => (whole, Some(part)),
+        None => (number, None),
+    };
+    let is_exponent =
+        |text: &str| has_digits(text.strip_prefix(['+', '-']).unwrap_or(text));
+    has_digits(whole)
+        && part.is_none_or(has_digits)
+        && exponent.is_none_or(is_exponent)
+        && (part.is_some() || exponent.is_some())
+}
+
+/// Find the value of a whole number.
 ///
 /// # Arguments
 /// * `word` - The number as it was written.

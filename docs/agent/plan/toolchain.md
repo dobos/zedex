@@ -58,12 +58,12 @@ declares one of these names itself, with `extern` or as a function, that one is 
 ### Floating point
 
 Wish of the owner: a type `f4`, with a stack of our own in our ROM, unlike that of the original ROM. The format is
-still open, see phase 5b in the [roadmap](roadmap.md). Proposal:
+still open, see phase 5b in the [roadmap](roadmap.md).
 
 - `f4` is one format of 4 bytes, the same on every machine. The operators call `add_f4` and so on, found like the
   integer routines: in our ROM, or in the library.
-- The 5 bytes of the original ROM are another type: a struct with functions such as `add_rom_number`, which use its
-  calculator. No operators, and no silent change from one to the other.
+- The 5 bytes of the original ROM are another type: the struct `f5` of a library, with operators through `add_f5` and so
+  on, which use its calculator (D128, D129). No silent change from one to the other.
 - How a ROM calculates, with a stack or without, is not part of the type. Only the 4 bytes and the calls are fixed.
 - To decide: the name. The 8 in `u8` counts bits, the 4 in `f4` bytes; `f32` would match.
 

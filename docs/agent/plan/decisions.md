@@ -32,7 +32,7 @@ Move each item to "Settled", with the date, once agreed.
 | D7 | Whole-program compilation, no linker | Yes |
 | D22 | How ZC handles the paged memory of the 128K | Open; decide with the ZC design |
 | D77 | All other questions about ZC | See [zc_discussion](zc_discussion.md); decisions with their reasons are in [zc_design](zc_design.md) |
-| D78 | Floating-point type of ZC | `f4` with 4 bytes everywhere (wish of the owner), the 5 bytes of the original ROM as a separate type without operators; name `f4` or `f32`; format in phase 5b |
+| D78 | Floating-point type of ZC | `f4` with 4 bytes everywhere (wish of the owner), the 5 bytes of the original ROM as a separate type (with operators since D129); name `f4` or `f32`; format in phase 5b |
 
 ## Blocks phase 7 (ROM kernel)
 
@@ -161,4 +161,13 @@ Move each item to "Settled", with the date, once agreed.
 | D121 | Warnings of `zcc` come from a list of rules in a directory of their own, not from code spread over the stages | 2026-12-27 |
 | D122 | ZC: `switch` as in C#: `break` ends it, every case has to end with `break`, `continue`, `return` or `goto`; `goto case VALUE;` and `goto default;` jump without a test | 2026-12-27 |
 | D123 | ZC: further results of a function are `out` parameters as in C#, each in a register. Structs are only in memory | 2026-12-27 |
-| D124 | ZC: structs can be passed by value, on the stack. An `out` parameter is always a value; `out _` ignores it | 2026-12-27 |
+| D124 | ZC: structs can be passed by value, on the stack. An `out` parameter is always a value | 2026-12-27 |
+| D125 | ZC: a result that is not needed is written as `out` alone: `test_key(shift, number, out)` | 2026-12-27 |
+| D126 | ZC: the language itself describes the special ways of calling a ROM, instead of small `asm` functions in the library. Speed comes first | 2026-12-27 |
+| D127 | ZC: `[after_call]` puts a constant argument into the program directly behind the call, where the return address points. For `extern` functions only at first | 2026-12-27 |
+| D128 | ZC: for an operator, also between structs, the description of the target says whether there is an instruction. If not, a function with a fixed name is called, such as `multiply_u16` or `add_f5` | 2026-12-27 |
+| D129 | ZC: `f5` is a struct defined by a library, not a type of the compiler. Its operators and mathematical functions use the calculator of the original ROM; one of our own comes later | 2026-12-27 |
+| D130 | ZC: the second set of registers is written with an underscore, `AF_`, `BC_`, `DE_`, `HL_`, in `register`, `returns` and `changes` | 2026-12-27 |
+| D131 | ZC: `(name)` is a cast if a name, a number, a text, `(`, `!` or `~` follows, as in C#; before `-`, `*`, `&` and other operators it is a value in brackets | 2026-12-27 |
+| D132 | `zasm`, disassembler and debugger write the second set of registers as ZC does: `AF_` instead of `AF'`. On the task list | 2026-12-27 |
+| D133 | ZC: a conversion function of the library marked `[implicit]` is used silently, others only with a cast | 2026-12-27 |

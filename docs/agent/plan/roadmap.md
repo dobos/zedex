@@ -134,6 +134,10 @@ Slices 1 to 3 have no optimizations at all; see "Compiler internals" in [toolcha
   keyboard) written in ZC is acceptably close in size to hand-written assembly.
   The trial is a go/no-go check on the 16K budget before phase 7.
 
+Tasks beside the steps of `zcc`:
+- [ ] Second set of registers as `AF_`, `BC_`, `DE_`, `HL_` in `zasm`, the disassembler, the debugger, the colours of the extension and
+  the documents (D132). To decide: whether `zasm` still reads `EX AF,AF'`, for source from elsewhere.
+
 ### 5b. Floating-point numbers
 A discussion first; nothing is decided. No code and no notation in the assembler before that. Questions:
 - Are they needed at all, or is fixed point enough? It is smaller and faster, but has a limited range.
@@ -144,6 +148,9 @@ A discussion first; nothing is decided. No code and no notation in the assembler
 - Assembler: constants such as `3.14` in data. Calculations in expressions too, or only plain numbers?
 - ZC: a type `float`, how it is passed and returned, and conversion from and to integers and text.
 - The new language: which numbers does it have? This decides D13.
+- Measured on 2026-12-27, one command of the calculator with full numbers on its stack, start and end included: `+` 2026 T, `*` 5565 T, `/` 7186 T, `SIN` 144581 T.
+  Fetching a command takes only 211 T; the time goes into the 32 bits of the mantissa. A first multiplication for 4 bytes (mantissa of 24
+  bits, written for speed, 170 bytes) needs 1560 T with loading and storing. It cuts off instead of rounding, and does not yet treat 0 and overflow.
 - **Exit:** the owner has chosen, and the plans of assembler, ZC and ROM are updated.
 
 ### 6. Spectrum hardware

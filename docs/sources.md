@@ -17,8 +17,8 @@ Read for this project:
 | Ken Shirriff, [The Z-80 has a 4-bit ALU](https://www.righto.com/2013/09/the-z-80-has-4-bit-alu-heres-how-it.html), excerpts | The same |
 | READMEs of [DivTIESUS](https://github.com/mcleod-ideafix/divtiesus), [ZXTeensyIF1](https://github.com/MoSPDude/ZXTeensyIF1), [ZX PicoIF2Lite](https://github.com/TomDDG/ZXPicoIF2Lite) and [zx-spectrum-pico-rom](https://github.com/aldolo69/zx-spectrum-pico-rom) | Running our ROM on a real Spectrum |
 | [Installation notes of sjasmplus](https://github.com/z00m128/sjasmplus/blob/master/INSTALL.md) | How to build it; not used in the end |
-
 | Ian Logan and Frank O'Hara, *The Complete Spectrum ROM Disassembly*, Melbourne House 1983, in the [version by Richard Dymond](https://github.com/skoolkid/rom), © 1982 Amstrad, © 1983 Logan and O'Hara, © 2013-2026 Dymond; parts | Names, addresses and registers of ROM routines and system variables in [spectrum48.inc](../examples/assembler/spectrum48.inc); names of the ROM in the debugger |
+| [z88dk](https://github.com/z88dk/z88dk): [spectrum.h](https://github.com/z88dk/z88dk/blob/master/include/arch/zx/spectrum.h), `zxinterface1.h`, parts of `zx_input.h`, `esxdos.h`, `currah.h`, parts of the library for the Spectrum in assembly, parts of its [floating-point library for the ROM](https://github.com/z88dk/z88dk/tree/master/libsrc/math/float/zxmath) by Stefano Bodrato, and the wiki page [CallingConventions](https://github.com/z88dk/z88dk/wiki/CallingConventions) | Comparison with ZC in [zc_discussion](agent/plan/zc_discussion.md); no code was taken |
 
 Known only from the summary of a web search:
 

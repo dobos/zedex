@@ -25,7 +25,7 @@ Every message has a number that never changes, even if its text does:
 
 | Number | Meaning |
 |---|---|
-| `C0401` | A number has wrong digits, or a 0 in front, which would mean the base 8 in C. |
+| `C0401` | A number has wrong digits or letters at its end, as in `1.5f`, or a 0 in front, which would mean the base 8 in C. |
 | `C0402` | A number does not fit into 64 bits. |
 
 ## Files

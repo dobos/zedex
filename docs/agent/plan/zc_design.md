@@ -60,6 +60,8 @@ need each other, is an error.
 | Structs can be passed by value, on the stack (D124) | Makes sense, and programmers know that it is slow. Can be optimized later | Only by address |
 | `inline` functions, no macros with parameters (D84) | Types are checked | |
 | A constant function can stand where a constant is needed: one `return` with constant parts (D99) | Replaces macros. The general part checks it, so what is allowed never depends on the optimization | An interpreter for any function |
+| An operator without an instruction calls a function with a fixed name, also between structs (D128) | Usual in C compilers. The compiler needs no knowledge of number formats, and each ROM can have its own functions | Functions in the order of a stack, written by hand. Macros that build a list |
+| `f5` is a struct of a library (D129) | A type of its own without new syntax. The library decides who calculates | `typedef`: only another name for `u8[5]`. Expressions turned into commands of the calculator: a compiler within the compiler, and measured not faster |
 
 ### Results
 
@@ -89,7 +91,7 @@ then be tested directly: `if (read_rom_key(out key))`.
 Rules for `out`:
 
 - It is always a **value**, never the address of the variable. `out u8* place` gives an address, not a pointer to a pointer.
-- At the call, `out` is written again: `out key`, `out ball.x`, `out table[i]`; `out u8 key` declares the variable, `out _` ignores the result.
+- At the call, `out` is written again: `out key`, `out ball.x`, `out table[i]`; `out u8 key` declares the variable, `out` alone ignores the result (D125). C# writes `out _`; the `_` says nothing more, and here it is a normal name.
 - Our own functions have to set each `out` parameter before they return.
 - Without `[register]`, the return value comes first, then the free registers in the usual order. If there are not enough, it is an error.
 - The same register can bring a value in and another one out.
@@ -130,6 +132,7 @@ Rules for `out`:
 |---|---|---|
 | `[at(0x1A1B), changes(AF, BC)]` (D108) | One sees where it begins and ends, and a new one needs no new keyword. No declaration or statement begins with `[` otherwise | `[[...]]` of C23: heavier. `__at(...)`: each becomes a reserved word. Own words behind the declaration: farthest from C |
 | On a line of their own, also for parameters | Clear; short source is not a goal | |
+| `[after_call]` at a parameter (D127) | A third place for arguments, beside register and stack: constant bytes in the program behind the call. The routine finds them through its return address. Works for every routine of this kind | Fixed bytes at the function: one declaration for each value. `asm` |
 
 `[naked]`: the compiler adds nothing to the function, not even the `RET`.
 

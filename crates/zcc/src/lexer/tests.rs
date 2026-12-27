@@ -81,6 +81,30 @@ fn verify_longest_sign() {
     );
 }
 
+/// Verify numbers with a fraction or an exponent.
+#[test]
+fn verify_fractions() {
+    for number in ["1.5", "0.25", "1.5e3", "1.5E-3", "2.0e+1", "1e6"] {
+        let expected = [TokenKind::Fraction(number.to_string())];
+        assert_eq!(read_kinds(number), expected);
+    }
+    for number in ["1.5f", "1.2.3", "0x1.8", "1.5e", "1e", "1.5e-3x"] {
+        assert_eq!(
+            read_problems(number.as_bytes()),
+            [(MessageKind::WrongNumber, 1, 1)],
+            "{number}"
+        );
+    }
+    // These are calculations and a field, not exponents and fractions.
+    let minus = TokenKind::Sign(Sign::Minus);
+    let expected = [TokenKind::Number(0x1E), minus, TokenKind::Number(3)];
+    assert_eq!(read_kinds("0x1e-3"), expected);
+    assert_eq!(read_kinds("0X1E-3"), expected);
+    let dot = TokenKind::Sign(Sign::Dot);
+    let expected = [TokenKind::Number(3), dot, build_name("x")];
+    assert_eq!(read_kinds("3.x"), expected);
+}
+
 /// Verify all ways to write a number.
 #[test]
 fn verify_numbers() {
@@ -88,7 +112,7 @@ fn verify_numbers() {
         read_kinds("0 255 0xfF 0B101 0xFFFFFFFF 9223372036854775807"),
         [0, 255, 255, 5, 0xFFFF_FFFF, i64::MAX].map(TokenKind::Number)
     );
-    for number in ["12a", "0b12", "0x", "010", "1_000", "5u", "1.5"] {
+    for number in ["12a", "0b12", "0x", "010", "1_000", "5u"] {
         assert_eq!(
             read_problems(number.as_bytes()),
             [(MessageKind::WrongNumber, 1, 1)],

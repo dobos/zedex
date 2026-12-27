@@ -221,6 +221,116 @@ With the whole type in front:
   `[register(HL)]`, which would be hard to read in A.
 - C: as in C.
 
+**R34. Bytes behind a call.** **C, for `extern` functions (D127).** The owner sees it as a calling convention of its own. The return address on the stack
+is the address of the bytes. The routine decides where it goes on:
+
+| Kind | Example | Goes on |
+|---|---|---|
+| never comes back | `RST 8` in the ROM: number of an error | where `ERR_SP` says |
+| fixed number of bytes | hook codes of the Interface 1 and esxDOS: `RST 8` and a code | behind the bytes |
+| the bytes say where they end | `RST 0x28`: commands up to `0x38`; a text up to 0 | behind the last byte |
+
+- A: only with `asm`.
+- B: an attribute of the function with fixed bytes, `[at(0x0008), data(0x32)]`. One declaration for each code.
+- C*: a **place for a parameter**, next to register and stack: `[after_call] u8 code`. The argument has to be constant, because it is part of the
+  program. An array, `[after_call] u8[] commands`, covers the third kind; its end mark is written by the caller. Execution goes on behind
+  the bytes, or never with `[no_return]`.
+- Types for C: everything with a known size and a constant value: numbers, addresses, structs, arrays. For `u8[]`, the size is that of the argument, and the
+  *content* stands behind the call; a `u8*` would put the 2 bytes of an address there.
+- The bytes belong to the code of the *caller* and go into its section. They are never written, so `read_only` is no problem.
+- For the compiler, a call and its bytes are **one step** that nothing can separate. A last `CALL` with `RET` behind it must not become `JP`:
+  the routine would find the wrong return address. An `extern` function is never inlined; in an own one the parameter becomes a constant.
+- Own functions with a list of any length would need a pointer that begins at the return address, and return to where it points at the end.
+- Own functions could use C too: the compiler begins them with `POP HL`, `LD A,(HL)`, `INC HL`, `PUSH HL`. For one byte this
+  saves 1 byte for each call and costs 27 T more than a register. Not needed for the first version.
+
+**R35. Functions that never return.** Put off by the owner. `RST 8` with an error, or a jump into BASIC.
+- A: nothing. The compiler wants a `return` behind the call, and keeps registers for code that never runs.
+- B*: `[no_return]`. Code behind such a call gives the warning for code that is never reached.
+
+**R40. Using the calculator of the ROM.** **D (D128, D129).** The owner rejected: expressions turned into commands of the calculator by the compiler (a compiler
+within the compiler), functions such as `push_number` and `multiply` in the order of the stack, and lists built by macros or constant functions.
+- How z88dk does it: `double` is a normal type. For `a * b` its compiler calls the function `dmul`, one of a fixed set. Its library for the ROM has a small
+  assembly function for each: put both numbers on the calculator stack, `RST 0x28` with one command and the end, take the result back. Another library with the same names
+  calculates without the ROM.
+- D*: the same in ZC, which is B of question 14: `a * b` with `f5` calls `multiply_f5`, as `a * b` with `u16` calls `multiply_u16`. The compiler knows only the name.
+  Left side, right side and result are addresses in registers. The functions are written once, in ZC, with `calculate` (R34). Changes D78: `f5` gets operators.
+- Tried in the emulator, `7.5 * 10.25 + 1.125` with the result stored:
+
+| Way | T | Bytes in the program |
+|---|---|---|
+| one list of commands | 10035 | 9 |
+| D, addresses in registers | 9966 | 24, and about 20 for each operator, once |
+| like z88dk, first number on the machine stack, second in a fixed place (its functions rebuilt, loading and storing are ours) | 12306 | 36, and the functions |
+
+**R41. Operators for types that the Z80 does not know.** **Settled in principle (D128, D129).** Integers mixed with `f5`, constants and the form of the functions are a proposal, needed in step 5:
+- For each operator and type, the compiler asks the description of the target: is there an instruction? If not, it calls a function with a fixed name. For `u16`: `+` is
+  an instruction, `*` is `multiply_u16`. For `f5`, all are functions. An `inline` function is inserted instead of called.
+- `f5` is a type of its own: `struct f5 { u8[5] bytes; }`. A `typedef` would only be another name for `u8[5]`, and all arrays of 5 bytes would get the operators.
+- Names: `add_ subtract_ multiply_ divide_ negate_ is_equal_ is_less_` and the name of the struct. The other comparisons follow from the last two.
+  A missing function is an error where the operator is used.
+- Form: `void add_f5(f5* left, f5* right, f5* result)`, addresses, registers as declared. `result` can be the same address as `left` or `right`.
+- Integers: if one side is `f5`, the other one is converted by `convert_u8_to_f5`, or first to `u16`, whatever exists. Back only with a cast: `(u8)x`.
+  As in C, each operator looks only at its own two sides: `i / 2 * x` divides integers first.
+- Mathematical functions such as `sin_f5` are plain functions of the library, no matter for the compiler. Inside, one list for the calculator is enough.
+- Open: whether a function can return a struct in an expression, `y = sin_f5(x) * z`. The compiler could pass the address for the result, as for operators.
+- Constants, `x * 1.5` and `x * 2`: the bytes are calculated by the compiler, and stored once. It needs a description of the format for that, such as
+  `[float(exponent = 8, bias = 128, mantissa = 32)]` at the struct. Details in phase 5b.
+
+**R42. Numbers with a fraction, and conversions.** Status: open, idea of the owner: the platform says what a number in the source is, and which conversions happen silently.
+- The lexer keeps `1.5` as text (done). The checker knows the wanted type from the other side of the operator or from the variable. The text alone is not enough
+  if a program has both `f4` and `f5`. Without any hint, as in `print(1.5)`, it is an error, unless one type is marked as the usual one.
+- Then the format of the type turns text into bytes: described at the struct, or a function in the target. The first keeps new formats in the library.
+- Conversions are functions of the library, `convert_u16_to_f5`. Marked `[implicit]`, they happen silently; otherwise only with a cast (D133). As `implicit` and
+  `explicit` in C#. On any other function, `[implicit]` is an error. Checked in step 5, wherever a value meets another type: assignment, argument, operator, `return`.
+- At most one of them in a row, after widening an integer: `u8` to `u16` to `f5`.
+- Whole numbers need no type of their own: the calculator of the ROM keeps those from -65535 to 65535 in a short form inside the same 5 bytes.
+
+**R43. Cast or brackets?** **A (D131).** In `(f5)-x` the parser cannot know whether `f5` is a type, because declarations have any order.
+- A*: as in C#. `(u8)` and other keywords are always a cast. `(name)` is one if a name, a number, a text, `(`, `!` or `~` follows; before `-`, `*`, `&` and other operators it is a value in
+  brackets. `(f5)(-x)` is a cast. If `f5` is a type, `(f5)-x` is an error with this hint, so nothing changes silently.
+- B: collect the names of all structs first, then parse. As in C, but the parser needs all files before the first expression.
+
+**R44. Structs as arguments and results.** Status: open. Wish of the owner: `f5 y = sin(12);`. By value (D124), the 5 bytes would be copied to the stack.
+- A*: `f5 sin(in f5 angle)`. `in` as in C#: the compiler passes the address, the function can only read. At the call nothing is written, and constants and
+  results are possible, too: the compiler keeps them in memory for the time of the call. For a result that is a struct, the caller passes the address where it goes, unseen. If the
+  same variable is also an argument, it goes to a temporary place first.
+- B: by value, and the compiler passes the address on its own if the function does not change it. No new word, but one does not see what happens.
+- C: pointers, `sin(&x, &y)`. Not possible inside an expression.
+- With A, the operators get the same form: `f5 add_f5(in f5 left, in f5 right)`.
+- No overloading: `sin` exists once, for the one type with a fraction. Two libraries that both define `sin` are an error.
+
+**R45. `typedef`.** Status: open, idea of the owner. `typedef f5 float;` in the library: programs write `float`, and another library can make it `f4`. Only another
+name; operators look for the name of the struct, `add_f5`. As in C, which also fits question 7.
+
+**R39. Other unusual calls in the ROM.** Looked up in the ROM on 2026-12-27.
+
+| What | Where | For ZC |
+|---|---|---|
+| Results in flags | `SYNTAX_Z`, `LD_BYTES` | exists |
+| Values in `A'` and `F'` | `LD_BYTES` behind its start | R38 |
+| Calls through a pointer in memory: `RST 0x10` prints where `CURCHL` points | `PRINT_A_2` | own output routine: `[register(A)]`. Calling it: the changed registers depend on it |
+| Returns to the caller of the caller | `UNSTACK_Z`, `CHECK_END` | only for new BASIC statements; `asm` |
+| Leaves values on the stack, below the return address | `GO_SUB` | the same |
+| Moves the whole stack | `CLEAR` | with R35 and R37 |
+| Pushes an address that a later `RET` jumps to | `LD_BYTES`, `STMT_LOOP`, `ED_KEYS` | inside the routine; the caller sees nothing |
+
+**R36. Interrupt routines.** B follows from D126; the notation is to be confirmed. They save every register they use, and end with `EI` and `RETI`.
+- A: only `[naked]` with `asm`.
+- B*: `[interrupt]`, and the compiler does it. z88dk has `__interrupt`.
+
+**R37. Catching errors of the ROM.** Put off by the owner. `RST 8` stores the number in `ERR_NR`, loads `SP` from `ERR_SP` and executes `RET`. So whoever
+puts an own address on the stack and lets `ERR_SP` point to it gets control. Tried in the emulator with `PLOT` outside the screen.
+- A: a function in the library, with `asm`, that gets a pointer to the function to try.
+- B*: `try { ... } catch (u8 error) { ... }`. The machine file names the two variables, so the language does not know the Spectrum.
+- Cost of B: 104 T if there is no error, and nothing for code without `try`. After an error, the ROM needs 210 T to reach the `catch`.
+- The registers are lost after an error. Variables needed in or after the `catch` have to be in memory during the `try`.
+- `return`, `break`, `continue` and `goto` out of a `try` have to restore `ERR_SP` as well.
+
+**R38. Second set of registers in declarations.** **`AF_`, `BC_`, `DE_`, `HL_` (D130)**, single ones as `A_`, flags as `CARRY_`. The calculator changes `BC_` and
+`DE_`; `LD_BYTES`, entered behind its start, expects `A_` and flags in `F_`. The usual `BC'` would begin a character such as `'x'`: the lexer reports
+an error, and editors would colour the rest of the line wrongly. `zasm` will follow (D132).
+
 **R30. An empty case** shares the code of the next one, as in C and C#. A case that does nothing is `case 1: {}`. **Settled (D118).** A `switch`
 of C without `default` gets an empty one when it is converted.
 
@@ -237,9 +347,9 @@ of C without `default` gets an empty one when it is converted.
 | Step | Questions |
 |---|---|
 | 2, expressions | none |
-| 3, statements and declarations | R33 (function pointers) |
-| 5, checker | 11 (width of a calculation), 12 (32 bits) |
-| 7 to 9, Z80 | 14, 19, 22, 23, 25, 26 |
+| 3, statements and declarations | R33 (function pointers), R44 (structs as arguments and results), R45 (`typedef`), R35 (functions that never return), R36 (interrupt routines), R37 (catching errors) |
+| 5, checker | 11 (width of a calculation), 12 (32 bits), details of R41, R42 |
+| 7 to 9, Z80 | 19, 22, 23, 25, 26 |
 | later | 13 and phase 5b (floating point), R12 (relocation), R27 (banks), 27 to 34 (library, streams, command line) |
 
 ## Round 2: variables and expressions
@@ -293,7 +403,7 @@ of C without `default` gets an empty one when it is converted.
 - C: no operators, only functions, for both.
 - With B: is it called `f4` or `f32`?
 
-**14. How operators find their routines.** Status: open
+**14. How operators find their routines.** **B, also for structs (D128); see R41**
 - A: built into the compiler for each ROM.
 - B*: fixed names such as `multiply_u16`. A library has them all; the header of a ROM can replace any.
 - C: operators can be defined in ZC for any struct. Most general, but hides costs.
@@ -355,7 +465,7 @@ Details of `out`, settled:
 - It stands in the declaration and at the call, as in C#: `test_key(shift, number, out code)`. So one sees at the call what changes.
 - It is **not an address**. The value comes back in a register, and the caller stores it after the call. `&` is for addresses.
 - Any place that can be assigned is possible: `out code`, `out key.code`, `out table[i]`. The place is found before the call.
-- `out u8 code` declares the variable at the same time, and `out _` drops a result.
+- `out u8 code` declares the variable at the same time, and `out` alone, before `,` or `)`, drops a result (D125).
 - The function has to assign each `out` parameter before each `return`, otherwise it is an error. It cannot read it before.
 - Registers without `[register]`: the return value first (`A` or `HL`), then the free ones in the order of D38. If they are not enough, it is an error.
 - A register can be used by one parameter going in and by one coming out, as `HL` in `LINE_ADDR`.
@@ -417,18 +527,21 @@ Status: open
   Works on every ROM. The channels of the original ROM have such pointers, too, so they can be used through it.
 - C: numbers with a table of our own, as in the original ROM, but passed along: `print(SCREEN, "Hi")`.
 - D: no streams; each device has its own functions.
+- Tried in the emulator: a struct with the addresses of a write and a read function has the layout of a channel in the ROM. With its address in `CURCHL`,
+  `RST 0x10` calls our function with the character in `A`. So B and the ROM can share one struct, and it needs R33.
 
 **28. Tape and disks as streams.** Status: open
 - A: everything is a stream of single bytes, with a buffer. A tape cannot stop inside a block.
 - B*: two kinds: streams of bytes (screen, keyboard, printer), and blocks (tape, Microdrive, floppy). A stream on top of
   blocks can be added by the library.
 
-**29. Printing with a format.** Status: open
+**29. Printing with a format.** Status: open. The owner wants texts with values inside, put together by the compiler, as `$"x = {x}"` in C#, and no `printf`. Later.
 - A: `print_text`, `print_number`, one call for each part.
 - B: `printf` that reads its text while the program runs. Needs a variable number of arguments, and code for every format.
 - C*: written like B, but the compiler turns it into the calls of A. Only what is used gets into the program.
 
-**30. Headers for the original ROM.** Status: open
+**30. Headers for the original ROM.** Status: open. The owner wants the calculator, printing, streams, perhaps drawing, and little of BASIC. Proposal:
+also numbers to text and back, clearing and scrolling, keys, sound, tape. Not: editor, lines and variables of BASIC, statements.
 - A: written by hand.
 - B*: written by hand once, with types; a test compares registers and addresses with `spectrum48.inc`.
 - C: generated from `spectrum48.inc`, which would need types.
@@ -463,3 +576,24 @@ Status: open
   `fallthrough;`, would be safe.
 - Standard C as input: `typedef` (names such as `int` for our types), `u8 line[32]` beside `u8[32] line`, and
   declarations in advance, which are read and ignored.
+
+## Compared with z88dk
+
+Looked at on 2026-12-27: its headers for the Spectrum, the assembly behind them, and its page on calling conventions.
+
+A header of z88dk declares a C function. Behind most of them is a function in assembly that takes the arguments from the stack
+or from `HL`, puts them into the registers of the ROM routine and calls it. ZC declares the ROM routine itself.
+
+| Case in z88dk | In ZC |
+|---|---|
+| Plain ROM calls: `BEEPER`, `CL_SC_ALL`, `CHAN_OPEN`, `MAKE_ROOM`, `LINE_ADDR`, `NEXT_ONE`, `RECLAIM_2` | Declaration with `[at]` and registers, no assembly |
+| Constants, `REPORT_...` macros | `const`, `enum`, `inline` functions |
+| `RST 8` with a code: errors, Interface 1, esxDOS; `RST 0x28` for the calculator | R34 |
+| Numbers on the calculator stack | Putting and taking them are plain calls (`STACK_BC`, `FP_TO_BC`); the calculation needs R34 |
+| Running a BASIC line and catching its error: own address in `ERR_SP`, then a jump into the ROM | R37 for the error, R35 for the jump |
+| Tape without the check for BREAK: enters `SA_BYTES` and `LD_BYTES` behind their start, with `A'` prepared | R38 |
+| New BASIC statements with `USR` and arguments behind it | Reading the arguments: plain calls. Going back into BASIC with another `SP`: still `asm` |
+| Routines in the ROM of the Interface 1 | Hook codes with R34; other routines belong to the banks (R27) |
+
+So no ROM address is out of reach. What we do not have is the content of their library: BASIC variables and lines, printer, joysticks, recognizing
+the machine, Interface 1, esxDOS, other disk systems, ULAplus, sprites, `printf`. That is for the library (questions 27 to 32).
