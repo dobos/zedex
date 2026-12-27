@@ -28,17 +28,29 @@ impl Parser<'_> {
     /// The file, without the parts that have a mistake.
     pub(super) fn parse_file(&mut self) -> File {
         let mut imports = Vec::new();
+        self.take_directives();
         while self.has_keyword(Keyword::Import) {
-            imports.extend(self.parse_or_recover(Self::parse_import));
+            let is_used = self.is_used();
+            let import = self.parse_or_recover(Self::parse_import);
+            imports.extend(import.filter(|_| is_used));
+            self.take_directives();
         }
+        // Several are possible if an #if leaves only one of them.
         let mut section = None;
-        if self.has_keyword(Keyword::Use) {
-            section = self.parse_or_recover(Self::parse_used_section);
+        while self.has_keyword(Keyword::Use)
+            && !(self.is_used() && section.is_some())
+        {
+            let is_used = self.is_used();
+            let used = self.parse_or_recover(Self::parse_used_section);
+            section = section.or(used.filter(|_| is_used));
+            self.take_directives();
         }
         File {
             imports,
             section,
             declarations: self.parse_declarations(),
+            levels: std::mem::take(&mut self.directives.levels),
+            warnings: vec![],
         }
     }
 
@@ -180,7 +192,7 @@ impl Parser<'_> {
     /// Parse what stands behind `enum`.
     ///
     /// # Returns
-    /// The constants. There is at least one.
+    /// The constants. There is at least one, if none is left out.
     ///
     /// # Errors
     /// Fails at the first mistake.
@@ -192,18 +204,26 @@ impl Parser<'_> {
             );
             return Err(self.report_text(&text));
         }
+        let open = self.position;
         self.take_required_sign(Sign::OpenBrace)?;
         let mut values = Vec::new();
         loop {
+            self.take_directives_inside(open)?;
+            let is_used = self.is_used();
             let place = self.find_place();
-            let name = self.take_required_name()?;
+            let name = self.take_free_name()?;
             let has_value = self.take_sign(Sign::Assign);
             let value =
                 has_value.then(|| self.parse_expression()).transpose()?;
-            values.push(NamedValue { name, value, place });
+            if is_used {
+                values.push(NamedValue { name, value, place });
+            }
             // The last one can have a comma behind it, too.
             let has_comma = self.take_sign(Sign::Comma);
-            if self.take_sign(Sign::CloseBrace) {
+            self.take_directives_inside(open)?;
+            if self.has_sign(0, Sign::CloseBrace) {
+                self.verify_whole_conditions(open, "this }");
+                self.position += 1;
                 return Ok(values);
             }
             if !has_comma {
@@ -240,7 +260,7 @@ impl Parser<'_> {
     /// Fails at the first mistake.
     fn parse_structure(&mut self) -> Result<Structure, Problem> {
         let place = self.find_place();
-        let name = self.take_required_name()?;
+        let name = self.take_free_name()?;
         if let Some(TokenKind::Name(_)) = self.peek(0) {
             let text = format!(
                 "struct is only needed to declare {name}; to use it, write \

@@ -4,7 +4,9 @@
 //!
 //! 1. `lexer` splits a file into tokens: names, numbers, texts and signs. It
 //!    uses the lists of `words`.
-//! 2. `parser` builds a `tree` from the tokens. So far it knows expressions.
+//! 2. `directives` reads the lines with `#` and decides what is compiled. It
+//!    calculates numbers with `constants`.
+//! 3. `parser` builds a `tree` from the tokens of one file.
 //!
 //! `settings` reads the command line, and `messages` has the numbers of all
 //! errors and warnings.
@@ -12,6 +14,8 @@
 //! No module here knows the processor. The plan for all stages is in
 //! `docs/agent/plan/zc_implementation.md`.
 
+pub mod constants;
+pub mod directives;
 pub mod lexer;
 pub mod messages;
 pub mod parser;

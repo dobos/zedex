@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
+use zcc::directives::Definitions;
 use zcc::lexer::{Token, TokenKind, read_tokens};
 use zcc::messages::Problem;
 use zcc::parser::{parse_expression, parse_file, parse_statements};
@@ -299,7 +300,7 @@ fn verify_statements() {
 fn verify_declarations() {
     for rule in ["declaration", "function", "variable", "file"] {
         verify_sentences(rule, |tokens| {
-            parse_file(tokens).map(|file| file.to_string())
+            parse_file(tokens, &Definitions::new()).map(|file| file.to_string())
         });
     }
 }

@@ -1,0 +1,59 @@
+// Lines with #. They decide what is compiled, so try it with different values:
+//
+//     zcc --show tree examples/zc/conditions.zc
+//     zcc --show tree -D LIVES=9 -D DEBUG examples/zc/conditions.zc
+
+#ifdef LIVES                    // set with -D LIVES=9
+#else
+#define LIVES 3                 // if not
+#endif
+
+#define COLUMNS 32
+#define LINE_SIZE COLUMNS + 1   // a number, 33, not a text
+#define BUFFER_SIZE LINE_SIZE * 2
+
+#pragma warning(C1001, error)
+
+u8[BUFFER_SIZE] buffer;
+u8 lives = LIVES;
+
+enum {
+    MENU,
+    GAME,
+#ifdef DEBUG
+    TEST,
+#endif
+    END
+}
+
+#if LIVES > 5
+void show_lives() {
+    show_number(lives);
+}
+#elif LIVES > 0
+void show_lives() {
+    for (u8 i = 0; i < lives; i++) {
+        show_heart(i);
+    }
+}
+#else
+void show_lives() {}
+#endif
+
+void show_state(u8 state) {
+#ifdef DEBUG
+    show_number(state);
+#endif
+    switch (state) {
+        case MENU:
+            show_menu();
+            break;
+#ifdef DEBUG
+        case TEST:
+            show_test();
+            break;
+#endif
+        default:
+            break;
+    }
+}

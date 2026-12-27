@@ -18,9 +18,12 @@
 //! Statements contain expressions, blocks contain statements, and functions
 //! have a block.
 //!
+//! Nothing is left of the lines with `#`: a name from `#define` is a number,
+//! and what an `#if` leaves out is not here.
+//!
 //! `display` shows a tree, either like this or as text with all brackets.
 
-use crate::messages::Place;
+use crate::messages::{MessageKind, Place, Problem};
 
 mod display;
 
@@ -33,6 +36,35 @@ pub struct File {
     pub section: Option<UsedSection>,
     /// Everything else, in the order of the source.
     pub declarations: Vec<Declaration>,
+    /// All `#pragma warning`, in the order of the source.
+    pub levels: Vec<LevelChange>,
+    /// What is suspicious, but no error.
+    pub warnings: Vec<Problem>,
+}
+
+/// A level change is a `#pragma warning(C1001, off)`. It counts from there to
+/// the end of the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LevelChange {
+    /// The warning.
+    pub kind: MessageKind,
+    /// What becomes of it.
+    pub level: Level,
+    /// Where its number is.
+    pub place: Place,
+}
+
+/// A level says what becomes of a warning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    /// `error`: the program cannot be compiled.
+    Error,
+    /// `on`: it is shown.
+    On,
+    /// `off`: it is not shown.
+    Off,
+    /// `default`: as if there were no pragma.
+    Default,
 }
 
 /// An import is the wish for another file.

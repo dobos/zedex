@@ -122,6 +122,7 @@ impl Parser<'_> {
         let word = TYPE_WORDS
             .iter()
             .find(|(word, _)| self.peek(0) == Some(&TokenKind::Keyword(*word)));
+        self.verify_type_name()?;
         let kind = match (word, self.peek(0)) {
             (Some((_, kind)), _) => kind.clone(),
             (None, Some(TokenKind::Name(name))) => {

@@ -6,7 +6,7 @@ rules are in [zc_design](agent/plan/zc_design.md).
 | Part | State |
 |---|---|
 | Everything except the lines with `#` | `zcc` knows them; a test compares its parser with this text |
-| Lines with `#` | agreed, but not written yet. Open points are at the end |
+| Lines with `#` | `zcc` knows them. They are described in words, not as rules |
 
 ## How to read it
 
@@ -172,6 +172,22 @@ They decide which text is compiled. Each ends with its line, without `;`. There 
 | `#ifdef NAME` | the same if the name is defined |
 | `#else`, `#endif` | the other part, and the end |
 | `#pragma warning(NUMBER, LEVEL)` | from here to the end of the file: `error`, `on`, `off` or `default` |
+
+- `#define` is a number, not a text: after `#define SIZE 2 + 3`, `SIZE * 2` is 10. It counts from its line to the end of the file. Nothing else in this file can have the name.
+- In an expression for `#define`, `#if` and `#elif`, whole numbers, characters, `true`, `false`, names from `#define` and `-D`, and all operators except `? :` are
+  possible. It is calculated with 64 bits and a sign.
+- An unknown name in `#if` is an error, in C it is 0. `#ifdef` asks whether a name exists.
+- Conditions can be inside of each other. They stand around whole imports, `use section`, declarations, statements, fields of a struct, entries of a section, values of an
+  `enum` and parts of a `switch` from `case` to the next, never around half of something.
+- In a part that is left out, the syntax has to be right, but no names are looked up and nothing is calculated.
+- A name from `-D` cannot be defined again. A default value looks like this:
+
+```c
+#ifdef SIZE
+#else
+#define SIZE 8
+#endif
+```
 
 ## Not agreed yet
 

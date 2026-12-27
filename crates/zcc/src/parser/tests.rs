@@ -585,7 +585,7 @@ for
 fn parse_file_text(source: &str) -> Result<String, (MessageKind, usize)> {
     let (tokens, problems) = read_tokens(source.as_bytes());
     assert_eq!(problems, [], "{source}");
-    match parse_file(&tokens) {
+    match parse_file(&tokens, &Definitions::new()) {
         Ok(file) => Ok(file.to_string().trim_end().replace('\n', " ")),
         Err(problems) => Err(get_single_problem(source, &problems)),
     }
@@ -697,7 +697,9 @@ fn verify_declaration_drawing() {
     let source = b"[naked, at(0)] u8 f([register(A)] in u8 a, out u8 b) \
         { [changes(A)] asm { RET } } extern u8 c;";
     let (tokens, _) = read_tokens(source);
-    let declarations = parse_file(&tokens).unwrap().declarations;
+    let declarations = parse_file(&tokens, &Definitions::new())
+        .unwrap()
+        .declarations;
     let expected = "\
 function f
 ├─ attribute naked
@@ -736,7 +738,9 @@ function f
         "section rom",
         "└─ default",
     ];
-    let tree = parse_file(&tokens).unwrap().draw_tree();
+    let tree = parse_file(&tokens, &Definitions::new())
+        .unwrap()
+        .draw_tree();
     assert_eq!(tree.lines().collect::<Vec<_>>(), expected);
 }
 
@@ -750,7 +754,9 @@ function f
 fn find_problems(source: &str) -> Vec<(u16, usize)> {
     let (tokens, problems) = read_tokens(source.as_bytes());
     assert_eq!(problems, [], "{source}");
-    let problems = parse_file(&tokens).err().unwrap_or_default();
+    let problems = parse_file(&tokens, &Definitions::new())
+        .err()
+        .unwrap_or_default();
     let get_entry =
         |problem: &Problem| (problem.kind as u16, problem.place.line);
     problems.iter().map(get_entry).collect()

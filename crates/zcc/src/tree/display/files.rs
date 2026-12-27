@@ -8,7 +8,8 @@ use std::fmt::{self, Display, Formatter};
 use super::declarations::{build_attribute_nodes, write_attributes};
 use super::{Node, write_list};
 use crate::tree::{
-    Alias, Field, File, Import, NamedValue, Section, Structure, UsedSection,
+    Alias, Field, File, Import, Level, LevelChange, NamedValue, Section,
+    Structure, UsedSection,
 };
 
 impl File {
@@ -19,6 +20,9 @@ impl File {
     pub fn draw_tree(&self) -> String {
         let mut parts = Vec::new();
         let mut head = String::new();
+        for change in &self.levels {
+            head += &format!("{change}\n");
+        }
         for import in &self.imports {
             head += &format!("{import}\n");
         }
@@ -68,6 +72,9 @@ pub(super) fn build_structure_node(structure: &Structure) -> Node {
 
 impl Display for File {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        for change in &self.levels {
+            writeln!(formatter, "{change}")?;
+        }
         for import in &self.imports {
             writeln!(formatter, "{import}")?;
         }
@@ -149,4 +156,17 @@ pub(super) fn write_enumeration(
     formatter.write_str("enum { ")?;
     write_list(formatter, values)?;
     formatter.write_str(" }")
+}
+
+impl Display for LevelChange {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        let level = match self.level {
+            Level::Error => "error",
+            Level::On => "on",
+            Level::Off => "off",
+            Level::Default => "default",
+        };
+        let number = self.kind as u16;
+        write!(formatter, "#pragma warning(C{number:04}, {level})")
+    }
 }

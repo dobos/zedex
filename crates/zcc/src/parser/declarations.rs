@@ -98,7 +98,7 @@ impl Parser<'_> {
         is_external: bool,
     ) -> Result<Function, Problem> {
         let place = self.find_place();
-        let name = self.take_required_name()?;
+        let name = self.take_free_name()?;
         let parameters = self.parse_parameters()?;
         let has_block = self.has_sign(0, Sign::OpenBrace);
         let body = if is_external {

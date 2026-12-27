@@ -2,6 +2,7 @@
 
 use std::fs;
 
+use zcc::directives::Definitions;
 use zcc::lexer::{TokenKind, read_tokens};
 use zcc::parser::parse_file;
 
@@ -10,13 +11,19 @@ const SAMPLES: &str =
 const MESSAGES: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/zc/messages.zc");
 
-/// Read all sample programs.
+const CONDITIONS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../examples/zc/conditions.zc"
+);
+
+/// Read all sample programs, and the example for lines with `#`.
 ///
 /// # Returns
 /// Path and contents of each file.
 fn read_samples() -> Vec<(String, Vec<u8>)> {
     let entries = fs::read_dir(SAMPLES).unwrap();
     let paths = entries.map(|entry| entry.unwrap().path());
+    let paths = paths.chain([CONDITIONS.into()]);
     let samples: Vec<_> = paths
         .map(|path| (path.display().to_string(), fs::read(&path).unwrap()))
         .collect();
@@ -56,12 +63,13 @@ fn verify_cut_files() {
 fn verify_trees() {
     for (path, source) in read_samples() {
         let (tokens, _) = read_tokens(&source);
-        let file = parse_file(&tokens)
+        let file = parse_file(&tokens, &Definitions::new())
             .unwrap_or_else(|problems| panic!("{path}:{}", problems[0]));
         assert!(!file.declarations.is_empty(), "{path}");
         let written = file.to_string();
         let (tokens, _) = read_tokens(written.as_bytes());
-        let again = parse_file(&tokens).map(|file| file.to_string());
+        let again = parse_file(&tokens, &Definitions::new())
+            .map(|file| file.to_string());
         assert_eq!(again, Ok(written), "{path}");
     }
 }
@@ -71,8 +79,9 @@ fn verify_trees() {
 fn verify_cut_trees() {
     for (path, source) in read_samples() {
         let (tokens, _) = read_tokens(&source);
-        let errors = (0..tokens.len())
-            .filter(|count| parse_file(&tokens[..*count]).is_err());
+        let errors = (0..tokens.len()).filter(|count| {
+            parse_file(&tokens[..*count], &Definitions::new()).is_err()
+        });
         // Most places are inside of something.
         assert!(errors.count() > tokens.len() / 2, "{path}");
     }
@@ -91,15 +100,20 @@ fn verify_single_messages() {
     for (path, source) in read_samples() {
         let (tokens, _) = read_tokens(&source);
         for index in 0..tokens.len() {
+            // The lexer adds this one itself, so no file can be without it.
+            if tokens[index].kind == TokenKind::DirectiveEnd {
+                continue;
+            }
             let mut damaged = tokens.clone();
             damaged.remove(index);
-            if let Err(problems) = parse_file(&damaged) {
+            if let Err(problems) = parse_file(&damaged, &Definitions::new()) {
                 assert!(problems.len() < 6, "{path}:{}", tokens[index].place);
                 single += usize::from(problems.len() == 1);
                 several += usize::from(problems.len() > 1);
             }
         }
     }
+    println!("{single} with one message, {several} with more");
     assert!(single > 2000, "only {single}");
     assert!(single > several * 50, "{several} beside {single}");
 }
@@ -110,7 +124,8 @@ fn verify_indentation() {
     for (path, source) in read_samples() {
         let write_file = |source: &str| {
             let (tokens, _) = read_tokens(source.as_bytes());
-            parse_file(&tokens).map(|file| file.to_string())
+            parse_file(&tokens, &Definitions::new())
+                .map(|file| file.to_string())
         };
         let source = String::from_utf8(source).unwrap();
         let expected = write_file(&source);
@@ -139,7 +154,7 @@ fn verify_messages() {
         .collect();
     assert!(expected.len() > 5);
     let (tokens, _) = read_tokens(source.as_bytes());
-    let problems = parse_file(&tokens).unwrap_err();
+    let problems = parse_file(&tokens, &Definitions::new()).unwrap_err();
     let found = problems.iter();
     let found = found.map(|found| (found.place.line, found.kind as u16));
     assert_eq!(found.collect::<Vec<_>>(), expected);

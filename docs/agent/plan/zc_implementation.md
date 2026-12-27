@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 (lexer), 2 and 3 (parser, still without `#` lines) are written (2026-12-27).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 3 (lexer, parser) and 4a to 4c (lines with `#`) are written (2026-12-27).
 
 ## Way of working
 
@@ -18,7 +18,8 @@ no instruction and no address.
 
     crates/zcc/src/
         lexer, words, parser    text -> tokens -> tree
-        constants               #define, #if, sizeof, array sizes: calculates what must be known
+        directives              lines with #: which names are numbers, which parts are used
+        constants               calculates numbers for #define and #if; sizeof and array sizes follow with the checker
         checker                 names and types
         lowering                tree -> simple steps (intermediate code)
         optimizer/              rules for every processor, on the intermediate code
@@ -61,6 +62,18 @@ no instruction and no address.
 - Left to the checker (step 5): which entries a section can have, an empty struct, which attributes exist and where, the same one twice, `extern` with a start value, one address for several variables, `break` and `continue` outside of a loop, `goto case` outside of a `switch` or without its target, a missing `default`, a case that runs into the
   next one, a last case without statements, the same value twice, `static` in `for`, a condition that is not a `bool`.
 - Names are not looked up. What the parser cannot know, it leaves to the checker: whether `sizeof(line)` measures a type or a variable.
+
+## Lines with `#`
+
+- **Read before the parser** (`directives.rs`), from top to bottom. No token is changed. The result is a table: for each token its *branch*, and
+  for each branch whether it is used. The parser asks this table. So going on after a mistake cannot confuse the conditions.
+- **Open conditions are a stack**, textbook knowledge; no source was read. `#endif` removes the one on top.
+- The parser reads every branch, and drops what is not used. Lines with `#` are only accepted where a list goes on, so an `#if` is always around whole
+  things. `{` and `}` have to be in the same branch.
+- A name from `#define` is replaced by its number while parsing, so later stages do not know that there was a name.
+- `#pragma warning` is only kept in the tree. It gets its effect together with the rules for warnings.
+- **Compared with GCC** (2026-12-27): 2498 random calculations with `g++`, and 2000 random programs with 12523 `#if` lines with what `gcc -E` leaves of
+  them. No difference.
 
 ## Registers
 
@@ -242,7 +255,11 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 3c | Functions, parameters, attributes, `extern`, global variables. Done | `zcc --show tree original_rom.zc` |
 | 3d | `struct`, `enum`, `typedef`, `section`, `import`, `use section`. Done | `zcc --show tree`, the samples as trees |
 | 3e | Going on after a mistake. Done | `zcc examples/zc/messages.zc` |
-| 4 | `#define`, `#if`, `import` | several files as one tree |
+| 4a | Calculating constants. Done | `zcc -D SIZE=4 --value "SIZE * 2 + 1"` |
+| 4b | `#define`, `#pragma warning`. Done | `zcc --show tree examples/zc/conditions.zc` |
+| 4c | `#if`, `#elif`, `#ifdef`, `#else`, `#endif`. Done | the same with `-D LIVES=9 -D DEBUG` |
+| 4d | `import` | two files that import each other |
+| 4e | The whole program as one tree, `#` lines in the test of the grammar | `zcc --show tree game.zc` |
 | 5 | Checker: names and types | error messages with place |
 | 6 | Lowering | `--show intermediate` |
 | 7 | Z80 generator for `u8`, `u16`, `if`, `while`, and the writer | first program runs in the emulator |

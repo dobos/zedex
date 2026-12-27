@@ -4,28 +4,34 @@
 //! `-D DEBUG=2` are all possible. Nothing has a default, and environment
 //! variables are not used.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use terminal::options::UsageError;
 
+use crate::directives::{DEFAULT_VALUE, Definitions};
 use crate::lexer::{TokenKind, read_tokens};
 use crate::words::Sign;
-
-/// The value of a name from `-D` that is given without one.
-const DEFAULT_VALUE: i64 = 1;
 
 /// Settings say what to compile, and how.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Settings {
-    /// The main source file.
-    pub path: PathBuf,
+    /// What to do.
+    pub task: Task,
     /// Names from `-D` with their values. They are known in all files.
-    pub definitions: BTreeMap<String, i64>,
+    pub definitions: Definitions,
     /// Directories from `-L`, in the order in which they are searched.
     pub libraries: Vec<PathBuf>,
     /// The stage whose result is shown.
     pub shown_stage: Option<Stage>,
+}
+
+/// A task is what the compiler is asked for.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Task {
+    /// Compile a program. This is its main source file.
+    Compile(PathBuf),
+    /// Calculate an expression as `#define` does, and show its value.
+    Calculate(String),
 }
 
 /// A stage is a part of the compiler with a result of its own.
@@ -48,10 +54,10 @@ impl Settings {
     ///
     /// # Errors
     /// Fails if an option is unknown or wrong, or if there is not exactly one
-    /// source file.
+    /// source file or `--value`.
     pub fn parse(arguments: &[String]) -> Result<Self, UsageError> {
-        let mut path = None;
-        let mut definitions = BTreeMap::new();
+        let mut task = None;
+        let mut definitions = Definitions::new();
         let mut libraries = Vec::new();
         let mut shown_stage = None;
         let mut words = arguments.iter();
@@ -64,29 +70,37 @@ impl Settings {
                         UsageError::new(format!("{option} needs a value"))
                     })
             };
-            if word == "--show" {
+            let new_task = if word == "--value" {
+                Task::Calculate(take_value("--value")?.to_string())
+            } else if word == "--show" {
                 shown_stage = Some(parse_stage(take_value("--show")?)?);
+                continue;
             } else if word.starts_with("-D") {
                 let (name, value) = parse_definition(take_value("-D")?)?;
                 if definitions.insert(name.clone(), value).is_some() {
                     let message = format!("-D defines {name} twice");
                     return Err(UsageError::new(message));
                 }
+                continue;
             } else if word.starts_with("-L") {
                 libraries.push(PathBuf::from(take_value("-L")?));
+                continue;
             } else if word.starts_with('-') {
                 return Err(UsageError::new(format!("unknown option {word}")));
-            } else if path.replace(PathBuf::from(word)).is_some() {
-                let message = "only one source file is possible; it imports \
-                               the others";
+            } else {
+                Task::Compile(PathBuf::from(word))
+            };
+            if task.replace(new_task).is_some() {
+                let message = "only one source file or --value is possible; \
+                               a file imports the others";
                 return Err(UsageError::new(message.to_string()));
             }
         }
-        let path = path.ok_or_else(|| {
+        let task = task.ok_or_else(|| {
             UsageError::new("the source file is missing".to_string())
         })?;
         Ok(Self {
-            path,
+            task,
             definitions,
             libraries,
             shown_stage,

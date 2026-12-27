@@ -117,6 +117,10 @@ Rules for `out`:
 | `#define` ends with its file (D113) | As in C#. A file is read once; otherwise the first one that imports it would decide its `#if` for all | |
 | `#define NAME` without a value is 1 (D150) | The same as `-D NAME`, so `#if DEBUG` and `#ifdef DEBUG` both work | No value, as in C |
 | No `#ifndef` (D151) | In C it mostly guards against reading a file twice, which `import` never does | |
+| An unknown name in `#if` is an error (D152) | Finds typing mistakes. `#ifdef` asks whether a name exists | 0, as in C |
+| `#if` only around whole things (D153) | Every part is a correct piece of program, so mistakes are found in all of them | Anywhere, as in C |
+| `-D` and `#define` of the same name are an error (D154) | Nobody has to know which one wins | One of them wins |
+| Names are looked up after the `#` lines (D155) | A part for another machine can use names that only exist there | |
 | `const` is known everywhere, and only once (D113) | The way to share constants | |
 | Lines with `#` have no `;` (D97) | As in C: they end with the line | |
 

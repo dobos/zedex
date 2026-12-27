@@ -2,18 +2,22 @@
 
 use std::env;
 use std::fs;
+use std::path::Path;
 use std::process::ExitCode;
 
 use terminal::options::report_error;
+use zcc::constants::calculate_value;
+use zcc::directives::Definitions;
 use zcc::lexer::read_tokens;
 use zcc::messages::{MessageKind, Problem};
 use zcc::parser::{parse_expression, parse_file, parse_statements};
-use zcc::settings::{Settings, Stage};
+use zcc::settings::{Settings, Stage, Task};
 
 const USAGE: &str = "\
 usage: zcc FILE [OPTIONS]
        zcc --expression TEXT
        zcc --statement TEXT
+       zcc [-D NAME[=NUMBER]] --value TEXT
 
   -D NAME[=NUMBER]   define a name for all files; without a number it is 1
   -L DIRECTORY       search here for import <file.zc>; several are possible
@@ -21,10 +25,10 @@ usage: zcc FILE [OPTIONS]
   --expression TEXT  show how an expression is understood: with all brackets,
                      and as a tree
   --statement TEXT   the same for one or more statements
+  --value TEXT       calculate an expression, as #define and #if do
 
 For files, zcc looks for mistakes that the lexer and the parser find. It does
-not know lines with # yet and does not open imported files, so -D and -L have
-no effect.";
+not open imported files yet, so -L has no effect.";
 
 /// Run the compiler.
 ///
@@ -44,7 +48,12 @@ fn main() -> ExitCode {
             show_statements(&arguments[1])
         }
         Some(_) => match Settings::parse(&arguments) {
-            Ok(settings) => compile_file(&settings),
+            Ok(settings) => match &settings.task {
+                Task::Compile(path) => compile_file(path, &settings),
+                Task::Calculate(text) => {
+                    show_value(text, &settings.definitions)
+                }
+            },
             Err(error) => report_error("zcc", &error),
         },
         None => {
@@ -57,16 +66,17 @@ fn main() -> ExitCode {
 /// Compile a file, as far as the stages exist.
 ///
 /// # Arguments
-/// * `settings` - What to compile, and how.
+/// * `path` - The file.
+/// * `settings` - How to compile it.
 ///
 /// # Returns
 /// 0 on success, 1 if there are errors in the program or it cannot be read.
-fn compile_file(settings: &Settings) -> ExitCode {
-    let path = settings.path.display();
-    let source = match fs::read(&settings.path) {
+fn compile_file(path: &Path, settings: &Settings) -> ExitCode {
+    let source = match fs::read(path) {
         Ok(source) => source,
         Err(error) => {
             let kind = MessageKind::UnreadableFile;
+            let path = path.display();
             eprintln!("zcc: {kind}: cannot read {path}: {error}");
             return ExitCode::FAILURE;
         }
@@ -78,16 +88,17 @@ fn compile_file(settings: &Settings) -> ExitCode {
         }
     }
     if problems.is_empty() {
-        match parse_file(&tokens) {
+        match parse_file(&tokens, &settings.definitions) {
             Ok(file) => {
                 if settings.shown_stage == Some(Stage::Tree) {
                     print!("{}", file.draw_tree());
                 }
+                problems.extend(file.warnings);
             }
             Err(found) => problems.extend(found),
         }
     }
-    print_problems(&path.to_string(), &problems)
+    print_problems(&path.display().to_string(), &problems)
 }
 
 /// Show how an expression is understood.
@@ -108,6 +119,28 @@ fn show_expression(text: &str) -> ExitCode {
         }
     }
     print_problems("expression", &problems)
+}
+
+/// Show the value of an expression.
+///
+/// # Arguments
+/// * `text` - The expression.
+/// * `definitions` - The names that it can use.
+///
+/// # Returns
+/// 0 on success, 1 if it cannot be calculated.
+fn show_value(text: &str, definitions: &Definitions) -> ExitCode {
+    let (tokens, mut problems) = read_tokens(text.as_bytes());
+    if problems.is_empty() {
+        let value = parse_expression(&tokens).and_then(|expression| {
+            calculate_value(&expression, &|name| definitions.get(name).copied())
+        });
+        match value {
+            Ok(value) => println!("{value}"),
+            Err(problem) => problems.push(problem),
+        }
+    }
+    print_problems("value", &problems)
 }
 
 /// Show how statements are understood.

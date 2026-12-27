@@ -24,7 +24,7 @@ fn verify_options() {
                 -D LOW=-1 --show tokens";
     let definitions = [("DEBUG", 1), ("SIZE", 32), ("LOW", -1)];
     let expected = Settings {
-        path: "game.zc".into(),
+        task: Task::Compile("game.zc".into()),
         definitions: definitions
             .map(|(name, value)| (name.to_string(), value))
             .into(),
@@ -32,6 +32,14 @@ fn verify_options() {
         shown_stage: Some(Stage::Tokens),
     };
     assert_eq!(parse_line(line).unwrap(), expected);
+}
+
+/// Verify that an expression can take the place of the file.
+#[test]
+fn verify_value() {
+    let settings = parse_line("-D SIZE=4 --value SIZE*2").unwrap();
+    assert_eq!(settings.task, Task::Calculate("SIZE*2".to_string()));
+    assert_eq!(settings.definitions["SIZE"], 4);
 }
 
 /// Verify that nothing has a default.
@@ -60,6 +68,8 @@ fn verify_mistakes() {
         "game.zc --show trees",
         "game.zc --show",
         "game.zc -x",
+        "game.zc --value 1",
+        "--value",
     ] {
         assert!(parse_line(line).is_err(), "{line}");
     }

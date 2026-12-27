@@ -326,9 +326,13 @@ impl Parser<'_> {
         if self.is_type_word(1) {
             return true;
         }
-        let Some(TokenKind::Name(_)) = self.peek(1) else {
+        let Some(TokenKind::Name(name)) = self.peek(1) else {
             return false;
         };
+        // A number in brackets, as in (SIZE).
+        if self.is_defined(name) {
+            return false;
+        }
         let mut offset = 2;
         while self.has_sign(offset, Sign::Star) {
             offset += 1;
@@ -419,7 +423,7 @@ impl Parser<'_> {
                 ExpressionKind::Character(*byte)
             }
             Some(TokenKind::Text(text)) => ExpressionKind::Text(text.clone()),
-            Some(TokenKind::Name(name)) => ExpressionKind::Name(name.clone()),
+            Some(TokenKind::Name(name)) => self.find_name_value(name)?,
             Some(TokenKind::Keyword(Keyword::True)) => {
                 ExpressionKind::Truth(true)
             }

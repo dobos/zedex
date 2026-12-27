@@ -1,21 +1,28 @@
 //! Building trees from tokens.
 //!
-//! This is the second stage. It works on one file, and does not know the
-//! lines with `#` yet.
+//! This is the third stage. It works on one file. What the lines with `#` say
+//! is known already, see `directives`.
 //!
 //! The parser goes through the tokens once. For each rule of the language
 //! there is a function that reads one thing, such as a call, and leaves the
 //! next token to its caller. The functions call each other as the rules
 //! contain each other, which is called *recursive descent*.
 //!
+//! What an `#if` leaves out is read like everything else, so that its mistakes
+//! are found, and then dropped. For this, a line with `#` may only stand where
+//! a list goes on: between declarations, statements, fields and so on.
+//! `conditions` has the rules for it.
+//!
 //! The first mistake ends an expression. In statements and files the parser
 //! goes on behind it, see `recovery`.
 
+use crate::directives::{Definitions, Directives};
 use crate::lexer::{Token, TokenKind};
 use crate::messages::{MessageKind, Place, Problem};
 use crate::tree::{Expression, File, Statement};
 use crate::words::{Keyword, Sign};
 
+mod conditions;
 mod control_flow;
 mod declarations;
 mod expressions;
@@ -32,6 +39,8 @@ const MAXIMUM_DEPTH: usize = 64;
 /// A parser goes through the tokens from start to end.
 struct Parser<'a> {
     tokens: &'a [Token],
+    /// What the lines with `#` say.
+    directives: Directives,
     /// Index of the next token.
     position: usize,
     /// How many expressions and blocks around the next token are open.
@@ -62,7 +71,7 @@ struct Parser<'a> {
 /// # Errors
 /// Fails at the first mistake.
 pub fn parse_expression(tokens: &[Token]) -> Result<Expression, Problem> {
-    let mut parser = Parser::new(tokens);
+    let mut parser = Parser::new(tokens, Directives::default());
     let expression = parser.parse_value()?;
     if parser.position < tokens.len() {
         return Err(parser.report_unexpected("the end"));
@@ -83,25 +92,32 @@ pub fn parse_expression(tokens: &[Token]) -> Result<Expression, Problem> {
 pub fn parse_statements(
     tokens: &[Token],
 ) -> Result<Vec<Statement>, Vec<Problem>> {
-    let mut parser = Parser::new(tokens);
+    let directives = Directives::read(tokens, &Definitions::new());
+    let mut parser = Parser::new(tokens, directives);
     let statements = parser.parse_all_statements();
-    parser.finish(statements)
+    parser.finish(statements).map(|(statements, _)| statements)
 }
 
 /// Parse a whole file.
 ///
 /// # Arguments
 /// * `tokens` - Its tokens.
+/// * `definitions` - Names from the command line.
 ///
 /// # Returns
-/// The file. Those that it imports are not opened.
+/// The file, also if there are warnings. Those that it imports are not opened.
 ///
 /// # Errors
-/// Fails with all mistakes.
-pub fn parse_file(tokens: &[Token]) -> Result<File, Vec<Problem>> {
-    let mut parser = Parser::new(tokens);
+/// Fails with all mistakes and warnings if there is at least one mistake.
+pub fn parse_file(
+    tokens: &[Token],
+    definitions: &Definitions,
+) -> Result<File, Vec<Problem>> {
+    let mut parser = Parser::new(tokens, Directives::read(tokens, definitions));
     let file = parser.parse_file();
-    parser.finish(file)
+    let (mut file, warnings) = parser.finish(file)?;
+    file.warnings = warnings;
+    Ok(file)
 }
 
 impl<'a> Parser<'a> {
@@ -109,12 +125,14 @@ impl<'a> Parser<'a> {
     ///
     /// # Arguments
     /// * `tokens` - All tokens.
+    /// * `directives` - What the lines with `#` between them say.
     ///
     /// # Returns
     /// The parser.
-    fn new(tokens: &'a [Token]) -> Self {
+    fn new(tokens: &'a [Token], directives: Directives) -> Self {
         Self {
             tokens,
+            directives,
             position: 0,
             depth: 0,
             problems: vec![],
@@ -216,15 +234,16 @@ impl<'a> Parser<'a> {
         Ok(name.clone())
     }
 
-    /// Take the name of a new variable or parameter.
+    /// Take the name of a new variable, parameter, field or type.
     ///
     /// # Returns
     /// The name.
     ///
     /// # Errors
-    /// Fails if there is something else, or a size behind the name as in C.
+    /// Fails if there is something else, if the name is taken, or if a size
+    /// stands behind it as in C.
     fn take_new_name(&mut self) -> Result<String, Problem> {
-        let name = self.take_required_name()?;
+        let name = self.take_free_name()?;
         if self.has_sign(0, Sign::OpenSquare) {
             let text = format!(
                 "the size belongs to the type, in front of {name}, as in \
@@ -269,6 +288,13 @@ impl<'a> Parser<'a> {
     fn report_unexpected(&self, expected: &str) -> Problem {
         let place = self.find_place();
         let text = match self.tokens.get(self.position) {
+            Some(Token {
+                kind: TokenKind::Directive(word),
+                ..
+            }) => format!(
+                "{expected} is expected here; #{word} can only stand between \
+                 whole declarations, statements and the like"
+            ),
             Some(token) => {
                 let found = describe_token(&token.kind);
                 format!("{expected} is expected here, not {found}")

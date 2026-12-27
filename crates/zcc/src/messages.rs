@@ -37,6 +37,14 @@ pub enum MessageKind {
     MissingSemicolon = 110,
     /// A `{` without a `}`.
     OpenBlock = 111,
+    /// A word behind `#` that does not exist, such as `#include`.
+    UnknownDirective = 112,
+    /// An `#else`, `#elif` or `#endif` without an `#if`, or behind `#else`.
+    WrongCondition = 113,
+    /// An `#if` or `#ifdef` without an `#endif`.
+    OpenCondition = 114,
+    /// An `#if` around a part of something, not around the whole.
+    CrossedCondition = 115,
 
     // Numbers and expressions.
     /// A number with wrong digits.
@@ -49,11 +57,28 @@ pub enum MessageKind {
     DeepNesting = 404,
     /// A statement that only calculates a value.
     UnusedValue = 405,
+    /// Something in a calculation for `#define` or `#if` that is no constant.
+    NoConstant = 406,
+    /// A calculation without a result, such as a division by 0.
+    WrongCalculation = 407,
+
+    // Names.
+    /// A name that is not known, or not yet.
+    UnknownName = 501,
+    /// A new name that a `#define` has already.
+    TakenName = 502,
 
     // Files.
     /// A file that cannot be read.
     UnreadableFile = 901,
+
+    // Warnings.
+    /// A `#pragma` that means nothing.
+    UnknownPragma = 1001,
 }
+
+/// All warnings, for those who only have the number.
+const WARNINGS: [MessageKind; 1] = [MessageKind::UnknownPragma];
 
 impl MessageKind {
     /// Check whether the program can be compiled in spite of the mistake.
@@ -61,7 +86,29 @@ impl MessageKind {
     /// # Returns
     /// True for a warning, false for an error.
     pub fn is_warning(self) -> bool {
-        self as u16 >= FIRST_WARNING
+        Self::is_warning_number(self as u16)
+    }
+
+    /// Check whether a number is one for warnings.
+    ///
+    /// # Arguments
+    /// * `number` - The number, without its letter.
+    ///
+    /// # Returns
+    /// True for a warning, even if it does not exist. False for an error.
+    pub fn is_warning_number(number: u16) -> bool {
+        number >= FIRST_WARNING
+    }
+
+    /// Find a warning by its number.
+    ///
+    /// # Arguments
+    /// * `number` - The number, without its letter.
+    ///
+    /// # Returns
+    /// The warning, or nothing if there is none.
+    pub fn find_warning(number: u16) -> Option<Self> {
+        WARNINGS.into_iter().find(|kind| *kind as u16 == number)
     }
 }
 

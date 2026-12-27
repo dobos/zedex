@@ -12,6 +12,7 @@
 //! | at a `{` that begins a block, which is read | `if a) { ... }` |
 //! | at the `}` around the statement | `{ x = }` |
 //! | at a line with `if`, `return` and the like | `x = (1` and `return;` |
+//! | at a line with `#` | `x = 5 5` and `#endif` |
 //!
 //! Three mistakes are so common that they get a better way:
 //!
@@ -119,6 +120,7 @@ impl Parser<'_> {
         let is_description = self.is_description(start);
         let first = self.tokens.get(start).map(|token| &token.kind);
         let is_for = first == Some(&TokenKind::Keyword(Keyword::For));
+        let stop = self.position;
         while !self.is_leaving && !self.is_outer_start() {
             let Some(kind) = self.peek(0) else {
                 return;
@@ -183,6 +185,13 @@ impl Parser<'_> {
                 }
                 TokenKind::Sign(Sign::CloseBracket | Sign::CloseSquare) => {
                     brackets -= 1;
+                }
+                // If the mistake is this line itself, the rest behind it
+                // still belongs to what is skipped.
+                TokenKind::Directive(_)
+                    if braces == 0 && self.position > stop =>
+                {
+                    return;
                 }
                 TokenKind::Keyword(word)
                     if braces == 0
@@ -422,6 +431,7 @@ impl Parser<'_> {
     /// # Returns
     /// True if there is something, and the file has not come to an end.
     pub(super) fn is_rest_open(&mut self) -> bool {
+        self.take_directives();
         !self.is_leaving
             && self.peek(0).is_some()
             && !self.is_outer_start()
@@ -443,7 +453,13 @@ impl Parser<'_> {
         if self.is_leaving {
             return false;
         }
+        if let Err(problem) = self.take_directives_inside(open) {
+            self.add_problem(problem);
+            self.is_leaving = true;
+            return false;
+        }
         if self.has_sign(0, Sign::CloseBrace) {
+            self.verify_whole_conditions(open, "this }");
             let is_first = self.is_line_start(0);
             if is_first && self.find_place().column < self.find_column(open) {
                 self.suspect.get_or_insert(open);
@@ -496,7 +512,7 @@ impl Parser<'_> {
     /// * `parse_rule` - The rule for one entry.
     ///
     /// # Returns
-    /// The entries without a mistake.
+    /// The entries without a mistake that are not left out.
     ///
     /// # Errors
     /// Fails if there is no `{`. Mistakes in the entries are noted.
@@ -512,10 +528,12 @@ impl Parser<'_> {
         let mut entries = Vec::new();
         while self.is_block_open(open) {
             let start = self.position;
+            let is_used = self.is_used();
             let is_outside = self.is_line_start(0)
                 && self.find_place().column <= self.find_column(open);
             match parse_rule(self) {
-                Ok(entry) => entries.push(entry),
+                Ok(entry) if is_used => entries.push(entry),
+                Ok(_) => {}
                 Err(_) if is_outside => {
                     self.position = start;
                     self.leave_blocks(open);
@@ -546,12 +564,16 @@ impl Parser<'_> {
     /// Parse the declarations of a file up to its end.
     ///
     /// # Returns
-    /// Those without a mistake.
+    /// Those without a mistake that are not left out.
     pub(super) fn parse_declarations(&mut self) -> Vec<Declaration> {
         let mut declarations = Vec::new();
         let mut last = None;
         while self.peek(0).is_some() {
+            if self.take_directive() {
+                continue;
+            }
             let start = self.position;
+            let is_used = self.is_used();
             self.outer_start = Some(start);
             self.suspect = None;
             self.is_leaving = false;
@@ -573,7 +595,9 @@ impl Parser<'_> {
                                 .line,
                         });
                     }
-                    declarations.push(declaration);
+                    if is_used {
+                        declarations.push(declaration);
+                    }
                     continue;
                 }
                 Err(problem) => problem,
@@ -615,6 +639,7 @@ impl Parser<'_> {
         self.add_problem(self.report_text(text));
         while self.has_keyword(Keyword::Import) {
             self.parse_or_recover(Self::parse_import);
+            self.take_directives();
         }
         true
     }
@@ -674,12 +699,12 @@ impl Parser<'_> {
     /// Parse statements up to the end of the tokens.
     ///
     /// # Returns
-    /// Those without a mistake.
+    /// Those without a mistake that are not left out.
     pub(super) fn parse_all_statements(&mut self) -> Vec<Statement> {
         let mut statements = Vec::new();
         while self.peek(0).is_some() {
-            if !self.report_extra_brace() {
-                statements.extend(self.parse_or_recover(Self::parse_statement));
+            if !self.take_directive() && !self.report_extra_brace() {
+                statements.extend(self.parse_listed_statement());
             }
         }
         statements
@@ -691,16 +716,20 @@ impl Parser<'_> {
     /// * `result` - What was read.
     ///
     /// # Returns
-    /// The result, if there was no mistake.
+    /// The result and all warnings, if there was no mistake.
     ///
     /// # Errors
-    /// Fails with all mistakes in the order of the source.
-    pub(super) fn finish<T>(mut self, result: T) -> Result<T, Vec<Problem>> {
-        if self.problems.is_empty() {
-            return Ok(result);
-        }
+    /// Fails with all mistakes and warnings in the order of the source.
+    pub(super) fn finish<T>(
+        mut self,
+        result: T,
+    ) -> Result<(T, Vec<Problem>), Vec<Problem>> {
+        self.problems.append(&mut self.directives.problems);
         let get_key = |place: Place| (place.line, place.column);
         self.problems.sort_by_key(|problem| get_key(problem.place));
+        if self.problems.iter().all(|found| found.kind.is_warning()) {
+            return Ok((result, self.problems));
+        }
         Err(self.problems)
     }
 }

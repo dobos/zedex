@@ -189,3 +189,7 @@ Move each item to "Settled", with the date, once agreed.
 | D149 | ZC: a `;` behind the `}` of `struct` or `enum`, as C requires it, is an error. C# allows it | 2026-12-27 |
 | D150 | ZC: `#define NAME` without a value is 1, like `-D NAME` | 2026-12-27 |
 | D151 | ZC has no `#ifndef`; `#ifdef NAME` with `#else` does the same | 2026-12-27 |
+| D152 | ZC: an unknown name in `#if` or `#elif` is an error, not 0 as in C. In a part that is left out, conditions are not calculated | 2026-12-27 |
+| D153 | ZC: `#if` can stand around whole imports, declarations, statements, struct fields, section entries, enum values and `case` parts, not inside of an expression or a parameter list | 2026-12-27 |
+| D154 | ZC: `#define` of a name that `-D` has already is an error, like any second definition. A default value is written with `#ifdef`, `#else` | 2026-12-27 |
+| D155 | ZC: in a part that is left out, only the syntax is checked. Names are looked up after the `#` lines are decided, so none are looked up there | 2026-12-27 |

@@ -104,10 +104,20 @@ impl Parser<'_> {
         self.begin_level()?;
         let mut statements = Vec::new();
         while self.is_block_open(open) {
-            statements.extend(self.parse_or_recover(Self::parse_statement));
+            statements.extend(self.parse_listed_statement());
         }
         self.depth -= 1;
         Ok(statements)
+    }
+
+    /// Parse a statement of a list, and go on after a mistake.
+    ///
+    /// # Returns
+    /// The statement, or nothing if it is wrong or left out.
+    pub(super) fn parse_listed_statement(&mut self) -> Option<Statement> {
+        let is_used = self.is_used();
+        let statement = self.parse_or_recover(Self::parse_statement);
+        statement.filter(|_| is_used)
     }
 
     /// Check whether new variables are declared here.

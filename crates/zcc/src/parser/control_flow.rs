@@ -262,7 +262,11 @@ impl Parser<'_> {
         self.open_switches = 0;
         while self.is_block_open(open) {
             self.open_switches = around + 1;
-            cases.push(self.parse_case());
+            let is_used = self.is_used();
+            let case = self.parse_case();
+            if is_used {
+                cases.push(case);
+            }
             self.open_switches = 0;
         }
         self.open_switches = around;
@@ -277,11 +281,15 @@ impl Parser<'_> {
     /// all the same.
     fn parse_case(&mut self) -> Case {
         let place = self.find_place();
+        let start = self.position;
         let values = self.parse_or_recover(Self::parse_case_values);
         let mut statements = Vec::new();
-        while !self.is_case_end() {
-            statements.extend(self.parse_or_recover(Self::parse_statement));
+        while !self.is_case_end(start) {
+            if !self.take_directive() {
+                statements.extend(self.parse_listed_statement());
+            }
         }
+        self.verify_whole_conditions(start, "the next case");
         Case {
             values: values.unwrap_or_default(),
             statements,
@@ -313,13 +321,18 @@ impl Parser<'_> {
 
     /// Check whether the statements of a case end here.
     ///
+    /// # Arguments
+    /// * `start` - Index of the first token of the case.
+    ///
     /// # Returns
-    /// True at the next case, at the `}` and at the end of the file.
-    fn is_case_end(&self) -> bool {
+    /// True at the next case, at the `}` and at the end of the file. Lines
+    /// with `#` in front of these are left to the `switch`.
+    fn is_case_end(&self, start: usize) -> bool {
         self.is_leaving
             || self.is_outer_start()
+            || self.directives.has_ended(start, self.position)
             || matches!(
-                self.peek(0),
+                self.peek(self.find_directives_end()),
                 None | Some(
                     TokenKind::Keyword(Keyword::Case | Keyword::Default)
                         | TokenKind::Sign(Sign::CloseBrace)
