@@ -42,14 +42,5 @@ pub fn run_shell_command(command: &str) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Verify that success and failure are told apart.
-    #[test]
-    fn verify_results() {
-        assert_eq!(run_shell_command(" exit 0"), Ok(()));
-        assert!(run_shell_command("exit 3").unwrap_err().contains('3'));
-        assert!(run_shell_command(" ").is_err());
-    }
-}
+#[path = "../tests/unit/test_shell.rs"]
+mod tests;

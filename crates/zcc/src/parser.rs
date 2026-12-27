@@ -353,4 +353,5 @@ fn describe_token(kind: &TokenKind) -> String {
 }
 
 #[cfg(test)]
+#[path = "../tests/unit/test_parser.rs"]
 mod tests;

@@ -209,4 +209,5 @@ impl Parser<'_> {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/parser/test_conditions.rs"]
 mod tests;

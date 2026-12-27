@@ -747,4 +747,5 @@ fn report_unknown_word(word: &str, place: Place) -> Problem {
 }
 
 #[cfg(test)]
+#[path = "../tests/unit/test_directives.rs"]
 mod tests;

@@ -214,4 +214,5 @@ fn report_no_constant(expression: &Expression) -> Problem {
 }
 
 #[cfg(test)]
+#[path = "../tests/unit/test_constants.rs"]
 mod tests;

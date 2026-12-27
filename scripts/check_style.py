@@ -1,7 +1,8 @@
 """Check the Rust sources against docs/agent/coding-style-rust.md.
 
 Layout and naming case are left to rustfmt, rustc and clippy. This script
-checks function verbs, abbreviations, line length and documentation comments.
+checks function verbs, abbreviations, line length, documentation comments and
+the places of unit tests.
 Run: python scripts/check_style.py [files]
 """
 
@@ -46,6 +47,10 @@ FUNCTION = re.compile(
     r"(?: -> (?P<result>[^{;]*?))?"
     r"\s*(?:where[^{;]*)?[{;]",
     re.DOTALL | re.MULTILINE,
+)
+TEST_CODE = re.compile(
+    r"^ *#\[cfg\(test\)\]\n(?: *#\[path = \"(?P<path>[^\"]*)\"\]\n)? *mod |^ *#\[test\]",
+    re.MULTILINE,
 )
 TYPE = re.compile(
     r"^ *(?:pub(?:\([^)]*\))? )?(?:struct|enum|trait|type) (?P<name>\w+)",
@@ -197,6 +202,41 @@ def check_text(text):
             yield get_line(match.start()), message
 
 
+def find_unit_test(path):
+    """Return where the unit tests of a source file belong.
+
+    src/parser/files.rs has them in tests/unit/parser/test_files.rs. A module
+    in src/parser/mod.rs is called parser, and so are its tests.
+    """
+    source = next(parent for parent in path.parents if parent.name == "src")
+    module = path.relative_to(source).with_suffix("")
+    if module.name == "mod":
+        module = module.parent
+    directory = source.parent / "tests" / "unit" / module.parent
+    return directory / f"test_{module.name}.rs"
+
+
+def check_unit_tests(crate):
+    """Yield (path, line number, message) for unit tests in a wrong place."""
+    named = set()
+    for path in sorted((crate / "src").rglob("*.rs")):
+        text = path.read_text()
+        expected = find_unit_test(path)
+        for match in TEST_CODE.finditer(text):
+            line = text.count("\n", 0, match.start()) + 1
+            place = expected.relative_to(crate)
+            if not match["path"]:
+                yield path, line, f"unit tests belong into {place}"
+            elif (path.parent / match["path"]).resolve() != expected.resolve():
+                yield path, line, f"the path of the tests is not {place}"
+            else:
+                named.add(expected)
+    # Cargo would leave these out without a word.
+    for path in sorted((crate / "tests" / "unit").rglob("*.rs")):
+        if path not in named:
+            yield path, 1, "no source file names these tests, so they never run"
+
+
 def main():
     """Check all files and return the exit status."""
     paths = [pathlib.Path(name) for name in sys.argv[1:]]
@@ -206,6 +246,11 @@ def main():
         for line, message in sorted(check_text(path.read_text())):
             print(f"{path}:{line}: {message}")
             count += 1
+    if not sys.argv[1:]:
+        for crate in sorted((ROOT / "crates").iterdir()):
+            for path, line, message in check_unit_tests(crate):
+                print(f"{path}:{line}: {message}")
+                count += 1
     print(f"{len(paths)} files, {count} problems")
     return 1 if count else 0
 

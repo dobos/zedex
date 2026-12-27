@@ -170,4 +170,5 @@ fn parse_definition(text: &str) -> Result<(String, i64), UsageError> {
 }
 
 #[cfg(test)]
+#[path = "../tests/unit/test_settings.rs"]
 mod tests;

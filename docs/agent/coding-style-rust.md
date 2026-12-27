@@ -42,8 +42,23 @@ The headings are fixed so that scripts can check them.
   lifetimes only when there is no simpler way.
 - Intended wraparound is written out (`wrapping_add`), never left to build settings.
 
-- Unit tests are in a file of their own: `lexer.rs` ends with `#[cfg(test)] mod tests;`, and the tests are in
-  `lexer/tests.rs`. Older files still have them at their end.
+## Tests
+
+    src/parser/files.rs             code only
+    tests/unit/parser/test_files.rs its unit tests
+    tests/grammar.rs                an integration test
+
+- **Unit tests** test one module, also its private functions. They are in `tests/unit`, with the same directories as in `src` and `test_` in
+  front of the file name. For `lib.rs` it is `test_lib.rs`, for `debugging/mod.rs` it is `test_debugging.rs`.
+- The source file ends with the path to its tests, which makes them a part of the module:
+
+      #[cfg(test)]
+      #[path = "../../tests/unit/parser/test_files.rs"]
+      mod tests;
+
+- **Integration tests** use a crate from outside, only what is `pub`. They are directly in `tests` and named after their topic, without `test_`.
+- Unit tests must not be directly in `tests`: Cargo builds each file there as a program of its own, which cannot use private functions.
+- `scripts/check_style.py` finds tests in `src`, wrong paths, and files in `tests/unit` that no source file names. Cargo would leave those out silently.
 
 ## Example
 

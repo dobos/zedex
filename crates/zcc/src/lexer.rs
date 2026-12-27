@@ -645,4 +645,5 @@ fn describe_character(rest: &[u8]) -> (String, usize) {
 }
 
 #[cfg(test)]
+#[path = "../tests/unit/test_lexer.rs"]
 mod tests;

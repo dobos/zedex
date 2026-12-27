@@ -1,5 +1,7 @@
 """Test the style checker. Run: python scripts/test_check_style.py"""
 
+import pathlib
+import tempfile
 import unittest
 
 import check_style
@@ -47,6 +49,42 @@ class StyleTest(unittest.TestCase):
 
     def test_line_length(self):
         self.check("x" * 81, "81 characters")
+
+    def check_crate(self, files, expected):
+        """Check the messages about the places of tests in a crate."""
+        with tempfile.TemporaryDirectory() as directory:
+            crate = pathlib.Path(directory)
+            for name, text in files.items():
+                path = crate / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+            found = check_style.check_unit_tests(crate)
+            messages = [message for _, _, message in found]
+        self.assertEqual(len(messages), len(expected), messages)
+        for message, part in zip(messages, expected):
+            self.assertIn(part, message)
+
+    def test_unit_tests(self):
+        link = '#[cfg(test)]\n#[path = "{}"]\nmod tests;\n'
+        good = {
+            "src/a.rs": link.format("../tests/unit/test_a.rs"),
+            "src/a/b.rs": link.format("../../tests/unit/a/test_b.rs"),
+            "src/c/mod.rs": link.format("../../tests/unit/test_c.rs"),
+            "tests/unit/test_a.rs": "",
+            "tests/unit/a/test_b.rs": "",
+            "tests/unit/test_c.rs": "",
+            "tests/whole.rs": "",
+        }
+        self.check_crate(good, [])
+        wrong = {"src/d.rs": link.format("../tests/unit/test_a.rs")}
+        self.check_crate(good | wrong, ["is not tests/unit/test_d.rs"])
+        self.check_crate(good | {"tests/unit/test_d.rs": ""}, ["never run"])
+
+    def test_inner_tests(self):
+        expected = ["belong into tests/unit/test_a.rs"]
+        self.check_crate({"src/a.rs": "#[cfg(test)]\nmod tests;\n"}, expected)
+        text = "#[cfg(test)]\nmod tests {\n    #[test]\n    fn f() {}\n}\n"
+        self.check_crate({"src/a.rs": text}, expected * 2)
 
 
 if __name__ == "__main__":

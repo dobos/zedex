@@ -193,3 +193,4 @@ Move each item to "Settled", with the date, once agreed.
 | D153 | ZC: `#if` can stand around whole imports, declarations, statements, struct fields, section entries, enum values and `case` parts, not inside of an expression or a parameter list | 2026-12-27 |
 | D154 | ZC: `#define` of a name that `-D` has already is an error, like any second definition. A default value is written with `#ifdef`, `#else` | 2026-12-27 |
 | D155 | ZC: in a part that is left out, only the syntax is checked. Names are looked up after the `#` lines are decided, so none are looked up there | 2026-12-27 |
+| D156 | Unit tests are in `tests/unit`, with the directories of `src` and `test_` in front of the file name, such as `tests/unit/parser/test_files.rs`. Integration tests stay in `tests`. Replaces D102 | 2026-12-27 |

@@ -306,4 +306,5 @@ impl fmt::Display for Sign {
 }
 
 #[cfg(test)]
+#[path = "../tests/unit/test_words.rs"]
 mod tests;
