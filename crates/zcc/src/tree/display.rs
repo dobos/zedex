@@ -8,6 +8,8 @@
 
 use std::fmt::{self, Display, Formatter};
 
+use crate::lexer::write_escaped;
+
 use super::{
     Argument, BinaryOperation, Expression, ExpressionKind, StepOperation, Type,
     TypeKind, UnaryOperation,
@@ -162,10 +164,10 @@ impl Display for Expression {
                 formatter.write_str(text)
             }
             Kind::Character(byte) => {
-                write!(formatter, "'{}'", byte.escape_ascii())
+                write!(formatter, "'{}'", write_escaped(&[*byte]))
             }
             Kind::Text(text) => {
-                write!(formatter, "\"{}\"", text.escape_ascii())
+                write!(formatter, "\"{}\"", write_escaped(text))
             }
             Kind::Truth(value) => write!(formatter, "{value}"),
             Kind::List(values) => {
@@ -217,7 +219,7 @@ impl Display for Argument {
         match self {
             Self::Value(value) => write!(formatter, "{value}"),
             Self::Result(place) => write!(formatter, "out {place}"),
-            Self::NewResult(wanted, name) => {
+            Self::NewResult(wanted, name, _) => {
                 write!(formatter, "out {wanted} {name}")
             }
             Self::IgnoredResult => formatter.write_str("out"),
@@ -295,6 +297,7 @@ impl Display for Type {
         let name = match &element.kind {
             TypeKind::Void => "void",
             TypeKind::Bool => "bool",
+            TypeKind::Char => "char",
             TypeKind::U8 => "u8",
             TypeKind::I8 => "i8",
             TypeKind::U16 => "u16",

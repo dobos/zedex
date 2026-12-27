@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use zcc::checker::Checker;
 use zcc::directives::Definitions;
 use zcc::messages::MessageKind;
 use zcc::program::Program;
@@ -230,5 +231,9 @@ fn verify_samples() {
             Program::read(Path::new(&path), &Definitions::new(), &[]).unwrap();
         assert_eq!(list_problems(&program), [], "{main}");
         assert_eq!(program.sources.len(), count, "{main}");
+        let checker = Checker::check(&program);
+        for source in 0..count {
+            assert_eq!(checker.collect_problems(source), [], "{main}");
+        }
     }
 }

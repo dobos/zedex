@@ -57,16 +57,30 @@ pub enum MessageKind {
     DeepNesting = 404,
     /// A statement that only calculates a value.
     UnusedValue = 405,
-    /// Something in a calculation for `#define` or `#if` that is no constant.
+    /// Something that is no constant where one is needed.
     NoConstant = 406,
     /// A calculation without a result, such as a division by 0.
     WrongCalculation = 407,
+    /// A constant that does not fit into its type.
+    ValueTooLarge = 408,
+    /// A `const` without a value, or an `extern` with one.
+    WrongStartValue = 409,
 
     // Names.
     /// A name that is not known, or not yet.
     UnknownName = 501,
-    /// A new name that a `#define` has already.
+    /// A new name that something else has already.
     TakenName = 502,
+    /// A name of the wrong kind, such as a function where a type is needed.
+    WrongName = 503,
+    /// Names that need each other, so that none can be worked out.
+    Circle = 504,
+
+    // Types.
+    /// A type that is not possible at this place.
+    WrongType = 601,
+    /// An array or struct without a size, or with an impossible one.
+    WrongSize = 602,
 
     // Files.
     /// A file that cannot be read.

@@ -428,9 +428,18 @@ of C without `default` gets an empty one when it is converted.
 |---|---|
 | 2, expressions | none |
 | 3, statements and declarations | R33 (function pointers), R35 (functions that never return), R36 (interrupt routines), R37 (catching errors) |
-| 5, checker | 11 (width of a calculation), 12 (32 bits), details of R41, R42 |
+| 5, checker | 12 (32 bits), details of R41, R42 |
 | 7 to 9, Z80 | 19, 22, 23, 25, 26 |
 | later | 13 and phase 5b (floating point), R12 (relocation), R27 (banks), 27 to 34 (library, streams, command line) |
+
+Chosen while building step 5, to be confirmed by the owner:
+
+| What | Chosen | Reason |
+|---|---|---|
+| Can a section have the same name as something else? | yes, sections have names of their own | Otherwise a library section `code` would forbid a parameter `code` |
+| Can a local variable have the name of a global one? | no, as D110 says | But then a new global `line` causes an error in each library function with a local `line`. C# allows it for the fields of a class |
+| Variables declared in a `case` | end with this `case` | In C and C# they are known in all cases behind it, but have no value there |
+| `if (f(out u8 a))` | `a` is known behind the `if`, too | As in C#: `if (!f(out u8 a)) return;` |
 
 Put off on purpose, without a step:
 
@@ -483,12 +492,12 @@ Later the owner chose C, for every block (D110, D142).
 
 ## Round 3: numbers beyond 8 bits
 
-**11. Width of a calculation (D6).** Status: open
+**11. Width of a calculation (D6).** **C (D160)**. Mixed types as in C#, but from 8 bits on (D162). C code can use `#pragma widen on` (D164)
 - A: everything in 16 bits, as in C. Safe, but slow and large.
 - B*: in the width of the operands, or of the target if it is wider; a warning where bits may be lost.
 - C: always the width of the operands; wider only with a cast.
 
-**12. 32-bit integers.** Status: open
+**12. 32-bit integers.** Names `u32` and `i32` are reserved (D158); whether they are built is open
 - A: none.
 - B*: reserved now, built after 8 and 16 bits work. In `HL` and `DE` together, by calls of routines.
 - C: from the start.
@@ -498,7 +507,7 @@ Later the owner chose C, for every block (D110, D142).
   each ROM.
 - B*: one type of 4 bytes everywhere; the 5 bytes of the original ROM are a struct with functions, without operators.
 - C: no operators, only functions, for both.
-- With B: is it called `f4` or `f32`?
+- With B: is it called `f4` or `f32`? **`f4`, reserved now (D158)**
 
 **14. How operators find their routines.** **B, also for structs (D128); see R41**
 - A: built into the compiler for each ROM.

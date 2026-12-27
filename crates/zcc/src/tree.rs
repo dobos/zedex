@@ -388,8 +388,8 @@ pub enum Argument {
     Value(Expression),
     /// `out x`, a place for a result.
     Result(Expression),
-    /// `out u8 x`, a new variable for a result.
-    NewResult(Type, String),
+    /// `out u8 x`, a new variable for a result, and where its name is.
+    NewResult(Type, String, Place),
     /// `out`, a result that is not needed.
     IgnoredResult,
 }
@@ -470,6 +470,22 @@ pub struct Type {
     pub kind: TypeKind,
     /// Whether `const` stands with it.
     pub is_constant: bool,
+    /// Where it begins.
+    pub place: Place,
+}
+
+impl Type {
+    /// Check whether something with this type can only be read.
+    ///
+    /// # Returns
+    /// True for a `const`, also if it is an array. A `const` that is hidden
+    /// in a `typedef` is not known here.
+    pub fn is_read_only(&self) -> bool {
+        match &self.kind {
+            TypeKind::Array(element, _) => element.is_read_only(),
+            _ => self.is_constant,
+        }
+    }
 }
 
 /// A type kind says how a type is built.
@@ -479,6 +495,8 @@ pub enum TypeKind {
     Void,
     /// `bool`
     Bool,
+    /// `char`, a character. It is no number.
+    Char,
     /// `u8`
     U8,
     /// `i8`

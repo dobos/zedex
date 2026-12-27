@@ -285,7 +285,7 @@ test("everything in the examples has a colour", async () => {
         readdirSync(new URL(directory, PROJECT_DIRECTORY))
             .filter((name) => name.endsWith(".zc"))
             .map((name) => directory + name),
-    ).filter((name) => !name.endsWith("messages.zc"));
+    ).filter((name) => !/(messages|names)\.zc$/.test(name));
     assert.ok(names.length >= 12);
     for (const name of names) {
         const text = readFileSync(new URL(name, PROJECT_DIRECTORY), "utf8");

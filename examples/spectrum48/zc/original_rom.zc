@@ -10,7 +10,7 @@
 [at(0x0010), changes(AF)]
 extern void print_character(
     [register(A)]
-    u8 character
+    char character
 );
 
 // The upper screen is stream 2.
@@ -73,12 +73,12 @@ extern bool load_block(
 [at(0x10A8), returns(CARRY), changes(AF, BC, DE, HL)]
 extern bool read_rom_key(
     [register(A)]
-    out u8 key
+    out char key
 );
 
 // Wait for a key. One result, in A.
 [at(0x15D4)]
-extern u8 wait_for_rom_key();
+extern char wait_for_rom_key();
 
 // 65536 - free memory. One result, in another register than HL.
 [at(0x1F1A), returns(BC), changes(AF, DE, HL)]
@@ -93,19 +93,20 @@ extern u8* find_next_line(
     out u16 size
 );
 
-const u8 CONTROL_AT = 22;
+// Row and column follow as two more characters.
+const char CONTROL_AT = '\x16';
 
 // Print a text that ends with 0.
-void print(const u8* text) {
-    while (*text != 0) {
+void print(const char* text) {
+    while (*text != '\x00') {
         print_character(*text);
         text++;
     }
 }
 
-void print_at(u8 row, u8 column, const u8* text) {
+void print_at(u8 row, u8 column, const char* text) {
     print_character(CONTROL_AT);
-    print_character(row);
-    print_character(column);
+    print_character((char)row);
+    print_character((char)column);
     print(text);
 }

@@ -3,33 +3,36 @@
 import "hardware.zc";
 
 // The same codes as in the original ROM.
-const u8 KEY_LEFT = 8;
-const u8 KEY_RIGHT = 9;
-const u8 KEY_DELETE = 12;
-const u8 KEY_ENTER = 13;
+const char KEY_LEFT = '\x08';
+const char KEY_RIGHT = '\x09';
+const char KEY_DELETE = '\x0C';
+const char KEY_ENTER = '\x0D';
 
-// The two shift keys are 0: they do not count as keys of their own.
-const u8[8][5] KEY_CHARACTERS = {
-    { 0, 'z', 'x', 'c', 'v' },
+// No key is pressed.
+const char NO_KEY = '\x00';
+
+// The two shift keys do not count as keys of their own.
+const char[8][5] KEY_CHARACTERS = {
+    { NO_KEY, 'z', 'x', 'c', 'v' },
     { 'a', 's', 'd', 'f', 'g' },
     { 'q', 'w', 'e', 'r', 't' },
     { '1', '2', '3', '4', '5' },
     { '0', '9', '8', '7', '6' },
     { 'p', 'o', 'i', 'u', 'y' },
     { KEY_ENTER, 'l', 'k', 'j', 'h' },
-    { ' ', 0, 'm', 'n', 'b' }
+    { ' ', NO_KEY, 'm', 'n', 'b' }
 };
 
 // A 1 for each pressed key.
 u8[8] keys;
 
 // What find_key found last.
-u8 last_key;
+char last_key;
 
 // Call this once at the start: the variables have no start values, so that
 // this file can also be part of a ROM.
 void start_keyboard() {
-    last_key = 0;
+    last_key = NO_KEY;
 }
 
 void scan_keys() {
@@ -37,31 +40,33 @@ void scan_keys() {
     u8 select = 0xFE;                       // the row with the 0 answers
 
     for (row = 0; row < 8; row++) {
-        keys[row] = ~read_port(select << 8 | ULA_PORT) & 0x1F;
+        keys[row] = ~read_port((u16)select << 8 | ULA_PORT) & 0x1F;
         select = select << 1 | 1;
     }
 }
 
-// The character of the first pressed key, or 0.
-u8 find_key() {
+// The character of the first pressed key, or NO_KEY.
+char find_key() {
     u8 row;
     u8 column;
     u8 pressed;
+    char key;
 
     for (row = 0; row < 8; row++) {
         pressed = keys[row];
         for (column = 0; column < 5; column++) {
-            if ((pressed & 1) != 0 && KEY_CHARACTERS[row][column] != 0) {
-                return KEY_CHARACTERS[row][column];
+            key = KEY_CHARACTERS[row][column];
+            if ((pressed & 1) != 0 && key != NO_KEY) {
+                return key;
             }
             pressed >>= 1;
         }
     }
-    return 0;
+    return NO_KEY;
 }
 
 // What a key means together with CAPS SHIFT.
-u8 shift_key(u8 key) {
+char shift_key(char key) {
     switch (key) {
         case '5':
             return KEY_LEFT;
@@ -71,20 +76,20 @@ u8 shift_key(u8 key) {
             return KEY_DELETE;
         default:
             if (key >= 'a' && key <= 'z') {
-                return key - 32;
+                return (char)(key - 32);
             }
             return key;
     }
 }
 
-// The key that was pressed since the last call, or 0.
-u8 read_key() {
-    u8 key;
+// The key that was pressed since the last call, or NO_KEY.
+char read_key() {
+    char key;
 
     scan_keys();
     key = find_key();
     if (key == last_key) {
-        return 0;
+        return NO_KEY;
     }
     last_key = key;
     if ((keys[0] & 1) != 0) {

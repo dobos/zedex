@@ -14,14 +14,18 @@ use crate::tree::{Type, TypeKind};
 use crate::words::{Keyword, Sign};
 
 /// All keywords that are a type.
-const TYPE_WORDS: [(Keyword, TypeKind); 6] = [
+const TYPE_WORDS: [(Keyword, TypeKind); 7] = [
     (Keyword::Void, TypeKind::Void),
     (Keyword::Bool, TypeKind::Bool),
+    (Keyword::Char, TypeKind::Char),
     (Keyword::U8, TypeKind::U8),
     (Keyword::I8, TypeKind::I8),
     (Keyword::U16, TypeKind::U16),
     (Keyword::I16, TypeKind::I16),
 ];
+
+/// Words that may become types later. No program can use them as names.
+const RESERVED_WORDS: [Keyword; 3] = [Keyword::U32, Keyword::I32, Keyword::F4];
 
 impl Parser<'_> {
     /// Check whether a word is there with which only a type can begin.
@@ -36,7 +40,9 @@ impl Parser<'_> {
         let Some(TokenKind::Keyword(word)) = self.peek(offset) else {
             return false;
         };
-        *word == Keyword::Const || TYPE_WORDS.iter().any(|(w, _)| w == word)
+        *word == Keyword::Const
+            || TYPE_WORDS.iter().any(|(w, _)| w == word)
+            || RESERVED_WORDS.contains(word)
     }
 
     /// Check whether a type and a new name follow, as in `Ball* ball`.
@@ -118,6 +124,7 @@ impl Parser<'_> {
     /// # Errors
     /// Fails at the first mistake.
     pub(super) fn parse_type(&mut self) -> Result<Type, Problem> {
+        let place = self.find_place();
         let is_constant = self.take_keyword(Keyword::Const);
         let word = TYPE_WORDS
             .iter()
@@ -128,15 +135,30 @@ impl Parser<'_> {
             (None, Some(TokenKind::Name(name))) => {
                 TypeKind::Named(name.clone())
             }
+            (None, Some(TokenKind::Keyword(word)))
+                if RESERVED_WORDS.contains(word) =>
+            {
+                let text =
+                    format!("{word} is reserved, but does not exist yet");
+                return Err(self.report_text(&text));
+            }
             _ => return Err(self.report_unexpected("a type")),
         };
         self.position += 1;
-        let mut parsed = Type { kind, is_constant };
+        let mut parsed = Type {
+            kind,
+            is_constant,
+            place,
+        };
         loop {
             if self.take_sign(Sign::Star) {
                 let kind = TypeKind::Pointer(Box::new(parsed));
                 let is_constant = self.take_keyword(Keyword::Const);
-                parsed = Type { kind, is_constant };
+                parsed = Type {
+                    kind,
+                    is_constant,
+                    place,
+                };
             } else if self.has_sign(0, Sign::OpenSquare) {
                 parsed = self.parse_sizes(parsed)?;
             } else {
@@ -168,6 +190,7 @@ impl Parser<'_> {
         }
         // The last size is the inner one, so it is applied first.
         let build_array = |element: Type, size| Type {
+            place: element.place,
             kind: TypeKind::Array(Box::new(element), size),
             is_constant: false,
         };

@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::Path;
 
+use zcc::checker::Checker;
 use zcc::directives::Definitions;
 use zcc::lexer::{TokenKind, read_tokens};
 use zcc::parser::parse_file;
@@ -10,8 +11,8 @@ use zcc::program::Program;
 
 const SAMPLES: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/spectrum48/zc");
-const MESSAGES: &str =
-    concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/zc/messages.zc");
+const EXAMPLES: &str =
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/zc");
 
 const CONDITIONS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -142,23 +143,32 @@ fn verify_indentation() {
     }
 }
 
-/// Verify that all mistakes in the example for messages are found, and no
+/// Verify that all mistakes in the examples for messages are found, and no
 /// others. Their numbers are in its comments.
 #[test]
 fn verify_messages() {
-    let source = fs::read_to_string(MESSAGES).unwrap();
-    let expected: Vec<_> = (1..)
-        .zip(source.lines())
-        .filter_map(|(line, text)| {
-            let (_, number) = text.split_once("// C")?;
-            Some((line, number.split_once(':')?.0.parse::<u16>().unwrap()))
-        })
-        .collect();
-    assert!(expected.len() > 5);
-    let path = Path::new(MESSAGES);
-    let program = Program::read(path, &Definitions::new(), &[]).unwrap();
-    assert_eq!(program.sources.len(), 1);
-    let found = program.sources[0].problems.iter();
-    let found = found.map(|found| (found.place.line, found.kind as u16));
-    assert_eq!(found.collect::<Vec<_>>(), expected);
+    for name in ["messages", "names"] {
+        let path = format!("{EXAMPLES}/{name}.zc");
+        let source = fs::read_to_string(&path).unwrap();
+        let expected: Vec<_> = (1..)
+            .zip(source.lines())
+            .filter_map(|(line, text)| {
+                let (_, number) = text.split_once("// C")?;
+                Some((line, number.split_once(':')?.0.parse::<u16>().unwrap()))
+            })
+            .collect();
+        assert!(expected.len() > 5);
+        let program =
+            Program::read(Path::new(&path), &Definitions::new(), &[]).unwrap();
+        assert_eq!(program.sources.len(), 1);
+        // After syntax errors, nothing else is checked.
+        let found = if program.has_errors() {
+            program.sources[0].problems.clone()
+        } else {
+            Checker::check(&program).collect_problems(0)
+        };
+        let found = found.iter();
+        let found = found.map(|found| (found.place.line, found.kind as u16));
+        assert_eq!(found.collect::<Vec<_>>(), expected, "{name}");
+    }
 }

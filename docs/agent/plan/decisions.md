@@ -195,3 +195,10 @@ Move each item to "Settled", with the date, once agreed.
 | D155 | ZC: in a part that is left out, only the syntax is checked. Names are looked up after the `#` lines are decided, so none are looked up there | 2026-12-27 |
 | D156 | Unit tests are in `tests/unit`, with the directories of `src` and `test_` in front of the file name, such as `tests/unit/parser/test_files.rs`. Integration tests stay in `tests`. Replaces D102 | 2026-12-27 |
 | D157 | Tests of the VS Code extension are grouped: `unit` like `src`, `extension`, `languages`, and `support` for helpers. Names keep the ending `.test.ts` | 2026-12-27 |
+| D158 | ZC: `u32`, `i32` and `f4` are reserved words, so that no program uses them as names. Whether and when they are implemented is open | 2026-12-27 |
+| D159 | ZC: `char` is a type of its own for characters, as in C#, but with 1 byte and without a sign. `'A'` is a `char`, a text is `const char*`. `char` becomes a number silently, a number becomes a `char` with a cast | 2026-12-27 |
+| D160 | ZC: `u8` and `i8` are calculated with 8 bits, for every operator, also `-`. For 16 bits, one operand needs a cast; the target of an assignment does not matter. Results wrap around, there is no `checked`. Settles D6 | 2026-12-27 |
+| D161 | ZC: an optional warning, off by default, for every place where an operand is widened to 16 bits without a cast | 2026-12-27 |
+| D162 | ZC: mixed types are calculated as in C#, but from 8 bits on: with the smallest type that holds all values of both, `u8` with `i8` is `i16`. `u16` with `i8` or `i16` has none and needs a cast. Constants take the type of the other side if they fit, otherwise the next that does; constants alone are calculated exactly and have to fit the target | 2026-12-27 |
+| D163 | ZC: the warning that bits may be lost, as in `u16 sum = x + y` with two `u8`, is on by default | 2026-12-27 |
+| D164 | ZC: `#pragma widen on` for a file that comes from C: `u8` and `i8` become `i16` before each calculation, `u16` if the other side is `u16`. It counts only for what is calculated in this file, not for the types of variables and parameters. No option on the command line | 2026-12-27 |

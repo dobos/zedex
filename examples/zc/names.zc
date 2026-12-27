@@ -1,0 +1,59 @@
+// Mistakes with names, types and constants. Behind each one is its number.
+// All are found in one run. To see what zcc knows about each name:
+//
+//     zcc --show names examples/zc/names.zc
+
+// The order of declarations does not matter. These are right.
+u8[LINE_SIZE] line;
+const u8 LINE_SIZE = WIDTH * 2;
+const u8 WIDTH = 16;
+
+struct Node {
+    Node* next;                     // the address of another one
+    u8 value;
+}
+
+const u8 LARGE = LINE_SIZE * 8;     // C0408: 256 does not fit into u8
+const u8 FIRST = SECOND;            // C0504: they need each other
+const u8 SECOND = FIRST;
+
+struct Box {                        // C0504: contains itself
+    Box inner;
+}
+
+u8 lives;
+u16 lives;                          // C0502: the name is taken
+const u8 DOUBLE = lives * 2;        // C0406: a variable is no constant
+const u8 EMPTY;                     // C0409: needs a value
+void nothing;                       // C0601: void has no value
+u8[0] no_bytes;                     // C0602: at least 1
+Bal ball;                           // C0501: no such type
+lives count;                        // C0503: no type
+
+u8 read_value(out bool is_valid) {
+    is_valid = true;
+    return 5;
+}
+
+void main() {
+    total = 0;                      // C0501: declared below
+    u8 total = 0;
+
+    for (u8 i = 0; i < WIDTH; i++) {
+        u8 square = i * i;
+        total += square;
+    }
+    total += square;                // C0501: its block has ended
+    line[i] = total;                // C0501: the loop has ended
+
+    u8 value = read_value(out bool is_valid);
+    if (is_valid) {
+        u8 lives = value;           // C0502: hides the one of the program
+        u8 value = 1;               // C0502: hides the one above
+    }
+
+    const u8 HALF = LINE_SIZE / 2;  // a constant of this block only
+    u8[HALF] copy;
+    copy[0] = sizeof(copy) + sizeof(Node);
+    show(copy);                     // C0501: no such function
+}

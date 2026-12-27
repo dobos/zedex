@@ -260,3 +260,14 @@ fn verify_several_problems() {
         [(MessageKind::WrongCharacter, 1, 2)]
     );
 }
+
+/// Verify that the lexer reads every character as it was written.
+#[test]
+fn verify_escaped_texts() {
+    let all: Vec<u8> = (0..=255).collect();
+    let source = format!("\"{}\"", write_escaped(&all));
+    let (tokens, problems) = read_tokens(source.as_bytes());
+    assert_eq!(problems, []);
+    assert_eq!(tokens[0].kind, TokenKind::Text(all));
+    assert_eq!(write_escaped(b"a\n'"), "a\\x0A\\'");
+}

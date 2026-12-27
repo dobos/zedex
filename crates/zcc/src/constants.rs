@@ -1,16 +1,18 @@
 //! Calculating numbers while compiling.
 //!
-//! `#define` and `#if` need a number at once, so this module calculates the
-//! tree of an expression. It goes from the leaves up: to know `a + b * c`, it
-//! asks for the value of `a` and of `b * c`, and the product asks for `b` and
-//! `c` in the same way. The function calls itself for each part.
+//! `#define`, `#if`, the size of an array or a `const` need a number at once,
+//! so this module calculates the tree of an expression. It goes from the
+//! leaves up: to know `a + b * c`, it asks for the value of `a` and of
+//! `b * c`, and the product asks for `b` and `c` in the same way. The function
+//! calls itself for each part.
 //!
 //! - All numbers have 64 bits and a sign. If a result does not fit, that is
 //!   an error, it never becomes another number.
 //! - `/` and `%` round towards 0, as in C and C#: `-7 / 2` is -3.
 //! - A comparison is 1 or 0, and so are `true` and `false`.
-//! - What needs types, such as `sizeof` and casts, is not possible here.
-//!   Types are only known when all files are read.
+//! - What a name stands for depends on the place: for `#if`, only the names
+//!   of `#define` count. The same for `sizeof` and casts, which need types.
+//!   So the caller brings its `Surroundings`, which answer these questions.
 
 use crate::messages::{MessageKind, Place, Problem};
 use crate::tree::{
@@ -20,7 +22,70 @@ use crate::tree::{
 /// How many bits a number has.
 const BITS: i64 = 64;
 
-/// Calculate the value of an expression.
+/// A calculation is a value, or the reason why there is none. Without a
+/// problem, the reason was reported already.
+pub type Calculation = Result<i64, Option<Problem>>;
+
+/// Surroundings know what is only valid at the place of a calculation.
+pub trait Surroundings {
+    /// Find the value of a name.
+    ///
+    /// # Arguments
+    /// * `name` - The name.
+    /// * `place` - Where it is used.
+    ///
+    /// # Returns
+    /// The value.
+    ///
+    /// # Errors
+    /// Fails if the name has no value that is known here.
+    fn find_value(&mut self, name: &str, place: Place) -> Calculation;
+
+    /// Calculate what is not possible everywhere, such as `sizeof` or a cast.
+    ///
+    /// # Arguments
+    /// * `expression` - The expression.
+    ///
+    /// # Returns
+    /// The value.
+    ///
+    /// # Errors
+    /// Fails if it is not possible here either.
+    fn calculate_special(&mut self, expression: &Expression) -> Calculation;
+}
+
+/// Names are the surroundings of `#define` and `#if`, the names of other
+/// `#define` lines.
+struct Names<F>(F);
+
+impl<F: Fn(&str) -> Option<i64>> Surroundings for Names<F> {
+    fn find_value(&mut self, name: &str, place: Place) -> Calculation {
+        self.0(name).ok_or_else(|| {
+            Some(Problem {
+                place,
+                kind: MessageKind::UnknownName,
+                text: format!(
+                    "{name} is unknown here; only names from a #define above \
+                     and from -D are known"
+                ),
+            })
+        })
+    }
+
+    fn calculate_special(&mut self, expression: &Expression) -> Calculation {
+        let found = describe_special(expression);
+        Err(Some(Problem {
+            place: expression.place,
+            kind: MessageKind::NoConstant,
+            text: format!(
+                "{found} is not possible in a calculation for #define or \
+                 #if, only whole numbers, names and operators"
+            ),
+        }))
+    }
+}
+
+/// Calculate the value of an expression for `#define` or `#if`.
 ///
 /// # Arguments
 /// * `expression` - The expression.
@@ -32,55 +97,72 @@ const BITS: i64 = 64;
 /// # Errors
 /// Fails at the first mistake: an unknown name, something that is no constant,
 /// or a calculation without a result.
-///
-/// # Details
-/// In `SIZE != 0 && 10 / SIZE > 1`, the right side does not matter if `SIZE`
-/// is 0, so the division by 0 is no mistake. An unknown name always is one.
 pub fn calculate_value(
     expression: &Expression,
     find_value: &impl Fn(&str) -> Option<i64>,
 ) -> Result<i64, Problem> {
+    let result = calculate_expression(expression, &mut Names(find_value));
+    // These surroundings report nothing themselves.
+    result.map_err(|problem| {
+        problem.unwrap_or_else(|| report_wrong_result(expression.place))
+    })
+}
+
+/// Calculate the value of an expression.
+///
+/// # Arguments
+/// * `expression` - The expression.
+/// * `surroundings` - What is known at its place.
+///
+/// # Returns
+/// The value.
+///
+/// # Errors
+/// Fails at the first mistake.
+///
+/// # Details
+/// In `SIZE != 0 && 10 / SIZE > 1`, the right side does not matter if `SIZE`
+/// is 0, so the division by 0 is no mistake. An unknown name always is one.
+pub fn calculate_expression(
+    expression: &Expression,
+    surroundings: &mut impl Surroundings,
+) -> Calculation {
     let place = expression.place;
     match &expression.kind {
         ExpressionKind::Number(value) => Ok(*value),
         ExpressionKind::Character(byte) => Ok(i64::from(*byte)),
         ExpressionKind::Truth(value) => Ok(i64::from(*value)),
-        ExpressionKind::Name(name) => find_value(name).ok_or_else(|| Problem {
-            place,
-            kind: MessageKind::UnknownName,
-            text: format!(
-                "{name} is unknown here; only names from a #define above \
-                 and from -D are known"
-            ),
-        }),
+        ExpressionKind::Name(name) => surroundings.find_value(name, place),
+        // Something that is no constant is reported in front of its parts.
+        ExpressionKind::Unary(
+            UnaryOperation::Follow | UnaryOperation::Locate,
+            _,
+        ) => surroundings.calculate_special(expression),
         ExpressionKind::Unary(operation, inner) => {
-            // Something that is no constant is reported in front of its parts.
-            if let UnaryOperation::Follow | UnaryOperation::Locate = operation {
-                return Err(report_no_constant(expression));
-            }
-            let value = calculate_value(inner, find_value)?;
-            calculate_unary(*operation, value)
-                .ok_or_else(|| report_wrong_result(place))
+            let value = calculate_expression(inner, surroundings)?;
+            let result = calculate_unary(*operation, value);
+            result.ok_or_else(|| Some(report_wrong_result(place)))
         }
         ExpressionKind::Binary(operation, left, right) => {
-            let left = calculate_value(left, find_value)?;
-            let right = calculate_value(right, find_value);
+            let left = calculate_expression(left, surroundings)?;
+            let right = calculate_expression(right, surroundings);
             let is_decided = match operation {
                 BinaryOperation::LogicalAnd => left == 0,
                 BinaryOperation::LogicalOr => left != 0,
                 _ => false,
             };
             match right {
-                Err(problem)
+                Err(Some(problem))
                     if is_decided
                         && problem.kind == MessageKind::WrongCalculation =>
                 {
                     Ok(i64::from(left != 0))
                 }
-                right => calculate_binary(*operation, left, right?, place),
+                right => calculate_binary(*operation, left, right?, place)
+                    .map_err(Some),
             }
         }
-        _ => Err(report_no_constant(expression)),
+        _ => surroundings.calculate_special(expression),
     }
 }
 
@@ -181,15 +263,15 @@ fn report_wrong_result(place: Place) -> Problem {
     }
 }
 
-/// Describe the mistake that something cannot be calculated here.
+/// Describe something that has no value of its own.
 ///
 /// # Arguments
 /// * `expression` - What was found.
 ///
 /// # Returns
-/// The problem.
-fn report_no_constant(expression: &Expression) -> Problem {
-    let found = match &expression.kind {
+/// A few words for a message.
+pub fn describe_special(expression: &Expression) -> &'static str {
+    match &expression.kind {
         ExpressionKind::Fraction(_) => "a number with a fraction",
         ExpressionKind::Text(_) => "a text",
         ExpressionKind::List(_) => "a list",
@@ -201,15 +283,8 @@ fn report_no_constant(expression: &Expression) -> Problem {
         ExpressionKind::Cast(..) => "a cast",
         ExpressionKind::TypeSize(_) | ExpressionKind::ValueSize(_) => "sizeof",
         ExpressionKind::Call(..) => "a call",
-        _ => "memory",
-    };
-    Problem {
-        place: expression.place,
-        kind: MessageKind::NoConstant,
-        text: format!(
-            "{found} is not possible in a calculation for #define or #if, \
-             only whole numbers, names and operators"
-        ),
+        ExpressionKind::Unary(UnaryOperation::Locate, _) => "an address",
+        _ => "reading memory",
     }
 }
 

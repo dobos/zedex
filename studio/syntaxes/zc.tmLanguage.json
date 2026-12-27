@@ -417,7 +417,7 @@
           "name": "storage.type.zedex-zc"
         },
         {
-          "match": "\\b(?:void|bool|u8|i8|u16|i16)\\b",
+          "match": "\\b(?:void|bool|char|u8|i8|u16|i16|u32|i32|f4)\\b",
           "name": "storage.type.built-in.zedex-zc"
         },
         {
@@ -434,7 +434,7 @@
       "patterns": [
         {
           "comment": "(Name*) can only be a type.",
-          "match": "(\\()\\s*(?:(const)\\s+)?(?!(?:void|bool|u8|i8|u16|i16|true|false)\\b)([A-Za-z_]\\w*)(\\*+)\\s*(\\))",
+          "match": "(\\()\\s*(?:(const)\\s+)?(?!(?:void|bool|char|u8|i8|u16|i16|u32|i32|f4|true|false)\\b)([A-Za-z_]\\w*)(\\*+)\\s*(\\))",
           "captures": {
             "1": {
               "name": "punctuation.section.parens.zedex-zc"
@@ -455,7 +455,7 @@
         },
         {
           "comment": "The rule of C#: what follows decides if (name) is a cast. (name)-x subtracts.",
-          "match": "(?:(?<![\\w\\])])|(?<=\\breturn))(\\()\\s*(?:(const)\\s+)?(?!(?:void|bool|u8|i8|u16|i16|true|false)\\b)([A-Za-z_]\\w*)()\\s*(\\))(?=\\s*[\\w\\\"'(!~])",
+          "match": "(?:(?<![\\w\\])])|(?<=\\breturn))(\\()\\s*(?:(const)\\s+)?(?!(?:void|bool|char|u8|i8|u16|i16|u32|i32|f4|true|false)\\b)([A-Za-z_]\\w*)()\\s*(\\))(?=\\s*[\\w\\\"'(!~])",
           "captures": {
             "1": {
               "name": "punctuation.section.parens.zedex-zc"

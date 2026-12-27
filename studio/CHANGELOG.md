@@ -1,5 +1,9 @@
 # Changes
 
+## 0.6.2
+
+- ZC: `char` has the colour of a type, and so have the reserved words `u32`, `i32` and `f4`.
+
 ## 0.6.1
 
 - ZC: lines with `#` have their colours inside of `enum` and `section`, too.

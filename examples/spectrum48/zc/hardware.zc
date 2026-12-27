@@ -56,12 +56,12 @@ void wait_frame() {
 }
 
 // Address of the byte with the pixel x, y; y = 0 is at the top, 191 the last.
-// The result is a u16, so the shifts keep all their bits.
+// A cast is needed where a shift would lose bits of a u8.
 u8* find_pixel(u8 x, u8 y) {
     u16 offset;
 
-    offset = (y & 0xC0) << 5;               // third of the screen
-    offset |= (y & 0x07) << 8;              // line in the row
+    offset = (u16)(y & 0xC0) << 5;          // third of the screen
+    offset |= (u16)(y & 0x07) << 8;         // line in the row
     offset |= (y & 0x38) << 2;              // row in the third
     offset |= x >> 3;                       // column
     return &display[offset];

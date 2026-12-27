@@ -35,17 +35,28 @@ Every message has a number that never changes, even if its text does:
 | `C0401` | A number has wrong digits or letters at its end, as in `1.5f`, or a 0 in front, which would mean the base 8 in C. |
 | `C0402` | A number does not fit into 64 bits. |
 | `C0403` | `=` or `+=` behind a calculation, as `a + b = c`. For a comparison write `==`. |
-| `C0404` | Brackets, signs or blocks are nested more than 64 times. |
+| `C0404` | Brackets, signs or blocks are nested more than 64 times, or more than 100 constants in reverse order need each other. |
 | `C0405` | A statement only calculates a value, as `x == 5;`, `x;` or `*p++;`. For an assignment write `=`, for a call `f();`. |
-| `C0406` | Something in a calculation for `#define`, `#if` or `#elif` that is not possible there: a call, `? :`, `sizeof`, a cast, a fraction or a text. |
+| `C0406` | A number has to be known when compiling, but something in its calculation is not: a variable, a call, an array. For `#define`, `#if` and `#elif`, also `? :`, `sizeof` and casts are not possible. |
 | `C0407` | A calculation has no result: it divides by 0, shifts by less than 0 or more than 63 bits, or does not fit into 64 bits. |
+| `C0408` | A constant does not fit into its type, as in `const u8 SIZE = 300;`. |
+| `C0409` | A `const` has no start value, or an `extern` variable has one. |
 
 ## Names
 
 | Number | Meaning |
 |---|---|
-| `C0501` | A name is unknown in a calculation for `#define` or `#if`, or used in front of its `#define`. |
-| `C0502` | A new name is taken: a `#define` in this file or `-D` has it already. |
+| `C0501` | A name is unknown: nothing in the program has it, it is used in front of its declaration, or the block of a local variable has ended. A `#define` only counts in its own file. In a function, each unknown name is reported once. |
+| `C0502` | A new name is taken: by something else in the program, also in another file, by a variable around it, or by a `#define` or `-D`. |
+| `C0503` | A name stands for something else than needed here, such as a function where a type is expected. |
+| `C0504` | Things need each other in a circle, so none can be worked out: `const u8 A = B;` with `const u8 B = A;`, or a struct that contains itself. |
+
+## Types
+
+| Number | Meaning |
+|---|---|
+| `C0601` | A type is not possible here, such as a variable of type `void`. |
+| `C0602` | The size of an array is missing or impossible, a struct has no fields, or something is larger than the memory. |
 
 ## Files
 

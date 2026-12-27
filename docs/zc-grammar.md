@@ -92,10 +92,11 @@ primary        = NUMBER | FRACTION | CHARACTER | TEXT | "true" | "false"
 ```ebnf
 type           = [ "const" ] type_name { "*" [ "const" ] | "[" [ expression ] "]" } ;
 cast_type      = [ "const" ] type_name { "*" } ;
-type_name      = "void" | "bool" | "u8" | "i8" | "u16" | "i16" | NAME ;
+type_name      = "void" | "bool" | "char" | "u8" | "i8" | "u16" | "i16" | NAME ;
 ```
 
 - The type is read from left to right: `u8*[4]` are four pointers, `u8[4]*` is a pointer to four bytes.
+- `u32`, `i32` and `f4` are reserved for later. They are neither types nor possible names.
 - `u8[2][3]` are two arrays of three bytes, and `table[1][2]` has its indexes in the same order.
 
 ## Files and declarations

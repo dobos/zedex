@@ -30,7 +30,7 @@ extern const u8[96][8] font;
 struct Line {
     u8 length;
     u8 cursor;                              // 0 to length
-    u8[LINE_SIZE] text;
+    char[LINE_SIZE] text;
 }
 
 Line line;
@@ -62,7 +62,7 @@ void clear_line(Line* edited) {
     edited->cursor = 0;
 }
 
-void insert_character(Line* edited, u8 character) {
+void insert_character(Line* edited, char character) {
     u8 position;
 
     if (edited->length == LINE_SIZE) {
@@ -91,7 +91,7 @@ void delete_character(Line* edited) {
 }
 
 // Carry out one key. The result is true when the line is finished.
-bool edit_line(Line* edited, u8 key) {
+bool edit_line(Line* edited, char key) {
     switch (key) {
         case KEY_ENTER:
             return true;
@@ -117,7 +117,7 @@ bool edit_line(Line* edited, u8 key) {
     return false;
 }
 
-void draw_character(u8 row, u8 column, u8 character) {
+void draw_character(u8 row, u8 column, char character) {
     const u8* source;
     u8* place;
     u8 count;
@@ -133,7 +133,7 @@ void draw_character(u8 row, u8 column, u8 character) {
 
 void draw_line(in Line shown) {
     u8 column;
-    u8 character;
+    char character;
 
     for (column = 0; column < 32; column++) {
         character = ' ';
@@ -147,7 +147,7 @@ void draw_line(in Line shown) {
 }
 
 void main() {
-    u8 key;
+    char key;
 
     start_keyboard();
     clear_line(&line);
@@ -155,7 +155,7 @@ void main() {
     while (true) {
         wait_frame();
         key = read_key();
-        if (key != 0) {
+        if (key != NO_KEY) {
             if (edit_line(&line, key)) {
                 clear_line(&line);          // a language would run it here
             }

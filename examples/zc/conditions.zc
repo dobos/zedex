@@ -8,6 +8,14 @@
 #define LIVES 3                 // if not
 #endif
 
+// What this example needs. The bodies are empty, only the names count here.
+void show_number(u8 number) {}
+void show_heart(u8 column) {}
+void show_menu() {}
+#ifdef DEBUG
+void show_test() {}
+#endif
+
 #define COLUMNS 32
 #define LINE_SIZE COLUMNS + 1   // a number, 33, not a text
 #define BUFFER_SIZE LINE_SIZE * 2

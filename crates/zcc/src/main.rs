@@ -6,6 +6,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use terminal::options::report_error;
+use zcc::checker::Checker;
 use zcc::constants::calculate_value;
 use zcc::directives::Definitions;
 use zcc::lexer::read_tokens;
@@ -22,14 +23,14 @@ usage: zcc FILE [OPTIONS]
 
   -D NAME[=NUMBER]   define a name for all files; without a number it is 1
   -L DIRECTORY       search here for import <file.zc>; several are possible
-  --show STAGE       show the result of a stage: tokens or tree
+  --show STAGE       show the result of a stage: tokens, tree or names
   --expression TEXT  show how an expression is understood: with all brackets,
                      and as a tree
   --statement TEXT   the same for one or more statements
   --value TEXT       calculate an expression, as #define and #if do
 
-For files, zcc looks for mistakes that the lexer and the parser find, also in
-all imported files. import \"file.zc\" is searched beside the file that has
+For files, zcc looks for mistakes in the syntax and in names, also in all
+imported files. import \"file.zc\" is searched beside the file that has
 the import. --show tokens only shows the main file.";
 
 /// Run the compiler.
@@ -95,10 +96,24 @@ fn compile_file(path: &Path, settings: &Settings) -> ExitCode {
     if settings.shown_stage == Some(Stage::Tree) && !program.has_errors() {
         print!("{}", program.draw_tree());
     }
-    for source in &program.sources {
-        print_problems(&source.path.display().to_string(), &source.problems);
+    // After a syntax error, a declaration may be missing in the tree, and every
+    // use of its name would be a mistake.
+    let checker = (!program.has_errors()).then(|| Checker::check(&program));
+    if settings.shown_stage == Some(Stage::Names)
+        && let Some(checker) = &checker
+    {
+        print!("{}", checker.draw_names());
     }
-    ExitCode::from(u8::from(program.has_errors()))
+    let mut has_failed = false;
+    for (index, source) in program.sources.iter().enumerate() {
+        let problems = match &checker {
+            Some(checker) => checker.collect_problems(index),
+            None => source.problems.clone(),
+        };
+        has_failed |= has_errors(&problems);
+        print_problems(&source.path.display().to_string(), &problems);
+    }
+    ExitCode::from(u8::from(has_failed))
 }
 
 /// Show how an expression is understood.

@@ -19,6 +19,7 @@ reason for the change.
 | Decision | Reason | Not chosen |
 |---|---|---|
 | `u8`, `i8`, `u16`, `i16` (D81) | Short, the size is visible, and it matters on this processor | `char`, `int`: long for unsigned types, unclear sign. `byte`, `int` as in C#: the most familiar name would be the slowest type |
+| `char` as in C#, with 1 byte (D159) | A character is not a number: `print_char(5)` and `print_char('5')` cannot be confused. Costs nothing when the program runs | `char` as a small number, as in C; only `u8` |
 | The whole type in front: `u8[32] line` (D74) | Type and name are not mixed; as in C# | `u8 line[32]` of C |
 | No `union`, bit fields, comma operator | Bitwise operators do the work of bit fields | |
 | `typedef` as in C (D135) | `typedef f5 float;` lets the library choose the type behind `float` | A new type that does not mix with the old one |
@@ -38,6 +39,11 @@ need each other, is an error.
 | A condition is a comparison or a `bool` (D104) | As in C#; says what is meant | `if (count)` |
 | Comparison before `&`, `^`, `\|`, as in C (D105) | Do not break a rule that C programmers know. `x & 1 == 0` cannot be a hidden mistake: it mixes a number and a `bool`, which is an error | The other order, as in Python and in `zasm`. `zasm` keeps it, because bits and comparisons are mixed more often in assembly |
 | A conversion is silent if every value fits, otherwise it needs a cast (D136): `u8` to `i16`, `f4` to `f5`, but not `i8` to `u16` or `f5` to `f4` | Nothing is lost without notice. Each type describes itself, so new types need no new rules | As in C: silent in all directions. One height for each type: `i8` to `u16` would be upwards |
+| 8 bits for `u8` and `i8`, a cast for more (D160) | Most values are bytes, and 8 bits are much faster: `CP B` has 4 T, comparing 16 bits 19 T and more. The operands alone decide, so an expression means the same everywhere | 16 bits by default, as in C: slower without notice, and 8 bits would need a new notation. The target decides: `x + y` would differ between `u16 sum = x + y` and `if (x + y > 250)`. A second type `byte` with 8 bits beside `u8` |
+| Results wrap around (D160) | What the processor does; nothing is undefined, as signed numbers are in C | `checked` as in C#: too slow |
+| Mixed types: the smallest type that holds all values of both, otherwise an error (D162) | One rule, that of C#, only that it begins at 8 bits instead of 32. `u16` with `i16` has no such type, since there is none with 32 bits | A rule for each operator and each sign. C calculates `u16` with `i16` without a sign, silently |
+| Bits may be lost: a warning, on by default (D163). Widened without a cast: a warning, off by default (D161) | The first finds the places where C code means something else (D109). The second is for code that has to be fast | |
+| `#pragma widen on` for a whole file (D164) | C code can be taken over and is right first, then made fast where it matters. The line belongs to the file, so the same source always means the same, and fast libraries stay fast. Casts of the result, as in `(u8)(x + y)`, cost nothing, because the upper byte is not needed | An option on the command line: it would also change all imported files, and the meaning of a file would depend on how it is compiled |
 | `condition ? a : b` (D111) | Also makes constant functions useful, as they have only one `return` | Not in `#if` and `#define`, to keep these simple |
 | `010` is an error | It is 8 in C and looks like 10 | |
 

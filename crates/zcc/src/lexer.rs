@@ -71,10 +71,10 @@ impl fmt::Display for TokenKind {
             Self::Number(value) => write!(formatter, "number     {value}"),
             Self::Fraction(text) => write!(formatter, "fraction   {text}"),
             Self::Character(byte) => {
-                write!(formatter, "character  {}", byte.escape_ascii())
+                write!(formatter, "character  {}", write_escaped(&[*byte]))
             }
             Self::Text(text) => {
-                write!(formatter, "text       {}", text.escape_ascii())
+                write!(formatter, "text       {}", write_escaped(text))
             }
             Self::Sign(sign) => write!(formatter, "sign       {sign}"),
             Self::Directive(word) => write!(formatter, "directive  #{word}"),
@@ -83,7 +83,7 @@ impl fmt::Display for TokenKind {
                 write!(formatter, "assembly   {} bytes", text.len())
             }
             Self::LibraryPath(path) => {
-                write!(formatter, "library    {}", path.escape_ascii())
+                write!(formatter, "library    {}", write_escaped(path))
             }
         }
     }
@@ -642,6 +642,29 @@ fn describe_character(rest: &[u8]) -> (String, usize) {
             (text, character.len_utf8())
         }
     }
+}
+
+/// Write characters as they can stand in quotes.
+///
+/// # Arguments
+/// * `text` - The characters.
+///
+/// # Returns
+/// The text without quotes. The lexer reads the same characters from it.
+pub fn write_escaped(text: &[u8]) -> String {
+    let mut escaped = String::new();
+    for byte in text {
+        match byte {
+            b'"' | b'\'' | b'\\' => {
+                escaped.push('\\');
+                escaped.push(char::from(*byte));
+            }
+            &LINE_END => escaped += "\\n",
+            b' '..=b'~' => escaped.push(char::from(*byte)),
+            _ => escaped += &format!("\\x{byte:02X}"),
+        }
+    }
+    escaped
 }
 
 #[cfg(test)]

@@ -49,6 +49,8 @@ fn verify_no_defaults() {
     assert!(settings.definitions.is_empty());
     assert!(settings.libraries.is_empty());
     assert_eq!(settings.shown_stage, None);
+    let settings = parse_line("game.zc --show names").unwrap();
+    assert_eq!(settings.shown_stage, Some(Stage::Names));
 }
 
 /// Verify that wrong command lines are found.

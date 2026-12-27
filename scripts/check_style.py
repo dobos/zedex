@@ -57,7 +57,7 @@ TYPE = re.compile(
     re.MULTILINE,
 )
 VARIABLE = re.compile(
-    r"\b(?:let mut|let|for|const|static) \(?(?!mut\b|str\b|Err\()([a-zA-Z_]\w*)"
+    r"\b(?:let mut|let|for|const|static) \(?(?!mut\b|str\b|char\b|Err\()([a-zA-Z_]\w*)"
 )
 TRAIT_IMPLEMENTATION = re.compile(
     r"^(?P<indent> *)impl\b[^{]*\bfor\b[^{]*\{(?!\})", re.MULTILINE

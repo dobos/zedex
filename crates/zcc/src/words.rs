@@ -13,6 +13,8 @@ pub enum Keyword {
     Break,
     /// `case`
     Case,
+    /// `char`
+    Char,
     /// `const`
     Const,
     /// `continue`
@@ -27,6 +29,8 @@ pub enum Keyword {
     Enum,
     /// `extern`
     Extern,
+    /// `f4`, reserved for numbers with a fraction.
+    F4,
     /// `false`
     False,
     /// `for`
@@ -35,6 +39,8 @@ pub enum Keyword {
     Goto,
     /// `i16`
     I16,
+    /// `i32`, reserved.
+    I32,
     /// `i8`
     I8,
     /// `if`
@@ -65,6 +71,8 @@ pub enum Keyword {
     Typedef,
     /// `u16`
     U16,
+    /// `u32`, reserved.
+    U32,
     /// `u8`
     U8,
     /// `use`
@@ -76,11 +84,12 @@ pub enum Keyword {
 }
 
 /// All keywords as they are written.
-const KEYWORDS: [(&str, Keyword); 34] = [
+const KEYWORDS: [(&str, Keyword); 38] = [
     ("asm", Keyword::Asm),
     ("bool", Keyword::Bool),
     ("break", Keyword::Break),
     ("case", Keyword::Case),
+    ("char", Keyword::Char),
     ("const", Keyword::Const),
     ("continue", Keyword::Continue),
     ("default", Keyword::Default),
@@ -88,10 +97,12 @@ const KEYWORDS: [(&str, Keyword); 34] = [
     ("else", Keyword::Else),
     ("enum", Keyword::Enum),
     ("extern", Keyword::Extern),
+    ("f4", Keyword::F4),
     ("false", Keyword::False),
     ("for", Keyword::For),
     ("goto", Keyword::Goto),
     ("i16", Keyword::I16),
+    ("i32", Keyword::I32),
     ("i8", Keyword::I8),
     ("if", Keyword::If),
     ("import", Keyword::Import),
@@ -107,6 +118,7 @@ const KEYWORDS: [(&str, Keyword); 34] = [
     ("true", Keyword::True),
     ("typedef", Keyword::Typedef),
     ("u16", Keyword::U16),
+    ("u32", Keyword::U32),
     ("u8", Keyword::U8),
     ("use", Keyword::Use),
     ("void", Keyword::Void),

@@ -23,6 +23,9 @@ const SENTENCES: usize = 10_000;
 /// taken.
 const LEVELS: usize = 32;
 
+/// Words of the lexer that only have a meaning later.
+const RESERVED_WORDS: [&str; 3] = ["u32", "i32", "f4"];
+
 /// The rules for lines that begin with `#`.
 const LINES: [&str; 3] = ["condition", "define", "pragma"];
 
@@ -482,6 +485,7 @@ fn verify_words() {
     let rules: BTreeSet<String> = grammar.rules.keys().cloned().collect();
     assert_eq!(names, rules);
 
+    words.extend(RESERVED_WORDS.map(str::to_string));
     let source = format!("{PROJECT}/crates/zcc/src/words.rs");
     let source = fs::read_to_string(source).unwrap();
     let known: BTreeSet<String> = source

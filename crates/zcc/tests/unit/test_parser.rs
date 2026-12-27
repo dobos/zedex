@@ -67,7 +67,7 @@ fn verify_single_values() {
         ("-f().x", "(-f().x)"),
         ("true != false", "(true != false)"),
         ("'A' + 1.5", "('A' + 1.5)"),
-        (r#"print("a\"b\n")"#, r#"print("a\"b\r")"#),
+        (r#"print("a\"b\n")"#, r#"print("a\"b\n")"#),
     ]);
 }
 
@@ -847,4 +847,22 @@ fn verify_inner_function() {
     let source = "void f() {\n    u8 g(u8 a) {\n        return a;\n    }\n    \
                   b++;\n}\n";
     assert_eq!(find_problems(source), [(109, 2)]);
+}
+
+/// Verify that words for later types are neither types nor names.
+#[test]
+fn verify_reserved_words() {
+    for word in ["u32", "i32", "f4"] {
+        for source in [
+            format!("{word} a;"),
+            format!("{word}* a;"),
+            format!("a = ({word})b;"),
+            format!("u8 {word};"),
+        ] {
+            let (tokens, _) = read_tokens(source.as_bytes());
+            let problems = parse_statements(&tokens).expect_err(&source);
+            assert_eq!(problems.len(), 1, "{source}");
+            assert!(problems[0].text.contains(word), "{}", problems[0]);
+        }
+    }
 }

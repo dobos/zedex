@@ -18,7 +18,7 @@ void draw_sprite(in Sprite sprite, u8 x, u8 y) {
 
     line = sprite.lines;
     for (count = sprite.height; count != 0; count--) {
-        pixels = *line << 8;
+        pixels = (u16)*line << 8;
         pixels >>= x & 7;
         place = find_pixel(x, y);
         place[0] ^= (u8)(pixels >> 8);

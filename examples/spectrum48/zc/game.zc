@@ -135,7 +135,7 @@ void check_bat() {
 }
 
 void wait_for_key() {
-    while (read_key() == 0) {
+    while (read_key() == NO_KEY) {
         wait_frame();
     }
 }

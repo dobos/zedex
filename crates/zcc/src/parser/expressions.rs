@@ -493,7 +493,9 @@ impl Parser<'_> {
         }
         if self.is_declaration() {
             let wanted = self.parse_type()?;
-            return Ok(Argument::NewResult(wanted, self.take_required_name()?));
+            let place = self.find_place();
+            let name = self.take_new_name()?;
+            return Ok(Argument::NewResult(wanted, name, place));
         }
         Ok(Argument::Result(self.parse_unary()?))
     }

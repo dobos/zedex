@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 3 (lexer, parser) and 4 (lines with `#`, `import`) are written (2026-12-27).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5c (names, types of declarations, constants) are written (2026-12-27).
 
 ## Way of working
 
@@ -19,11 +19,11 @@ no instruction and no address.
     crates/zcc/src/
         lexer, words, parser    text -> tokens -> tree
         directives              lines with #: which names are numbers, which parts are used
-        constants               calculates numbers for #define and #if; sizeof and array sizes follow with the checker
-        checker                 names and types
+        constants               calculates numbers: for #define and #if, and for the checker
+        checker                 names and types, see below
         lowering                tree -> simple steps (intermediate code)
         optimizer/              rules for every processor, on the intermediate code
-        target/                 what a processor has to offer: size of a pointer, names of registers
+        target                  what a processor has to offer: size of a pointer; later names of registers
         target/z80/generator    simple steps -> Z80 instructions
         target/z80/verifier     are the registers used correctly?
         target/z80/writer       instructions -> text for zasm
@@ -59,7 +59,7 @@ no instruction and no address.
   A test keeps this above 98 %.
 - After a mistake there is no tree, so the checker never sees a program with holes. A language server will need one later: `parse_file` would have to return both.
 - **Imports** are only noted. The parser sees one file and opens no other, see "Files" below.
-- Left to the checker (step 5): which entries a section can have, an empty struct, which attributes exist and where, the same one twice, `extern` with a start value, one address for several variables, `break` and `continue` outside of a loop, `goto case` outside of a `switch` or without its target, a missing `default`, a case that runs into the
+- Left to the checker (step 5): which entries a section can have, which attributes exist and where, the same one twice, one address for several variables, `break` and `continue` outside of a loop, `goto case` outside of a `switch` or without its target, a missing `default`, a case that runs into the
   next one, a last case without statements, the same value twice, `static` in `for`, a condition that is not a `bool`.
 - Names are not looked up. What the parser cannot know, it leaves to the checker: whether `sizeof(line)` measures a type or a variable.
 
@@ -85,6 +85,30 @@ no instruction and no address.
 - `"file.zc"` is searched beside the file with the import, also inside of a library. `<file.zc>` is searched in the directories of `-L`, the first hit counts. If a file is only
   found the other way, the message says so.
 - A file with mistakes does not stop the others, and its imports are followed all the same. There is only a tree if no file has an error.
+
+## Checker
+
+Three rounds over the whole program, only if it has no syntax error:
+
+| Round | Module | Result |
+|---|---|---|
+| 1 | `checker/names.rs` | one list of everything outside of functions, from all files |
+| 2 | `checker/types.rs`, `checker/values.rs` | types, places of fields, sizes, values of constants |
+| 3 | `checker/statements.rs`, `checker/expressions.rs`, `checker/scopes.rs` | local variables, and whether every name is known |
+
+- **Any order of declarations (D82):** in round 2, an answer is worked out when somebody asks for it, and kept. What is being worked out is on a path; if it is asked for
+  again, that is a circle. This is a *depth-first search*, textbook knowledge; no source was read.
+- **Type, value and layout** are three separate questions about a name. So a struct can have a pointer to itself, and `const u16 A = sizeof(A);` is no circle.
+- At most 100 names can wait for each other, so that no source uses up the stack. Only constants in reverse order need many. Not limited: a single expression with
+  thousands of operators; about 10000 end the compiler without a message.
+- **Local names are a stack**: at the end of a block, all that came since its beginning are taken away. Textbook knowledge.
+- **One mistake, one message:** what could not be worked out is noted as "no answer", and all that needs it stays silent.
+- `calculate_expression` of `constants` is shared with `#define`. The caller brings its `Surroundings`: what a name stands for, and whether `sizeof` and casts are possible.
+- **Compared with GCC** (2026-12-27): sizes of structs and values of constants of about 80 random programs with `g++` (structs without gaps), and with `gcc` which names are unknown in
+  700 random programs with blocks and loops, 37764 names. No difference.
+
+**Not yet:** types of expressions, and so whether the value of a `const` fits its *type* and not only its range (5d); constant functions (D99), because their parameters are calculated with 8 or 16
+bits (5d); `sizeof` of a calculation (5d); names in attributes and sections (5f); names in `asm` blocks (step 9).
 
 ## Registers
 
@@ -271,7 +295,12 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 4c | `#if`, `#elif`, `#ifdef`, `#else`, `#endif`. Done | the same with `-D LIVES=9 -D DEBUG` |
 | 4d | `import`. Done | `zcc --show tree -L examples/zc/circle/library examples/zc/circle/ping.zc` |
 | 4e | `#` lines in the grammar and its test, colours. Done | [zc-grammar](../../zc-grammar.md), `cargo test -p zcc --test grammar -- --nocapture` |
-| 5 | Checker: names and types | error messages with place |
+| 5a | Names of the whole program; `char` and the reserved words. Done | `zcc --show names examples/spectrum48/zc/game.zc` |
+| 5b | Types, sizes, constants. Done | the same, and `examples/zc/names.zc` |
+| 5c | Local names. Done | the same |
+| 5d | Types of expressions, conversions, warnings, `#pragma widen`, constant functions | error messages with place |
+| 5e | Statements and calls: conditions, arguments, `out`, `return`, `switch` | the same |
+| 5f | Attributes and sections | the same |
 | 6 | Lowering | `--show intermediate` |
 | 7 | Z80 generator for `u8`, `u16`, `if`, `while`, and the writer | first program runs in the emulator |
 | 8 | Table of effects and verifier | a wrong program that is found |
