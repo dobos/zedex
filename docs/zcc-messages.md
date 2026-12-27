@@ -20,6 +20,7 @@ Every message has a number that never changes, even if its text does:
 | `C0106` | A `#` is not the first sign of its line, or there is no word behind it. |
 | `C0107` | An `asm` block has no `}`. A `}` in a comment or text of the assembler does not count. |
 | `C0108` | The path of a library file in `import <...>` has no `>`. |
+| `C0109` | Something else is expected at this place, such as a value, a name or a `)`. |
 
 ## Numbers and expressions
 
@@ -27,6 +28,8 @@ Every message has a number that never changes, even if its text does:
 |---|---|
 | `C0401` | A number has wrong digits or letters at its end, as in `1.5f`, or a 0 in front, which would mean the base 8 in C. |
 | `C0402` | A number does not fit into 64 bits. |
+| `C0403` | `=`, `+=` or `++` inside of an expression. They are statements of their own. For a comparison write `==`. |
+| `C0404` | Brackets or signs are nested more than 64 times. |
 
 ## Files
 

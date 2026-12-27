@@ -4,6 +4,7 @@
 //!
 //! 1. `lexer` splits a file into tokens: names, numbers, texts and signs. It
 //!    uses the lists of `words`.
+//! 2. `parser` builds a `tree` from the tokens. So far it knows expressions.
 //!
 //! `settings` reads the command line, and `messages` has the numbers of all
 //! errors and warnings.
@@ -13,5 +14,7 @@
 
 pub mod lexer;
 pub mod messages;
+pub mod parser;
 pub mod settings;
+pub mod tree;
 pub mod words;

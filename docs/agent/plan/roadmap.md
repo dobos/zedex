@@ -29,12 +29,12 @@ by running it, so the emulator has to exist before the compiler does.
 | 0 | Plan | Done |
 | 1 | CPU, device interface, driver, screen to PNG | **Done** |
 | 2 | Debugger | **First version done**, being tested by the owner |
-| 3 | Assembler | **In progress**: steps 1 to 3 of 5 done, with names in the debugger, see [assembler](assembler.md) |
+| 3 | Assembler | Steps 1 to 3 of 5 **done**, with names in the debugger; relocated and self-modifying code are left, see [assembler](assembler.md) |
 | 3a | Loading and saving through the ROM, with requests to the user, see [media](media.md) | **Done**; dialogs come later |
 | 3a+ | `!command` in `zdb` and the console; files on the computer of `zdb`, or with `remote:` on that of the emulator | **Done** |
 | 3b | Debugger with source lines, T-states between two stops, stepping by line and through macros | **Done**, being tested by the owner |
-| 4 | VS Code extension: colours, screen viewer, building, debugger; needs 3b. See [vscode](vscode.md) | **In progress**, 4a to 4d done, 4e waits for the test of the owner |
-| 5 | ZC compiler; needs 3 and 3b. ZC source then also appears in VS Code | After 4 |
+| 4 | VS Code extension: colours, screen viewer, building, debugger; needs 3b. See [vscode](vscode.md) | 4a to 4d **done**; 4e (commands in the debug console) and 4g (screen in a tab) are written, a test by the owner is not noted yet. 4f (memory, disassembly) and 4i (contents of tapes) come later, 4h (help while writing) was put off |
+| 5 | ZC compiler; needs 3 and 3b. ZC source then also appears in VS Code | **In progress**: language designed, steps 1 and 2 of 11 done (lexer, parser for expressions). Next: colours for `.zc`, then statements. See [zc_implementation](zc_implementation.md) |
 | 5b | Floating-point numbers: a discussion with the owner, then a plan for assembler, ZC and ROM | After 4 and 5 work with the original 48K ROM |
 | 6 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA, keyboard, web display and its keyboard **done**, games load through the ROM (3a). Contention, sound and the tape signal are left; needed for phase 7. See [display](display.md) |
 | 7 | ROM kernel; needs 5 and 6 | |
@@ -52,8 +52,7 @@ language needs decides what ZC must be good at.
 
 ## Phases
 
-Current focus: phase 4, starting with syntax highlighting. ROM size is not a
-concern for now.
+Current focus: phase 5, the ZC compiler. ROM size is not a concern for now.
 
 Each phase ends when its exit test passes, not when the code is written.
 
@@ -119,8 +118,8 @@ The dialogs for tapes in VS Code are done (D72), those in the browser come after
   memory and T-states.
 
 ### 5. ZC compiler
-The steps are in [zc_implementation](zc_implementation.md); step 1 is done. When the syntax is settled: colours for `.zc` files in
-the VS Code extension, see [vscode](vscode.md).
+The steps are in [zc_implementation](zc_implementation.md); steps 1 and 2 are done. Next are colours for `.zc` files in
+the VS Code extension, see [vscode](vscode.md). The syntax is in [zc-grammar](../../zc-grammar.md).
 Plan the compiler as a library that a **language server** can use, too (wish of the owner), see step 4h in [vscode](vscode.md).
 Includes local variables in the debugger, see "Local variables of ZC" in [debugger](debugger.md).
 Built in slices, each one tested by running compiled code in the emulator:

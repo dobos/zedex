@@ -6,18 +6,22 @@ use std::process::ExitCode;
 
 use terminal::options::report_error;
 use zcc::lexer::read_tokens;
-use zcc::messages::MessageKind;
+use zcc::messages::{MessageKind, Problem};
+use zcc::parser::parse_expression;
 use zcc::settings::{Settings, Stage};
 
 const USAGE: &str = "\
 usage: zcc FILE [OPTIONS]
+       zcc --expression TEXT
 
   -D NAME[=NUMBER]   define a name for all files; without a number it is 1
   -L DIRECTORY       search here for import <file.zc>; several are possible
   --show tokens      show the result of the lexer
+  --expression TEXT  show how an expression is understood: with all brackets,
+                     and as a tree
 
-Only the lexer exists yet: zcc looks for mistakes, and -D and -L have no
-effect.";
+For files, only the lexer exists yet: zcc looks for mistakes, and -D and -L
+have no effect.";
 
 /// Run the compiler.
 ///
@@ -29,6 +33,9 @@ fn main() -> ExitCode {
         Some("--help") => {
             println!("{USAGE}");
             ExitCode::SUCCESS
+        }
+        Some("--expression") if arguments.len() == 2 => {
+            show_expression(&arguments[1])
         }
         Some(_) => match Settings::parse(&arguments) {
             Ok(settings) => compile_file(&settings),
@@ -64,7 +71,39 @@ fn compile_file(settings: &Settings) -> ExitCode {
             println!("{:<8}{}", token.place.to_string(), token.kind);
         }
     }
-    for problem in &problems {
+    print_problems(&path.to_string(), &problems)
+}
+
+/// Show how an expression is understood.
+///
+/// # Arguments
+/// * `text` - The expression.
+///
+/// # Returns
+/// 0 on success, 1 if there is a mistake in it.
+fn show_expression(text: &str) -> ExitCode {
+    let (tokens, mut problems) = read_tokens(text.as_bytes());
+    if problems.is_empty() {
+        match parse_expression(&tokens) {
+            Ok(expression) => {
+                print!("{expression}\n\n{}", expression.draw_tree());
+            }
+            Err(problem) => problems.push(problem),
+        }
+    }
+    print_problems("expression", &problems)
+}
+
+/// Print errors and warnings.
+///
+/// # Arguments
+/// * `path` - The file with the mistakes.
+/// * `problems` - The mistakes.
+///
+/// # Returns
+/// 0 if there are only warnings, 1 for errors.
+fn print_problems(path: &str, problems: &[Problem]) -> ExitCode {
+    for problem in problems {
         eprintln!("{path}:{problem}");
     }
     let has_errors = problems.iter().any(|problem| !problem.kind.is_warning());

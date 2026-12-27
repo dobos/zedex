@@ -30,6 +30,8 @@ cross compiler for a simplified C (ZC).
   come from and record them in `docs/sources.md`.
 - ZC language: record every decision with its arguments and the options that were not chosen in
   `docs/agent/plan/zc_design.md`. These are important for a language.
+- ZC language: `docs/zc-grammar.md` is the reference for the syntax. Whenever anything in the language changes, update it in the
+  same step, together with the parser. A test compares both.
 - ZC compiler: before each algorithm, above all those for registers, explain it to the owner with an example.
 - Keep the Rust simple and easy to follow; the owner will ask about code that is unclear.
 - The emulator comes first. Its design must allow for other Z80 machines, such as

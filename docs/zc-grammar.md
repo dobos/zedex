@@ -1,0 +1,163 @@
+# Grammar of ZC
+
+The syntax of the language in one place, for reference. Which program *makes sense*, such as that types fit, is not part of it. The reasons for all
+rules are in [zc_design](agent/plan/zc_design.md).
+
+| Part | State |
+|---|---|
+| Expressions and types | `zcc` knows them; a test compares its parser with this text |
+| Everything else | agreed, but not written yet. Open points are at the end |
+
+## How to read it
+
+| Notation | Meaning |
+|---|---|
+| `name = ... ;` | a rule |
+| `"if"` | exactly this word or sign |
+| `A \| B` | A or B |
+| `[ A ]` | A or nothing |
+| `{ A }` | A any number of times, also none |
+| `NAME` | a token of the lexer, in capitals, see below |
+
+`multiplication = unary { "*" unary } ;` means: a value, and then as often as wanted a `*` and another value.
+
+## Tokens
+
+| Token | Examples | Rule |
+|---|---|---|
+| `NAME` | `ball`, `_x1` | letters, digits, `_`, not a digit in front. Upper and lower case differ |
+| `NUMBER` | `25`, `0xFF`, `0b1010` | `010` is an error, because it means 8 in C |
+| `FRACTION` | `1.5`, `1.5e-3`, `1e6` | digits on both sides of the point |
+| `CHARACTER` | `'A'`, `'\n'` | exactly one |
+| `TEXT` | `"Hello\n"` | ends in its line. `\n`, `\"`, `\'`, `\\` and `\x41` are possible. A 0 is added at the end |
+| `LIBRARY_PATH` | `<rom/text.zc>` | only behind `import` |
+| `ASSEMBLY` | `{ LD A,5 }` | only behind `asm`; the inside is for `zasm` |
+
+Between tokens, there can be spaces, line ends, `// comments` to the end of the line and `/* comments */`.
+
+## Expressions
+
+The weakest operators come first: `a || b && c` is `a || (b && c)`. The order is that of C.
+
+```ebnf
+value          = list | expression ;
+list           = "{" [ value { "," value } [ "," ] ] "}" ;
+
+expression     = logical_or [ "?" expression ":" expression ] ;
+logical_or     = logical_and { "||" logical_and } ;
+logical_and    = bit_or { "&&" bit_or } ;
+bit_or         = exclusive_or { "|" exclusive_or } ;
+exclusive_or   = bit_and { "^" bit_and } ;
+bit_and        = equality { "&" equality } ;
+equality       = comparison { ( "==" | "!=" ) comparison } ;
+comparison     = shift { ( "<" | "<=" | ">" | ">=" ) shift } ;
+shift          = sum { ( "<<" | ">>" ) sum } ;
+sum            = multiplication { ( "+" | "-" ) multiplication } ;
+multiplication = unary { ( "*" | "/" | "%" ) unary } ;
+
+unary          = ( "-" | "~" | "!" | "*" | "&" ) unary
+               | "(" cast_type ")" unary
+               | postfix ;
+postfix        = primary { "[" expression "]"
+                         | "." NAME
+                         | "->" NAME
+                         | "(" [ argument { "," argument } ] ")" } ;
+argument       = value
+               | "out" [ unary | type NAME ] ;
+primary        = NUMBER | FRACTION | CHARACTER | TEXT | "true" | "false"
+               | NAME
+               | "(" expression ")"
+               | "sizeof" "(" ( type | expression ) ")" ;
+```
+
+- **`(name)`** can be a cast or a value in brackets. It is a cast if a name, a number, a character, a text, `true`, `false`, `sizeof`, `(`, `!` or `~` follows, as in
+  C#. So `(f5)-x` subtracts, and `(f5)(-x)` is a cast. `(name)(x)` is always a cast, never a call: a function is called without brackets around its name.
+- Assignments, `++` and `--` are statements and not part of an expression.
+
+## Types
+
+```ebnf
+type           = [ "const" ] type_name { "*" [ "const" ] | "[" [ expression ] "]" } ;
+cast_type      = [ "const" ] type_name { "*" } ;
+type_name      = "void" | "bool" | "u8" | "i8" | "u16" | "i16" | NAME ;
+```
+
+- The type is read from left to right: `u8*[4]` are four pointers, `u8[4]*` is a pointer to four bytes.
+- `u8[2][3]` are two arrays of three bytes, and `table[1][2]` has its indexes in the same order.
+
+## Files and declarations
+
+```ebnf
+file           = { import } [ "use" "section" NAME ";" ] { declaration } ;
+import         = "import" ( TEXT | LIBRARY_PATH ) ";" ;
+declaration    = section | enumeration | alias
+               | [ attributes ] ( structure | function | variable ) ;
+
+section        = "section" NAME "{" { section_entry } "}" ;
+section_entry  = ( NAME | "default" ) [ "=" expression ] ";" ;
+enumeration    = "enum" "{" enum_value { "," enum_value } [ "," ] "}" ;
+enum_value     = NAME [ "=" expression ] ;
+alias          = "typedef" type NAME ";" ;
+structure      = "struct" NAME "{" { type NAME ";" } "}" ;
+variable       = [ "extern" ] type NAME [ "=" value ] ";" ;
+
+function       = [ "inline" | "extern" ] type NAME
+                 "(" [ parameter { "," parameter } ] ")" ( block | ";" ) ;
+parameter      = [ attributes ] [ "in" | "out" ] type NAME ;
+
+attributes     = "[" attribute { "," attribute } "]" ;
+attribute      = ( NAME | "section" ) [ "(" expression { "," expression } ")" ] ;
+```
+
+- Attributes are words, not keywords: `[at(0x1601), register(HL)]`. Which ones exist, and where, is checked later.
+- An `extern` function ends with `;`, all others have a block.
+
+## Statements
+
+```ebnf
+block          = "{" { statement } "}" ;
+statement      = block
+               | local ";"
+               | action ";"
+               | "if" "(" expression ")" statement [ "else" statement ]
+               | "while" "(" expression ")" statement
+               | "do" statement "while" "(" expression ")" ";"
+               | "for" "(" [ local | action ] ";" [ expression ] ";" [ action ] ")"
+                 statement
+               | "switch" "(" expression ")" "{" { case } "}"
+               | "break" ";" | "continue" ";"
+               | "return" [ value ] ";"
+               | "goto" ( "case" expression | "default" ) ";"
+               | [ attributes ] "asm" ASSEMBLY ;
+
+local          = [ attributes ] [ "static" ] type NAME [ "=" value ] ;
+action         = postfix
+               | unary ( "++" | "--" )
+               | unary ( "=" | "+=" | "-=" | "*=" | "/=" | "%="
+                       | "<<=" | ">>=" | "&=" | "|=" | "^=" ) value ;
+case           = ( "case" expression { "," expression } | "default" ) ":"
+                 { statement } ;
+```
+
+- An `action` that is only a `postfix` has to be a call.
+- `else if` is no word of its own: the statement behind `else` is another `if`.
+- Every `case` with statements ends with `break`, `continue`, `return` or `goto`. An empty one shares those of the next.
+
+## Lines with `#`
+
+They decide which text is compiled. Each ends with its line, without `;`.
+
+| Line | Meaning |
+|---|---|
+| `#define NAME expression` | a number, to the end of the file. Without an expression it is 1 |
+| `#if expression`, `#elif expression` | what follows counts if the value is not 0 |
+| `#ifdef NAME` | the same if the name is defined |
+| `#else`, `#endif` | the other part, and the end |
+| `#pragma warning(NUMBER, LEVEL)` | from here to the end of the file: `error`, `on`, `off` or `default` |
+
+## Not agreed yet
+
+- The type of a function pointer (R33 in [zc_discussion](agent/plan/zc_discussion.md)).
+- How a type like `f5` describes its format (R41, R42).
+- Smaller points, written here as in C or in the simplest way, to be confirmed with step 3: one name for each declaration (no `u8 a, b;`); no lone `;` as a statement; braces are not
+  required after `if` and loops; one `[...]` for each declaration; `#define NAME` without a value; no `#ifndef`.

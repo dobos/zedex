@@ -347,7 +347,7 @@ Details of `in`, proposal:
 - If the function changes a global variable that was also passed as `in`, it sees the change. As in C#.
 - `f5 y = sin(12) * x;` becomes `HL` = constant 12, `DE` = temporary, call `sin`; `HL` = temporary, `DE` = `x`, `BC` = `y`, call `multiply_f5`.
 
-**R46. One framework for parameters.** Status: open, wish of the owner. Each parameter answers three questions:
+**R46. One framework for parameters.** **Settled (D140)**, wish of the owner. Each parameter answers three questions:
 
 | Question | Said by | Values |
 |---|---|---|
@@ -427,10 +427,25 @@ of C without `default` gets an empty one when it is converted.
 | Step | Questions |
 |---|---|
 | 2, expressions | none |
-| 3, statements and declarations | R33 (function pointers), R46 (framework for parameters), R35 (functions that never return), R36 (interrupt routines), R37 (catching errors) |
+| 3, statements and declarations | R33 (function pointers), R35 (functions that never return), R36 (interrupt routines), R37 (catching errors) |
 | 5, checker | 11 (width of a calculation), 12 (32 bits), details of R41, R42 |
 | 7 to 9, Z80 | 19, 22, 23, 25, 26 |
 | later | 13 and phase 5b (floating point), R12 (relocation), R27 (banks), 27 to 34 (library, streams, command line) |
+
+Put off on purpose, without a step:
+
+| What | See |
+|---|---|
+| Functions that never return, errors of the ROM with `try` | R35, R37 |
+| Values inside texts for printing, `$"x = {x}"` | 29 |
+| `[after_call]` in our own functions | R34 |
+| `f4` as a value in two pairs of registers | R46 |
+| Constant functions that return arrays, one array inside another with `..` | R40 |
+| `use section NAME for variables;` | R17 |
+| `_` in long numbers | L4 |
+| `--machine NAME` | R22 |
+| Standard C as input; casts such as `(name)-x` need a change then | Later, R43 |
+| Code that modifies itself, layout of arrays | [optimizations](optimizations.md) |
 
 ## Round 2: variables and expressions
 
@@ -647,7 +662,7 @@ also numbers to text and back, clearing and scrolling, keys, sound, tape. Not: e
 
 - **L1. `010`** is 8 in C, but looks like 10. An error for now.
 - **L2. `\n`** is 13 as in `zasm`, because the Spectrum needs it. Another machine may need another value: a matter for the target?
-- **L3. `do ... while` and `condition ? a : b`:** both, but no `?` in `#if` and `#define` (D111). The lexer does not know `do` and `?` yet.
+- **L3. `do ... while` and `condition ? a : b`:** both, but no `?` in `#if` and `#define` (D111).
 - **L4. `_` in long numbers**, as in `0b1010_0101`: not possible yet.
 
 ## Later

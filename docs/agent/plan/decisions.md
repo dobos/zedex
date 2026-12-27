@@ -177,3 +177,4 @@ Move each item to "Settled", with the date, once agreed.
 | D137 | ZC: `in` parameters can only be read. They are allowed for every type, also pointers | 2026-12-27 |
 | D138 | ZC: `const u8*` as in C: the data behind the pointer can only be read through it. `u8*` becomes `const u8*` silently, back only with a cast | 2026-12-27 |
 | D139 | ZC: with `in`, numbers and pointers travel as values and structs as addresses. The type alone decides, never the optimizer | 2026-12-27 |
+| D140 | ZC: a keyword says what a parameter means (`in`, `out`, or a copy), attributes only say where it travels. They are the same for all three | 2026-12-27 |

@@ -1,6 +1,9 @@
 // A line editor as a ROM of its own. It uses nothing of the original ROM,
 // except the place of the font, which only stands for one of ours.
 
+import "hardware.zc";
+import "keyboard.zc";
+
 section rom {
     start = 0x0000;
     size = 0x4000;
@@ -14,9 +17,6 @@ section ram {
     size = 0x0100;
     reserve;                                // only addresses, nothing is stored
 }
-
-import "hardware.zc";
-import "keyboard.zc";
 
 const u8 LINE_SIZE = 31;                    // leaves a place for the cursor
 const u8 LINE_ROW = 23;
@@ -131,19 +131,19 @@ void draw_character(u8 row, u8 column, u8 character) {
     }
 }
 
-void draw_line(const Line* shown) {
+void draw_line(in Line shown) {
     u8 column;
     u8 character;
 
     for (column = 0; column < 32; column++) {
         character = ' ';
-        if (column < shown->length) {
-            character = shown->text[column];
+        if (column < shown.length) {
+            character = shown.text[column];
         }
         draw_character(LINE_ROW, column, character);
         colours[LINE_ROW][column] = NORMAL;
     }
-    colours[LINE_ROW][shown->cursor] = CURSOR;
+    colours[LINE_ROW][shown.cursor] = CURSOR;
 }
 
 void main() {
@@ -151,7 +151,7 @@ void main() {
 
     start_keyboard();
     clear_line(&line);
-    draw_line(&line);
+    draw_line(line);
     while (true) {
         wait_frame();
         key = read_key();
@@ -159,7 +159,7 @@ void main() {
             if (edit_line(&line, key)) {
                 clear_line(&line);          // a language would run it here
             }
-            draw_line(&line);
+            draw_line(line);
         }
     }
 }

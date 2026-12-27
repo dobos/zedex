@@ -41,6 +41,8 @@ pub enum Keyword {
     If,
     /// `import`
     Import,
+    /// `in`
+    In,
     /// `inline`
     Inline,
     /// `out`
@@ -59,6 +61,8 @@ pub enum Keyword {
     Switch,
     /// `true`
     True,
+    /// `typedef`
+    Typedef,
     /// `u16`
     U16,
     /// `u8`
@@ -72,7 +76,7 @@ pub enum Keyword {
 }
 
 /// All keywords as they are written.
-const KEYWORDS: [(&str, Keyword); 32] = [
+const KEYWORDS: [(&str, Keyword); 34] = [
     ("asm", Keyword::Asm),
     ("bool", Keyword::Bool),
     ("break", Keyword::Break),
@@ -91,6 +95,7 @@ const KEYWORDS: [(&str, Keyword); 32] = [
     ("i8", Keyword::I8),
     ("if", Keyword::If),
     ("import", Keyword::Import),
+    ("in", Keyword::In),
     ("inline", Keyword::Inline),
     ("out", Keyword::Out),
     ("return", Keyword::Return),
@@ -100,6 +105,7 @@ const KEYWORDS: [(&str, Keyword); 32] = [
     ("struct", Keyword::Struct),
     ("switch", Keyword::Switch),
     ("true", Keyword::True),
+    ("typedef", Keyword::Typedef),
     ("u16", Keyword::U16),
     ("u8", Keyword::U8),
     ("use", Keyword::Use),

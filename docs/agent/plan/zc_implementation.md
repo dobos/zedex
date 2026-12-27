@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: step 1, the lexer, is written (2026-12-27).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: step 1, the lexer, and step 2, the parser for expressions, are written (2026-12-27).
 
 ## Way of working
 
@@ -31,6 +31,18 @@ no instruction and no address.
 - `[register(HL)]` is only a name for the parser. The target says whether it exists and what fits.
 - `asm` blocks are only text for the general part. The target reads them.
 - No layer is made more general than the Z80 needs until there is a second processor. It would be a guess.
+
+## Parser
+
+- **Recursive descent**: one function for each rule of the language. They call each other as the rules contain each other.
+- **Precedence climbing** for operators: each has a strength, and the right side of an operator may only take stronger ones. One table and one loop
+  for all 18 operators. Explained with an example in `parser/expressions.rs`. Both methods are textbook knowledge; precedence climbing is
+  attributed to Martin Richards and Keith Clarke. No source was read for it.
+- The order was compared with GCC: 3000 random expressions, each calculated as written and with the brackets of `zcc`, with 4 sets of values. No difference.
+- Not more than 64 levels inside each other, so that no source can use up the stack of the compiler.
+- The rules are in [zc-grammar](../../zc-grammar.md). A test builds random expressions from that text, and the parser has to accept them. Not generated from it (question of the
+  owner): messages are better by hand, and casts and `out` need a look ahead.
+- Names are not looked up. What the parser cannot know, it leaves to the checker: whether `sizeof(line)` measures a type or a variable.
 
 ## Registers
 
@@ -205,8 +217,9 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | Step | Content | To look at |
 |---|---|---|
 | 1 | Lexer, for the complete language | `--show tokens`, unit tests |
-| 2 | Parser for expressions: order of operators | `--show tree` |
-| 3 | Parser for statements, declarations and attributes | the samples as trees |
+| 2 | Parser for expressions: order of operators | `zcc --expression "a + b * c"` |
+| 2a | Colours for `.zc` in the VS Code extension (order set by the owner) | a sample in the editor |
+| 3 | Parser for statements, declarations and attributes | `--show tree`, the samples as trees |
 | 4 | `#define`, `#if`, `import` | several files as one tree |
 | 5 | Checker: names and types | error messages with place |
 | 6 | Lowering | `--show intermediate` |

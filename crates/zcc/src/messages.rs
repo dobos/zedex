@@ -31,12 +31,18 @@ pub enum MessageKind {
     OpenAssembly = 107,
     /// The path of a library file without a `>` at its end.
     OpenPath = 108,
+    /// A token at a place where another one is expected.
+    UnexpectedToken = 109,
 
     // Numbers and expressions.
     /// A number with wrong digits.
     WrongNumber = 401,
     /// A number that does not fit into 64 bits.
     NumberTooLarge = 402,
+    /// An assignment or `++` inside of an expression.
+    AssignmentInExpression = 403,
+    /// An expression with too many brackets or signs inside of each other.
+    DeepExpression = 404,
 
     // Files.
     /// A file that cannot be read.
