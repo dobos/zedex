@@ -10,7 +10,7 @@ use std::fs;
 
 use zcc::lexer::{Token, TokenKind, read_tokens};
 use zcc::messages::Problem;
-use zcc::parser::{parse_expression, parse_statements};
+use zcc::parser::{parse_expression, parse_file, parse_statements};
 
 const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
@@ -274,15 +274,6 @@ fn has_ambiguous_brackets(text: &str) -> bool {
     })
 }
 
-/// Remove from the grammar what the parser does not know yet.
-///
-/// # Arguments
-/// * `grammar` - The grammar.
-fn remove_later_rules(grammar: &mut Grammar) {
-    let nothing = Part::Sequence(vec![]);
-    grammar.rules.insert("attributes".to_string(), nothing);
-}
-
 /// Verify that the parser accepts all expressions that the grammar allows.
 #[test]
 fn verify_expressions() {
@@ -299,6 +290,17 @@ fn verify_statements() {
     });
 }
 
+/// Verify that the parser accepts all functions and variables that the
+/// grammar allows.
+#[test]
+fn verify_declarations() {
+    for rule in ["function", "variable"] {
+        verify_sentences(rule, |tokens| {
+            parse_file(tokens).map(|declarations| declarations[0].to_string())
+        });
+    }
+}
+
 /// Verify that the parser accepts random texts from a rule. What it writes
 /// with all brackets has to mean the same, so it must not change if it is
 /// parsed again.
@@ -310,8 +312,7 @@ fn verify_sentences(
     rule: &str,
     parse_tokens: impl Fn(&[Token]) -> Result<String, Problem>,
 ) {
-    let mut grammar = read_grammar();
-    remove_later_rules(&mut grammar);
+    let grammar = read_grammar();
     let mut random = Random(1);
     let mut longest = 0;
     let mut count = 0;

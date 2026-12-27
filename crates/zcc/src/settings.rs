@@ -33,6 +33,8 @@ pub struct Settings {
 pub enum Stage {
     /// The lexer.
     Tokens,
+    /// The parser.
+    Tree,
 }
 
 impl Settings {
@@ -105,8 +107,9 @@ impl Settings {
 fn parse_stage(name: &str) -> Result<Stage, UsageError> {
     match name {
         "tokens" => Ok(Stage::Tokens),
+        "tree" => Ok(Stage::Tree),
         _ => {
-            let message = format!("--show cannot show {name}, only tokens");
+            let message = format!("--show can be tokens or tree, not {name}");
             Err(UsageError::new(message))
         }
     }

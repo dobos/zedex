@@ -23,11 +23,10 @@
 //! is a declaration, too: as a multiplication it would do nothing.
 
 use super::Parser;
-use crate::lexer::TokenKind;
 use crate::messages::{MessageKind, Place, Problem};
 use crate::tree::{
-    BinaryOperation, Expression, ExpressionKind, NewVariable, Statement,
-    StatementKind, UnaryOperation, Variables,
+    Attribute, BinaryOperation, Expression, ExpressionKind, NewVariable,
+    Statement, StatementKind, Storage, Type, UnaryOperation, Variables,
 };
 use crate::words::{Keyword, Sign};
 
@@ -49,6 +48,10 @@ impl Parser<'_> {
             let text = "a ; alone is no statement; an empty block is {}";
             return Err(self.report_text(text));
         }
+        if self.has_sign(0, Sign::OpenSquare) {
+            let kind = self.parse_with_attributes()?;
+            return Ok(Statement { kind, place });
+        }
         if let Some(kind) = self.parse_control_flow()? {
             return Ok(Statement { kind, place });
         }
@@ -57,12 +60,33 @@ impl Parser<'_> {
             let value = has_value.then(|| self.parse_value()).transpose()?;
             StatementKind::Return(value)
         } else if self.is_variable_start() {
-            StatementKind::Variables(self.parse_variables()?)
+            StatementKind::Variables(self.parse_variables(vec![])?)
         } else {
             StatementKind::Action(self.parse_action()?)
         };
         self.take_required_sign(Sign::Semicolon)?;
         Ok(Statement { kind, place })
+    }
+
+    /// Parse a statement that begins with attributes.
+    ///
+    /// # Returns
+    /// New variables or an `asm` block. Nothing else can have attributes.
+    ///
+    /// # Errors
+    /// Fails at the first mistake.
+    fn parse_with_attributes(&mut self) -> Result<StatementKind, Problem> {
+        let attributes = self.parse_attributes()?;
+        if self.take_keyword(Keyword::Asm) {
+            return self.parse_assembly(attributes);
+        }
+        if !self.is_variable_start() {
+            let text = "only a new variable or asm can have attributes here";
+            return Err(self.report_text(text));
+        }
+        let variables = self.parse_variables(attributes)?;
+        self.take_required_sign(Sign::Semicolon)?;
+        Ok(StatementKind::Variables(variables))
     }
 
     /// Parse the statements between `{` and `}`.
@@ -72,7 +96,7 @@ impl Parser<'_> {
     ///
     /// # Errors
     /// Fails at the first mistake.
-    fn parse_block(&mut self) -> Result<Vec<Statement>, Problem> {
+    pub(super) fn parse_block(&mut self) -> Result<Vec<Statement>, Problem> {
         self.take_required_sign(Sign::OpenBrace)?;
         self.begin_level()?;
         let mut statements = Vec::new();
@@ -91,24 +115,54 @@ impl Parser<'_> {
     /// # Returns
     /// True for `static u8 x;` and `Ball* b;`, false for an action.
     pub(super) fn is_variable_start(&self) -> bool {
-        self.peek(0) == Some(&TokenKind::Keyword(Keyword::Static))
-            || self.is_declaration()
+        self.has_keyword(Keyword::Static) || self.is_declaration()
     }
 
     /// Parse the declaration of variables in a function, without its `;`.
+    ///
+    /// # Arguments
+    /// * `attributes` - Their attributes, which are read already.
     ///
     /// # Returns
     /// The variables.
     ///
     /// # Errors
     /// Fails at the first mistake.
-    pub(super) fn parse_variables(&mut self) -> Result<Variables, Problem> {
-        let is_static = self.take_keyword(Keyword::Static);
+    pub(super) fn parse_variables(
+        &mut self,
+        attributes: Vec<Attribute>,
+    ) -> Result<Variables, Problem> {
+        let storage = if self.take_keyword(Keyword::Static) {
+            Storage::Static
+        } else {
+            Storage::Normal
+        };
         let wanted = self.parse_type()?;
+        self.parse_names(attributes, storage, wanted)
+    }
+
+    /// Parse the names of new variables with their start values.
+    ///
+    /// # Arguments
+    /// * `attributes` - What was read in front of the type.
+    /// * `storage` - Where they are kept.
+    /// * `wanted` - Their type.
+    ///
+    /// # Returns
+    /// The variables.
+    ///
+    /// # Errors
+    /// Fails at the first mistake.
+    pub(super) fn parse_names(
+        &mut self,
+        attributes: Vec<Attribute>,
+        storage: Storage,
+        wanted: Type,
+    ) -> Result<Variables, Problem> {
         let mut variables = Vec::new();
         loop {
             let place = self.find_place();
-            let name = self.take_required_name()?;
+            let name = self.take_new_name()?;
             let has_value = self.take_sign(Sign::Assign);
             let value = has_value.then(|| self.parse_value()).transpose()?;
             variables.push(NewVariable { name, value, place });
@@ -117,8 +171,9 @@ impl Parser<'_> {
             }
         }
         Ok(Variables {
+            attributes,
+            storage,
             wanted,
-            is_static,
             variables,
         })
     }

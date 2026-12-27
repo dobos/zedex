@@ -34,7 +34,7 @@ by running it, so the emulator has to exist before the compiler does.
 | 3a+ | `!command` in `zdb` and the console; files on the computer of `zdb`, or with `remote:` on that of the emulator | **Done** |
 | 3b | Debugger with source lines, T-states between two stops, stepping by line and through macros | **Done**, being tested by the owner |
 | 4 | VS Code extension: colours, screen viewer, building, debugger; needs 3b. See [vscode](vscode.md) | 4a to 4d **done**; 4e (commands in the debug console) and 4g (screen in a tab) are written, a test by the owner is not noted yet. 4f (memory, disassembly) and 4i (contents of tapes) come later, 4h (help while writing) was put off |
-| 5 | ZC compiler; needs 3 and 3b. ZC source then also appears in VS Code | **In progress**: language designed, steps 1 and 2 of 11 done (lexer, parser for expressions), and colours for `.zc`. Step 3 (statements and declarations) has five parts, 3a and 3b are done. Next: 3c, functions and attributes. See [zc_implementation](zc_implementation.md) |
+| 5 | ZC compiler; needs 3 and 3b. ZC source then also appears in VS Code | **In progress**: language designed, steps 1 and 2 of 11 done (lexer, parser for expressions), and colours for `.zc`. Step 3 (statements and declarations) has five parts, 3a to 3c are done. Next: 3d, structs, enums, sections and imports. See [zc_implementation](zc_implementation.md) |
 | 5b | Floating-point numbers: a discussion with the owner, then a plan for assembler, ZC and ROM | After 4 and 5 work with the original 48K ROM |
 | 6 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA, keyboard, web display and its keyboard **done**, games load through the ROM (3a). Contention, sound and the tape signal are left; needed for phase 7. See [display](display.md) |
 | 7 | ROM kernel; needs 5 and 6 | |
@@ -119,7 +119,7 @@ The dialogs for tapes in VS Code are done (D72), those in the browser come after
 
 ### 5. ZC compiler
 The steps are in [zc_implementation](zc_implementation.md); steps 1 and 2 are done, and so are the
-colours for `.zc` files, see [vscode](vscode.md). Of step 3, parts 3a and 3b are done (all statements). The syntax is in [zc-grammar](../../zc-grammar.md).
+colours for `.zc` files, see [vscode](vscode.md). Of step 3, parts 3a to 3c are done (statements, functions, variables, attributes). The syntax is in [zc-grammar](../../zc-grammar.md).
 Plan the compiler as a library that a **language server** can use, too (wish of the owner), see step 4h in [vscode](vscode.md).
 Includes local variables in the debugger, see "Local variables of ZC" in [debugger](debugger.md).
 Built in slices, each one tested by running compiled code in the emulator:

@@ -1,0 +1,171 @@
+//! Showing declarations.
+//!
+//! `{}` writes a declaration in one line, `draw_tree` draws it with one line
+//! for each part.
+
+use std::fmt::{self, Display, Formatter};
+
+use super::statements::{build_group, build_variables_node};
+use super::{Node, write_list};
+use crate::tree::{
+    Attribute, Declaration, DeclarationKind, Direction, Function, Parameter,
+};
+
+impl Declaration {
+    /// Draw the tree of the declaration.
+    ///
+    /// # Returns
+    /// Several lines, each with a line end.
+    pub fn draw_tree(&self) -> String {
+        let node = match &self.kind {
+            DeclarationKind::Function(function) => {
+                build_function_node(function)
+            }
+            DeclarationKind::Variables(variables) => {
+                build_variables_node(variables)
+            }
+        };
+        let mut text = String::new();
+        node.draw("", "", &mut text);
+        text
+    }
+}
+
+/// Build the drawing of a function.
+///
+/// # Arguments
+/// * `function` - The function.
+///
+/// # Returns
+/// Its node, with all parts below it.
+fn build_function_node(function: &Function) -> Node {
+    let mut children = build_attribute_nodes(&function.attributes);
+    children.push(Node::new(format!("result {}", function.result), &[]));
+    children.extend(function.parameters.iter().map(|parameter| Node {
+        label: format!(
+            "parameter {}{} {}",
+            parameter.direction, parameter.wanted, parameter.name
+        ),
+        children: build_attribute_nodes(&parameter.attributes),
+    }));
+    if let Some(statements) = &function.body {
+        children.push(build_group("body", statements));
+    }
+    let word = get_function_word(function);
+    Node {
+        label: format!("{word}function {}", function.name),
+        children,
+    }
+}
+
+/// Build the drawings of attributes.
+///
+/// # Arguments
+/// * `attributes` - The attributes.
+///
+/// # Returns
+/// One node with a single line for each.
+pub(super) fn build_attribute_nodes(attributes: &[Attribute]) -> Vec<Node> {
+    let build_line =
+        |attribute| Node::new(format!("attribute {attribute}"), &[]);
+    attributes.iter().map(build_line).collect()
+}
+
+/// Get the word in front of a function.
+///
+/// # Arguments
+/// * `function` - The function.
+///
+/// # Returns
+/// The word with a space behind it, or an empty text.
+fn get_function_word(function: &Function) -> &'static str {
+    if function.body.is_none() {
+        "extern "
+    } else if function.is_inline {
+        "inline "
+    } else {
+        ""
+    }
+}
+
+/// Write attributes in front of something.
+///
+/// # Arguments
+/// * `formatter` - Where to write.
+/// * `attributes` - The attributes. Without any, nothing is written.
+///
+/// # Returns
+/// Nothing, if everything was written.
+///
+/// # Errors
+/// Fails if the text cannot be written.
+pub(super) fn write_attributes(
+    formatter: &mut Formatter<'_>,
+    attributes: &[Attribute],
+) -> fmt::Result {
+    if attributes.is_empty() {
+        return Ok(());
+    }
+    formatter.write_str("[")?;
+    write_list(formatter, attributes)?;
+    formatter.write_str("] ")
+}
+
+impl Display for Declaration {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match &self.kind {
+            DeclarationKind::Function(function) => {
+                write!(formatter, "{function}")
+            }
+            DeclarationKind::Variables(variables) => {
+                write!(formatter, "{variables};")
+            }
+        }
+    }
+}
+
+impl Display for Function {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write_attributes(formatter, &self.attributes)?;
+        let word = get_function_word(self);
+        write!(formatter, "{word}{} {}(", self.result, self.name)?;
+        write_list(formatter, &self.parameters)?;
+        let Some(statements) = &self.body else {
+            return formatter.write_str(");");
+        };
+        formatter.write_str(") { ")?;
+        for statement in statements {
+            write!(formatter, "{statement} ")?;
+        }
+        formatter.write_str("}")
+    }
+}
+
+impl Display for Parameter {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write_attributes(formatter, &self.attributes)?;
+        write!(formatter, "{}{} {}", self.direction, self.wanted, self.name)
+    }
+}
+
+impl Display for Direction {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Copy => "",
+            Self::In => "in ",
+            Self::Out => "out ",
+        })
+    }
+}
+
+impl Display for Attribute {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.name)?;
+        if self.values.is_empty() {
+            return Ok(());
+        }
+        formatter.write_str("(")?;
+        write_list(formatter, &self.values)?;
+        formatter.write_str(")")
+    }
+}

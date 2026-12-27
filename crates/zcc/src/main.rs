@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use terminal::options::report_error;
 use zcc::lexer::read_tokens;
 use zcc::messages::{MessageKind, Problem};
-use zcc::parser::{parse_expression, parse_statements};
+use zcc::parser::{parse_expression, parse_file, parse_statements};
 use zcc::settings::{Settings, Stage};
 
 const USAGE: &str = "\
@@ -17,13 +17,14 @@ usage: zcc FILE [OPTIONS]
 
   -D NAME[=NUMBER]   define a name for all files; without a number it is 1
   -L DIRECTORY       search here for import <file.zc>; several are possible
-  --show tokens      show the result of the lexer
+  --show STAGE       show the result of a stage: tokens or tree
   --expression TEXT  show how an expression is understood: with all brackets,
                      and as a tree
   --statement TEXT   the same for one or more statements
 
-For files, only the lexer exists yet: zcc looks for mistakes, and -D and -L
-have no effect.";
+For files, zcc only looks for mistakes that the lexer finds. With --show tree it
+also parses them, but knows only functions and variables. -D and -L have no
+effect yet.";
 
 /// Run the compiler.
 ///
@@ -70,10 +71,20 @@ fn compile_file(settings: &Settings) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let (tokens, problems) = read_tokens(&source);
+    let (tokens, mut problems) = read_tokens(&source);
     if settings.shown_stage == Some(Stage::Tokens) {
         for token in &tokens {
             println!("{:<8}{}", token.place.to_string(), token.kind);
+        }
+    }
+    if settings.shown_stage == Some(Stage::Tree) && problems.is_empty() {
+        match parse_file(&tokens) {
+            Ok(declarations) => {
+                for declaration in &declarations {
+                    println!("{}", declaration.draw_tree());
+                }
+            }
+            Err(problem) => problems.push(problem),
         }
     }
     print_problems(&path.to_string(), &problems)

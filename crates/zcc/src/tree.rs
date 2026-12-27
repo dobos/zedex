@@ -15,13 +15,89 @@
 //! tree does not say whether it makes sense: `f5` can be a type or a variable,
 //! which only the checker knows.
 //!
-//! Statements contain expressions, and blocks contain statements.
+//! Statements contain expressions, blocks contain statements, and functions
+//! have a block.
 //!
 //! `display` shows a tree, either like this or as text with all brackets.
 
 use crate::messages::Place;
 
 mod display;
+
+/// A declaration is a part of a file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Declaration {
+    /// What it is.
+    pub kind: DeclarationKind,
+    /// Where it begins, with its attributes.
+    pub place: Place,
+}
+
+/// A declaration kind says what is declared.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DeclarationKind {
+    /// `void f() { ... }`
+    Function(Function),
+    /// `u8 a = 1, b;`
+    Variables(Variables),
+}
+
+/// A function has a name, takes parameters and gives a result.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Function {
+    /// The attributes in front.
+    pub attributes: Vec<Attribute>,
+    /// Whether its code replaces each call.
+    pub is_inline: bool,
+    /// The type of its result, `void` for none.
+    pub result: Type,
+    /// Its name.
+    pub name: String,
+    /// What it takes.
+    pub parameters: Vec<Parameter>,
+    /// What it does. Nothing for an `extern` function: it exists already.
+    pub body: Option<Vec<Statement>>,
+    /// Where its name is.
+    pub place: Place,
+}
+
+/// A parameter is a value that a function takes, or a further result.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Parameter {
+    /// The attributes in front.
+    pub attributes: Vec<Attribute>,
+    /// What it means.
+    pub direction: Direction,
+    /// Its type.
+    pub wanted: Type,
+    /// Its name.
+    pub name: String,
+    /// Where its name is.
+    pub place: Place,
+}
+
+/// A direction says what a parameter means.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    /// No keyword: the function gets a copy that it can change.
+    Copy,
+    /// `in`: the function can only read it.
+    In,
+    /// `out`: a result.
+    Out,
+}
+
+/// An attribute is a remark on what follows, such as `at(0x1601)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attribute {
+    /// Its name. Whether it exists is not known here.
+    pub name: String,
+    /// What stands in brackets behind it. The name of a register is an
+    /// expression like any other name.
+    pub values: Vec<Expression>,
+    /// Where its name is.
+    pub place: Place,
+}
 
 /// A statement does something, and has no value.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,8 +136,8 @@ pub enum StatementKind {
     Continue,
     /// `goto case x`, or `goto default` without a value.
     Goto(Option<Expression>),
-    /// `asm { ... }`, the text between the brackets.
-    Assembly(Vec<u8>),
+    /// `asm { ... }`: its attributes, and the text between the brackets.
+    Assembly(Vec<Attribute>, Vec<u8>),
 }
 
 /// A branch is a condition of an `if` with what it decides about.
@@ -97,13 +173,27 @@ pub struct Case {
     pub place: Place,
 }
 
-/// Variables are what one declaration in a function creates.
+/// A storage says where variables are kept, as far as a keyword tells it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Storage {
+    /// No keyword: with the function, or for the whole program outside of
+    /// functions.
+    Normal,
+    /// `static`: only known in the function, but kept when it has ended.
+    Static,
+    /// `extern`: they exist already.
+    External,
+}
+
+/// Variables are what one declaration creates.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Variables {
+    /// The attributes in front, which count for all of them.
+    pub attributes: Vec<Attribute>,
     /// The type of all of them.
     pub wanted: Type,
-    /// Whether they keep their values after the function has ended.
-    pub is_static: bool,
+    /// Where they are kept.
+    pub storage: Storage,
     /// At least one.
     pub variables: Vec<NewVariable>,
 }

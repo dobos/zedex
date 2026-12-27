@@ -5,7 +5,7 @@ rules are in [zc_design](agent/plan/zc_design.md).
 
 | Part | State |
 |---|---|
-| Expressions, types, statements, but no attributes | `zcc` knows them; a test compares its parser with this text |
+| Expressions, types, statements, functions, variables, attributes | `zcc` knows them; a test compares its parser with this text |
 | Everything else | agreed, but not written yet. Open points are at the end |
 
 ## How to read it
@@ -110,8 +110,8 @@ structure      = "struct" NAME "{" { type NAME { "," NAME } ";" } "}" ;
 variable       = [ "extern" ] type variable_name { "," variable_name } ";" ;
 variable_name  = NAME [ "=" value ] ;
 
-function       = [ "inline" | "extern" ] type NAME
-                 "(" [ parameter { "," parameter } ] ")" ( block | ";" ) ;
+function       = "extern" function_head ";" | [ "inline" ] function_head block ;
+function_head  = type NAME "(" [ parameter { "," parameter } ] ")" ;
 parameter      = { attributes } [ "in" | "out" ] type NAME ;
 
 attributes     = "[" attribute { "," attribute } "]" ;
@@ -119,7 +119,7 @@ attribute      = ( NAME | "section" ) [ "(" expression { "," expression } ")" ] 
 ```
 
 - Attributes are words, not keywords: `[at(0x1601), register(HL)]`. Which ones exist, and where, is checked later.
-- An `extern` function ends with `;`, all others have a block.
+- An `extern` function has no block, because it exists already. No other function can be declared without one: the order of declarations does not matter.
 - `[naked] [at(0)]` and `[naked, at(0)]` mean the same. The same attribute twice is an error, which is checked later.
 - The type belongs to all names behind it: in `u8* a, b;`, both are pointers, as in C#. In C, `b` would be a `u8`.
 

@@ -314,6 +314,15 @@ fn verify_variables() {
         ("u8 a = 1, b, c = f(1, 2);", "u8 a = 1, b, c = f(1, 2);"),
         ("static u16 count = 0;", "static u16 count = 0;"),
         ("static Ball ball;", "static Ball ball;"),
+        ("[register(B)] u8 a, b;", "[register(B)] u8 a, b;"),
+        (
+            "[register(B)] [x] static f5 a;",
+            "[register(B), x] static f5 a;",
+        ),
+        (
+            "for ([register(B)] u8 i = 8; i != 0; i--) { }",
+            "for ([register(B)] u8 i = 8; i != 0; i--) { }",
+        ),
         ("Ball ball = { 1, 2 };", "Ball ball = {1, 2};"),
         ("Ball* b;", "Ball* b;"),
         ("Ball*[n * 2] b, c;", "Ball*[(n * 2)] b, c;"),
@@ -412,6 +421,7 @@ fn verify_switch() {
         ),
         ("asm { LD A,'}' }", "asm { LD A,'}' }"),
         ("asm {}", "asm {}"),
+        ("[changes(A)] asm { RET }", "[changes(A)] asm { RET }"),
     ]);
 }
 
@@ -450,6 +460,13 @@ fn verify_statement_mistakes() {
         ("switch (a) { case 1 b++; }", Kind::UnexpectedToken, 21),
         ("switch (a) { default:", Kind::UnexpectedToken, 21),
         ("goto end;", Kind::UnexpectedToken, 6),
+        ("[naked] a++;", Kind::UnexpectedToken, 9),
+        ("[] u8 a;", Kind::UnexpectedToken, 2),
+        ("[at()] u8 a;", Kind::UnexpectedToken, 5),
+        ("[at(1) u8 a;", Kind::UnexpectedToken, 8),
+        ("if (a) [register(B)] u8 b;", Kind::UnexpectedToken, 8),
+        ("for ([naked] a = 1;;) {}", Kind::UnexpectedToken, 16),
+        ("u8 a[4];", Kind::UnexpectedToken, 5),
         ("break", Kind::UnexpectedToken, 1),
         ("a + b = 1;", Kind::WrongAssignment, 7),
         ("a == 5;", Kind::UnusedValue, 1),
@@ -537,4 +554,113 @@ for
             └─ RET
 ";
     assert_eq!(parse_statements(&tokens).unwrap()[0].draw_tree(), expected);
+}
+
+/// Parse a file and write it with all brackets.
+///
+/// # Arguments
+/// * `source` - The file.
+///
+/// # Returns
+/// The declarations, in one line.
+///
+/// # Errors
+/// Fails with the kind of mistake and its column.
+fn parse_file_text(source: &str) -> Result<String, (MessageKind, usize)> {
+    let (tokens, problems) = read_tokens(source.as_bytes());
+    assert_eq!(problems, [], "{source}");
+    match parse_file(&tokens) {
+        Ok(declarations) => {
+            let texts = declarations.iter().map(ToString::to_string);
+            Ok(texts.collect::<Vec<_>>().join(" "))
+        }
+        Err(problem) => Err((problem.kind, problem.place.column)),
+    }
+}
+
+/// Verify functions, global variables and their attributes.
+#[test]
+fn verify_declarations() {
+    // Each is written as it was read.
+    for source in [
+        "",
+        "u8 a; const u16 PORT = 254;",
+        "u8 a = 1, b;",
+        "[at(16384)] extern u8[6144] display;",
+        "const u8[2][3] table = {{1, 2, 3}, {4, 5, 6}};",
+        "void main() { }",
+        "u8* find(Ball* ball, u8 x) { return (&ball->x); }",
+        "Ball make() { Ball b; return b; }",
+        "inline u8 f(u8 a) { return a; }",
+        "extern void clear();",
+        "[at(5633), changes(AF, BC_)] extern void f([register(A)] u8 a);",
+        "extern bool read([register(A)] out u8 key, in Ball ball);",
+        "[at(40)] extern void f([after_call] u8[] commands);",
+        "[section(slow)] const Sprite SPRITE = {8, LINES};",
+    ] {
+        assert_eq!(parse_file_text(source).as_deref(), Ok(source));
+    }
+    assert_eq!(
+        parse_file_text("[naked] [at(0)] void f() {}").as_deref(),
+        Ok("[naked, at(0)] void f() { }")
+    );
+}
+
+/// Verify that mistakes in declarations are found at the right place.
+#[test]
+fn verify_declaration_mistakes() {
+    for (source, column) in [
+        ("main() {}", 1),
+        ("extern main();", 8),
+        ("static u8 a;", 1),
+        ("x = 5;", 3),
+        ("if (a) {}", 1),
+        ("}", 1),
+        ("[at(1)]", 7),
+        ("void f();", 9),
+        ("extern void f() {}", 17),
+        ("extern inline void f();", 8),
+        ("inline u8 a;", 11),
+        ("void f(void) {}", 8),
+        ("void f(u8) {}", 10),
+        ("void f(u8 a,) {}", 13),
+        ("void f(u8 a b) {}", 13),
+        ("void f(u8 a[4]) {}", 12),
+        ("void f(in out u8 a) {}", 11),
+        ("void f(out in u8 a) {}", 12),
+        ("void f(u8 a = 1) {}", 13),
+        ("void f() { a++; ", 15),
+        ("void f() {};", 12),
+        ("u8 a[4];", 5),
+        ("u8 a, f();", 8),
+        ("u8 a", 4),
+    ] {
+        let result = parse_file_text(source);
+        let expected = Err((MessageKind::UnexpectedToken, column));
+        assert_eq!(result, expected, "{source}");
+    }
+}
+
+/// Verify the drawing of declarations.
+#[test]
+fn verify_declaration_drawing() {
+    let source = b"[naked, at(0)] u8 f([register(A)] in u8 a, out u8 b) \
+        { [changes(A)] asm { RET } } extern u8 c;";
+    let (tokens, _) = read_tokens(source);
+    let declarations = parse_file(&tokens).unwrap();
+    let expected = "\
+function f
+├─ attribute naked
+├─ attribute at(0)
+├─ result u8
+├─ parameter in u8 a
+│  └─ attribute register(A)
+├─ parameter out u8 b
+└─ body
+   └─ asm
+      ├─ attribute changes(A)
+      └─ RET
+";
+    assert_eq!(declarations[0].draw_tree(), expected);
+    assert_eq!(declarations[1].draw_tree(), "new extern u8\n└─ c\n");
 }

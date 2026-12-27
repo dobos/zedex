@@ -22,7 +22,7 @@ use super::Parser;
 use crate::lexer::TokenKind;
 use crate::messages::{MessageKind, Problem};
 use crate::tree::{
-    Branch, Case, Expression, ForLoop, Statement, StatementKind,
+    Attribute, Branch, Case, Expression, ForLoop, Statement, StatementKind,
 };
 use crate::words::{Keyword, Sign};
 
@@ -47,7 +47,7 @@ impl Parser<'_> {
             Keyword::For => Self::parse_for,
             Keyword::Switch => Self::parse_switch,
             Keyword::Goto => Self::parse_goto,
-            Keyword::Asm => Self::parse_assembly,
+            Keyword::Asm => |parser: &mut Self| parser.parse_assembly(vec![]),
             Keyword::Break => |parser: &mut Self| {
                 parser.take_required_sign(Sign::Semicolon)?;
                 Ok(StatementKind::Break)
@@ -68,21 +68,6 @@ impl Parser<'_> {
         };
         self.position += 1;
         parse_rest(self).map(Some)
-    }
-
-    /// Describe a wrong token with a text of its own.
-    ///
-    /// # Arguments
-    /// * `text` - What is wrong.
-    ///
-    /// # Returns
-    /// The problem.
-    pub(super) fn report_text(&self, text: &str) -> Problem {
-        Problem {
-            place: self.find_place(),
-            kind: MessageKind::UnexpectedToken,
-            text: text.to_string(),
-        }
     }
 
     /// Parse a condition or another value in brackets.
@@ -107,10 +92,6 @@ impl Parser<'_> {
     /// # Errors
     /// Fails at the first mistake, also for a variable. It would end at once.
     fn parse_body(&mut self) -> Result<Box<Statement>, Problem> {
-        if self.is_variable_start() {
-            let text = "a variable alone would end at once; it needs a block";
-            return Err(self.report_text(text));
-        }
         // A block counts its level itself.
         if self.has_sign(0, Sign::OpenBrace) {
             return Ok(Box::new(self.parse_statement()?));
@@ -118,6 +99,14 @@ impl Parser<'_> {
         self.begin_level()?;
         let body = self.parse_statement()?;
         self.depth -= 1;
+        if let StatementKind::Variables(_) = body.kind {
+            let text = "a variable alone would end at once; it needs a block";
+            return Err(Problem {
+                place: body.place,
+                kind: MessageKind::UnexpectedToken,
+                text: text.to_string(),
+            });
+        }
         Ok(Box::new(body))
     }
 
@@ -187,12 +176,15 @@ impl Parser<'_> {
     fn parse_for(&mut self) -> Result<StatementKind, Problem> {
         self.take_required_sign(Sign::OpenBracket)?;
         let place = self.find_place();
-        let start = if self.is_variable_start() {
-            let kind = StatementKind::Variables(self.parse_variables()?);
-            vec![Statement { kind, place }]
-        } else {
-            self.parse_actions(Sign::Semicolon)?
-        };
+        let start =
+            if self.has_sign(0, Sign::OpenSquare) || self.is_variable_start() {
+                let attributes = self.parse_attributes()?;
+                let variables = self.parse_variables(attributes)?;
+                let kind = StatementKind::Variables(variables);
+                vec![Statement { kind, place }]
+            } else {
+                self.parse_actions(Sign::Semicolon)?
+            };
         self.take_required_sign(Sign::Semicolon)?;
         let has_condition = !self.has_sign(0, Sign::Semicolon);
         let condition =
@@ -320,18 +312,24 @@ impl Parser<'_> {
 
     /// Parse what stands behind `asm`.
     ///
+    /// # Arguments
+    /// * `attributes` - Its attributes, which are read already.
+    ///
     /// # Returns
     /// The statement. Its text is not looked at.
     ///
     /// # Errors
     /// Fails if there is no block.
-    fn parse_assembly(&mut self) -> Result<StatementKind, Problem> {
+    pub(super) fn parse_assembly(
+        &mut self,
+        attributes: Vec<Attribute>,
+    ) -> Result<StatementKind, Problem> {
         self.take_required_sign(Sign::OpenBrace)?;
         let Some(TokenKind::Assembly(text)) = self.peek(0) else {
             return Err(self.report_unexpected("assembly"));
         };
         self.position += 1;
         self.take_required_sign(Sign::CloseBrace)?;
-        Ok(StatementKind::Assembly(text.clone()))
+        Ok(StatementKind::Assembly(attributes, text.clone()))
     }
 }

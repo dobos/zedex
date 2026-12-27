@@ -1,0 +1,236 @@
+//! Rules for what stands outside of functions.
+//!
+//! | Function | Reads |
+//! |---|---|
+//! | `parse_declaration` | a function, or global variables |
+//! | `parse_function` | `f(u8 a) { ... }`, behind the type |
+//! | `parse_parameter` | `[register(A)] in u8 a` |
+//! | `parse_attributes` | `[naked, at(0)] [section(rom)]` |
+//!
+//! Functions and variables begin alike: attributes, a type, a name. The
+//! token behind the name decides: a `(` makes it a function. The whole type
+//! stands in front, so nothing in between has to be guessed, as it would be
+//! with `u8 *f(void)` and `u8 (*f)(void)` of C.
+//!
+//! So far, `struct`, `enum`, `typedef`, `section` and `import` are missing.
+
+use super::Parser;
+use crate::lexer::TokenKind;
+use crate::messages::Problem;
+use crate::tree::{
+    Attribute, Declaration, DeclarationKind, Direction, Function, Parameter,
+    Storage, Type,
+};
+use crate::words::{Keyword, Sign};
+
+impl Parser<'_> {
+    /// Parse one declaration with everything that belongs to it.
+    ///
+    /// # Returns
+    /// The declaration.
+    ///
+    /// # Errors
+    /// Fails at the first mistake.
+    pub(super) fn parse_declaration(&mut self) -> Result<Declaration, Problem> {
+        let place = self.find_place();
+        let attributes = self.parse_attributes()?;
+        if self.has_keyword(Keyword::Static) {
+            let text = "static is only possible inside of a function";
+            return Err(self.report_text(text));
+        }
+        let is_external = self.take_keyword(Keyword::Extern);
+        let is_inline = !is_external && self.take_keyword(Keyword::Inline);
+        if let Some(TokenKind::Name(name)) = self.peek(0) {
+            if self.has_sign(1, Sign::OpenBracket) {
+                let text = format!(
+                    "{name} needs a type in front; without a result it is void"
+                );
+                return Err(self.report_text(&text));
+            }
+        } else if !self.is_type_word(0) {
+            return Err(self.report_unexpected("a declaration"));
+        }
+        let wanted = self.parse_type()?;
+        let kind = if self.has_sign(1, Sign::OpenBracket) {
+            let mut function = self.parse_function(wanted, is_external)?;
+            function.attributes = attributes;
+            function.is_inline = is_inline;
+            DeclarationKind::Function(function)
+        } else {
+            if is_inline {
+                let text = "only a function can be inline";
+                return Err(self.report_text(text));
+            }
+            let storage = if is_external {
+                Storage::External
+            } else {
+                Storage::Normal
+            };
+            let variables = self.parse_names(attributes, storage, wanted)?;
+            self.take_required_sign(Sign::Semicolon)?;
+            DeclarationKind::Variables(variables)
+        };
+        Ok(Declaration { kind, place })
+    }
+
+    /// Parse a function from its name on.
+    ///
+    /// # Arguments
+    /// * `result` - The type in front of the name.
+    /// * `is_external` - Whether it has no block, because it exists already.
+    ///
+    /// # Returns
+    /// The function, without attributes and not inline.
+    ///
+    /// # Errors
+    /// Fails at the first mistake.
+    fn parse_function(
+        &mut self,
+        result: Type,
+        is_external: bool,
+    ) -> Result<Function, Problem> {
+        let place = self.find_place();
+        let name = self.take_required_name()?;
+        let parameters = self.parse_parameters()?;
+        let has_block = self.has_sign(0, Sign::OpenBrace);
+        let body = if is_external {
+            if has_block {
+                let text = "an extern function has no block, because it \
+                            exists already";
+                return Err(self.report_text(text));
+            }
+            self.take_required_sign(Sign::Semicolon)?;
+            None
+        } else {
+            if self.has_sign(0, Sign::Semicolon) {
+                let text = "only an extern function has no block; a function \
+                            can be used before it is declared";
+                return Err(self.report_text(text));
+            }
+            Some(self.parse_block()?)
+        };
+        Ok(Function {
+            attributes: vec![],
+            is_inline: false,
+            result,
+            name,
+            parameters,
+            body,
+            place,
+        })
+    }
+
+    /// Parse the parameters of a function with their brackets.
+    ///
+    /// # Returns
+    /// The parameters.
+    ///
+    /// # Errors
+    /// Fails at the first mistake.
+    fn parse_parameters(&mut self) -> Result<Vec<Parameter>, Problem> {
+        self.take_required_sign(Sign::OpenBracket)?;
+        let mut parameters = Vec::new();
+        if self.take_sign(Sign::CloseBracket) {
+            return Ok(parameters);
+        }
+        if self.has_keyword(Keyword::Void)
+            && self.has_sign(1, Sign::CloseBracket)
+        {
+            let text = "a function without parameters has empty brackets, ()";
+            return Err(self.report_text(text));
+        }
+        loop {
+            parameters.push(self.parse_parameter()?);
+            if !self.take_sign(Sign::Comma) {
+                self.take_required_sign(Sign::CloseBracket)?;
+                return Ok(parameters);
+            }
+        }
+    }
+
+    /// Parse one parameter.
+    ///
+    /// # Returns
+    /// The parameter.
+    ///
+    /// # Errors
+    /// Fails at the first mistake.
+    fn parse_parameter(&mut self) -> Result<Parameter, Problem> {
+        let attributes = self.parse_attributes()?;
+        let direction = if self.take_keyword(Keyword::In) {
+            Direction::In
+        } else if self.take_keyword(Keyword::Out) {
+            Direction::Out
+        } else {
+            Direction::Copy
+        };
+        let wanted = self.parse_type()?;
+        let place = self.find_place();
+        let name = self.take_new_name()?;
+        Ok(Parameter {
+            attributes,
+            direction,
+            wanted,
+            name,
+            place,
+        })
+    }
+
+    /// Parse all attributes in front of something.
+    ///
+    /// # Returns
+    /// The attributes of all `[...]` together. There can be none.
+    ///
+    /// # Errors
+    /// Fails at the first mistake. Whether an attribute exists is not checked
+    /// here.
+    pub(super) fn parse_attributes(
+        &mut self,
+    ) -> Result<Vec<Attribute>, Problem> {
+        let mut attributes = Vec::new();
+        while self.take_sign(Sign::OpenSquare) {
+            loop {
+                attributes.push(self.parse_attribute()?);
+                if !self.take_sign(Sign::Comma) {
+                    break;
+                }
+            }
+            self.take_required_sign(Sign::CloseSquare)?;
+        }
+        Ok(attributes)
+    }
+
+    /// Parse one attribute.
+    ///
+    /// # Returns
+    /// The attribute.
+    ///
+    /// # Errors
+    /// Fails at the first mistake.
+    fn parse_attribute(&mut self) -> Result<Attribute, Problem> {
+        let place = self.find_place();
+        let name = if self.take_keyword(Keyword::Section) {
+            Keyword::Section.to_string()
+        } else if let Some(TokenKind::Name(name)) = self.peek(0) {
+            self.position += 1;
+            name.clone()
+        } else {
+            return Err(self.report_unexpected("an attribute"));
+        };
+        let mut values = Vec::new();
+        if self.take_sign(Sign::OpenBracket) {
+            loop {
+                values.push(self.parse_expression()?);
+                if !self.take_sign(Sign::Comma) {
+                    break;
+                }
+            }
+            self.take_required_sign(Sign::CloseBracket)?;
+        }
+        Ok(Attribute {
+            name,
+            values,
+            place,
+        })
+    }
+}

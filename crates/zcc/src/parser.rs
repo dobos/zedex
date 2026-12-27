@@ -1,7 +1,7 @@
 //! Building trees from tokens.
 //!
-//! This is the second stage. So far it knows expressions, the types in them
-//! and statements. Functions and files follow.
+//! This is the second stage. So far it knows expressions, types, statements,
+//! functions and variables. The other declarations and `import` follow.
 //!
 //! The parser goes through the tokens once. For each rule of the language
 //! there is a function that reads one thing, such as a call, and leaves the
@@ -12,10 +12,11 @@
 
 use crate::lexer::{Token, TokenKind};
 use crate::messages::{MessageKind, Place, Problem};
-use crate::tree::{Expression, Statement};
+use crate::tree::{Declaration, Expression, Statement};
 use crate::words::{Keyword, Sign};
 
 mod control_flow;
+mod declarations;
 mod expressions;
 mod statements;
 mod types;
@@ -72,6 +73,25 @@ pub fn parse_statements(tokens: &[Token]) -> Result<Vec<Statement>, Problem> {
     Ok(statements)
 }
 
+/// Parse all declarations of a file.
+///
+/// # Arguments
+/// * `tokens` - Its tokens.
+///
+/// # Returns
+/// The declarations.
+///
+/// # Errors
+/// Fails at the first mistake.
+pub fn parse_file(tokens: &[Token]) -> Result<Vec<Declaration>, Problem> {
+    let mut parser = Parser::new(tokens);
+    let mut declarations = Vec::new();
+    while parser.position < tokens.len() {
+        declarations.push(parser.parse_declaration()?);
+    }
+    Ok(declarations)
+}
+
 impl<'a> Parser<'a> {
     /// Create a parser that begins with the first token.
     ///
@@ -125,6 +145,17 @@ impl<'a> Parser<'a> {
         is_there
     }
 
+    /// Check whether a keyword is the next token, without taking it.
+    ///
+    /// # Arguments
+    /// * `keyword` - The keyword.
+    ///
+    /// # Returns
+    /// True if it is this keyword.
+    fn has_keyword(&self, keyword: Keyword) -> bool {
+        self.peek(0) == Some(&TokenKind::Keyword(keyword))
+    }
+
     /// Take a keyword if it is the next token.
     ///
     /// # Arguments
@@ -133,7 +164,7 @@ impl<'a> Parser<'a> {
     /// # Returns
     /// True if it was there.
     fn take_keyword(&mut self, keyword: Keyword) -> bool {
-        let is_there = self.peek(0) == Some(&TokenKind::Keyword(keyword));
+        let is_there = self.has_keyword(keyword);
         self.position += usize::from(is_there);
         is_there
     }
@@ -167,6 +198,25 @@ impl<'a> Parser<'a> {
         Ok(name.clone())
     }
 
+    /// Take the name of a new variable or parameter.
+    ///
+    /// # Returns
+    /// The name.
+    ///
+    /// # Errors
+    /// Fails if there is something else, or a size behind the name as in C.
+    fn take_new_name(&mut self) -> Result<String, Problem> {
+        let name = self.take_required_name()?;
+        if self.has_sign(0, Sign::OpenSquare) {
+            let text = format!(
+                "the size belongs to the type, in front of {name}, as in \
+                 u8[4] {name}"
+            );
+            return Err(self.report_text(&text));
+        }
+        Ok(name)
+    }
+
     /// Find the place of the next token.
     ///
     /// # Returns
@@ -174,6 +224,21 @@ impl<'a> Parser<'a> {
     fn find_place(&self) -> Place {
         let token = self.tokens.get(self.position).or(self.tokens.last());
         token.map_or(Place { line: 1, column: 1 }, |token| token.place)
+    }
+
+    /// Describe a wrong token with a text of its own.
+    ///
+    /// # Arguments
+    /// * `text` - What is wrong.
+    ///
+    /// # Returns
+    /// The problem.
+    fn report_text(&self, text: &str) -> Problem {
+        Problem {
+            place: self.find_place(),
+            kind: MessageKind::UnexpectedToken,
+            text: text.to_string(),
+        }
     }
 
     /// Describe the mistake that the next token is a wrong one.

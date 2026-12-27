@@ -6,10 +6,11 @@
 use std::fmt::{self, Display, Formatter};
 use std::slice;
 
+use super::declarations::{build_attribute_nodes, write_attributes};
 use super::{Node, build_node, write_list};
 use crate::tree::{
     Case, Expression, ExpressionKind, ForLoop, NewVariable, Statement,
-    StatementKind, Variables,
+    StatementKind, Storage, Variables,
 };
 
 /// An expression without the brackets around the whole of it. They say
@@ -48,7 +49,7 @@ impl Statement {
 ///
 /// # Returns
 /// A node with the statements below it.
-fn build_group(label: &str, statements: &[Statement]) -> Node {
+pub(super) fn build_group(label: &str, statements: &[Statement]) -> Node {
     let statements = match statements {
         [
             Statement {
@@ -79,6 +80,25 @@ fn describe_case(case: &Case) -> String {
     format!("case {}", values.collect::<Vec<_>>().join(", "))
 }
 
+/// Build the drawing of new variables.
+///
+/// # Arguments
+/// * `declared` - The variables.
+///
+/// # Returns
+/// A node with their attributes and names below it.
+pub(super) fn build_variables_node(declared: &Variables) -> Node {
+    let mut children = build_attribute_nodes(&declared.attributes);
+    children.extend(declared.variables.iter().map(|variable| {
+        let value: Vec<_> = variable.value.iter().collect();
+        Node::new(&variable.name, &value)
+    }));
+    Node {
+        label: format!("new {}{}", declared.storage, declared.wanted),
+        children,
+    }
+}
+
 /// Build the drawing of a statement.
 ///
 /// # Arguments
@@ -93,21 +113,7 @@ fn build_statement_node(statement: &Statement) -> Node {
             label: "block".to_string(),
             children: statements.iter().map(build_statement_node).collect(),
         },
-        Kind::Variables(declared) => {
-            let word = if declared.is_static { "static " } else { "" };
-            let build_variable = |variable: &NewVariable| {
-                let value: Vec<_> = variable.value.iter().collect();
-                Node::new(&variable.name, &value)
-            };
-            Node {
-                label: format!("new {word}{}", declared.wanted),
-                children: declared
-                    .variables
-                    .iter()
-                    .map(build_variable)
-                    .collect(),
-            }
-        }
+        Kind::Variables(declared) => build_variables_node(declared),
         Kind::Action(action) => build_node(action),
         Kind::Return(value) => {
             Node::new("return", &value.iter().collect::<Vec<_>>())
@@ -173,13 +179,15 @@ fn build_statement_node(statement: &Statement) -> Node {
         Kind::Continue => Node::new("continue", &[]),
         Kind::Goto(Some(value)) => Node::new("goto case", &[value]),
         Kind::Goto(None) => Node::new("goto default", &[]),
-        Kind::Assembly(text) => {
+        Kind::Assembly(attributes, text) => {
             let text = String::from_utf8_lossy(text);
             let lines = text.lines().map(str::trim);
             let lines = lines.filter(|line| !line.is_empty());
+            let mut children = build_attribute_nodes(attributes);
+            children.extend(lines.map(|line| Node::new(line, &[])));
             Node {
                 label: "asm".to_string(),
-                children: lines.map(|line| Node::new(line, &[])).collect(),
+                children,
             }
         }
     }
@@ -235,7 +243,8 @@ impl Display for Statement {
                 write!(formatter, "goto case {value};")
             }
             Kind::Goto(None) => formatter.write_str("goto default;"),
-            Kind::Assembly(text) => {
+            Kind::Assembly(attributes, text) => {
+                write_attributes(formatter, attributes)?;
                 write!(formatter, "asm {{{}}}", String::from_utf8_lossy(text))
             }
         }
@@ -244,9 +253,19 @@ impl Display for Statement {
 
 impl Display for Variables {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        let word = if self.is_static { "static " } else { "" };
-        write!(formatter, "{word}{} ", self.wanted)?;
+        write_attributes(formatter, &self.attributes)?;
+        write!(formatter, "{}{} ", self.storage, self.wanted)?;
         write_list(formatter, &self.variables)
+    }
+}
+
+impl Display for Storage {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Normal => "",
+            Self::Static => "static ",
+            Self::External => "extern ",
+        })
     }
 }
 

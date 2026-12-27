@@ -3,7 +3,7 @@
 use std::fs;
 
 use zcc::lexer::{Token, TokenKind, read_tokens};
-use zcc::parser::parse_expression;
+use zcc::parser::{parse_expression, parse_file};
 use zcc::words::{Keyword, Sign};
 
 const SAMPLES: &str =
@@ -116,4 +116,31 @@ fn verify_expressions() {
         }
     }
     assert!(count > 100, "only {count} expressions found");
+}
+
+/// Verify that the parser knows the files that have only functions and
+/// variables.
+#[test]
+fn verify_files() {
+    let is_later = |token: &Token| {
+        matches!(
+            token.kind,
+            TokenKind::Keyword(
+                Keyword::Enum
+                    | Keyword::Import
+                    | Keyword::Struct
+                    | Keyword::Typedef
+            )
+        )
+    };
+    let mut count = 0;
+    for (path, source) in read_samples() {
+        let (tokens, _) = read_tokens(&source);
+        if !tokens.iter().any(is_later) {
+            let result = parse_file(&tokens);
+            assert!(result.is_ok(), "{path}: {result:?}");
+            count += 1;
+        }
+    }
+    assert!(count > 0, "no file is left");
 }
