@@ -1,16 +1,17 @@
 //! Compares the parser with the grammar in the manual.
 //!
-//! The grammar is read from `docs/zc-grammar.md`. From it, random expressions
-//! and statements are built, which the parser has to accept. So the manual
-//! cannot promise something that the compiler does not know. The other
-//! direction is not tested: the parser could accept more than the manual says.
+//! The grammar is read from `docs/zc-grammar.md`. From it, random
+//! expressions, statements and files are built, which the parser has to
+//! accept. So the manual cannot promise something that the compiler does not
+//! know. The other direction is not tested: the parser could accept more than
+//! the manual says.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 use zcc::directives::Definitions;
 use zcc::lexer::{Token, TokenKind, read_tokens};
-use zcc::messages::Problem;
+use zcc::messages::{MessageKind, Problem};
 use zcc::parser::{parse_expression, parse_file, parse_statements};
 
 const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
@@ -21,6 +22,9 @@ const SENTENCES: usize = 10_000;
 /// How many rules can be inside each other before only the shortest way is
 /// taken.
 const LEVELS: usize = 32;
+
+/// The rules for lines that begin with `#`.
+const LINES: [&str; 3] = ["condition", "define", "pragma"];
 
 /// A part is one side of a rule, or a piece of it.
 #[derive(Debug)]
@@ -37,6 +41,19 @@ enum Part {
     Optional(Box<Part>),
     /// `{ A }`
     Repeated(Box<Part>),
+    /// `{# A }`, with lines that begin with `#` between them.
+    Listed(Box<Part>),
+}
+
+/// What is needed while a text is built.
+struct Builder<'a> {
+    random: Random,
+    text: String,
+    /// The lists with lines that begin with `#` around the current place. The
+    /// last one is what `ITEMS` stands for.
+    lists: Vec<&'a Part>,
+    /// How many names have a `#define` already.
+    defined: usize,
 }
 
 /// A grammar has all rules by their names.
@@ -86,6 +103,7 @@ fn parse_part(words: &mut Vec<&str>) -> Part {
             "(" => parse_part(words),
             "[" => Part::Optional(Box::new(parse_part(words))),
             "{" => Part::Repeated(Box::new(parse_part(words))),
+            "{#" => Part::Listed(Box::new(parse_part(words))),
             _ => match word.strip_prefix('"') {
                 Some(word) => Part::Word(word.trim_end_matches('"').into()),
                 None => Part::Rule(word.into()),
@@ -143,7 +161,10 @@ impl Grammar {
     /// The number, or nothing if it is not known yet.
     fn measure_part(&self, part: &Part) -> Option<usize> {
         match part {
-            Part::Word(_) | Part::Optional(_) | Part::Repeated(_) => Some(0),
+            Part::Word(_)
+            | Part::Optional(_)
+            | Part::Repeated(_)
+            | Part::Listed(_) => Some(0),
             Part::Rule(name) if is_token(name) => Some(0),
             Part::Rule(name) => self.levels.get(name).copied(),
             Part::Choice(parts) => parts
@@ -162,63 +183,122 @@ impl Grammar {
     /// # Arguments
     /// * `part` - What to build.
     /// * `levels` - How many more rules can be inside each other.
-    /// * `random` - Decides.
-    /// * `text` - Where the words are added.
-    fn build_text(
-        &self,
-        part: &Part,
+    /// * `builder` - Decides, and gets the words.
+    fn build_text<'a>(
+        &'a self,
+        part: &'a Part,
         levels: usize,
-        random: &mut Random,
-        text: &mut String,
+        builder: &mut Builder<'a>,
     ) {
         match part {
-            Part::Word(word) => {
-                text.push_str(word);
-                text.push(' ');
+            Part::Word(word) => builder.add_word(word),
+            Part::Rule(name) if name == "ITEMS" => {
+                let list = *builder.lists.last().expect("ITEMS has no list");
+                self.build_list(list, levels, 2, builder);
             }
-            Part::Rule(name) if is_token(name) => {
-                let examples: &[&str] = match name.as_str() {
-                    "NAME" => &["a", "ball", "f5"],
-                    "NUMBER" => &["1", "0xFF"],
-                    "FRACTION" => &["1.5", "2e3"],
-                    "CHARACTER" => &["'A'"],
-                    "LIBRARY_PATH" => &["<rom/text.zc>"],
-                    "ASSEMBLY" => &["{ RET }"],
-                    _ => &["\"text\""],
-                };
-                text.push_str(examples[random.get_next(examples.len())]);
-                text.push(' ');
-            }
+            Part::Rule(name) if is_token(name) => builder.add_token(name),
             Part::Rule(name) => {
                 let levels = levels.saturating_sub(1);
-                self.build_text(&self.rules[name], levels, random, text);
+                self.build_text(&self.rules[name], levels, builder);
             }
             Part::Choice(parts) if levels == 0 => {
                 let shortest = parts
                     .iter()
                     .min_by_key(|part| self.measure_part(part).unwrap());
-                self.build_text(shortest.unwrap(), 0, random, text);
+                self.build_text(shortest.unwrap(), 0, builder);
             }
             Part::Choice(parts) => {
-                let part = &parts[random.get_next(parts.len())];
-                self.build_text(part, levels, random, text);
+                let part = &parts[builder.random.get_next(parts.len())];
+                self.build_text(part, levels, builder);
             }
             Part::Sequence(parts) => {
                 for part in parts {
-                    self.build_text(part, levels, random, text);
+                    self.build_text(part, levels, builder);
                 }
             }
             Part::Optional(part) => {
-                if levels > 0 && random.get_next(4) == 0 {
-                    self.build_text(part, levels, random, text);
+                if levels > 0 && builder.random.get_next(4) == 0 {
+                    self.build_text(part, levels, builder);
                 }
             }
             Part::Repeated(part) => {
-                while levels > 0 && random.get_next(6) == 0 {
-                    self.build_text(part, levels, random, text);
+                while levels > 0 && builder.random.get_next(6) == 0 {
+                    self.build_text(part, levels, builder);
                 }
             }
+            Part::Listed(part) => self.build_list(part, levels, 3, builder),
         }
+    }
+
+    /// Build a list that can have lines with `#` between its items.
+    ///
+    /// # Arguments
+    /// * `item` - What is in the list.
+    /// * `levels` - How many more rules can be inside each other.
+    /// * `end` - One of so many times, the list goes on.
+    /// * `builder` - Decides, and gets the words.
+    fn build_list<'a>(
+        &'a self,
+        item: &'a Part,
+        levels: usize,
+        end: usize,
+        builder: &mut Builder<'a>,
+    ) {
+        builder.lists.push(item);
+        while levels > 0 && builder.random.get_next(end) == 0 {
+            let choice = builder.random.get_next(2 * LINES.len());
+            match LINES.get(choice) {
+                Some(rule) => {
+                    let rule = &self.rules[*rule];
+                    self.build_text(rule, levels - 1, builder);
+                }
+                None => self.build_text(item, levels, builder),
+            }
+        }
+        builder.lists.pop();
+    }
+}
+
+impl Builder<'_> {
+    /// Add a word that is written as it is.
+    ///
+    /// # Arguments
+    /// * `word` - The word. One with `#` begins a new line.
+    fn add_word(&mut self, word: &str) {
+        if word.starts_with('#') {
+            self.text.push('\n');
+        }
+        self.text.push_str(word);
+        self.text.push(' ');
+    }
+
+    /// Add an example for a token of the lexer.
+    ///
+    /// # Arguments
+    /// * `name` - The name of the token in the grammar.
+    fn add_token(&mut self, name: &str) {
+        // Each #define needs a name of its own.
+        if name == "CONSTANT" && self.text.ends_with("#define ") {
+            self.defined += 1;
+            let name = format!("SIZE_{}", self.defined);
+            return self.add_word(&name);
+        }
+        let examples: &[&str] = match name {
+            "NAME" => &["a", "ball", "f5"],
+            "NUMBER" => &["1", "0xFF"],
+            "FRACTION" => &["1.5", "2e3"],
+            "CHARACTER" => &["'A'"],
+            "LIBRARY_PATH" => &["<rom/text.zc>"],
+            "ASSEMBLY" => &["{ RET }"],
+            "TEXT" => &["\"text\""],
+            "CONSTANT" => &["SIZE"],
+            "WARNING" => &["C1001"],
+            "LEVEL" => &["error", "on", "off", "default"],
+            "LINE_END" => &["\n"],
+            _ => panic!("{name} is unknown"),
+        };
+        let example = examples[self.random.get_next(examples.len())];
+        self.add_word(example);
     }
 }
 
@@ -248,6 +328,10 @@ fn collect_words(
     match part {
         Part::Word(word) => drop(words.insert(word.clone())),
         Part::Rule(name) => drop(names.insert(name.clone())),
+        Part::Listed(part) => {
+            names.extend(LINES.map(str::to_string));
+            collect_words(part, words, names);
+        }
         Part::Choice(parts) | Part::Sequence(parts) => {
             for part in parts {
                 collect_words(part, words, names);
@@ -317,28 +401,58 @@ fn verify_sentences(
     parse_tokens: impl Fn(&[Token]) -> Result<String, Vec<Problem>>,
 ) {
     let grammar = read_grammar();
-    let mut random = Random(1);
+    let mut builder = Builder {
+        random: Random(1),
+        text: String::new(),
+        lists: vec![],
+        defined: 0,
+    };
     let mut longest = 0;
     let mut count = 0;
+    let mut conditions = 0;
     for _ in 0..SENTENCES {
-        let mut text = String::new();
         let start = &grammar.rules[rule];
-        grammar.build_text(start, LEVELS, &mut random, &mut text);
+        grammar.build_text(start, LEVELS, &mut builder);
+        let mut text = std::mem::take(&mut builder.text);
+        if text.contains('#') {
+            text.insert_str(0, "#define SIZE 4\n");
+        }
         if has_ambiguous_brackets(&text) {
             continue;
         }
-        count += 1;
         let (tokens, problems) = read_tokens(text.as_bytes());
         assert_eq!(problems, [], "{text}");
-        let result = parse_tokens(&tokens);
-        let written =
-            result.unwrap_or_else(|error| panic!("{text}\n{error:?}"));
+        let written = match parse_tokens(&tokens) {
+            Ok(written) => written,
+            // The syntax of 1 / 0 is correct.
+            Err(problems) if problems.iter().all(is_calculation) => continue,
+            Err(problems) => panic!("{text}\n{problems:?}"),
+        };
+        count += 1;
+        conditions += text.matches("#if").count();
         let (again, _) = read_tokens(written.as_bytes());
         assert_eq!(parse_tokens(&again).as_ref(), Ok(&written), "{text}");
         longest = longest.max(tokens.len());
     }
     assert!(longest > 50, "only {longest} tokens");
     assert!(count > SENTENCES / 2, "only {count} texts");
+    println!("{rule}: {count} texts, {conditions} conditions");
+    let is_file = rule == "file";
+    assert!(
+        !is_file || conditions > 1000,
+        "only {conditions} conditions"
+    );
+}
+
+/// Check whether a problem is a calculation without a result.
+///
+/// # Arguments
+/// * `problem` - The problem.
+///
+/// # Returns
+/// True for a division by 0 and the like.
+fn is_calculation(problem: &Problem) -> bool {
+    problem.kind == MessageKind::WrongCalculation
 }
 
 /// Verify that every rule exists and is used, and that the grammar has all
@@ -352,6 +466,19 @@ fn verify_words() {
         collect_words(part, &mut words, &mut names);
     }
     names.retain(|name| !is_token(name));
+    // Those of lines with # are no words of the lexer.
+    let mut lines = words.clone();
+    lines.retain(|word| word.starts_with('#'));
+    assert_eq!(lines.len(), 7);
+    for word in &lines {
+        let (tokens, _) = read_tokens(word.as_bytes());
+        let problems = parse_file(&tokens, &Definitions::new()).err();
+        let mut problems = problems.unwrap_or_default().into_iter();
+        let is_unknown =
+            |found: Problem| found.kind == MessageKind::UnknownDirective;
+        assert!(!problems.any(is_unknown), "{word}");
+    }
+    words.retain(|word| !lines.contains(word) && word != "warning");
     let rules: BTreeSet<String> = grammar.rules.keys().cloned().collect();
     assert_eq!(names, rules);
 

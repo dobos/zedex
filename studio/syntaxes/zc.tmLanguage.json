@@ -64,7 +64,22 @@
               "name": "constant.language.level.zedex-zc"
             },
             {
-              "include": "#expressions"
+              "include": "#comments"
+            },
+            {
+              "include": "#texts"
+            },
+            {
+              "include": "#numbers"
+            },
+            {
+              "include": "#words"
+            },
+            {
+              "include": "#names"
+            },
+            {
+              "include": "#signs"
             }
           ]
         }
@@ -315,6 +330,9 @@
               "include": "#comments"
             },
             {
+              "include": "#directives"
+            },
+            {
               "match": "(?:\\G|^|(?<=,))\\s*([A-Za-z_]\\w*)",
               "captures": {
                 "1": {
@@ -349,6 +367,9 @@
           "patterns": [
             {
               "include": "#comments"
+            },
+            {
+              "include": "#directives"
             },
             {
               "match": "\\bdefault\\b",

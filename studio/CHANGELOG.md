@@ -1,5 +1,10 @@
 # Changes
 
+## 0.6.1
+
+- ZC: lines with `#` have their colours inside of `enum` and `section`, too.
+- ZC: in `#define A B`, `A` is no longer shown as a type.
+
 ## 0.6.0
 
 - Colours for ZC sources (`.zc`). `asm` blocks have those of assembly.

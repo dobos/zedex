@@ -163,6 +163,20 @@ fn verify_cases() {
     );
 }
 
+/// Verify that a condition in a case can end with other lines that begin
+/// with `#`, directly in front of the next case.
+#[test]
+fn verify_case_ends() {
+    verify_same(
+        "void f() {\nswitch (x) {\ncase 1:\n#if SIZE\na();\n#define B 1\n\
+         #ifdef B\n#endif\n#endif\ncase 2:\nb();\n}\n}",
+        &[
+            (0, "void f() { switch (x) { case 1: case 2: b(); } }"),
+            (1, "void f() { switch (x) { case 1: a(); case 2: b(); } }"),
+        ],
+    );
+}
+
 /// Verify that syntax is checked in what is left out, but no names.
 #[test]
 fn verify_unused_parts() {

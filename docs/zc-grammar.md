@@ -5,8 +5,8 @@ rules are in [zc_design](agent/plan/zc_design.md).
 
 | Part | State |
 |---|---|
-| Everything except the lines with `#` | `zcc` knows them; a test compares its parser with this text |
-| Lines with `#` | `zcc` knows them. They are described in words, not as rules |
+| All rules below | `zcc` knows them; a test compares its parser with this text |
+| Which names exist, whether types fit | not part of the grammar, checked later |
 
 ## How to read it
 
@@ -17,6 +17,7 @@ rules are in [zc_design](agent/plan/zc_design.md).
 | `A \| B` | A or B |
 | `[ A ]` | A or nothing |
 | `{ A }` | A any number of times, also none |
+| `{# A }` | the same, and lines with `#` can stand in front of each A and behind the last one |
 | `NAME` | a token of the lexer, in capitals, see below |
 
 `multiplication = unary { "*" unary } ;` means: a value, and then as often as wanted a `*` and another value.
@@ -32,6 +33,10 @@ rules are in [zc_design](agent/plan/zc_design.md).
 | `TEXT` | `"Hello\n"` | ends in its line. `\n`, `\"`, `\'`, `\\` and `\x41` are possible. A 0 is added at the end |
 | `LIBRARY_PATH` | `<rom/text.zc>` | only behind `import` |
 | `ASSEMBLY` | `{ LD A,5 }` | only behind `asm`; the inside is for `zasm` |
+| `CONSTANT` | `SIZE` | a `NAME` that is a number, from `#define` or `-D` |
+| `WARNING` | `C1001` | the number of a warning |
+| `LEVEL` | `off` | `error`, `on`, `off` or `default` |
+| `LINE_END` | | the end of a line with `#`. With a `\` in front of it, the line goes on in the next one |
 
 Between tokens, there can be spaces, line ends, `// comments` to the end of the line and `/* comments */`.
 
@@ -96,17 +101,17 @@ type_name      = "void" | "bool" | "u8" | "i8" | "u16" | "i16" | NAME ;
 ## Files and declarations
 
 ```ebnf
-file           = { import } [ "use" "section" NAME ";" ] { declaration } ;
+file           = {# import } [ "use" "section" NAME ";" ] {# declaration } ;
 import         = "import" ( TEXT | LIBRARY_PATH ) ";" ;
 declaration    = section | enumeration | alias
                | { attributes } ( structure | function | variable ) ;
 
-section        = "section" NAME "{" { section_entry } "}" ;
+section        = "section" NAME "{" {# section_entry } "}" ;
 section_entry  = ( NAME | "default" ) [ "=" expression ] ";" ;
-enumeration    = "enum" "{" enum_value { "," enum_value } [ "," ] "}" ;
+enumeration    = "enum" "{" {# enum_value "," } enum_value [ "," {# enum_value "," } ] "}" ;
 enum_value     = NAME [ "=" expression ] ;
 alias          = "typedef" type NAME ";" ;
-structure      = "struct" NAME "{" { type NAME { "," NAME } ";" } "}" ;
+structure      = "struct" NAME "{" {# type NAME { "," NAME } ";" } "}" ;
 variable       = [ "extern" ] type variable_name { "," variable_name } ";" ;
 variable_name  = NAME [ "=" value ] ;
 
@@ -127,7 +132,7 @@ attribute      = ( NAME | "section" ) [ "(" expression { "," expression } ")" ] 
 ## Statements
 
 ```ebnf
-block          = "{" { statement } "}" ;
+block          = "{" {# statement } "}" ;
 statement      = local ";" | body ;
 body           = block
                | action ";"
@@ -136,7 +141,7 @@ body           = block
                | "do" body "while" "(" expression ")" ";"
                | "for" "(" [ local | actions ] ";" [ expression ] ";" [ actions ] ")"
                  body
-               | "switch" "(" expression ")" "{" { case } "}"
+               | "switch" "(" expression ")" "{" {# case } "}"
                | "break" ";" | "continue" ";"
                | "return" [ value ] ";"
                | "goto" ( "case" expression | "default" ) ";"
@@ -148,7 +153,7 @@ action         = assignment
                | ( "++" | "--" ) unary | postfix ( "++" | "--" )
                | postfix arguments ;
 case           = ( "case" expression { "," expression } | "default" ) ":"
-                 { statement } ;
+                 {# statement } ;
 ```
 
 - A `local` can stand anywhere in a block. It is known from there to the end of the block.
@@ -163,7 +168,27 @@ case           = ( "case" expression { "," expression } | "default" ) ":"
 
 ## Lines with `#`
 
-They decide which text is compiled. Each ends with its line, without `;`. There is no `#ifndef`.
+They decide which text is compiled. Each begins and ends with its line, without `;`. There is no `#ifndef`.
+
+```ebnf
+define         = "#define" CONSTANT [ constant ] LINE_END ;
+pragma         = "#pragma" "warning" "(" WARNING "," LEVEL ")" LINE_END ;
+condition      = ( "#if" constant | "#ifdef" CONSTANT ) LINE_END ITEMS
+                 { "#elif" constant LINE_END ITEMS }
+                 [ "#else" LINE_END ITEMS ]
+                 "#endif" LINE_END ;
+
+constant       = constant_value { ( "*" | "/" | "%" | "+" | "-" | "<<" | ">>"
+                 | "<" | "<=" | ">" | ">=" | "==" | "!=" | "&" | "^" | "|"
+                 | "&&" | "||" ) constant_value } ;
+constant_value = { "-" | "~" | "!" } ( NUMBER | CHARACTER | "true" | "false"
+                 | CONSTANT | "(" constant ")" ) ;
+```
+
+- `{# A }` is any number of `A`, `define`, `pragma` and `condition`, in any order.
+- `ITEMS` is again `{# A }`, with the `A` of the list in which the condition stands: statements in a block, fields in a struct. So conditions can be inside of each
+  other, and are always around whole things.
+- In a `constant`, `*` is stronger than `+` and so on, as in any `expression`.
 
 | Line | Meaning |
 |---|---|
@@ -174,11 +199,9 @@ They decide which text is compiled. Each ends with its line, without `;`. There 
 | `#pragma warning(NUMBER, LEVEL)` | from here to the end of the file: `error`, `on`, `off` or `default` |
 
 - `#define` is a number, not a text: after `#define SIZE 2 + 3`, `SIZE * 2` is 10. It counts from its line to the end of the file. Nothing else in this file can have the name.
-- In an expression for `#define`, `#if` and `#elif`, whole numbers, characters, `true`, `false`, names from `#define` and `-D`, and all operators except `? :` are
-  possible. It is calculated with 64 bits and a sign.
+- A `constant` is calculated with 64 bits and a sign.
 - An unknown name in `#if` is an error, in C it is 0. `#ifdef` asks whether a name exists.
-- Conditions can be inside of each other. They stand around whole imports, `use section`, declarations, statements, fields of a struct, entries of a section, values of an
-  `enum` and parts of a `switch` from `case` to the next, never around half of something.
+- A condition can also be around `use section`, if only one of them is left. The rule for `file` does not show this.
 - In a part that is left out, the syntax has to be right, but no names are looked up and nothing is calculated.
 - A name from `-D` cannot be defined again. A default value looks like this:
 

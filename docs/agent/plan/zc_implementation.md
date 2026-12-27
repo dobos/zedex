@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 3 (lexer, parser) and 4a to 4d (lines with `#`, `import`) are written (2026-12-27).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 3 (lexer, parser) and 4 (lines with `#`, `import`) are written (2026-12-27).
 
 ## Way of working
 
@@ -71,6 +71,8 @@ no instruction and no address.
 - The parser reads every branch, and drops what is not used. Lines with `#` are only accepted where a list goes on, so an `#if` is always around whole
   things. `{` and `}` have to be in the same branch.
 - A name from `#define` is replaced by its number while parsing, so later stages do not know that there was a name.
+- **In the grammar**, `{# A }` is a list with lines with `#` between its items. The test builds random conditions in every kind of list. It found a mistake in the
+  parser at once: a `case` that ended with several lines with `#`.
 - `#pragma warning` is only kept in the tree. It gets its effect together with the rules for warnings.
 - **Compared with GCC** (2026-12-27): 2498 random calculations with `g++`, and 2000 random programs with 12523 `#if` lines with what `gcc -E` leaves of
   them. No difference.
@@ -268,7 +270,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 4b | `#define`, `#pragma warning`. Done | `zcc --show tree examples/zc/conditions.zc` |
 | 4c | `#if`, `#elif`, `#ifdef`, `#else`, `#endif`. Done | the same with `-D LIVES=9 -D DEBUG` |
 | 4d | `import`. Done | `zcc --show tree -L examples/zc/circle/library examples/zc/circle/ping.zc` |
-| 4e | The whole program as one tree, `#` lines in the test of the grammar | `zcc --show tree game.zc` |
+| 4e | `#` lines in the grammar and its test, colours. Done | [zc-grammar](../../zc-grammar.md), `cargo test -p zcc --test grammar -- --nocapture` |
 | 5 | Checker: names and types | error messages with place |
 | 6 | Lowering | `--show intermediate` |
 | 7 | Z80 generator for `u8`, `u16`, `if`, `while`, and the writer | first program runs in the emulator |

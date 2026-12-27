@@ -328,11 +328,17 @@ impl Parser<'_> {
     /// True at the next case, at the `}` and at the end of the file. Lines
     /// with `#` in front of these are left to the `switch`.
     fn is_case_end(&self, start: usize) -> bool {
+        // In front of the next case, a condition of this one has to end first.
+        let is_inside = self.directives.find_open_line(start, self.position);
+        let offset = match is_inside {
+            Some(_) => 0,
+            None => self.find_directives_end(),
+        };
         self.is_leaving
             || self.is_outer_start()
             || self.directives.has_ended(start, self.position)
             || matches!(
-                self.peek(self.find_directives_end()),
+                self.peek(offset),
                 None | Some(
                     TokenKind::Keyword(Keyword::Case | Keyword::Default)
                         | TokenKind::Sign(Sign::CloseBrace)

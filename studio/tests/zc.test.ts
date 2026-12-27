@@ -6,7 +6,12 @@ import { test } from "node:test";
 
 import { PROJECT_DIRECTORY, readTokens } from "./tokenizer.ts";
 
-const EXAMPLES = new URL("examples/spectrum48/zc/", PROJECT_DIRECTORY);
+const EXAMPLES = [
+    "examples/spectrum48/zc/",
+    "examples/zc/",
+    "examples/zc/circle/",
+    "examples/zc/circle/library/",
+];
 const WORDS = new URL("crates/zcc/src/words.rs", PROJECT_DIRECTORY);
 
 /** Short names for the scopes, to keep the expected results readable. */
@@ -192,6 +197,21 @@ test("lines with # end with their line", async () => {
             "# if=directive A=constant \\= B=constant u8=type x=name",
         ],
         [
+            "enum {\n    A,\n#ifdef DEBUG\n    B\n#endif\n}",
+            "enum=storage.type.enum A=constant #ifdef=directive " +
+                "DEBUG=constant B=constant #endif=directive",
+        ],
+        [
+            "section rom {\n#if SIZE\n    start = 0;\n#endif\n}",
+            "section=storage.type.section rom=section #if=directive SIZE=constant " +
+                "start=member 0=number #endif=directive",
+        ],
+        // Two names in a row are no type and variable here.
+        [
+            "#define BIG SIZE * 2",
+            "#define=directive BIG=constant SIZE=constant 2=number",
+        ],
+        [
             "#pragma warning(201, off)",
             "#pragma=directive warning=support.function.pragma " +
                 "201=number off=constant.language.level",
@@ -261,10 +281,14 @@ test("asm blocks have the colours of assembly", async () => {
 });
 
 test("everything in the examples has a colour", async () => {
-    const names = readdirSync(EXAMPLES).filter((name) => name.endsWith(".zc"));
-    assert.ok(names.length >= 8);
+    const names = EXAMPLES.flatMap((directory) =>
+        readdirSync(new URL(directory, PROJECT_DIRECTORY))
+            .filter((name) => name.endsWith(".zc"))
+            .map((name) => directory + name),
+    ).filter((name) => !name.endsWith("messages.zc"));
+    assert.ok(names.length >= 12);
     for (const name of names) {
-        const text = readFileSync(new URL(name, EXAMPLES), "utf8");
+        const text = readFileSync(new URL(name, PROJECT_DIRECTORY), "utf8");
         const types = new Set(
             [...text.matchAll(/^struct (\w+)|^typedef .* (\w+);/gm)].map(
                 (match) => match[1] ?? match[2],
