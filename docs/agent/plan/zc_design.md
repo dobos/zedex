@@ -115,6 +115,8 @@ Rules for `out`:
 | `-D`, `-L` without defaults, no environment variables (D114) | Nothing happens that is not on the command line | |
 | `#define` is a number, calculated once (D89) | `SIZE * 2` does what it says, also after `#define SIZE 2 + 3` | Text, as in C |
 | `#define` ends with its file (D113) | As in C#. A file is read once; otherwise the first one that imports it would decide its `#if` for all | |
+| `#define NAME` without a value is 1 (D150) | The same as `-D NAME`, so `#if DEBUG` and `#ifdef DEBUG` both work | No value, as in C |
+| No `#ifndef` (D151) | In C it mostly guards against reading a file twice, which `import` never does | |
 | `const` is known everywhere, and only once (D113) | The way to share constants | |
 | Lines with `#` have no `;` (D97) | As in C: they end with the line | |
 

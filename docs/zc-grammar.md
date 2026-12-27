@@ -163,7 +163,7 @@ case           = ( "case" expression { "," expression } | "default" ) ":"
 
 ## Lines with `#`
 
-They decide which text is compiled. Each ends with its line, without `;`.
+They decide which text is compiled. Each ends with its line, without `;`. There is no `#ifndef`.
 
 | Line | Meaning |
 |---|---|
@@ -177,4 +177,3 @@ They decide which text is compiled. Each ends with its line, without `;`.
 
 - The type of a function pointer (R33 in [zc_discussion](agent/plan/zc_discussion.md)).
 - How a type like `f5` describes its format (R41, R42).
-- `#define NAME` without a value, and `#ifndef`: to be settled with step 4.

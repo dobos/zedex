@@ -187,3 +187,5 @@ Move each item to "Settled", with the date, once agreed.
 | D147 | ZC: expressions are calculated strictly from left to right, as in C#. An optimization may change the order only if nobody can notice | 2026-12-27 |
 | D148 | ZC: a declaration cannot be the only statement behind `if`, `else` or a loop, as in C#; it needs a block | 2026-12-27 |
 | D149 | ZC: a `;` behind the `}` of `struct` or `enum`, as C requires it, is an error. C# allows it | 2026-12-27 |
+| D150 | ZC: `#define NAME` without a value is 1, like `-D NAME` | 2026-12-27 |
+| D151 | ZC has no `#ifndef`; `#ifdef NAME` with `#else` does the same | 2026-12-27 |
