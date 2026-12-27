@@ -1,0 +1,190 @@
+# Implementation of ZC
+
+How `zc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: proposal; no code yet.
+
+## Way of working
+
+Wish of the owner, 2026-12-27: they want to learn from this. So:
+
+- One step at a time. After each: a short explanation, the code and its tests, then wait until the owner has read it.
+- What a stage does can be printed with `--show`.
+- Ideas taken from elsewhere are named here and in [sources](../../sources.md).
+
+## Structure
+
+The Z80 is isolated, so that another small processor could be added (owner). The general part knows no register,
+no instruction and no address.
+
+    crates/compiler/src/
+        lexer, parser           text -> tokens -> tree
+        constants               #define, #if, sizeof, array sizes: calculates what must be known
+        checker                 names and types
+        lowering                tree -> simple steps (intermediate code)
+        optimizer/              rules for every processor, on the intermediate code
+        target/                 what a processor has to offer: size of a pointer, names of registers
+        target/z80/generator    simple steps -> Z80 instructions
+        target/z80/verifier     are the registers used correctly?
+        target/z80/writer       instructions -> text for zasm
+        target/z80/optimizer/   registers, and rules on instructions
+
+- `[[register(HL)]]` is only a name for the parser. The target says whether it exists and what fits.
+- `asm` blocks are only text for the general part. The target reads them.
+- No layer is made more general than the Z80 needs until there is a second processor. It would be a guess.
+
+## Registers
+
+**1. Basic path (`-O0`), always correct.** Every variable has its place in memory. A step loads its values into
+`A`, `HL` or `DE`, calculates, and stores the result. Between two statements nothing is in a register, so nothing can be
+destroyed, and nothing has to be saved around a call or an `asm` block.
+
+**2. One table of effects.** For each instruction: which registers and flags it reads and which it changes. For the
+instructions that `zc` generates and for those in `asm` blocks, from the same table. It belongs into the
+assembler, next to the encoder, which knows all instructions already. A test can compare the table with the
+emulator: execute each instruction with random registers and see what changed.
+
+**3. The verifier.** A stage that changes nothing and always runs, at `-O0` too. Each instruction notes what it expects,
+such as "`B` holds `row`". The verifier follows all paths and reports an error in the compiler if something
+else has overwritten it. So an optimization that makes a mistake is found when compiling, not when the
+program crashes.
+
+**4. Which values are still needed?** (liveness analysis) Go through the function backwards. A value is needed from
+its last reading back to the place where it is written. Loops need several rounds until nothing changes. This
+answers "what must survive this call?".
+
+**5. Who gets a register?** Two values that are needed at the same time cannot share one. Values are taken in the order of
+their gain: accesses x T-states saved, x 10 for each loop around them, divided by the length of the time they are
+needed. Each gets the free register that is cheapest for it, `B` for `DJNZ` for example. The rest stays in memory. A hint is
+taken first. The factor 10 is a common rule of thumb, to be measured.
+
+**6. Around calls and `asm`.** Only what is needed afterwards *and* is changed there is saved. For ZC functions the changed
+registers are known, from the called ones upwards; with recursion or a call through a pointer, all count.
+
+First only `BC` for variables, while `A`, `HL` and `DE` calculate. That is easy to follow, and we see what it brings before
+all registers take part.
+
+| Way to keep 16 bits | Save | Restore | Bytes |
+|---|---|---|---|
+| `PUSH BC`, `POP BC` | 11 T | 10 T | 2 |
+| stack frame, `(IX+d)` | 38 T | 38 T | 12 |
+| fixed address, `(nn)`, `HL` | 16 T | 16 T | 6 |
+| `(nn)`, `BC` | 20 T | 20 T | 8 |
+| another pair, `LD D,B` and `LD E,C` | 8 T | 8 T | 4 |
+
+**Where the ideas come from**
+
+| Idea | Source |
+|---|---|
+| Registers as colours of a graph, values that meet get different ones | Chaitin and others, 1981 |
+| Order by gain, divided by the length | Chow and Hennessy, *The priority-based coloring approach to register allocation*, 1990 |
+| Simpler alternative: go through the function once from start to end | Poletto and Sarkar, *Linear scan register allocation*, 1999. Built for fast compiling, which we do not need |
+| Best possible result for few, irregular registers such as those of the Z80 | Krause, *Optimal register allocation in polynomial time*, 2013, used in SDCC. A later alternative for 5 |
+| Liveness, going backwards | textbook knowledge |
+| One table for `zc` and `asm` blocks, the verifier with notes, comparison with the emulator | our plan; such checks are not new, but no source was used |
+
+Only summaries of web searches were read so far, not the papers. No code is copied from SDCC.
+
+### What each function changes
+
+Found from the bottom of the call tree upwards: what the function changes itself, plus what its called functions change, minus
+what it saves and restores.
+
+- **Recursion:** begin with "nothing" for each function of the circle, add up, and repeat until nothing changes. A recursive
+  function changes the registers of its own variables, so these are saved around the inner call if they are still needed.
+  A value that no level writes, such as a parameter passed on unchanged in its register, needs no saving.
+- **Function pointers:** `zc` sees the whole program. Only functions whose address is taken somewhere, with the same
+  parameters and result, can be behind the pointer; the sum of their changes counts. If the address can come from
+  elsewhere (`extern`, a number, `asm`), all registers count.
+- **Interrupt routines** are not called by anyone, so they have to save everything they change.
+
+### Description of a target
+
+A target is mainly a table. For each simple step, it lists the ways to do it:
+
+| Step | Inputs | Result | Changes | T | Bytes |
+|---|---|---|---|---|---|
+| add 8 bits | `A`, and one of `B C D E H L` | `A` | flags | 4 | 1 |
+| add 8 bits | `A`, `(HL)` | `A` | flags | 7 | 1 |
+| add 1 to 8 bits | one of `A B C D E H L` | the same | flags | 4 | 1 |
+| add 16 bits | `HL`, and `BC` or `DE` | `HL` | flags | 11 | 1 |
+| count down and jump | `B` | `B` | nothing | 13 or 8 | 2 |
+
+- Also: registers with their size and what they overlap (`H` and `L` are `HL`), and the cost of moving a value between two places.
+- This answers "what can be done with a register" without rules in the program: the optimizer adds up the cost of
+  the ways and moves, and takes the cheapest.
+- No simulator is needed for straight code: `timing.rs` of `zasm` already gives the T-states of each instruction, and they
+  just add up. Loops need the number of rounds, which is known or estimated.
+- Trying all variants is possible for short sequences, on the PC and in advance; the results become fixed rules. See
+  [optimizations](optimizations.md).
+- Ideas: tables of patterns with costs, and the cheapest cover of an expression: Fraser, Hanson and Proebsting, *Engineering
+  a simple, efficient code-generator generator*, 1992. Trying all sequences: Massalin, *Superoptimizer*, 1987, for the 68020.
+
+### A target without registers
+
+Possible: the intermediate code has variables and values, no registers. For `a = b + c`, a stack machine gets
+`push b`, `push c`, `add`, `pop a`. Its generator is the simplest of all, and the register steps are left out.
+
+Idea: a small interpreter for the intermediate code as a first "target". Then steps 1 to 6 can be tested with running
+programs before there is any Z80 code, and later both must give the same results.
+
+## Inline assembly
+
+- `zc` reads a block with the parser of `zasm`, to find the registers it changes. It takes the sum over all
+  instructions and does not follow jumps. The text goes to `zasm` unchanged.
+- `CALL` of a known function counts with its `changes`; an unknown one, a macro or `JP (HL)` counts as everything.
+- `PUSH BC` ... `POP BC` inside a block still counts as changed. `[[changes(A)]] asm { ... }` corrects this.
+- Whether the code is right is not checked.
+
+## Constants
+
+Settled: `#define NAME EXPRESSION` is a number, not text.
+
+- The value is calculated once: after `#define SIZE 2 * 3` and `#define BIG SIZE * 2`, `BIG` is 12. No `;` at the end.
+- Without a value it is 1, for `#ifdef DEBUG`, as with `-D DEBUG`.
+- The name is taken: a variable, function or second `#define` with this name is an error.
+- Calculated with 64 bits and a sign. It is an error if the value does not fit where it is used. `zasm`
+  has 32 bits, which is not enough for an unsigned 32-bit number.
+- Floating-point constants come with phase 5b. They would be calculated as `f64` and rounded once, when used.
+- The calculation is the same as in `expression.rs` of `zasm`; the tree is a different one, as ZC has types.
+
+What *must* be known when compiling, such as array sizes, `#if`, `case` and start values of `const`, uses only operators,
+constants and `sizeof`, at every level. Everything else is calculated by the program at `-O0`. Calls of `inline` functions
+with constants are an optimization, so they cannot stand where a constant is required.
+
+## Warnings and pragmas
+
+| Where | Example | Valid for |
+|---|---|---|
+| Command line | `-Werror=C1103`, `-Wno-C1103`, `-Werror` for all | everything |
+| `#pragma` | `#pragma warning(C1103, error)`; also `on`, `off`, `default` | from here to the end of the file, like `section` |
+| Attribute | `[[warning(C1103, off)]]` | one function |
+
+- The nearest one wins: attribute, then pragma, then command line.
+- An error cannot be switched off. An unknown pragma gets a warning.
+- A register hint for a local variable that cannot be fulfilled is a warning by default.
+- `#pragma optimize(size)` could follow the same rules later.
+
+## Placement
+
+See R6 to R8 in [zc_discussion](zc_discussion.md). A static value inside an instruction (`LD A,n`, 7 T instead of 13) is an
+optimization, only for code in RAM. Other code that modifies itself is written in `asm`; optimizations may use it later.
+
+## Steps
+
+| Step | Content | To look at |
+|---|---|---|
+| 1 | Lexer, for the complete language | `--show tokens`, unit tests |
+| 2 | Parser for expressions: order of operators | `--show tree` |
+| 3 | Parser for statements, declarations and attributes | the samples as trees |
+| 4 | `#define`, `#if`, `#include` | several files as one tree |
+| 5 | Checker: names and types | error messages with place |
+| 6 | Lowering | `--show intermediate` |
+| 7 | Z80 generator for `u8`, `u16`, `if`, `while`, and the writer | first program runs in the emulator |
+| 8 | Table of effects and verifier | a wrong program that is found |
+| 9 | Functions, `[[register]]`, ROM routines, `asm` | text on the screen |
+| 10 | Pointers, arrays, structs, `switch`, sections | the samples run |
+| 11 | Optimizations one by one, registers first | code before and after |
+
+Steps 1 to 6 do not know the Z80. Before each step with an algorithm, it is explained with an example (wish of the owner).
+
+Needed for step 1: nothing more. For steps 2 and 3: questions 5, 8, 9, 10 and R9 of [zc_discussion](zc_discussion.md).

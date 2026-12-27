@@ -190,7 +190,6 @@ time after the phase given. Details in [emulator](emulator.md).
 
 | Machine | After |
 |---|---|
-| ZC compiler on the Spectrum itself (Small ZC, see [toolchain](toolchain.md)) | Phase 5 |
 | CP/M with a terminal | Phase 3, because its BIOS needs our assembler |
 | Spectrum 128K, +2 | Phase 6. For ROM code, paged memory is a matter for the ZC design (D22) |
 

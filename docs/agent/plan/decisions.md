@@ -31,7 +31,7 @@ Move each item to "Settled", with the date, once agreed.
 | D6 | 8-bit arithmetic without C's promotion to `int` | Yes, with a warning where a result may be cut off |
 | D7 | Whole-program compilation, no linker | Yes |
 | D22 | How ZC handles the paged memory of the 128K | Open; decide with the ZC design |
-| D77 | ZC: registers of ROM routines, `section`, start values, `switch` without fall-through, `inline` instead of macros | As in the sample programs, see [toolchain](toolchain.md) |
+| D77 | All other questions about ZC | See [zc_discussion](zc_discussion.md) |
 | D78 | Floating-point type of ZC | `f4` with 4 bytes everywhere (wish of the owner), the 5 bytes of the original ROM as a separate type without operators; name `f4` or `f32`; format in phase 5b |
 
 ## Blocks phase 7 (ROM kernel)
@@ -116,3 +116,21 @@ Move each item to "Settled", with the date, once agreed.
 | D74 | ZC writes the whole type in front, as in C#: `u8[32] line`. Source files end with `.zc` | 2026-12-26 |
 | D75 | Examples for one machine are in a directory of that machine, `examples/spectrum48/` | 2026-12-26 |
 | D76 | ZC is a compiler for every Z80. Arithmetic routines of a ROM are used where they exist | 2026-12-26 |
+| D79 | ZC only runs on the PC, never on the Spectrum. This replaces D46, and D43 for the compiler. The rules made for it, such as declaring before use, are open again | 2026-12-27 |
+| D80 | ZC: only `x++`, no `++x`; a `switch` has no fall-through and needs a `default` | 2026-12-27 |
+| D81 | Types of ZC: `u8`, `i8`, `u16`, `i16`. `typedef` for standard C comes later | 2026-12-27 |
+| D82 | ZC declarations can be in any order | 2026-12-27 |
+| D83 | `include` in ZC adds a file once, without namespaces. Settings such as the section end with the file. A name declared twice is an error | 2026-12-27 |
+| D84 | ZC has conditions around whole declarations and statements, and `#define` for constants, both handled by the parser. No macros, but constants are calculated at compile time | 2026-12-27 |
+| D85 | In ZC, the current section holds for all functions and global variables that follow; nothing is sorted automatically. A section can be named again any number of times | 2026-12-27 |
+| D86 | ZC has register hints for local variables, too | 2026-12-27 |
+| D87 | `#include "help.zc" in slow` sets the default section of a file | 2026-12-27 |
+| D88 | Hints and placement in ZC are attributes as in C23, `[[at(0x1601)]]`; registers use the old keyword, `register(HL)` | 2026-12-27 |
+| D89 | `#define` in ZC is always a number, calculated once, not a replacement of text | 2026-12-27 |
+| D90 | The basic path of `zc` translates one to one. Calculating calls of `inline` functions with constants is an optimization, not a rule of the language | 2026-12-27 |
+| D91 | Register hints of functions are obeyed. A hint of a local variable that cannot be fulfilled is a warning; pragmas and options can make it an error | 2026-12-27 |
+| D92 | In `zc`, everything about the Z80 is isolated from the general stages | 2026-12-27 |
+| D93 | `zc` is built step by step, and the owner reads each step with its tests before the next one | 2026-12-27 |
+| D94 | Placement in ZC is an attribute of a function or variable. No `section` line that holds for all that follows; this replaces that part of D85 | 2026-12-27 |
+| D95 | Registers of parameters are attributes, too: `[[register(BC)]]`. This replaces `register(BC)` of D88 | 2026-12-27 |
+| D96 | ZC has the comments `//` and `/* */` | 2026-12-27 |

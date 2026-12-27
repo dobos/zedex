@@ -18,6 +18,9 @@ See [assembler](assembler.md). It also has the calling convention of ZC.
 
 ## ZC language
 
+The owner describes the language in [zc_compiler](zc_compiler.md), which comes before the notes here. Open questions are
+decided one by one in [zc_discussion](zc_discussion.md).
+
 ZC is an assembler with comfort, like an early C compiler but simpler (the owner's words: "an assembler
 on steroids"). One can tell from the source what code comes out: no hidden padding, copies or
 allocations. Comfort beyond that belongs in the new language.
@@ -34,7 +37,6 @@ pointers, the usual operators, declarations and comments.
 | Data | `const` data stays with the code. Start values of variables: see "Placement" | ROM code must set up RAM explicitly |
 | Placement | A variable or function can be fixed at an address | Reset vectors, display file, system variables |
 | Preprocessor | `include`, constants, `if` on constants; no macros | Keeps the compiler small |
-| Order | Declare before use; local variables at the start of a function | Allows a compiler on the Spectrum, see below |
 
 ### Sample programs
 
@@ -56,12 +58,15 @@ the calling convention (D38).
 ### Registers of routines that are not ours
 
 The routines of the original ROM have no common convention, so each declaration names the registers, like
-`extern` in `zasm`. Proposal:
+`extern` in `zasm` (D88):
 
-    extern void beep(u16 pitch in HL, u16 cycles in DE) at 0x03B5 changes AF, BC, DE, HL, IX;
-    extern bool load_block(...) at 0x0556 returns CARRY changes AF, BC, DE, HL, IX;
+    [[at(0x03B5), changes(AF, BC, DE, HL, IX)]]
+    extern void beep([[register(HL)]] u16 pitch, [[register(DE)]] u16 cycles);
 
-- `zc` loads the registers, and saves `IX` and `IY` around the call if they change. Without `in`, the convention
+    [[at(0x0556), returns(CARRY), changes(AF, BC, DE, HL, IX)]]
+    extern bool load_block(...);
+
+- `zc` loads the registers, and saves `IX` and `IY` around the call if they change. Without `[[register]]`, the convention
   of ZC applies. Without `changes`, everything except `IX` and `IY` counts as changed.
 - A flag can be an argument or a result, as `bool`.
 - A routine with several results, or one that takes values from the calculator stack, needs a small `naked` function.
@@ -71,23 +76,13 @@ The routines of the original ROM have no common convention, so each declaration 
 
 ### Placement
 
-Proposal, with the sections of `zasm`:
+Placement is an attribute (D94), sections are defined in the main file. See R6 to R8 in [zc_discussion](zc_discussion.md).
 
-    section slow, start = 0x7C00, size = 0x0400;
-    section fast, start = 0x8000, size = 0x1000;
-    section variables, start = 0x9000, size = 0x0100, reserve;
-    section fast;                       // from here on
-
-- Functions, constants and variables with a start value go into the current section without `reserve`.
-- Variables without a start value go into the current section with `reserve`, if there is one. So a file such as
-  `keyboard.zc` works in a program for tape and in a ROM.
-- `read_only` marks a ROM. A variable with a start value is an error there.
 - Start values are loaded with the program and not set again when it is started a second time.
 - Memory shared with the ULA (`4000-7FFF`) is only a section with another address. The compiler does not know that
   it is slower.
 - The stack of a program for tape is below its lowest address, because the loader does `CLEAR start-1`. With a
   section in slow memory, the stack is slow, too, unless the program moves it.
-- An `include` of the same file has no effect the second time.
 
 ### Variables and `&`
 
@@ -137,60 +132,6 @@ still open, see phase 5b in the [roadmap](roadmap.md). Proposal:
   samples have brackets and work with both.
 - Can a condition be a number (`if (count)`), or only a comparison or `bool`? Recommendation: only the latter.
 
-## Small ZC: a compiler that runs on the Spectrum
-
-Wish of the owner: the syntax of ZC must allow a compiler that runs on a 48K Spectrum, on top of the
-original ROM, possibly with restrictions. That compiler is an idea for later; the syntax has to be
-ready for it from the start.
-
-**An example that it is possible:** HiSoft C (1984) ran on the 48K Spectrum. Compiler, editor and runtime
-together have 25,600 bytes, at `6270-C66F`. About 14K above them were left for the source, the tables and
-the compiled program.
-
-| HiSoft C had | It did not have |
-|---|---|
-| `char` and 16-bit `int`, signed and unsigned | floating point; `long` was only 16 bits |
-| pointers, arrays, `struct`, `union`, `typedef` | bit fields, the comma operator |
-| `if`, `while`, `for`, `switch` (at most 50 active cases), `goto` | conditional compilation, macros with parameters |
-| recursion, local variables on the stack | variables declared inside inner blocks, start values for local variables |
-| `inline` with numbers for machine code | an assembler |
-| names of any length | difference after the first 8 characters |
-| | variables in registers: the word was accepted and ignored |
-
-It compiled the whole program at once, without a linker, and wrote machine code directly, without
-assembly text.
-
-**Rules for the syntax of ZC**, so that the source can be read once from start to end:
-
-- Everything is declared before it is used. A function that is used earlier needs a declaration first.
-- The first word of a statement or declaration decides what it is, and the parser never looks more than
-  one word ahead.
-- Local variables are declared at the start of a function.
-- Constant expressions have 16 bits.
-- No feature needs the whole program in memory at once. Only optimizations may.
-
-**Restrictions of Small ZC**, a subset of ZC:
-
-| Restriction | Why |
-|---|---|
-| Names of at most 8 characters | tables with entries of a fixed size |
-| At most about 120 bytes of local variables and stack arguments | reach of `(IX+d)` |
-| No `asm` blocks, only bytes as numbers | saves an assembler |
-| Included files cannot include others | one file open at a time |
-| Limits for the number of names, types and `switch` cases | tables of a fixed size |
-| No optimizations and no warnings about slow code | memory |
-
-- One language, not two: every Small ZC program compiles on the PC and does the same there.
-- `zc --small` reports everything that goes beyond the subset. Names that are too long are an error, so
-  that two of them are never mixed up without notice.
-- The compiler on the PC still builds a tree and has separate stages. The one on the Spectrum would
-  generate code while it reads. They share the language and the tests, not the design.
-- It could be written in Small ZC itself and first be compiled on the PC. Whether it then fits is the main
-  risk. With our own ROM, editor and runtime could be in ROM and leave more space.
-
-Sources: the [manual of HiSoft C](https://worldofspectrum.org/pub/sinclair/games-info/h/HiSoftC.pdf), and a
-[documented disassembly](https://github.com/oldcompcz/HiSoft-C), to learn from but not to copy.
-
 ## Inline assembly
 
 - `asm { ... }` blocks use normal assembler syntax and can name ZC variables,
@@ -210,7 +151,7 @@ Each has a fixed number (D63), in the same form as for `zasm`:
 
 - `C` stands for `zc`, `Z` for `zasm`. The two lists are independent: `C0203` and `Z0203` are different mistakes.
 - The hundreds of the number are the group: 01 characters and syntax, 02 types, 03 names, 04 expressions, 05 statements
-  and functions, 06 placement and data, 07 inline assembly, 08 limits of Small ZC, 09 files, 10 warnings,
+  and functions, 06 placement and data, 07 inline assembly, 08 not used, 09 files, 10 warnings,
   11 warnings about slow code, 12 warnings about large code.
 - A number stands for a kind of mistake, not for a wording. It never changes and is never used again.
 - As in `zasm`: one enum with all numbers, a wrong program as a test for each, and a list in the manual that a

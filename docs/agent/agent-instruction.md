@@ -26,6 +26,9 @@ cross compiler for a simplified C (ZC).
   tools.
 - ZC compiler: keep plain compilation and optimizations strictly apart in the Rust code. The owner wants
   to learn from it how a compiler works. Rules in `toolchain.md`, "Compiler internals".
+- ZC compiler: build one step of `zc_implementation.md` at a time, explain it with its unit tests, then wait. Say where ideas
+  come from and record them in `docs/sources.md`.
+- ZC compiler: before each algorithm, above all those for registers, explain it to the owner with an example.
 - Keep the Rust simple and easy to follow; the owner will ask about code that is unclear.
 - The emulator comes first. Its design must allow for other Z80 machines, such as
   CP/M with a terminal. Spectrum 16K and up; no ZX80, ZX81
