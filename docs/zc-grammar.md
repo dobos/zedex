@@ -5,7 +5,7 @@ rules are in [zc_design](agent/plan/zc_design.md).
 
 | Part | State |
 |---|---|
-| Expressions and types | `zcc` knows them; a test compares its parser with this text |
+| Expressions, types, blocks, `local` without attributes, `action`, `return` | `zcc` knows them; a test compares its parser with this text |
 | Everything else | agreed, but not written yet. Open points are at the end |
 
 ## How to read it
@@ -43,7 +43,10 @@ The weakest operators come first: `a || b && c` is `a || (b && c)`. The order is
 value          = list | expression ;
 list           = "{" [ value { "," value } [ "," ] ] "}" ;
 
-expression     = logical_or [ "?" expression ":" expression ] ;
+expression     = assignment | conditional ;
+assignment     = unary ( "=" | "+=" | "-=" | "*=" | "/=" | "%="
+                       | "<<=" | ">>=" | "&=" | "|=" | "^=" ) value ;
+conditional    = logical_or [ "?" expression ":" expression ] ;
 logical_or     = logical_and { "||" logical_and } ;
 logical_and    = bit_or { "&&" bit_or } ;
 bit_or         = exclusive_or { "|" exclusive_or } ;
@@ -55,13 +58,15 @@ shift          = sum { ( "<<" | ">>" ) sum } ;
 sum            = multiplication { ( "+" | "-" ) multiplication } ;
 multiplication = unary { ( "*" | "/" | "%" ) unary } ;
 
-unary          = ( "-" | "~" | "!" | "*" | "&" ) unary
+unary          = ( "-" | "~" | "!" | "*" | "&" | "++" | "--" ) unary
                | "(" cast_type ")" unary
                | postfix ;
 postfix        = primary { "[" expression "]"
                          | "." NAME
                          | "->" NAME
-                         | "(" [ argument { "," argument } ] ")" } ;
+                         | arguments
+                         | "++" | "--" } ;
+arguments      = "(" [ argument { "," argument } ] ")" ;
 argument       = value
                | "out" [ unary | type NAME ] ;
 primary        = NUMBER | FRACTION | CHARACTER | TEXT | "true" | "false"
@@ -72,7 +77,10 @@ primary        = NUMBER | FRACTION | CHARACTER | TEXT | "true" | "false"
 
 - **`(name)`** can be a cast or a value in brackets. It is a cast if a name, a number, a character, a text, `true`, `false`, `sizeof`, `(`, `!` or `~` follows, as in
   C#. So `(f5)-x` subtracts, and `(f5)(-x)` is a cast. `(name)(x)` is always a cast, never a call: a function is called without brackets around its name.
-- Assignments, `++` and `--` are statements and not part of an expression.
+- **Order:** everything is calculated from left to right, as in C#. In `i + i++`, the first `i` is the old value. In C, that is not defined.
+- `a = b = c` is `a = (b = c)`. The value of an assignment is what was stored, after it was fitted to the type of the target.
+- `x++` has the old value of `x`, `++x` the new one. `*p++` is `*(p++)`: it reads what is at the address, and moves the pointer.
+- `a + b = c` is an error: only a `unary` can stand in front of `=`.
 
 ## Types
 
@@ -135,10 +143,9 @@ statement      = block
 
 local          = { attributes } [ "static" ] type variable_name { "," variable_name } ;
 actions        = action { "," action } ;
-action         = postfix
-               | unary ( "++" | "--" )
-               | unary ( "=" | "+=" | "-=" | "*=" | "/=" | "%="
-                       | "<<=" | ">>=" | "&=" | "|=" | "^=" ) value ;
+action         = assignment
+               | ( "++" | "--" ) unary | postfix ( "++" | "--" )
+               | postfix arguments ;
 case           = ( "case" expression { "," expression } | "default" ) ":"
                  { statement } ;
 ```
@@ -146,7 +153,9 @@ case           = ( "case" expression { "," expression } | "default" ) ":"
 - A `local` can stand anywhere in a block. It is known from there to the end of the block.
 - Several `actions` are only possible in `for`: `for (i = 0, j = 7; i < j; i++, j--)`. They run from left to right.
 - A lone `;` is no statement. A loop without content is written `while (x) {}`.
-- An `action` that is only a `postfix` has to be a call.
+- An `action` is an expression whose outermost operation does something, as in C#. `*p++;` is an error, because it reads a value for nothing:
+  write `p++;`, or `(*p)++;` to change the value. `*p++ = 5;` is fine.
+- `a * b;` declares a pointer `b`, as in C. As a multiplication it would do nothing.
 - `else if` is no word of its own: the statement behind `else` is another `if`.
 - Every `case` with statements ends with `break`, `continue`, `return` or `goto`. An empty one shares those of the next.
 

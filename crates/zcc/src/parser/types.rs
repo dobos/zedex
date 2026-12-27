@@ -154,7 +154,7 @@ impl Parser<'_> {
             sizes.push(if is_open {
                 None
             } else {
-                Some(Box::new(self.parse_conditional()?))
+                Some(Box::new(self.parse_expression()?))
             });
             self.take_required_sign(Sign::CloseSquare)?;
         }

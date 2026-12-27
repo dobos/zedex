@@ -5,11 +5,14 @@
 //! | Function | Reads |
 //! |---|---|
 //! | `parse_value` | a list `{ 1, 2 }`, or an expression |
-//! | `parse_conditional` | `a ? b : c` |
+//! | `parse_expression` | `a = b`, `a ? b : c` |
 //! | `parse_binary` | `a + b * c` |
-//! | `parse_unary` | `-a`, `(u8)a` |
-//! | `parse_postfix` | `a[1].b(c)` |
+//! | `parse_unary` | `-a`, `++a`, `(u8)a` |
+//! | `parse_postfix` | `a[1].b(c)`, `a++` |
 //! | `parse_primary` | `5`, `a`, `(a + b)` |
+//!
+//! `=` works from right to left: `a = b = c` is `a = (b = c)`. In front of it
+//! only a `parse_unary` can stand, so `a + b = c` is a mistake.
 //!
 //! `parse_binary` decides what belongs together. Each operator has a
 //! strength. The function gets the least strength that it may take. It reads
@@ -28,7 +31,8 @@ use super::Parser;
 use crate::lexer::TokenKind;
 use crate::messages::{MessageKind, Problem};
 use crate::tree::{
-    Argument, BinaryOperation, Expression, ExpressionKind, UnaryOperation,
+    Argument, BinaryOperation, Expression, ExpressionKind, StepOperation,
+    UnaryOperation,
 };
 use crate::words::{Keyword, Sign};
 
@@ -58,6 +62,21 @@ const BINARY_OPERATORS: [(Sign, BinaryOperation, u8); 18] = [
     (Sign::LogicalOr, BinaryOperation::LogicalOr, LEAST_STRENGTH),
 ];
 
+/// All signs that assign, with the operation that comes before it.
+const ASSIGNMENTS: [(Sign, Option<BinaryOperation>); 11] = [
+    (Sign::Assign, None),
+    (Sign::AddAssign, Some(BinaryOperation::Add)),
+    (Sign::SubtractAssign, Some(BinaryOperation::Subtract)),
+    (Sign::MultiplyAssign, Some(BinaryOperation::Multiply)),
+    (Sign::DivideAssign, Some(BinaryOperation::Divide)),
+    (Sign::RemainderAssign, Some(BinaryOperation::Remainder)),
+    (Sign::ShiftLeftAssign, Some(BinaryOperation::ShiftLeft)),
+    (Sign::ShiftRightAssign, Some(BinaryOperation::ShiftRight)),
+    (Sign::AndAssign, Some(BinaryOperation::And)),
+    (Sign::OrAssign, Some(BinaryOperation::Or)),
+    (Sign::ExclusiveOrAssign, Some(BinaryOperation::ExclusiveOr)),
+];
+
 /// All operators in front of a value.
 const UNARY_OPERATORS: [(Sign, UnaryOperation); 5] = [
     (Sign::Minus, UnaryOperation::Negate),
@@ -67,7 +86,32 @@ const UNARY_OPERATORS: [(Sign, UnaryOperation); 5] = [
     (Sign::Ampersand, UnaryOperation::Locate),
 ];
 
+/// The steps in front of a value.
+const EARLY_STEPS: [(Sign, StepOperation); 2] = [
+    (Sign::Increment, StepOperation::IncrementBefore),
+    (Sign::Decrement, StepOperation::DecrementBefore),
+];
+
+/// The steps behind a value.
+const LATE_STEPS: [(Sign, StepOperation); 2] = [
+    (Sign::Increment, StepOperation::IncrementAfter),
+    (Sign::Decrement, StepOperation::DecrementAfter),
+];
+
 impl Parser<'_> {
+    /// Find the next token in a table of operators.
+    ///
+    /// # Arguments
+    /// * `table` - Signs with their operations.
+    ///
+    /// # Returns
+    /// The operation, or nothing if there is another token.
+    fn find_entry<T: Copy>(&self, table: &[(Sign, T)]) -> Option<T> {
+        let mut entries = table.iter();
+        let entry = entries.find(|(sign, _)| self.has_sign(0, *sign));
+        entry.map(|(_, operation)| *operation)
+    }
+
     /// Parse what can be a start value or an argument.
     ///
     /// # Returns
@@ -78,7 +122,7 @@ impl Parser<'_> {
     pub(super) fn parse_value(&mut self) -> Result<Expression, Problem> {
         let place = self.find_place();
         if !self.take_sign(Sign::OpenBrace) {
-            return self.parse_conditional();
+            return self.parse_expression();
         }
         self.begin_level()?;
         let mut values = Vec::new();
@@ -102,14 +146,33 @@ impl Parser<'_> {
     ///
     /// # Errors
     /// Fails at the first mistake.
-    pub(super) fn parse_conditional(&mut self) -> Result<Expression, Problem> {
+    pub(super) fn parse_expression(&mut self) -> Result<Expression, Problem> {
         self.begin_level()?;
-        let mut expression = self.parse_binary(LEAST_STRENGTH)?;
+        let first = self.parse_unary()?;
         let place = self.find_place();
+        if let Some(operation) = self.find_entry(&ASSIGNMENTS) {
+            self.position += 1;
+            let value = Box::new(self.parse_value()?);
+            self.depth -= 1;
+            let target = Box::new(first);
+            let kind = ExpressionKind::Assign(operation, target, value);
+            return Ok(Expression { kind, place });
+        }
+        let mut expression =
+            self.parse_more_operators(first, LEAST_STRENGTH)?;
+        let place = self.find_place();
+        if self.find_entry(&ASSIGNMENTS).is_some() {
+            return Err(Problem {
+                place,
+                kind: MessageKind::WrongAssignment,
+                text: "nothing can be assigned to a calculation; == compares"
+                    .to_string(),
+            });
+        }
         if self.take_sign(Sign::Question) {
-            let yes = self.parse_conditional()?;
+            let yes = self.parse_expression()?;
             self.take_required_sign(Sign::Colon)?;
-            let no = self.parse_conditional()?;
+            let no = self.parse_expression()?;
             let condition = Box::new(expression);
             let kind = ExpressionKind::Conditional(
                 condition,
@@ -133,7 +196,26 @@ impl Parser<'_> {
     /// # Errors
     /// Fails at the first mistake.
     fn parse_binary(&mut self, least: u8) -> Result<Expression, Problem> {
-        let mut left = self.parse_unary()?;
+        let left = self.parse_unary()?;
+        self.parse_more_operators(left, least)
+    }
+
+    /// Parse the operators and values behind a first value.
+    ///
+    /// # Arguments
+    /// * `left` - The first value.
+    /// * `least` - Operators that are weaker are left to the caller.
+    ///
+    /// # Returns
+    /// The expression.
+    ///
+    /// # Errors
+    /// Fails at the first mistake.
+    fn parse_more_operators(
+        &mut self,
+        mut left: Expression,
+        least: u8,
+    ) -> Result<Expression, Problem> {
         while let Some((operation, strength)) = self.find_operator()
             && strength >= least
         {
@@ -177,16 +259,41 @@ impl Parser<'_> {
             let wanted = self.parse_type()?;
             self.take_required_sign(Sign::CloseBracket)?;
             ExpressionKind::Cast(wanted, Box::new(self.parse_operand()?))
-        } else {
-            let mut operators = UNARY_OPERATORS.iter();
-            let entry = operators.find(|(sign, _)| self.has_sign(0, *sign));
-            let Some((_, operation)) = entry else {
-                return self.parse_postfix();
-            };
+        } else if let Some(operation) = self.find_entry(&UNARY_OPERATORS) {
             self.position += 1;
-            ExpressionKind::Unary(*operation, Box::new(self.parse_operand()?))
+            ExpressionKind::Unary(operation, Box::new(self.parse_operand()?))
+        } else if let Some(operation) = self.find_entry(&EARLY_STEPS) {
+            self.position += 1;
+            ExpressionKind::Step(operation, Box::new(self.parse_operand()?))
+        } else {
+            return self.parse_postfix();
         };
         Ok(Expression { kind, place })
+    }
+
+    /// Check whether a value can begin with the next token.
+    ///
+    /// # Returns
+    /// True for a name, a number, a bracket or an operator.
+    pub(super) fn can_start_value(&self) -> bool {
+        match self.peek(0) {
+            Some(TokenKind::Sign(sign)) => {
+                *sign == Sign::OpenBracket
+                    || self.find_entry(&UNARY_OPERATORS).is_some()
+                    || self.find_entry(&EARLY_STEPS).is_some()
+            }
+            Some(TokenKind::Keyword(word)) => {
+                matches!(word, Keyword::True | Keyword::False | Keyword::Sizeof)
+            }
+            Some(
+                TokenKind::Name(_)
+                | TokenKind::Number(_)
+                | TokenKind::Fraction(_)
+                | TokenKind::Character(_)
+                | TokenKind::Text(_),
+            ) => true,
+            _ => false,
+        }
     }
 
     /// Parse what stands behind an operator with one value.
@@ -263,7 +370,7 @@ impl Parser<'_> {
         loop {
             let place = self.find_place();
             let kind = if self.take_sign(Sign::OpenSquare) {
-                let index = self.parse_conditional()?;
+                let index = self.parse_expression()?;
                 self.take_required_sign(Sign::CloseSquare)?;
                 ExpressionKind::Element(Box::new(value), Box::new(index))
             } else if self.take_sign(Sign::Dot) {
@@ -275,6 +382,9 @@ impl Parser<'_> {
             } else if self.take_sign(Sign::OpenBracket) {
                 let arguments = self.parse_arguments()?;
                 ExpressionKind::Call(Box::new(value), arguments)
+            } else if let Some(operation) = self.find_entry(&LATE_STEPS) {
+                self.position += 1;
+                ExpressionKind::Step(operation, Box::new(value))
             } else {
                 return Ok(value);
             };
@@ -292,7 +402,7 @@ impl Parser<'_> {
     fn parse_primary(&mut self) -> Result<Expression, Problem> {
         let place = self.find_place();
         if self.take_sign(Sign::OpenBracket) {
-            let expression = self.parse_conditional()?;
+            let expression = self.parse_expression()?;
             self.take_required_sign(Sign::CloseBracket)?;
             return Ok(expression);
         }
@@ -334,7 +444,7 @@ impl Parser<'_> {
         let kind = if self.is_type_before(Sign::CloseBracket) {
             ExpressionKind::TypeSize(self.parse_type()?)
         } else {
-            ExpressionKind::ValueSize(Box::new(self.parse_conditional()?))
+            ExpressionKind::ValueSize(Box::new(self.parse_expression()?))
         };
         self.take_required_sign(Sign::CloseBracket)?;
         Ok(kind)
@@ -384,19 +494,20 @@ impl Parser<'_> {
         Ok(Argument::Result(self.parse_unary()?))
     }
 
-    /// Note that an expression begins inside of another one.
+    /// Note that an expression or a block begins inside of another one.
     ///
     /// # Errors
     /// Fails if there are too many around it.
-    fn begin_level(&mut self) -> Result<(), Problem> {
+    pub(super) fn begin_level(&mut self) -> Result<(), Problem> {
         self.depth += 1;
         if self.depth <= super::MAXIMUM_DEPTH {
             return Ok(());
         }
         Err(Problem {
             place: self.find_place(),
-            kind: MessageKind::DeepExpression,
-            text: "the expression has too many levels; split it".to_string(),
+            kind: MessageKind::DeepNesting,
+            text: "too many brackets or blocks are inside each other; split it"
+                .to_string(),
         })
     }
 }

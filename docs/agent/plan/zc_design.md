@@ -32,7 +32,9 @@ need each other, is an error.
 
 | Decision | Reason | Not chosen |
 |---|---|---|
-| Assignment is a statement, not a value; only `x++`, no `++x` (D73, D80) | No `if (a = b)` by mistake; order of side effects is never a question | |
+| `=`, `+=`, `x++`, `++x` have a value, as in C# (D146) | One rule that is known: `*target++ = *source++;` works. `x = *p++;` is directly `LD A,(HL)` and `INC HL`. `if (a = b)` with numbers is still an error, because a condition is a comparison or a `bool` (D104) | Only as statements (D73, until step 3a): then `*p++;` either meant something else than in C, or needed an error of its own |
+| Only assignments, steps and calls are statements (D146) | As in C#; finds `x == 5;`, `*p++;` and `f;` | As in C, where every value can be a statement |
+| Order from left to right (D147) | As in C#. Calls change things, so the order matters in any case: `f() + g()`. In `i + i++`, the first `i` has to be saved, which costs only where it is used | Not defined, as in C |
 | A condition is a comparison or a `bool` (D104) | As in C#; says what is meant | `if (count)` |
 | Comparison before `&`, `^`, `\|`, as in C (D105) | Do not break a rule that C programmers know. `x & 1 == 0` cannot be a hidden mistake: it mixes a number and a `bool`, which is an error | The other order, as in Python and in `zasm`. `zasm` keeps it, because bits and comparisons are mixed more often in assembly |
 | A conversion is silent if every value fits, otherwise it needs a cast (D136): `u8` to `i16`, `f4` to `f5`, but not `i8` to `u16` or `f5` to `f4` | Nothing is lost without notice. Each type describes itself, so new types need no new rules | As in C: silent in all directions. One height for each type: `i8` to `u16` would be upwards |

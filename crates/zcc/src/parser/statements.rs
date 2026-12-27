@@ -1,0 +1,188 @@
+//! Rules for statements.
+//!
+//! | Function | Reads |
+//! |---|---|
+//! | `parse_statement` | any statement, with its `;` |
+//! | `parse_block` | `{ ... }` |
+//! | `parse_variables` | `u8 a = 1, b` |
+//! | `parse_action` | `x += 2`, `x++` or `print(x)` |
+//!
+//! Most statements show with their first token what they are. Only two kinds
+//! can begin with a name: a declaration such as `Ball* b;`, and an action
+//! such as `b->x = 1;`. Which names are types is not known yet, because they
+//! can be declared later or in another file. So `is_declaration` looks ahead,
+//! without taking anything:
+//!
+//! 1. Skip the name, and then every `*`, `const` and `[...]`.
+//! 2. If a name follows, it is a declaration. Two names with nothing but
+//!    these between them cannot be anything else.
+//!
+//! In `Ball* b;` it finds `b`. In `table[i] = 1;` it finds `=`. And `a * b;`
+//! is a declaration, too: as a multiplication it would do nothing.
+
+use super::Parser;
+use crate::lexer::TokenKind;
+use crate::messages::{MessageKind, Place, Problem};
+use crate::tree::{
+    BinaryOperation, Expression, ExpressionKind, NewVariable, Statement,
+    StatementKind, UnaryOperation, Variables,
+};
+use crate::words::{Keyword, Sign};
+
+impl Parser<'_> {
+    /// Parse a statement with everything that belongs to it.
+    ///
+    /// # Returns
+    /// The statement.
+    ///
+    /// # Errors
+    /// Fails at the first mistake.
+    pub(super) fn parse_statement(&mut self) -> Result<Statement, Problem> {
+        let place = self.find_place();
+        if self.has_sign(0, Sign::OpenBrace) {
+            let kind = StatementKind::Block(self.parse_block()?);
+            return Ok(Statement { kind, place });
+        }
+        if self.has_sign(0, Sign::Semicolon) {
+            let text = "a ; alone is no statement; an empty block is {}";
+            return Err(Problem {
+                place,
+                kind: MessageKind::UnexpectedToken,
+                text: text.to_string(),
+            });
+        }
+        let kind = if self.take_keyword(Keyword::Return) {
+            let has_value = !self.has_sign(0, Sign::Semicolon);
+            let value = has_value.then(|| self.parse_value()).transpose()?;
+            StatementKind::Return(value)
+        } else if self.is_variable_start() {
+            StatementKind::Variables(self.parse_variables()?)
+        } else {
+            StatementKind::Action(self.parse_action()?)
+        };
+        self.take_required_sign(Sign::Semicolon)?;
+        Ok(Statement { kind, place })
+    }
+
+    /// Parse the statements between `{` and `}`.
+    ///
+    /// # Returns
+    /// The statements.
+    ///
+    /// # Errors
+    /// Fails at the first mistake.
+    fn parse_block(&mut self) -> Result<Vec<Statement>, Problem> {
+        self.take_required_sign(Sign::OpenBrace)?;
+        self.begin_level()?;
+        let mut statements = Vec::new();
+        while !self.take_sign(Sign::CloseBrace) {
+            if self.peek(0).is_none() {
+                return Err(self.report_unexpected("}"));
+            }
+            statements.push(self.parse_statement()?);
+        }
+        self.depth -= 1;
+        Ok(statements)
+    }
+
+    /// Check whether new variables are declared here.
+    ///
+    /// # Returns
+    /// True for `static u8 x;` and `Ball* b;`, false for an action.
+    fn is_variable_start(&self) -> bool {
+        self.peek(0) == Some(&TokenKind::Keyword(Keyword::Static))
+            || self.is_declaration()
+    }
+
+    /// Parse the declaration of variables in a function, without its `;`.
+    ///
+    /// # Returns
+    /// The variables.
+    ///
+    /// # Errors
+    /// Fails at the first mistake.
+    fn parse_variables(&mut self) -> Result<Variables, Problem> {
+        let is_static = self.take_keyword(Keyword::Static);
+        let wanted = self.parse_type()?;
+        let mut variables = Vec::new();
+        loop {
+            let place = self.find_place();
+            let name = self.take_required_name()?;
+            let has_value = self.take_sign(Sign::Assign);
+            let value = has_value.then(|| self.parse_value()).transpose()?;
+            variables.push(NewVariable { name, value, place });
+            if !self.take_sign(Sign::Comma) {
+                break;
+            }
+        }
+        Ok(Variables {
+            wanted,
+            is_static,
+            variables,
+        })
+    }
+
+    /// Parse an expression that does something, without its `;`.
+    ///
+    /// # Returns
+    /// An assignment, `x++`, `--x` or a call.
+    ///
+    /// # Errors
+    /// Fails at the first mistake, also if the expression has a value that
+    /// nobody uses.
+    ///
+    /// # Details
+    /// The rule is that of C#. The outermost operation decides, so `*p++` is
+    /// refused: it moves the pointer, but then reads a value for nothing.
+    fn parse_action(&mut self) -> Result<Expression, Problem> {
+        let place = self.find_place();
+        if !self.can_start_value() {
+            return Err(self.report_unexpected("a statement"));
+        }
+        let action = self.parse_expression()?;
+        if matches!(
+            action.kind,
+            ExpressionKind::Assign(..)
+                | ExpressionKind::Step(..)
+                | ExpressionKind::Call(..)
+        ) {
+            return Ok(action);
+        }
+        Err(self.report_unused_value(&action, place))
+    }
+
+    /// Describe the mistake that a value is not used for anything.
+    ///
+    /// # Arguments
+    /// * `value` - What was read instead of a statement.
+    /// * `place` - Where it begins.
+    ///
+    /// # Returns
+    /// The problem.
+    fn report_unused_value(&self, value: &Expression, place: Place) -> Problem {
+        let text = match &value.kind {
+            // Something is wrong behind the name, as in a, b = 1;
+            ExpressionKind::Name(_) if !self.has_sign(0, Sign::Semicolon) => {
+                return self.report_unexpected("an assignment");
+            }
+            ExpressionKind::Name(_) => {
+                "a name alone does nothing; a call needs brackets, as in f();"
+            }
+            ExpressionKind::Binary(BinaryOperation::Equal, ..) => {
+                "this compares and does nothing with the result; = assigns"
+            }
+            ExpressionKind::Unary(UnaryOperation::Follow, inner)
+                if matches!(inner.kind, ExpressionKind::Step(..)) =>
+            {
+                "this moves the pointer and reads a value for nothing; write \
+                 p++; to move it, or (*p)++; to change the value"
+            }
+            _ => "this calculates a value and does nothing with it",
+        };
+        Problem {
+            place,
+            kind: MessageKind::UnusedValue,
+            text: text.to_string(),
+        }
+    }
+}

@@ -5,7 +5,7 @@ go through them in this order, because later ones depend on earlier ones. The ow
 recommendation. A settled question gets its answer here and a number in [decisions](decisions.md).
 
 **Settled already:** cross-compiler only; one program without a linker; no macros, `union`, bit fields or nested
-functions; assignment and `x++` are statements, no `++x`; `switch` without fall-through and with a `default`; whole
+functions; assignment and `x++` are statements, no `++x` (changed later, D146); `switch` without fall-through and with a `default`; whole
 type in front, `u8[32] line`; order of registers for arguments (D38); arithmetic routines from the ROM where they
 exist (D76).
 

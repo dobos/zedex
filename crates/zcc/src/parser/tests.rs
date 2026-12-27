@@ -71,6 +71,32 @@ fn verify_single_values() {
     ]);
 }
 
+/// Verify assignments and steps inside of expressions.
+#[test]
+fn verify_assignments() {
+    verify_cases(&[
+        ("a = b = c", "(a = (b = c))"),
+        ("a = b += c + 1", "(a = (b += (c + 1)))"),
+        ("(a = b) + c", "((a = b) + c)"),
+        ("(key = read()) == 0", "((key = read()) == 0)"),
+        ("a = b == c", "(a = (b == c))"),
+        ("a ? b : c = d", "(a ? b : (c = d))"),
+        ("a = b ? c : d", "(a = (b ? c : d))"),
+        ("t[i = 1]", "t[(i = 1)]"),
+        ("*p++", "(*(p++))"),
+        ("*++p", "(*(++p))"),
+        ("(*p)++", "((*p)++)"),
+        ("-a--", "(-(a--))"),
+        ("a[i++].b--", "(a[(i++)].b--)"),
+        ("a++ + ++b", "((a++) + (++b))"),
+        ("a - --b", "(a - (--b))"),
+        ("(u8)++a", "((u8)(++a))"),
+        // As in C#, (name) in front of ++ is a value.
+        ("(a)++", "(a++)"),
+        ("f(a = 1, b++)", "f((a = 1), (b++))"),
+    ]);
+}
+
 /// Verify `a ? b : c`.
 #[test]
 fn verify_conditional() {
@@ -174,10 +200,12 @@ fn verify_mistakes() {
         ("a + { 1 }", Kind::UnexpectedToken, 5),
         ("sizeof a", Kind::UnexpectedToken, 8),
         ("(u8)", Kind::UnexpectedToken, 4),
-        ("(a = b)", Kind::AssignmentInExpression, 4),
-        ("a + b++", Kind::AssignmentInExpression, 6),
-        ("++a", Kind::AssignmentInExpression, 1),
-        ("a += 1", Kind::AssignmentInExpression, 3),
+        ("a + b = c", Kind::WrongAssignment, 7),
+        ("a & 1 = 0", Kind::WrongAssignment, 7),
+        ("(a || b += c)", Kind::WrongAssignment, 9),
+        ("a =", Kind::UnexpectedToken, 3),
+        ("++", Kind::UnexpectedToken, 1),
+        ("a++b", Kind::UnexpectedToken, 4),
     ] {
         assert_eq!(parse_text(source), Err((kind, column)), "{source}");
     }
@@ -197,7 +225,7 @@ fn verify_depth() {
         "f(".repeat(1000),
     ] {
         let kind = parse_text(&source).map_err(|(kind, _)| kind);
-        assert_eq!(kind, Err(MessageKind::DeepExpression));
+        assert_eq!(kind, Err(MessageKind::DeepNesting));
     }
 }
 
@@ -219,4 +247,156 @@ fn verify_drawing() {
    └─ c
 ";
     assert_eq!(parse_expression(&tokens).unwrap().draw_tree(), expected);
+}
+
+/// Parse statements.
+///
+/// # Arguments
+/// * `source` - One or more statements.
+///
+/// # Returns
+/// The same with all brackets, in one line.
+///
+/// # Errors
+/// Fails with the kind of mistake and its column.
+fn parse_statement_text(source: &str) -> Result<String, (MessageKind, usize)> {
+    let (tokens, problems) = read_tokens(source.as_bytes());
+    assert_eq!(problems, [], "{source}");
+    match parse_statements(&tokens) {
+        Ok(statements) => {
+            let texts = statements.iter().map(ToString::to_string);
+            Ok(texts.collect::<Vec<_>>().join(" "))
+        }
+        Err(problem) => Err((problem.kind, problem.place.column)),
+    }
+}
+
+/// Verify how several statements are understood.
+///
+/// # Arguments
+/// * `cases` - Statements, each with the same one with all brackets.
+fn verify_statement_cases(cases: &[(&str, &str)]) {
+    for (source, expected) in cases {
+        let result = parse_statement_text(source);
+        assert_eq!(result.as_deref(), Ok(*expected), "{source}");
+    }
+}
+
+/// Verify assignments, `++` and calls.
+#[test]
+fn verify_actions() {
+    verify_statement_cases(&[
+        ("x = a + b * c;", "x = (a + (b * c));"),
+        ("x <<= n + 1;", "x <<= (n + 1);"),
+        ("x += 1; x -= 1; x *= 1;", "x += 1; x -= 1; x *= 1;"),
+        ("x /= 1; x %= 1; x >>= 1;", "x /= 1; x %= 1; x >>= 1;"),
+        ("x &= 1; x |= 1; x ^= 1;", "x &= 1; x |= 1; x ^= 1;"),
+        ("table[i + 1].x = 2;", "table[(i + 1)].x = 2;"),
+        ("*p = 5;", "(*p) = 5;"),
+        ("*p += 1;", "(*p) += 1;"),
+        ("*p++ = *q++;", "(*(p++)) = (*(q++));"),
+        ("a = b = c;", "a = (b = c);"),
+        ("++*p;", "++(*p);"),
+        ("f(a)(b);", "f(a)(b);"),
+        ("ball = { 1, 2 };", "ball = {1, 2};"),
+        ("x++; b->y--;", "x++; b->y--;"),
+        ("(*p)++;", "(*p)++;"),
+        ("table[i]++;", "table[i]++;"),
+        ("print(\"a\");", "print(\"a\");"),
+        ("handlers[2](out x);", "handlers[2](out x);"),
+    ]);
+}
+
+/// Verify new variables, and what only looks like one.
+#[test]
+fn verify_variables() {
+    verify_statement_cases(&[
+        ("u8 a = 1, b, c = f(1, 2);", "u8 a = 1, b, c = f(1, 2);"),
+        ("static u16 count = 0;", "static u16 count = 0;"),
+        ("static Ball ball;", "static Ball ball;"),
+        ("Ball ball = { 1, 2 };", "Ball ball = {1, 2};"),
+        ("Ball* b;", "Ball* b;"),
+        ("Ball*[n * 2] b, c;", "Ball*[(n * 2)] b, c;"),
+        ("Ball[2][3] b;", "Ball[2][3] b;"),
+        ("Ball* const b = &c;", "Ball* const b = (&c);"),
+        ("const Ball* b;", "const Ball* b;"),
+        ("a * b;", "a* b;"),
+        ("a[i] = b;", "a[i] = b;"),
+        ("a[i * j][k]++;", "a[(i * j)][k]++;"),
+        ("a.b = c;", "a.b = c;"),
+    ]);
+}
+
+/// Verify blocks and `return`.
+#[test]
+fn verify_blocks() {
+    verify_statement_cases(&[
+        ("", ""),
+        ("{}", "{ }"),
+        ("{ u8 x; { x = 1; } x++; }", "{ u8 x; { x = 1; } x++; }"),
+        ("return;", "return;"),
+        ("return a + 1;", "return (a + 1);"),
+        ("return { 1, 2 };", "return {1, 2};"),
+    ]);
+}
+
+/// Verify that mistakes in statements are found at the right place.
+#[test]
+fn verify_statement_mistakes() {
+    use MessageKind as Kind;
+    for (source, kind, column) in [
+        ("x = 5", Kind::UnexpectedToken, 5),
+        ("x = 5 y = 6;", Kind::UnexpectedToken, 7),
+        (";", Kind::UnexpectedToken, 1),
+        ("{ x = 5;", Kind::UnexpectedToken, 8),
+        ("}", Kind::UnexpectedToken, 1),
+        ("u8 = 5;", Kind::UnexpectedToken, 4),
+        ("u8 a, u8 b;", Kind::UnexpectedToken, 7),
+        ("u8 a b;", Kind::UnexpectedToken, 6),
+        ("u8 a, ;", Kind::UnexpectedToken, 7),
+        ("static x = 5;", Kind::UnexpectedToken, 10),
+        ("a, b = 1;", Kind::UnexpectedToken, 2),
+        ("else x = 1;", Kind::UnexpectedToken, 1),
+        ("a + b = 1;", Kind::WrongAssignment, 7),
+        ("a == 5;", Kind::UnusedValue, 1),
+        ("a + 5;", Kind::UnusedValue, 1),
+        ("f() + 5;", Kind::UnusedValue, 1),
+        ("f() ? a : b;", Kind::UnusedValue, 1),
+        ("f;", Kind::UnusedValue, 1),
+        ("*p;", Kind::UnusedValue, 1),
+        ("*p++;", Kind::UnusedValue, 1),
+        ("a ? b++ : c++;", Kind::UnusedValue, 1),
+    ] {
+        let result = parse_statement_text(source);
+        assert_eq!(result, Err((kind, column)), "{source}");
+    }
+}
+
+/// Verify that very deep blocks are refused.
+#[test]
+fn verify_block_depth() {
+    let build_blocks =
+        |count: usize| "{".repeat(count) + "a++;" + &"}".repeat(count);
+    assert!(parse_statement_text(&build_blocks(60)).is_ok());
+    let kind = parse_statement_text(&build_blocks(1000)).unwrap_err().0;
+    assert_eq!(kind, MessageKind::DeepNesting);
+}
+
+/// Verify the drawing of statements.
+#[test]
+fn verify_statement_drawing() {
+    let (tokens, _) = read_tokens(b"{ static u8* a = b, c; *a += 2; return; }");
+    let expected = "\
+block
+├─ new static u8*
+│  ├─ a
+│  │  └─ b
+│  └─ c
+├─ +=
+│  ├─ * (one value)
+│  │  └─ a
+│  └─ 2
+└─ return
+";
+    assert_eq!(parse_statements(&tokens).unwrap()[0].draw_tree(), expected);
 }

@@ -7,18 +7,20 @@ use std::process::ExitCode;
 use terminal::options::report_error;
 use zcc::lexer::read_tokens;
 use zcc::messages::{MessageKind, Problem};
-use zcc::parser::parse_expression;
+use zcc::parser::{parse_expression, parse_statements};
 use zcc::settings::{Settings, Stage};
 
 const USAGE: &str = "\
 usage: zcc FILE [OPTIONS]
        zcc --expression TEXT
+       zcc --statement TEXT
 
   -D NAME[=NUMBER]   define a name for all files; without a number it is 1
   -L DIRECTORY       search here for import <file.zc>; several are possible
   --show tokens      show the result of the lexer
   --expression TEXT  show how an expression is understood: with all brackets,
                      and as a tree
+  --statement TEXT   the same for one or more statements
 
 For files, only the lexer exists yet: zcc looks for mistakes, and -D and -L
 have no effect.";
@@ -36,6 +38,9 @@ fn main() -> ExitCode {
         }
         Some("--expression") if arguments.len() == 2 => {
             show_expression(&arguments[1])
+        }
+        Some("--statement") if arguments.len() == 2 => {
+            show_statements(&arguments[1])
         }
         Some(_) => match Settings::parse(&arguments) {
             Ok(settings) => compile_file(&settings),
@@ -92,6 +97,28 @@ fn show_expression(text: &str) -> ExitCode {
         }
     }
     print_problems("expression", &problems)
+}
+
+/// Show how statements are understood.
+///
+/// # Arguments
+/// * `text` - One or more statements.
+///
+/// # Returns
+/// 0 on success, 1 if there is a mistake in them.
+fn show_statements(text: &str) -> ExitCode {
+    let (tokens, mut problems) = read_tokens(text.as_bytes());
+    if problems.is_empty() {
+        match parse_statements(&tokens) {
+            Ok(statements) => {
+                for statement in &statements {
+                    println!("{statement}\n\n{}", statement.draw_tree());
+                }
+            }
+            Err(problem) => problems.push(problem),
+        }
+    }
+    print_problems("statement", &problems)
 }
 
 /// Print errors and warnings.

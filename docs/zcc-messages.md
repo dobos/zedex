@@ -28,8 +28,9 @@ Every message has a number that never changes, even if its text does:
 |---|---|
 | `C0401` | A number has wrong digits or letters at its end, as in `1.5f`, or a 0 in front, which would mean the base 8 in C. |
 | `C0402` | A number does not fit into 64 bits. |
-| `C0403` | `=`, `+=` or `++` inside of an expression. They are statements of their own. For a comparison write `==`. |
-| `C0404` | Brackets or signs are nested more than 64 times. |
+| `C0403` | `=` or `+=` behind a calculation, as `a + b = c`. For a comparison write `==`. |
+| `C0404` | Brackets, signs or blocks are nested more than 64 times. |
+| `C0405` | A statement only calculates a value, as `x == 5;`, `x;` or `*p++;`. For an assignment write `=`, for a call `f();`. |
 
 ## Files
 

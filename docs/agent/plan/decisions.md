@@ -112,12 +112,12 @@ Move each item to "Settled", with the date, once agreed.
 | D71 | The emulator speaks the Debug Adapter Protocol itself, in Rust. The text protocol of `zdb` is not used for VS Code. TypeScript follows the style of our Rust | 2026-12-26 |
 | D72 | VS Code opens its dialog for files when a program needs a tape, already before ZC. This replaces that part of D64 | 2026-12-26 |
 | D38 | Calling convention of ZC: first byte argument in `A`, others in `HL`, `DE`, `BC`, then on the stack; see [assembler](assembler.md) | 2026-12-26 |
-| D73 | In ZC, assignments and `++` are statements, not values | 2026-12-26 |
+| D73 | In ZC, assignments and `++` are statements, not values. Replaced by D146 | 2026-12-26 |
 | D74 | ZC writes the whole type in front, as in C#: `u8[32] line`. Source files end with `.zc` | 2026-12-26 |
 | D75 | Examples for one machine are in a directory of that machine, `examples/spectrum48/` | 2026-12-26 |
 | D76 | ZC is a compiler for every Z80. Arithmetic routines of a ROM are used where they exist | 2026-12-26 |
 | D79 | ZC only runs on the PC, never on the Spectrum. This replaces D46, and D43 for the compiler. The rules made for it, such as declaring before use, are open again | 2026-12-27 |
-| D80 | ZC: only `x++`, no `++x`; a `switch` has no fall-through and needs a `default` | 2026-12-27 |
+| D80 | ZC: only `x++`, no `++x` (this part is replaced by D146); a `switch` has no fall-through and needs a `default` | 2026-12-27 |
 | D81 | Types of ZC: `u8`, `i8`, `u16`, `i16`. `typedef` for standard C comes later | 2026-12-27 |
 | D82 | ZC declarations can be in any order | 2026-12-27 |
 | D83 | `include` in ZC adds a file once, without namespaces. Settings such as the section end with the file. A name declared twice is an error | 2026-12-27 |
@@ -183,3 +183,5 @@ Move each item to "Settled", with the date, once agreed.
 | D143 | ZC: no lone `;` as a statement. Braces after `if` and loops are optional | 2026-12-27 |
 | D144 | ZC: any number of `[...]` in front of a declaration, with the same meaning as one with commas | 2026-12-27 |
 | D145 | ZC: the first and last part of `for` can be several statements with commas, `i++, j--`, as in C#. There is still no comma operator | 2026-12-27 |
+| D146 | ZC: `=`, `+=`, `x++`, `++x` and so on are expressions with a value, as in C#. Only an assignment, a step or a call can be a statement, so `*p++;` is an error. Replaces D73 | 2026-12-27 |
+| D147 | ZC: expressions are calculated strictly from left to right, as in C#. An optimization may change the order only if nobody can notice | 2026-12-27 |

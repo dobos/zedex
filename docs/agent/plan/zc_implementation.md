@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: step 1, the lexer, and step 2, the parser for expressions, are written (2026-12-27).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 (lexer), 2 (parser for expressions) and 3a (simple statements) are written (2026-12-27).
 
 ## Way of working
 
@@ -39,9 +39,14 @@ no instruction and no address.
   for all 18 operators. Explained with an example in `parser/expressions.rs`. Both methods are textbook knowledge; precedence climbing is
   attributed to Martin Richards and Keith Clarke. No source was read for it.
 - The order was compared with GCC: 3000 random expressions, each calculated as written and with the brackets of `zcc`, with 4 sets of values. No difference.
+  The same with 3000 expressions with `=`, `++` and pointers (D146), comparing all variables afterwards. The order of side effects cannot be
+  compared like this, because C++ does not define it; it has to be tested when programs run (step 7).
+- **Assignments** work from right to left: the parser reads one value with its signs in front; if `=` follows, everything behind it is the right side.
 - Not more than 64 levels inside each other, so that no source can use up the stack of the compiler.
 - The rules are in [zc-grammar](../../zc-grammar.md). A test builds random expressions from that text, and the parser has to accept them. Not generated from it (question of the
   owner): messages are better by hand, and casts and `out` need a look ahead.
+- **Declaration or action?** `Ball* b;` and `b->x = 1;` both begin with a name, and types are not known yet. The parser looks ahead over `*`, `const` and
+  `[...]`; if a second name follows, it is a declaration. C compilers need a list of all types for this, because `a * b;` is a valid statement there.
 - Names are not looked up. What the parser cannot know, it leaves to the checker: whether `sizeof(line)` measures a type or a variable.
 
 ## Registers
@@ -219,7 +224,11 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 1 | Lexer, for the complete language | `--show tokens`, unit tests |
 | 2 | Parser for expressions: order of operators | `zcc --expression "a + b * c"` |
 | 2a | Colours for `.zc` in the VS Code extension (order set by the owner). Done, see [vscode](vscode.md) | a sample in the editor |
-| 3 | Parser for statements, declarations and attributes | `--show tree`, the samples as trees |
+| 3a | Simple statements: assignments, `x++`, calls, variables, `return`, blocks. Done | `zcc --statement "x += 2;"` |
+| 3b | `if`, loops, `switch`, `asm` | the loop of `game.zc` as a tree |
+| 3c | Functions, parameters, attributes, `extern`, global variables | `hardware.zc` without its `enum` |
+| 3d | `struct`, `enum`, `typedef`, `section`, `import`, `use section` | `--show tree`, the samples as trees |
+| 3e | Going on after a mistake | several messages in one run |
 | 4 | `#define`, `#if`, `import` | several files as one tree |
 | 5 | Checker: names and types | error messages with place |
 | 6 | Lowering | `--show intermediate` |

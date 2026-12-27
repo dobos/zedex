@@ -39,10 +39,12 @@ pub enum MessageKind {
     WrongNumber = 401,
     /// A number that does not fit into 64 bits.
     NumberTooLarge = 402,
-    /// An assignment or `++` inside of an expression.
-    AssignmentInExpression = 403,
-    /// An expression with too many brackets or signs inside of each other.
-    DeepExpression = 404,
+    /// An assignment to a calculation, as `a + b = c`.
+    WrongAssignment = 403,
+    /// Too many brackets, signs or blocks inside of each other.
+    DeepNesting = 404,
+    /// A statement that only calculates a value.
+    UnusedValue = 405,
 
     // Files.
     /// A file that cannot be read.

@@ -15,11 +15,57 @@
 //! tree does not say whether it makes sense: `f5` can be a type or a variable,
 //! which only the checker knows.
 //!
+//! Statements contain expressions, and blocks contain statements.
+//!
 //! `display` shows a tree, either like this or as text with all brackets.
 
 use crate::messages::Place;
 
 mod display;
+
+/// A statement does something, and has no value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Statement {
+    /// What it is.
+    pub kind: StatementKind,
+    /// Where it begins.
+    pub place: Place,
+}
+
+/// A statement kind says what a statement does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StatementKind {
+    /// `{ x = 1; y++; }`
+    Block(Vec<Statement>),
+    /// `u8 a = 1, b;`
+    Variables(Variables),
+    /// `x = 5`, `x++` or `print("Hello")`: an assignment, a step or a call.
+    Action(Expression),
+    /// `return x`, or `return` alone.
+    Return(Option<Expression>),
+}
+
+/// Variables are what one declaration in a function creates.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Variables {
+    /// The type of all of them.
+    pub wanted: Type,
+    /// Whether they keep their values after the function has ended.
+    pub is_static: bool,
+    /// At least one.
+    pub variables: Vec<NewVariable>,
+}
+
+/// A new variable is one name in a declaration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewVariable {
+    /// Its name.
+    pub name: String,
+    /// Its start value, if there is one.
+    pub value: Option<Expression>,
+    /// Where its name is.
+    pub place: Place,
+}
 
 /// An expression is a calculation that has a value.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +97,11 @@ pub enum ExpressionKind {
     Unary(UnaryOperation, Box<Expression>),
     /// `x + y`
     Binary(BinaryOperation, Box<Expression>, Box<Expression>),
+    /// `x = 5`, or `x += 5` with its operation. First the target, then the
+    /// value. The result is the value that was stored.
+    Assign(Option<BinaryOperation>, Box<Expression>, Box<Expression>),
+    /// `x++`
+    Step(StepOperation, Box<Expression>),
     /// `x ? y : z`
     Conditional(Box<Expression>, Box<Expression>, Box<Expression>),
     /// `(u8)x`
@@ -95,6 +146,19 @@ pub enum UnaryOperation {
     Follow,
     /// `&x`, the address of something.
     Locate,
+}
+
+/// A step operation changes a variable by 1 and has a value, too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepOperation {
+    /// `++x`, the value is the new one.
+    IncrementBefore,
+    /// `--x`, the value is the new one.
+    DecrementBefore,
+    /// `x++`, the value is the old one.
+    IncrementAfter,
+    /// `x--`, the value is the old one.
+    DecrementAfter,
 }
 
 /// A binary operation has two values.

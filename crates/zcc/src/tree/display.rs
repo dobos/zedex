@@ -2,13 +2,15 @@
 //!
 //! `{}` writes an expression with brackets around every operation, so that
 //! one sees what belongs together: `a + b * c` becomes `(a + (b * c))`.
-//! `draw_tree` draws it with one line for each part.
+//! Statements are written in one line. `draw_tree` draws both with one line
+//! for each part.
 
 use std::fmt::{self, Display, Formatter};
 
 use super::{
-    Argument, BinaryOperation, Expression, ExpressionKind, Type, TypeKind,
-    UnaryOperation,
+    Argument, BinaryOperation, Expression, ExpressionKind, NewVariable,
+    Statement, StatementKind, StepOperation, Type, TypeKind, UnaryOperation,
+    Variables,
 };
 
 /// A node is a part of a drawing: a line of text with others below it.
@@ -25,6 +27,18 @@ impl Expression {
     pub fn draw_tree(&self) -> String {
         let mut text = String::new();
         build_node(self).draw("", "", &mut text);
+        text
+    }
+}
+
+impl Statement {
+    /// Draw the tree of the statement.
+    ///
+    /// # Returns
+    /// Several lines, each with a line end.
+    pub fn draw_tree(&self) -> String {
+        let mut text = String::new();
+        build_statement_node(self).draw("", "", &mut text);
         text
     }
 }
@@ -68,6 +82,42 @@ impl Node {
     }
 }
 
+/// Build the drawing of a statement.
+///
+/// # Arguments
+/// * `statement` - The statement.
+///
+/// # Returns
+/// Its node, with all parts below it.
+fn build_statement_node(statement: &Statement) -> Node {
+    use StatementKind as Kind;
+    match &statement.kind {
+        Kind::Block(statements) => Node {
+            label: "block".to_string(),
+            children: statements.iter().map(build_statement_node).collect(),
+        },
+        Kind::Variables(declared) => {
+            let word = if declared.is_static { "static " } else { "" };
+            let build_variable = |variable: &NewVariable| {
+                let value: Vec<_> = variable.value.iter().collect();
+                Node::new(&variable.name, &value)
+            };
+            Node {
+                label: format!("new {word}{}", declared.wanted),
+                children: declared
+                    .variables
+                    .iter()
+                    .map(build_variable)
+                    .collect(),
+            }
+        }
+        Kind::Action(action) => build_node(action),
+        Kind::Return(value) => {
+            Node::new("return", &value.iter().collect::<Vec<_>>())
+        }
+    }
+}
+
 /// Build the drawing of an expression.
 ///
 /// # Arguments
@@ -83,6 +133,14 @@ fn build_node(expression: &Expression) -> Node {
         }
         Kind::Binary(operation, left, right) => {
             Node::new(operation, &[left, right])
+        }
+        Kind::Assign(operation, target, value) => {
+            let sign = operation.map_or_else(String::new, |o| o.to_string());
+            Node::new(format!("{sign}="), &[target, value])
+        }
+        Kind::Step(operation, target) => {
+            let (before, after) = operation.get_signs();
+            Node::new(format!("{before}x{after}"), &[target])
         }
         Kind::Conditional(condition, yes, no) => {
             Node::new("? :", &[condition, yes, no])
@@ -139,6 +197,53 @@ fn write_list(
     Ok(())
 }
 
+impl Display for Statement {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        use StatementKind as Kind;
+        match &self.kind {
+            Kind::Block(statements) => {
+                formatter.write_str("{ ")?;
+                for statement in statements {
+                    write!(formatter, "{statement} ")?;
+                }
+                formatter.write_str("}")
+            }
+            Kind::Variables(declared) => write!(formatter, "{declared};"),
+            Kind::Action(action) => {
+                // The brackets around the whole action say nothing.
+                let text = action.to_string();
+                let inner = text
+                    .strip_prefix('(')
+                    .and_then(|text| text.strip_suffix(')'))
+                    .filter(|_| {
+                        !matches!(action.kind, ExpressionKind::Call(..))
+                    });
+                write!(formatter, "{};", inner.unwrap_or(&text))
+            }
+            Kind::Return(Some(value)) => write!(formatter, "return {value};"),
+            Kind::Return(None) => formatter.write_str("return;"),
+        }
+    }
+}
+
+impl Display for Variables {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        let word = if self.is_static { "static " } else { "" };
+        write!(formatter, "{word}{} ", self.wanted)?;
+        write_list(formatter, &self.variables)
+    }
+}
+
+impl Display for NewVariable {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.name)?;
+        match &self.value {
+            Some(value) => write!(formatter, " = {value}"),
+            None => Ok(()),
+        }
+    }
+}
+
 impl Display for Expression {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         use ExpressionKind as Kind;
@@ -164,6 +269,15 @@ impl Display for Expression {
             }
             Kind::Binary(operation, left, right) => {
                 write!(formatter, "({left} {operation} {right})")
+            }
+            Kind::Assign(operation, target, value) => {
+                let sign =
+                    operation.map_or_else(String::new, |o| o.to_string());
+                write!(formatter, "({target} {sign}= {value})")
+            }
+            Kind::Step(operation, target) => {
+                let (before, after) = operation.get_signs();
+                write!(formatter, "({before}{target}{after})")
             }
             Kind::Conditional(condition, yes, no) => {
                 write!(formatter, "({condition} ? {yes} : {no})")
@@ -211,6 +325,21 @@ impl Display for UnaryOperation {
             Self::Follow => "*",
             Self::Locate => "&",
         })
+    }
+}
+
+impl StepOperation {
+    /// Get the signs of the operation.
+    ///
+    /// # Returns
+    /// What stands in front of the value, and what behind it.
+    fn get_signs(self) -> (&'static str, &'static str) {
+        match self {
+            Self::IncrementBefore => ("++", ""),
+            Self::DecrementBefore => ("--", ""),
+            Self::IncrementAfter => ("", "++"),
+            Self::DecrementAfter => ("", "--"),
+        }
     }
 }
 

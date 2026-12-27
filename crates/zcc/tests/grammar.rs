@@ -1,19 +1,25 @@
 //! Compares the parser with the grammar in the manual.
 //!
 //! The grammar is read from `docs/zc-grammar.md`. From it, random expressions
-//! are built, which the parser has to accept. So the manual cannot promise
-//! something that the compiler does not know. The other direction is not
-//! tested: the parser could accept more than the manual says.
+//! and statements are built, which the parser has to accept. So the manual
+//! cannot promise something that the compiler does not know. The other
+//! direction is not tested: the parser could accept more than the manual says.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
-use zcc::lexer::{TokenKind, read_tokens};
-use zcc::parser::parse_expression;
+use zcc::lexer::{Token, TokenKind, read_tokens};
+use zcc::messages::Problem;
+use zcc::parser::{parse_expression, parse_statements};
 
 const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
-/// How many random expressions are built.
+/// The first words of the statements that the parser does not know yet.
+const LATER_STATEMENTS: [&str; 8] = [
+    "if", "while", "do", "for", "switch", "break", "continue", "goto",
+];
+
+/// How many random expressions, and how many statements, are built.
 const SENTENCES: usize = 10_000;
 
 /// How many rules can be inside each other before only the shortest way is
@@ -266,22 +272,63 @@ fn collect_words(
 /// tests of the parser have examples.
 fn has_ambiguous_brackets(text: &str) -> bool {
     ["a", "ball", "f5"].iter().any(|name| {
-        ["(", "-", "*", "&"]
+        ["(", "-", "*", "&", "++", "--"]
             .iter()
             .any(|sign| text.contains(&format!("( {name} ) {sign} ")))
     })
 }
 
-/// Verify that the parser accepts everything that the grammar allows.
+/// Remove from the grammar what the parser does not know yet.
+///
+/// # Arguments
+/// * `grammar` - The grammar.
+fn remove_later_rules(grammar: &mut Grammar) {
+    let nothing = Part::Sequence(vec![]);
+    grammar.rules.insert("attributes".to_string(), nothing);
+    let Some(Part::Choice(choices)) = grammar.rules.get_mut("statement") else {
+        panic!("statement is no choice");
+    };
+    let count = choices.len();
+    choices.retain(|choice| {
+        let text = format!("{choice:?}");
+        // The rule for asm begins with attributes, so it is searched inside.
+        !text.contains("Word(\"asm\")")
+            && !LATER_STATEMENTS.iter().any(|word| {
+                text.starts_with(&format!("Sequence([Word(\"{word}\")"))
+            })
+    });
+    assert_eq!(choices.len(), count - LATER_STATEMENTS.len() - 1);
+}
+
+/// Verify that the parser accepts all expressions that the grammar allows.
 #[test]
-fn verify_sentences() {
-    let grammar = read_grammar();
+fn verify_expressions() {
+    verify_sentences("value", |tokens| parse_expression(tokens).map(drop));
+}
+
+/// Verify that the parser accepts all statements that the grammar allows.
+#[test]
+fn verify_statements() {
+    verify_sentences("statement", |tokens| parse_statements(tokens).map(drop));
+}
+
+/// Verify that the parser accepts random texts from a rule.
+///
+/// # Arguments
+/// * `rule` - The rule.
+/// * `parse_tokens` - Parses such a text.
+fn verify_sentences(
+    rule: &str,
+    parse_tokens: impl Fn(&[Token]) -> Result<(), Problem>,
+) {
+    let mut grammar = read_grammar();
+    remove_later_rules(&mut grammar);
     let mut random = Random(1);
     let mut longest = 0;
     let mut count = 0;
     for _ in 0..SENTENCES {
         let mut text = String::new();
-        let start = &grammar.rules["value"];
+        let start = &grammar.rules[rule];
         grammar.build_text(start, LEVELS, &mut random, &mut text);
         if has_ambiguous_brackets(&text) {
             continue;
@@ -289,12 +336,12 @@ fn verify_sentences() {
         count += 1;
         let (tokens, problems) = read_tokens(text.as_bytes());
         assert_eq!(problems, [], "{text}");
-        let result = parse_expression(&tokens);
+        let result = parse_tokens(&tokens);
         assert!(result.is_ok(), "{text}\n{}", result.unwrap_err());
         longest = longest.max(tokens.len());
     }
     assert!(longest > 50, "only {longest} tokens");
-    assert!(count > SENTENCES / 2, "only {count} expressions");
+    assert!(count > SENTENCES / 2, "only {count} texts");
 }
 
 /// Verify that every rule exists and is used, and that the grammar has all

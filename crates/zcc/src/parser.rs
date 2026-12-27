@@ -1,26 +1,27 @@
 //! Building trees from tokens.
 //!
-//! This is the second stage. So far it knows expressions and the types in
-//! them; statements and declarations follow.
+//! This is the second stage. So far it knows expressions, the types in them
+//! and simple statements. Control flow, functions and files follow.
 //!
 //! The parser goes through the tokens once. For each rule of the language
 //! there is a function that reads one thing, such as a call, and leaves the
 //! next token to its caller. The functions call each other as the rules
 //! contain each other, which is called *recursive descent*.
 //!
-//! The first mistake ends an expression.
+//! The first mistake ends everything.
 
 use crate::lexer::{Token, TokenKind};
 use crate::messages::{MessageKind, Place, Problem};
-use crate::tree::Expression;
+use crate::tree::{Expression, Statement};
 use crate::words::{Keyword, Sign};
 
 mod expressions;
+mod statements;
 mod types;
 
-/// How deep brackets and signs can be nested. More would be no program, but
-/// could use up the stack of the compiler: a level needs up to 20 KB when it
-/// is built without optimization, and threads have 2 MB.
+/// How deep brackets, signs and blocks can be nested. More would be no
+/// program, but could use up the stack of the compiler: a level needs up to 20
+/// KB when it is built without optimization, and threads have 2 MB.
 const MAXIMUM_DEPTH: usize = 64;
 
 /// A parser goes through the tokens from start to end.
@@ -28,7 +29,7 @@ struct Parser<'a> {
     tokens: &'a [Token],
     /// Index of the next token.
     position: usize,
-    /// How many expressions around the current one are not finished.
+    /// How many expressions and blocks around the next token are open.
     depth: usize,
 }
 
@@ -43,11 +44,7 @@ struct Parser<'a> {
 /// # Errors
 /// Fails at the first mistake.
 pub fn parse_expression(tokens: &[Token]) -> Result<Expression, Problem> {
-    let mut parser = Parser {
-        tokens,
-        position: 0,
-        depth: 0,
-    };
+    let mut parser = Parser::new(tokens);
     let expression = parser.parse_value()?;
     if parser.position < tokens.len() {
         return Err(parser.report_unexpected("the end"));
@@ -55,7 +52,41 @@ pub fn parse_expression(tokens: &[Token]) -> Result<Expression, Problem> {
     Ok(expression)
 }
 
+/// Parse statements that stand alone, without a function around them.
+///
+/// # Arguments
+/// * `tokens` - Their tokens, and nothing else.
+///
+/// # Returns
+/// The statements.
+///
+/// # Errors
+/// Fails at the first mistake.
+pub fn parse_statements(tokens: &[Token]) -> Result<Vec<Statement>, Problem> {
+    let mut parser = Parser::new(tokens);
+    let mut statements = Vec::new();
+    while parser.position < tokens.len() {
+        statements.push(parser.parse_statement()?);
+    }
+    Ok(statements)
+}
+
 impl<'a> Parser<'a> {
+    /// Create a parser that begins with the first token.
+    ///
+    /// # Arguments
+    /// * `tokens` - All tokens.
+    ///
+    /// # Returns
+    /// The parser.
+    fn new(tokens: &'a [Token]) -> Self {
+        Self {
+            tokens,
+            position: 0,
+            depth: 0,
+        }
+    }
+
     /// Get a token without taking it.
     ///
     /// # Arguments
@@ -153,12 +184,6 @@ impl<'a> Parser<'a> {
     /// The problem.
     fn report_unexpected(&self, expected: &str) -> Problem {
         let place = self.find_place();
-        if let Some(TokenKind::Sign(sign)) = self.peek(0)
-            && let Some(text) = explain_assignment(*sign)
-        {
-            let kind = MessageKind::AssignmentInExpression;
-            return Problem { place, kind, text };
-        }
         let text = match self.tokens.get(self.position) {
             Some(token) => {
                 let found = describe_token(&token.kind);
@@ -169,40 +194,6 @@ impl<'a> Parser<'a> {
         let kind = MessageKind::UnexpectedToken;
         Problem { place, kind, text }
     }
-}
-
-/// Explain why an assignment cannot be part of an expression.
-///
-/// # Arguments
-/// * `sign` - A sign.
-///
-/// # Returns
-/// The text of a message, or nothing if the sign does not assign.
-fn explain_assignment(sign: Sign) -> Option<String> {
-    let text = match sign {
-        Sign::Assign => {
-            "= assigns, which is a statement of its own; == compares"
-        }
-        Sign::Increment | Sign::Decrement => {
-            return Some(format!(
-                "{sign} is a statement of its own, as in x{sign};"
-            ));
-        }
-        Sign::AddAssign
-        | Sign::SubtractAssign
-        | Sign::MultiplyAssign
-        | Sign::DivideAssign
-        | Sign::RemainderAssign
-        | Sign::ShiftLeftAssign
-        | Sign::ShiftRightAssign
-        | Sign::AndAssign
-        | Sign::OrAssign
-        | Sign::ExclusiveOrAssign => {
-            return Some(format!("{sign} is a statement of its own"));
-        }
-        _ => return None,
-    };
-    Some(text.to_string())
 }
 
 /// Describe a token for a message.
