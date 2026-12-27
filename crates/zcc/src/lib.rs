@@ -7,6 +7,7 @@
 //! 2. `directives` reads the lines with `#` and decides what is compiled. It
 //!    calculates numbers with `constants`.
 //! 3. `parser` builds a `tree` from the tokens of one file.
+//! 4. `program` does this for the main file and all that it imports.
 //!
 //! `settings` reads the command line, and `messages` has the numbers of all
 //! errors and warnings.
@@ -19,6 +20,7 @@ pub mod directives;
 pub mod lexer;
 pub mod messages;
 pub mod parser;
+pub mod program;
 pub mod settings;
 pub mod tree;
 pub mod words;

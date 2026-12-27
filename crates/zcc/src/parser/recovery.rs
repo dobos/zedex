@@ -28,7 +28,7 @@
 
 use super::Parser;
 use crate::lexer::TokenKind;
-use crate::messages::{MessageKind, Place, Problem};
+use crate::messages::{MessageKind, Problem, combine_problems};
 use crate::tree::{Declaration, DeclarationKind, Statement};
 use crate::words::{Keyword, Sign};
 
@@ -710,26 +710,11 @@ impl Parser<'_> {
         statements
     }
 
-    /// Get what the parser has found.
-    ///
-    /// # Arguments
-    /// * `result` - What was read.
+    /// Collect all mistakes at the end.
     ///
     /// # Returns
-    /// The result and all warnings, if there was no mistake.
-    ///
-    /// # Errors
-    /// Fails with all mistakes and warnings in the order of the source.
-    pub(super) fn finish<T>(
-        mut self,
-        result: T,
-    ) -> Result<(T, Vec<Problem>), Vec<Problem>> {
-        self.problems.append(&mut self.directives.problems);
-        let get_key = |place: Place| (place.line, place.column);
-        self.problems.sort_by_key(|problem| get_key(problem.place));
-        if self.problems.iter().all(|found| found.kind.is_warning()) {
-            return Ok((result, self.problems));
-        }
-        Err(self.problems)
+    /// The mistakes and warnings in the order of the source.
+    pub(super) fn collect_problems(self) -> Vec<Problem> {
+        combine_problems(self.problems, self.directives.problems)
     }
 }

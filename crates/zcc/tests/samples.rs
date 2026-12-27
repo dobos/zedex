@@ -1,10 +1,12 @@
 //! Tests of the lexer and the parser with the sample programs.
 
 use std::fs;
+use std::path::Path;
 
 use zcc::directives::Definitions;
 use zcc::lexer::{TokenKind, read_tokens};
 use zcc::parser::parse_file;
+use zcc::program::Program;
 
 const SAMPLES: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/spectrum48/zc");
@@ -153,9 +155,10 @@ fn verify_messages() {
         })
         .collect();
     assert!(expected.len() > 5);
-    let (tokens, _) = read_tokens(source.as_bytes());
-    let problems = parse_file(&tokens, &Definitions::new()).unwrap_err();
-    let found = problems.iter();
+    let path = Path::new(MESSAGES);
+    let program = Program::read(path, &Definitions::new(), &[]).unwrap();
+    assert_eq!(program.sources.len(), 1);
+    let found = program.sources[0].problems.iter();
     let found = found.map(|found| (found.place.line, found.kind as u16));
     assert_eq!(found.collect::<Vec<_>>(), expected);
 }

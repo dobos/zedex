@@ -1,0 +1,7 @@
+// A library, found with -L.
+
+u16 round_count = 0;
+
+void count_round() {
+    round_count++;
+}

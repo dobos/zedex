@@ -18,7 +18,7 @@
 
 use crate::directives::{Definitions, Directives};
 use crate::lexer::{Token, TokenKind};
-use crate::messages::{MessageKind, Place, Problem};
+use crate::messages::{MessageKind, Place, Problem, has_errors};
 use crate::tree::{Expression, File, Statement};
 use crate::words::{Keyword, Sign};
 
@@ -95,7 +95,11 @@ pub fn parse_statements(
     let directives = Directives::read(tokens, &Definitions::new());
     let mut parser = Parser::new(tokens, directives);
     let statements = parser.parse_all_statements();
-    parser.finish(statements).map(|(statements, _)| statements)
+    let problems = parser.collect_problems();
+    if has_errors(&problems) {
+        return Err(problems);
+    }
+    Ok(statements)
 }
 
 /// Parse a whole file.
@@ -113,11 +117,31 @@ pub fn parse_file(
     tokens: &[Token],
     definitions: &Definitions,
 ) -> Result<File, Vec<Problem>> {
-    let mut parser = Parser::new(tokens, Directives::read(tokens, definitions));
-    let file = parser.parse_file();
-    let (mut file, warnings) = parser.finish(file)?;
-    file.warnings = warnings;
+    let (mut file, problems) = parse_partly(tokens, definitions);
+    if has_errors(&problems) {
+        return Err(problems);
+    }
+    file.warnings = problems;
     Ok(file)
+}
+
+/// Parse a file, and keep what could be read if there are mistakes.
+///
+/// # Arguments
+/// * `tokens` - Its tokens.
+/// * `definitions` - Names from the command line.
+///
+/// # Returns
+/// The file without the parts that have a mistake, and all mistakes and
+/// warnings in the order of the source.
+pub fn parse_partly(
+    tokens: &[Token],
+    definitions: &Definitions,
+) -> (File, Vec<Problem>) {
+    let directives = Directives::read(tokens, definitions);
+    let mut parser = Parser::new(tokens, directives);
+    let file = parser.parse_file();
+    (file, parser.collect_problems())
 }
 
 impl<'a> Parser<'a> {

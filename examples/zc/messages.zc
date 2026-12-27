@@ -1,7 +1,7 @@
 // A program full of mistakes, to see the messages of zcc. Behind each one is
 // its number. All are found in one run.
 
-import "hardware.zc";
+import "hardwear.zc";               // C0902: no such file
 
 u8 lives                            // C0110: no ;
 

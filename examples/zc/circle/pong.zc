@@ -1,0 +1,11 @@
+// See ping.zc. The library is imported here once more.
+
+import "ping.zc";
+import <counter.zc>;
+
+void pong(u8 rounds) {
+    count_round();
+    if (rounds > 0) {
+        ping(rounds - 1);
+    }
+}

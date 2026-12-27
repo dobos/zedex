@@ -71,6 +71,8 @@ pub enum MessageKind {
     // Files.
     /// A file that cannot be read.
     UnreadableFile = 901,
+    /// An imported file that does not exist.
+    MissingFile = 902,
 
     // Warnings.
     /// A `#pragma` that means nothing.
@@ -121,6 +123,34 @@ impl fmt::Display for MessageKind {
         };
         write!(formatter, "{word} C{:04}", *self as u16)
     }
+}
+
+/// Check whether one of several problems is an error.
+///
+/// # Arguments
+/// * `problems` - The problems.
+///
+/// # Returns
+/// False if there are only warnings, or nothing.
+pub fn has_errors(problems: &[Problem]) -> bool {
+    problems.iter().any(|problem| !problem.kind.is_warning())
+}
+
+/// Combine the problems that two stages found in the same file.
+///
+/// # Arguments
+/// * `problems` - Those of one stage.
+/// * `others` - Those of the other one.
+///
+/// # Returns
+/// All of them in the order of the source.
+pub fn combine_problems(
+    mut problems: Vec<Problem>,
+    others: Vec<Problem>,
+) -> Vec<Problem> {
+    problems.extend(others);
+    problems.sort_by_key(|found| (found.place.line, found.place.column));
+    problems
 }
 
 /// A place is where something begins in a file.

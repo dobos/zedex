@@ -9,8 +9,9 @@ use terminal::options::report_error;
 use zcc::constants::calculate_value;
 use zcc::directives::Definitions;
 use zcc::lexer::read_tokens;
-use zcc::messages::{MessageKind, Problem};
-use zcc::parser::{parse_expression, parse_file, parse_statements};
+use zcc::messages::{MessageKind, Problem, has_errors};
+use zcc::parser::{parse_expression, parse_statements};
+use zcc::program::Program;
 use zcc::settings::{Settings, Stage, Task};
 
 const USAGE: &str = "\
@@ -27,8 +28,9 @@ usage: zcc FILE [OPTIONS]
   --statement TEXT   the same for one or more statements
   --value TEXT       calculate an expression, as #define and #if do
 
-For files, zcc looks for mistakes that the lexer and the parser find. It does
-not open imported files yet, so -L has no effect.";
+For files, zcc looks for mistakes that the lexer and the parser find, also in
+all imported files. import \"file.zc\" is searched beside the file that has
+the import. --show tokens only shows the main file.";
 
 /// Run the compiler.
 ///
@@ -63,17 +65,26 @@ fn main() -> ExitCode {
     }
 }
 
-/// Compile a file, as far as the stages exist.
+/// Compile a program, as far as the stages exist.
 ///
 /// # Arguments
-/// * `path` - The file.
+/// * `path` - Its main file.
 /// * `settings` - How to compile it.
 ///
 /// # Returns
 /// 0 on success, 1 if there are errors in the program or it cannot be read.
 fn compile_file(path: &Path, settings: &Settings) -> ExitCode {
-    let source = match fs::read(path) {
-        Ok(source) => source,
+    if settings.shown_stage == Some(Stage::Tokens)
+        && let Ok(source) = fs::read(path)
+    {
+        for token in read_tokens(&source).0 {
+            println!("{:<8}{}", token.place.to_string(), token.kind);
+        }
+    }
+    let program =
+        Program::read(path, &settings.definitions, &settings.libraries);
+    let program = match program {
+        Ok(program) => program,
         Err(error) => {
             let kind = MessageKind::UnreadableFile;
             let path = path.display();
@@ -81,24 +92,13 @@ fn compile_file(path: &Path, settings: &Settings) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let (tokens, mut problems) = read_tokens(&source);
-    if settings.shown_stage == Some(Stage::Tokens) {
-        for token in &tokens {
-            println!("{:<8}{}", token.place.to_string(), token.kind);
-        }
+    if settings.shown_stage == Some(Stage::Tree) && !program.has_errors() {
+        print!("{}", program.draw_tree());
     }
-    if problems.is_empty() {
-        match parse_file(&tokens, &settings.definitions) {
-            Ok(file) => {
-                if settings.shown_stage == Some(Stage::Tree) {
-                    print!("{}", file.draw_tree());
-                }
-                problems.extend(file.warnings);
-            }
-            Err(found) => problems.extend(found),
-        }
+    for source in &program.sources {
+        print_problems(&source.path.display().to_string(), &source.problems);
     }
-    print_problems(&path.display().to_string(), &problems)
+    ExitCode::from(u8::from(program.has_errors()))
 }
 
 /// Show how an expression is understood.
@@ -177,6 +177,5 @@ fn print_problems(path: &str, problems: &[Problem]) -> ExitCode {
     for problem in problems {
         eprintln!("{path}:{problem}");
     }
-    let has_errors = problems.iter().any(|problem| !problem.kind.is_warning());
-    ExitCode::from(u8::from(has_errors))
+    ExitCode::from(u8::from(has_errors(problems)))
 }

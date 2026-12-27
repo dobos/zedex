@@ -38,7 +38,8 @@ pub struct File {
     pub declarations: Vec<Declaration>,
     /// All `#pragma warning`, in the order of the source.
     pub levels: Vec<LevelChange>,
-    /// What is suspicious, but no error.
+    /// What is suspicious, but no error. In a program, all problems are kept
+    /// beside the file.
     pub warnings: Vec<Problem>,
 }
 

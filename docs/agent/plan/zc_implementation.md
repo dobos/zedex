@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 3 (lexer, parser) and 4a to 4c (lines with `#`) are written (2026-12-27).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 3 (lexer, parser) and 4a to 4d (lines with `#`, `import`) are written (2026-12-27).
 
 ## Way of working
 
@@ -58,7 +58,7 @@ no instruction and no address.
 - **Measured** (2026-12-27): each token of the samples left out once gives 3009 wrong files; 99 % of them get exactly one message. Before the special cases it were 95 %.
   A test keeps this above 98 %.
 - After a mistake there is no tree, so the checker never sees a program with holes. A language server will need one later: `parse_file` would have to return both.
-- **Imports** are only noted. The parser sees one file and opens no other; step 4 follows them.
+- **Imports** are only noted. The parser sees one file and opens no other, see "Files" below.
 - Left to the checker (step 5): which entries a section can have, an empty struct, which attributes exist and where, the same one twice, `extern` with a start value, one address for several variables, `break` and `continue` outside of a loop, `goto case` outside of a `switch` or without its target, a missing `default`, a case that runs into the
   next one, a last case without statements, the same value twice, `static` in `for`, a condition that is not a `bool`.
 - Names are not looked up. What the parser cannot know, it leaves to the checker: whether `sizeof(line)` measures a type or a variable.
@@ -74,6 +74,15 @@ no instruction and no address.
 - `#pragma warning` is only kept in the tree. It gets its effect together with the rules for warnings.
 - **Compared with GCC** (2026-12-27): 2498 random calculations with `g++`, and 2000 random programs with 12523 `#if` lines with what `gcc -E` leaves of
   them. No difference.
+
+## Files
+
+- `program.rs` reads the main file and all that it imports, with a *worklist*: a list that grows while it is read. A file that is on it already is not added
+  again, so circles come to an end. Textbook knowledge; no source was read.
+- The real path decides whether two files are the same (`fs::canonicalize`), so `b.zc`, `lib/../b.zc` and a link to it are one file.
+- `"file.zc"` is searched beside the file with the import, also inside of a library. `<file.zc>` is searched in the directories of `-L`, the first hit counts. If a file is only
+  found the other way, the message says so.
+- A file with mistakes does not stop the others, and its imports are followed all the same. There is only a tree if no file has an error.
 
 ## Registers
 
@@ -258,7 +267,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 4a | Calculating constants. Done | `zcc -D SIZE=4 --value "SIZE * 2 + 1"` |
 | 4b | `#define`, `#pragma warning`. Done | `zcc --show tree examples/zc/conditions.zc` |
 | 4c | `#if`, `#elif`, `#ifdef`, `#else`, `#endif`. Done | the same with `-D LIVES=9 -D DEBUG` |
-| 4d | `import` | two files that import each other |
+| 4d | `import`. Done | `zcc --show tree -L examples/zc/circle/library examples/zc/circle/ping.zc` |
 | 4e | The whole program as one tree, `#` lines in the test of the grammar | `zcc --show tree game.zc` |
 | 5 | Checker: names and types | error messages with place |
 | 6 | Lowering | `--show intermediate` |

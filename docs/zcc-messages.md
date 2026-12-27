@@ -52,6 +52,7 @@ Every message has a number that never changes, even if its text does:
 | Number | Meaning |
 |---|---|
 | `C0901` | The file cannot be read. |
+| `C0902` | An imported file does not exist. `"file.zc"` is searched beside the file with the import, `<file.zc>` in the directories of `-L`. |
 
 ## Warnings
 

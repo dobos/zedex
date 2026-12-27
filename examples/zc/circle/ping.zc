@@ -1,0 +1,17 @@
+// Two files that import each other, and one of a library. Each is read once:
+//
+//     zcc --show tree -L examples/zc/circle/library examples/zc/circle/ping.zc
+
+import "pong.zc";
+import <counter.zc>;
+
+void ping(u8 rounds) {
+    count_round();
+    if (rounds > 0) {
+        pong(rounds - 1);
+    }
+}
+
+void main() {
+    ping(10);
+}
