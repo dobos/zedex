@@ -187,6 +187,23 @@ address, of which only one is visible: `section task1 { start = 0xC000; size = 0
   its own (`file = "fast.bin"`). To put them into the same image, `relocate` of `zasm` is planned. Notation when we get there.
 - The word `relocatable` stays free for the second kind. Wanted later, as well as banks (owner, 2026-12-27).
 
+**Addresses inside relocatable code** (owner, 2026-12-27: must not be forgotten). Moving a section changes the address of everything in it. So its list has to name each
+place with such an address:
+
+| Where the address is | Can the loader correct it? |
+|---|---|
+| in an instruction: calls and jumps, global variables, constants passed by address (`in`, `&`, texts) | yes, one entry each |
+| in start values: tables of pointers or functions | yes, one entry each |
+| in bytes behind a call (`[after_call]`) | the bytes move along and need nothing; an address among them needs an entry |
+| only one half, `LD A,address / 256` | only with a special entry |
+| stored by the running program in a variable | **no**. Move the code before it runs, never afterwards |
+
+- An address *outside* of the moved section must not be changed. So the compiler has to know for each address to which section it belongs, also in `asm` blocks.
+- Constants should go into the section of the code that uses them. Otherwise code and constant can move apart.
+- `in` is safer than a pointer: it cannot be stored, so it is gone when the function returns.
+- The same with banks (R27): a constant in the bank of the caller is not visible in a function of another bank. Passing its address there has to be an error, or it needs a copy
+  in common memory.
+
 **R13. Memory that is not ours.** A `section system` with `reserve` and without contents is enough, *if* overlapping
 sections are an error. `zasm` does not report this today (tested 2026-12-27): only bytes at the same address
 are found, not reserved memory. To be added to `zasm`. Sections with a `file` of their own may still overlap.
@@ -281,17 +298,25 @@ within the compiler), functions such as `push_number` and `multiply` in the orde
 - The lexer keeps `1.5` as text (done). The checker knows the wanted type from the other side of the operator or from the variable. The text alone is not enough
   if a program has both `f4` and `f5`. Without any hint, as in `print(1.5)`, it is an error, unless one type is marked as the usual one.
 - Then the format of the type turns text into bytes: described at the struct, or a function in the target. The first keeps new formats in the library.
-- Conversions are functions of the library, `convert_u16_to_f5`. Marked `[implicit]`, they happen silently; otherwise only with a cast (D133). As `implicit` and
-  `explicit` in C#. On any other function, `[implicit]` is an error. Checked in step 5, wherever a value meets another type: assignment, argument, operator, `return`.
+- Conversions are functions of the library, `convert_u16_to_f5`. A whole number becomes a struct
+  silently if the function exists; back, or between two structs, only with a cast (replaced, see below). So no attribute is needed, and the name says it all. As in C#; C converts silently both ways.
+- **Which way is up?** **B (D136).** Only the notation of the description is open. The owner: each number type gets a height from the platform; upwards silently, downwards with a cast. This also covers `f4` to `f5`.
+  - A: one number for each type, `u8` 1, `u16` 2, `f4` 3, `f5` 4. Simple. Two gaps: `i8` to `u16` goes up, but -1 becomes 65535; and a fixed-point number of 16 bits to `i16`
+    or `f4` has no place in the order that is right for both.
+  - B*: silent if **every value fits**. Each type is described by sign, bits before and behind the point; the height follows from that. `u8` to `i16`: yes. `i8` to `u16`,
+    `u16` to `i16`: no. `f4` to `f5`: yes. An exotic type describes itself and needs no rule of its own.
+  - The description of `f5` is needed for constants anyway. It changes the meaning of a program, so by R46 it should not be an attribute. Perhaps
+    `struct f5 : number(signed, exponent = 8, mantissa = 32) { u8[5] bytes; }`. 
 - At most one of them in a row, after widening an integer: `u8` to `u16` to `f5`.
 - Whole numbers need no type of their own: the calculator of the ROM keeps those from -65535 to 65535 in a short form inside the same 5 bytes.
 
 **R43. Cast or brackets?** **A (D131).** In `(f5)-x` the parser cannot know whether `f5` is a type, because declarations have any order.
 - A*: as in C#. `(u8)` and other keywords are always a cast. `(name)` is one if a name, a number, a text, `(`, `!` or `~` follows; before `-`, `*`, `&` and other operators it is a value in
   brackets. `(f5)(-x)` is a cast. If `f5` is a type, `(f5)-x` is an error with this hint, so nothing changes silently.
+- C code with `(name)-x` as a cast has to be changed when it is converted: `(name)(-x)`.
 - B: collect the names of all structs first, then parse. As in C, but the parser needs all files before the first expression.
 
-**R44. Structs as arguments and results.** Status: open. Wish of the owner: `f5 y = sin(12);`. By value (D124), the 5 bytes would be copied to the stack.
+**R44. Structs as arguments and results.** **A (D137).** Wish of the owner: `f5 y = sin(12);`. By value (D124), the 5 bytes would be copied to the stack.
 - A*: `f5 sin(in f5 angle)`. `in` as in C#: the compiler passes the address, the function can only read. At the call nothing is written, and constants and
   results are possible, too: the compiler keeps them in memory for the time of the call. For a result that is a struct, the caller passes the address where it goes, unseen. If the
   same variable is also an argument, it goes to a temporary place first.
@@ -300,7 +325,62 @@ within the compiler), functions such as `push_number` and `multiply` in the orde
 - With A, the operators get the same form: `f5 add_f5(in f5 left, in f5 right)`.
 - No overloading: `sin` exists once, for the one type with a fraction. Two libraries that both define `sin` are an error.
 
-**R45. `typedef`.** Status: open, idea of the owner. `typedef f5 float;` in the library: programs write `float`, and another library can make it `f4`. Only another
+Details of `in`, proposal:
+- What the caller passes: a variable: its address. A constant: the address of its bytes, stored once in the program. An expression or a converted number: the address of a
+  temporary place.
+- In the function, the parameter is used like a value, without `*`. Assigning to it, passing it as `out` and `&` are errors. Passing it on as `in` costs nothing.
+- Result in the same place as an argument, `x = x * y`: the function could write the result before it has read everything. So the compiler takes a temporary place and copies.
+  To be avoided later where the function is known to read first.
+- **What travels with `in` for numbers and pointers?** The value (D139), because it is not larger than its address. So `in` means "only read", and the compiler takes the
+  cheaper way. No warning is needed, and `in float` stays right whatever `float` is.
+- `in` and `const` protect different things:
+
+| | the pointer itself, `p = q;` | the data, `*p = 1;` |
+|---|---|---|
+| `u8* p` | may change (own copy) | may change |
+| `in u8* p` | fixed | may change |
+| `const u8* p` | may change (own copy) | fixed |
+| `in const u8* p` | fixed | fixed |
+
+- `const` belongs to what the pointer points to, as in C, also for globals: `const u8* NEXT = "Hi";` is a variable that can point elsewhere. A fixed pointer is `const u8* const TITLE`.
+- A text and the address of a constant are `const u8*`. So nobody writes into the ROM by mistake.
+- If the function changes a global variable that was also passed as `in`, it sees the change. As in C#.
+- `f5 y = sin(12) * x;` becomes `HL` = constant 12, `DE` = temporary, call `sin`; `HL` = temporary, `DE` = `x`, `BC` = `y`, call `multiply_f5`.
+
+**R46. One framework for parameters.** Status: open, wish of the owner. Each parameter answers three questions:
+
+| Question | Said by | Values |
+|---|---|---|
+| What does it mean? | a keyword; the same on every platform, checked by the general part | nothing: a copy; `in`: only to read; `out`: a result |
+| What travels? | follows from type and keyword | a number or pointer: its value. A struct: a copy on the stack, or with `in` and `out` its address |
+| Where does it travel? | an attribute; the target knows the possible places and chooses if there is none | `[register(HL)]`, `[stack]`, `[after_call]` |
+
+- The result of a function is an `out` parameter without a name, and `[returns(DE)]` is its place.
+- **Keywords change what a program means. Attributes only change how it is translated.** Without attributes, our own functions still do the same.
+- Pointers are values like any other and need nothing special: a copy of an address travels.
+- No references as in C++, `int& i`: at the call `f(x)` nobody sees that `x` changes. A variable that is read and changed is passed as a pointer, `f(&x)`. `ref` of C# would be the other
+  way, but does nothing that a pointer cannot do.
+- Possible combinations, one table in the target:
+
+| | register | stack | behind the call |
+|---|---|---|---|
+| copy or `in` of a number or pointer | yes | yes | only constants |
+| copy of a struct | no | yes | only constants |
+| `in` of a struct | the address | the address | the address of a constant |
+| `out` of a number | yes, comes back there | no | no |
+| `out` of a struct | the address | the address | no |
+
+- Attributes for places are the same for a copy, `in` and `out`. `[register(HL)]` always says where the thing that travels is: with `in f5 x`, the address is in `HL`.
+- Rules, checked by the target:
+  - What travels has to fit: 1 byte into `A B C D E H L`, 2 bytes into `BC DE HL IX IY`, a flag only for `bool`.
+  - Two parameters that go in cannot share a register. One that goes in and one that comes out can.
+  - `[after_call]`: only constants, never `out`, for now only `extern`. Several stand in the order of the declaration.
+  - Parameters without an attribute get the registers that are left, in the usual order, then the stack.
+- What travels depends only on type and keyword. Otherwise the caller and an `extern` routine could disagree.
+- All attributes stand in one list of the compiler: name, what it can stand at (function, parameter, variable, section, statement), its arguments, and whether the general part or
+  the target handles it. An unknown name or a wrong place is an error. The parser needs no code for a single one.
+
+**R45. `typedef`.** **Yes (D135)**, idea of the owner. `typedef f5 float;` in the library: programs write `float`, and another library can make it `f4`. Only another
 name; operators look for the name of the struct, `add_f5`. As in C, which also fits question 7.
 
 **R39. Other unusual calls in the ROM.** Looked up in the ROM on 2026-12-27.
@@ -329,7 +409,7 @@ puts an own address on the stack and lets `ERR_SP` point to it gets control. Tri
 
 **R38. Second set of registers in declarations.** **`AF_`, `BC_`, `DE_`, `HL_` (D130)**, single ones as `A_`, flags as `CARRY_`. The calculator changes `BC_` and
 `DE_`; `LD_BYTES`, entered behind its start, expects `A_` and flags in `F_`. The usual `BC'` would begin a character such as `'x'`: the lexer reports
-an error, and editors would colour the rest of the line wrongly. `zasm` will follow (D132).
+an error, and editors would colour the rest of the line wrongly. `zasm` will accept both forms (D132).
 
 **R30. An empty case** shares the code of the next one, as in C and C#. A case that does nothing is `case 1: {}`. **Settled (D118).** A `switch`
 of C without `default` gets an empty one when it is converted.
@@ -347,7 +427,7 @@ of C without `default` gets an empty one when it is converted.
 | Step | Questions |
 |---|---|
 | 2, expressions | none |
-| 3, statements and declarations | R33 (function pointers), R44 (structs as arguments and results), R45 (`typedef`), R35 (functions that never return), R36 (interrupt routines), R37 (catching errors) |
+| 3, statements and declarations | R33 (function pointers), R46 (framework for parameters), R35 (functions that never return), R36 (interrupt routines), R37 (catching errors) |
 | 5, checker | 11 (width of a calculation), 12 (32 bits), details of R41, R42 |
 | 7 to 9, Z80 | 19, 22, 23, 25, 26 |
 | later | 13 and phase 5b (floating point), R12 (relocation), R27 (banks), 27 to 34 (library, streams, command line) |

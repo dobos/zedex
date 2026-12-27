@@ -21,7 +21,7 @@ reason for the change.
 | `u8`, `i8`, `u16`, `i16` (D81) | Short, the size is visible, and it matters on this processor | `char`, `int`: long for unsigned types, unclear sign. `byte`, `int` as in C#: the most familiar name would be the slowest type |
 | The whole type in front: `u8[32] line` (D74) | Type and name are not mixed; as in C# | `u8 line[32]` of C |
 | No `union`, bit fields, comma operator | Bitwise operators do the work of bit fields | |
-| `typedef` later (D81) | Only useful for taking over C code | |
+| `typedef` as in C (D135) | `typedef f5 float;` lets the library choose the type behind `float` | A new type that does not mix with the old one |
 | No namespaces and no private global names (D83, D116) | Simple. Two things with the same name are an error, never a silent choice | `static` for private names as in C |
 | Any order of declarations (D82) | The compiler reads everything first, so nothing has to be declared in advance and files can import each other | |
 
@@ -35,6 +35,7 @@ need each other, is an error.
 | Assignment is a statement, not a value; only `x++`, no `++x` (D73, D80) | No `if (a = b)` by mistake; order of side effects is never a question | |
 | A condition is a comparison or a `bool` (D104) | As in C#; says what is meant | `if (count)` |
 | Comparison before `&`, `^`, `\|`, as in C (D105) | Do not break a rule that C programmers know. `x & 1 == 0` cannot be a hidden mistake: it mixes a number and a `bool`, which is an error | The other order, as in Python and in `zasm`. `zasm` keeps it, because bits and comparisons are mixed more often in assembly |
+| A conversion is silent if every value fits, otherwise it needs a cast (D136): `u8` to `i16`, `f4` to `f5`, but not `i8` to `u16` or `f5` to `f4` | Nothing is lost without notice. Each type describes itself, so new types need no new rules | As in C: silent in all directions. One height for each type: `i8` to `u16` would be upwards |
 | `condition ? a : b` (D111) | Also makes constant functions useful, as they have only one `return` | Not in `#if` and `#define`, to keep these simple |
 | `010` is an error | It is 8 in C and looks like 10 | |
 
@@ -62,6 +63,8 @@ need each other, is an error.
 | A constant function can stand where a constant is needed: one `return` with constant parts (D99) | Replaces macros. The general part checks it, so what is allowed never depends on the optimization | An interpreter for any function |
 | An operator without an instruction calls a function with a fixed name, also between structs (D128) | Usual in C compilers. The compiler needs no knowledge of number formats, and each ROM can have its own functions | Functions in the order of a stack, written by hand. Macros that build a list |
 | `f5` is a struct of a library (D129) | A type of its own without new syntax. The library decides who calculates | `typedef`: only another name for `u8[5]`. Expressions turned into commands of the calculator: a compiler within the compiler, and measured not faster |
+| `in` parameters can only be read, for every type (D137) | Constants and expressions can be passed without a copy on the stack. A pointer would need `&`, and could be kept | `int& i` of C++: at the call, nobody sees a change |
+| `const u8*`: data that can only be read (D138) | Finds writing into ROM and constants when compiling | |
 
 ### Results
 

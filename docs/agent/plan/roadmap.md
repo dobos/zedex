@@ -135,8 +135,7 @@ Slices 1 to 3 have no optimizations at all; see "Compiler internals" in [toolcha
   The trial is a go/no-go check on the 16K budget before phase 7.
 
 Tasks beside the steps of `zcc`:
-- [ ] Second set of registers as `AF_`, `BC_`, `DE_`, `HL_` in `zasm`, the disassembler, the debugger, the colours of the extension and
-  the documents (D132). To decide: whether `zasm` still reads `EX AF,AF'`, for source from elsewhere.
+- [ ] `zasm` accepts `AF_`, `BC_`, `DE_`, `HL_` beside the usual form with an apostrophe (D132), and the extension colours both.
 
 ### 5b. Floating-point numbers
 A discussion first; nothing is decided. No code and no notation in the assembler before that. Questions:

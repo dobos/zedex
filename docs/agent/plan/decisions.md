@@ -169,5 +169,11 @@ Move each item to "Settled", with the date, once agreed.
 | D129 | ZC: `f5` is a struct defined by a library, not a type of the compiler. Its operators and mathematical functions use the calculator of the original ROM; one of our own comes later | 2026-12-27 |
 | D130 | ZC: the second set of registers is written with an underscore, `AF_`, `BC_`, `DE_`, `HL_`, in `register`, `returns` and `changes` | 2026-12-27 |
 | D131 | ZC: `(name)` is a cast if a name, a number, a text, `(`, `!` or `~` follows, as in C#; before `-`, `*`, `&` and other operators it is a value in brackets | 2026-12-27 |
-| D132 | `zasm`, disassembler and debugger write the second set of registers as ZC does: `AF_` instead of `AF'`. On the task list | 2026-12-27 |
-| D133 | ZC: a conversion function of the library marked `[implicit]` is used silently, others only with a cast | 2026-12-27 |
+| D132 | `zasm` accepts both `AF'` and `AF_` for the second set of registers, so that `asm` blocks can use the names of ZC. `zcc` writes `AF'`, and the disassembler and debugger keep it. On the task list | 2026-12-27 |
+| D133 | Replaced by D134: conversions marked `[implicit]` | 2026-12-27 |
+| D134 | Replaced by D136: a whole number becomes a struct silently, everything else needs a cast. Still valid: functions such as `convert_u16_to_f5` do it, and no attribute | 2026-12-27 |
+| D135 | ZC: `typedef` as in C: another name for a type, not a new type | 2026-12-27 |
+| D136 | ZC: a conversion is silent if every value of the old type fits into the new one, otherwise it needs a cast. Each number type is described by its sign and its bits before and behind the point; types of a library describe themselves | 2026-12-27 |
+| D137 | ZC: `in` parameters can only be read. They are allowed for every type, also pointers | 2026-12-27 |
+| D138 | ZC: `const u8*` as in C: the data behind the pointer can only be read through it. `u8*` becomes `const u8*` silently, back only with a cast | 2026-12-27 |
+| D139 | ZC: with `in`, numbers and pointers travel as values and structs as addresses. The type alone decides, never the optimizer | 2026-12-27 |
