@@ -1,7 +1,7 @@
 //! Building trees from tokens.
 //!
-//! This is the second stage. So far it knows expressions, types, statements,
-//! functions and variables. The other declarations and `import` follow.
+//! This is the second stage. It works on one file, and does not know the
+//! lines with `#` yet.
 //!
 //! The parser goes through the tokens once. For each rule of the language
 //! there is a function that reads one thing, such as a call, and leaves the
@@ -12,12 +12,13 @@
 
 use crate::lexer::{Token, TokenKind};
 use crate::messages::{MessageKind, Place, Problem};
-use crate::tree::{Declaration, Expression, Statement};
+use crate::tree::{Expression, File, Statement};
 use crate::words::{Keyword, Sign};
 
 mod control_flow;
 mod declarations;
 mod expressions;
+mod files;
 mod statements;
 mod types;
 
@@ -73,23 +74,18 @@ pub fn parse_statements(tokens: &[Token]) -> Result<Vec<Statement>, Problem> {
     Ok(statements)
 }
 
-/// Parse all declarations of a file.
+/// Parse a whole file.
 ///
 /// # Arguments
 /// * `tokens` - Its tokens.
 ///
 /// # Returns
-/// The declarations.
+/// The file. Those that it imports are not opened.
 ///
 /// # Errors
 /// Fails at the first mistake.
-pub fn parse_file(tokens: &[Token]) -> Result<Vec<Declaration>, Problem> {
-    let mut parser = Parser::new(tokens);
-    let mut declarations = Vec::new();
-    while parser.position < tokens.len() {
-        declarations.push(parser.parse_declaration()?);
-    }
-    Ok(declarations)
+pub fn parse_file(tokens: &[Token]) -> Result<File, Problem> {
+    Parser::new(tokens).parse_file()
 }
 
 impl<'a> Parser<'a> {

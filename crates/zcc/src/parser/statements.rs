@@ -25,7 +25,7 @@
 use super::Parser;
 use crate::messages::{MessageKind, Place, Problem};
 use crate::tree::{
-    Attribute, BinaryOperation, Expression, ExpressionKind, NewVariable,
+    Attribute, BinaryOperation, Expression, ExpressionKind, NamedValue,
     Statement, StatementKind, Storage, Type, UnaryOperation, Variables,
 };
 use crate::words::{Keyword, Sign};
@@ -165,7 +165,7 @@ impl Parser<'_> {
             let name = self.take_new_name()?;
             let has_value = self.take_sign(Sign::Assign);
             let value = has_value.then(|| self.parse_value()).transpose()?;
-            variables.push(NewVariable { name, value, place });
+            variables.push(NamedValue { name, value, place });
             if !self.take_sign(Sign::Comma) {
                 break;
             }

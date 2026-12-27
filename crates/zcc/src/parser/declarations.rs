@@ -1,8 +1,8 @@
-//! Rules for what stands outside of functions.
+//! Rules for functions, global variables and attributes.
 //!
 //! | Function | Reads |
 //! |---|---|
-//! | `parse_declaration` | a function, or global variables |
+//! | `parse_declaration` | everything that can stand outside of functions |
 //! | `parse_function` | `f(u8 a) { ... }`, behind the type |
 //! | `parse_parameter` | `[register(A)] in u8 a` |
 //! | `parse_attributes` | `[naked, at(0)] [section(rom)]` |
@@ -12,7 +12,8 @@
 //! stands in front, so nothing in between has to be guessed, as it would be
 //! with `u8 *f(void)` and `u8 (*f)(void)` of C.
 //!
-//! So far, `struct`, `enum`, `typedef`, `section` and `import` are missing.
+//! `struct`, `enum`, `typedef` and `section` have keywords of their own and are
+//! in `files`.
 
 use super::Parser;
 use crate::lexer::TokenKind;
@@ -37,6 +38,13 @@ impl Parser<'_> {
         if self.has_keyword(Keyword::Static) {
             let text = "static is only possible inside of a function";
             return Err(self.report_text(text));
+        }
+        if self.has_sign(0, Sign::Semicolon) {
+            let text = "a ; alone declares nothing; there is none behind a }";
+            return Err(self.report_text(text));
+        }
+        if let Some(kind) = self.parse_description(&attributes)? {
+            return Ok(Declaration { kind, place });
         }
         let is_external = self.take_keyword(Keyword::Extern);
         let is_inline = !is_external && self.take_keyword(Keyword::Inline);

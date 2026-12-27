@@ -570,10 +570,7 @@ fn parse_file_text(source: &str) -> Result<String, (MessageKind, usize)> {
     let (tokens, problems) = read_tokens(source.as_bytes());
     assert_eq!(problems, [], "{source}");
     match parse_file(&tokens) {
-        Ok(declarations) => {
-            let texts = declarations.iter().map(ToString::to_string);
-            Ok(texts.collect::<Vec<_>>().join(" "))
-        }
+        Ok(file) => Ok(file.to_string().trim_end().replace('\n', " ")),
         Err(problem) => Err((problem.kind, problem.place.column)),
     }
 }
@@ -597,12 +594,25 @@ fn verify_declarations() {
         "extern bool read([register(A)] out u8 key, in Ball ball);",
         "[at(40)] extern void f([after_call] u8[] commands);",
         "[section(slow)] const Sprite SPRITE = {8, LINES};",
+        "import \"a.zc\"; import <rom/b.zc>; u8 a;",
+        "import \"a.zc\"; use section slow; u8 a;",
+        "use section slow;",
+        "section rom { start = 0; size = (2 * 8); read_only; default; }",
+        "section empty { }",
+        "enum { RED, GREEN = (1 << 2), BLUE }",
+        "typedef const u8*[4] Lines;",
+        "struct Ball { u8 x; u8[SIZE] line; Ball* next; }",
+        "[packed] struct Ball { u8 x; }",
     ] {
         assert_eq!(parse_file_text(source).as_deref(), Ok(source));
     }
     assert_eq!(
         parse_file_text("[naked] [at(0)] void f() {}").as_deref(),
         Ok("[naked, at(0)] void f() { }")
+    );
+    assert_eq!(
+        parse_file_text("struct A { u8* x, y; } enum { B, C, }").as_deref(),
+        Ok("struct A { u8* x; u8* y; } enum { B, C }")
     );
 }
 
@@ -634,6 +644,35 @@ fn verify_declaration_mistakes() {
         ("u8 a[4];", 5),
         ("u8 a, f();", 8),
         ("u8 a", 4),
+        (";", 1),
+        ("import a;", 8),
+        ("import \"a.zc\"", 8),
+        ("u8 a; import \"a.zc\";", 7),
+        ("use section a; import \"a.zc\";", 16),
+        ("use a;", 5),
+        ("u8 a; use section b;", 7),
+        ("use section a; use section b;", 16),
+        ("section a;", 10),
+        ("section a { start = 0 }", 23),
+        ("section a { start: 0; }", 18),
+        ("section a { start = 0;", 22),
+        ("[at(0)] section a { }", 9),
+        ("enum Colour { RED }", 6),
+        ("enum { }", 8),
+        ("enum { RED GREEN }", 12),
+        ("enum { RED, , }", 13),
+        ("enum { RED };", 13),
+        ("[x] enum { RED }", 5),
+        ("typedef u8;", 11),
+        ("typedef u8 Line[4];", 16),
+        ("typedef struct A { } B;", 9),
+        ("struct { u8 a; }", 8),
+        ("struct Ball ball;", 13),
+        ("struct A { u8 x }", 17),
+        ("struct A { u8 x = 1; }", 17),
+        ("struct A { u8 x[4]; }", 16),
+        ("struct A { u8 x; };", 19),
+        ("struct A { u8 x;", 16),
     ] {
         let result = parse_file_text(source);
         let expected = Err((MessageKind::UnexpectedToken, column));
@@ -647,7 +686,7 @@ fn verify_declaration_drawing() {
     let source = b"[naked, at(0)] u8 f([register(A)] in u8 a, out u8 b) \
         { [changes(A)] asm { RET } } extern u8 c;";
     let (tokens, _) = read_tokens(source);
-    let declarations = parse_file(&tokens).unwrap();
+    let declarations = parse_file(&tokens).unwrap().declarations;
     let expected = "\
 function f
 ├─ attribute naked
@@ -663,4 +702,29 @@ function f
 ";
     assert_eq!(declarations[0].draw_tree(), expected);
     assert_eq!(declarations[1].draw_tree(), "new extern u8\n└─ c\n");
+    let source =
+        b"import <a.zc>; use section rom; [packed] struct A { u8 x, y; } \
+        enum { RED, GREEN = 4 } typedef f5 float; section rom { default; }";
+    let (tokens, _) = read_tokens(source);
+    let expected = [
+        "import <a.zc>;",
+        "use section rom;",
+        "",
+        "struct A",
+        "├─ attribute packed",
+        "├─ field u8 x",
+        "└─ field u8 y",
+        "",
+        "enum",
+        "├─ RED",
+        "└─ GREEN",
+        "   └─ 4",
+        "",
+        "typedef float = f5",
+        "",
+        "section rom",
+        "└─ default",
+    ];
+    let tree = parse_file(&tokens).unwrap().draw_tree();
+    assert_eq!(tree.lines().collect::<Vec<_>>(), expected);
 }

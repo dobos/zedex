@@ -5,8 +5,8 @@ rules are in [zc_design](agent/plan/zc_design.md).
 
 | Part | State |
 |---|---|
-| Expressions, types, statements, functions, variables, attributes | `zcc` knows them; a test compares its parser with this text |
-| Everything else | agreed, but not written yet. Open points are at the end |
+| Everything except the lines with `#` | `zcc` knows them; a test compares its parser with this text |
+| Lines with `#` | agreed, but not written yet. Open points are at the end |
 
 ## How to read it
 
@@ -118,6 +118,7 @@ attributes     = "[" attribute { "," attribute } "]" ;
 attribute      = ( NAME | "section" ) [ "(" expression { "," expression } ")" ] ;
 ```
 
+- No `;` stands behind the `}` of `struct`, `enum` and `section`.
 - Attributes are words, not keywords: `[at(0x1601), register(HL)]`. Which ones exist, and where, is checked later.
 - An `extern` function has no block, because it exists already. No other function can be declared without one: the order of declarations does not matter.
 - `[naked] [at(0)]` and `[naked, at(0)]` mean the same. The same attribute twice is an error, which is checked later.

@@ -24,6 +24,37 @@ use crate::messages::Place;
 
 mod display;
 
+/// A file is one source, without those that it imports.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct File {
+    /// The files that it needs.
+    pub imports: Vec<Import>,
+    /// The section for everything in it that names no other.
+    pub section: Option<UsedSection>,
+    /// Everything else, in the order of the source.
+    pub declarations: Vec<Declaration>,
+}
+
+/// An import is the wish for another file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Import {
+    /// The path as it was written.
+    pub path: Vec<u8>,
+    /// Whether it stands in `<...>`, so that it is searched in the libraries.
+    pub is_library: bool,
+    /// Where the path is.
+    pub place: Place,
+}
+
+/// A used section is the name in `use section rom;`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UsedSection {
+    /// The name of the section.
+    pub name: String,
+    /// Where it is.
+    pub place: Place,
+}
+
 /// A declaration is a part of a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Declaration {
@@ -40,6 +71,60 @@ pub enum DeclarationKind {
     Function(Function),
     /// `u8 a = 1, b;`
     Variables(Variables),
+    /// `struct Ball { u8 x, y; }`
+    Structure(Structure),
+    /// `enum { RED, GREEN = 4 }`. It has no name, only its constants have.
+    Enumeration(Vec<NamedValue>),
+    /// `typedef f5 float;`
+    Alias(Alias),
+    /// `section rom { start = 0; }`
+    Section(Section),
+}
+
+/// A structure is a type with several fields.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Structure {
+    /// The attributes in front.
+    pub attributes: Vec<Attribute>,
+    /// Its name.
+    pub name: String,
+    /// The fields in the order in which they are in memory.
+    pub fields: Vec<Field>,
+    /// Where its name is.
+    pub place: Place,
+}
+
+/// A field is a part of a struct.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Field {
+    /// Its type.
+    pub wanted: Type,
+    /// Its name.
+    pub name: String,
+    /// Where its name is.
+    pub place: Place,
+}
+
+/// An alias is another name for a type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Alias {
+    /// The type.
+    pub wanted: Type,
+    /// The new name.
+    pub name: String,
+    /// Where the new name is.
+    pub place: Place,
+}
+
+/// A section is a part of the memory, with a name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Section {
+    /// Its name.
+    pub name: String,
+    /// What it is like, such as `start = 0x8000` or `default`.
+    pub entries: Vec<NamedValue>,
+    /// Where its name is.
+    pub place: Place,
 }
 
 /// A function has a name, takes parameters and gives a result.
@@ -195,15 +280,16 @@ pub struct Variables {
     /// Where they are kept.
     pub storage: Storage,
     /// At least one.
-    pub variables: Vec<NewVariable>,
+    pub variables: Vec<NamedValue>,
 }
 
-/// A new variable is one name in a declaration.
+/// A named value is a name that can have a value: a new variable, a constant
+/// of an `enum` or an entry of a section.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NewVariable {
+pub struct NamedValue {
     /// Its name.
     pub name: String,
-    /// Its start value, if there is one.
+    /// The value behind the `=`, if there is one.
     pub value: Option<Expression>,
     /// Where its name is.
     pub place: Place,

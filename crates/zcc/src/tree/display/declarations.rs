@@ -5,6 +5,9 @@
 
 use std::fmt::{self, Display, Formatter};
 
+use super::files::{
+    build_structure_node, build_value_nodes, write_enumeration,
+};
 use super::statements::{build_group, build_variables_node};
 use super::{Node, write_list};
 use crate::tree::{
@@ -24,6 +27,21 @@ impl Declaration {
             DeclarationKind::Variables(variables) => {
                 build_variables_node(variables)
             }
+            DeclarationKind::Structure(structure) => {
+                build_structure_node(structure)
+            }
+            DeclarationKind::Enumeration(values) => Node {
+                label: "enum".to_string(),
+                children: build_value_nodes(values),
+            },
+            DeclarationKind::Alias(alias) => Node::new(
+                format!("typedef {} = {}", alias.name, alias.wanted),
+                &[],
+            ),
+            DeclarationKind::Section(section) => Node {
+                label: format!("section {}", section.name),
+                children: build_value_nodes(&section.entries),
+            },
         };
         let mut text = String::new();
         node.draw("", "", &mut text);
@@ -119,6 +137,16 @@ impl Display for Declaration {
             }
             DeclarationKind::Variables(variables) => {
                 write!(formatter, "{variables};")
+            }
+            DeclarationKind::Structure(structure) => {
+                write!(formatter, "{structure}")
+            }
+            DeclarationKind::Enumeration(values) => {
+                write_enumeration(formatter, values)
+            }
+            DeclarationKind::Alias(alias) => write!(formatter, "{alias}"),
+            DeclarationKind::Section(section) => {
+                write!(formatter, "{section}")
             }
         }
     }

@@ -3,7 +3,8 @@
 //! `{}` writes an expression with brackets around every operation, so that
 //! one sees what belongs together: `a + b * c` becomes `(a + (b * c))`.
 //! `draw_tree` draws it with one line for each part. The same for statements
-//! is in `statements`, and for declarations in `declarations`.
+//! is in `statements`, for declarations in
+//! `declarations` and `files`.
 
 use std::fmt::{self, Display, Formatter};
 
@@ -13,6 +14,7 @@ use super::{
 };
 
 mod declarations;
+mod files;
 mod statements;
 
 /// A node is a part of a drawing: a line of text with others below it.

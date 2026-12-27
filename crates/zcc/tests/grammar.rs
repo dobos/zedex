@@ -181,6 +181,7 @@ impl Grammar {
                     "NUMBER" => &["1", "0xFF"],
                     "FRACTION" => &["1.5", "2e3"],
                     "CHARACTER" => &["'A'"],
+                    "LIBRARY_PATH" => &["<rom/text.zc>"],
                     "ASSEMBLY" => &["{ RET }"],
                     _ => &["\"text\""],
                 };
@@ -290,13 +291,13 @@ fn verify_statements() {
     });
 }
 
-/// Verify that the parser accepts all functions and variables that the
-/// grammar allows.
+/// Verify that the parser accepts all declarations and files that the grammar
+/// allows.
 #[test]
 fn verify_declarations() {
-    for rule in ["function", "variable"] {
+    for rule in ["declaration", "function", "variable", "file"] {
         verify_sentences(rule, |tokens| {
-            parse_file(tokens).map(|declarations| declarations[0].to_string())
+            parse_file(tokens).map(|file| file.to_string())
         });
     }
 }

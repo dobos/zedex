@@ -22,9 +22,9 @@ usage: zcc FILE [OPTIONS]
                      and as a tree
   --statement TEXT   the same for one or more statements
 
-For files, zcc only looks for mistakes that the lexer finds. With --show tree it
-also parses them, but knows only functions and variables. -D and -L have no
-effect yet.";
+For files, zcc looks for mistakes that the lexer and the parser find. It does
+not know lines with # yet and does not open imported files, so -D and -L have
+no effect.";
 
 /// Run the compiler.
 ///
@@ -77,11 +77,11 @@ fn compile_file(settings: &Settings) -> ExitCode {
             println!("{:<8}{}", token.place.to_string(), token.kind);
         }
     }
-    if settings.shown_stage == Some(Stage::Tree) && problems.is_empty() {
+    if problems.is_empty() {
         match parse_file(&tokens) {
-            Ok(declarations) => {
-                for declaration in &declarations {
-                    println!("{}", declaration.draw_tree());
+            Ok(file) => {
+                if settings.shown_stage == Some(Stage::Tree) {
+                    print!("{}", file.draw_tree());
                 }
             }
             Err(problem) => problems.push(problem),

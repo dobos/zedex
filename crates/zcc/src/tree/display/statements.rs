@@ -7,9 +7,10 @@ use std::fmt::{self, Display, Formatter};
 use std::slice;
 
 use super::declarations::{build_attribute_nodes, write_attributes};
+use super::files::build_value_nodes;
 use super::{Node, build_node, write_list};
 use crate::tree::{
-    Case, Expression, ExpressionKind, ForLoop, NewVariable, Statement,
+    Case, Expression, ExpressionKind, ForLoop, NamedValue, Statement,
     StatementKind, Storage, Variables,
 };
 
@@ -89,10 +90,7 @@ fn describe_case(case: &Case) -> String {
 /// A node with their attributes and names below it.
 pub(super) fn build_variables_node(declared: &Variables) -> Node {
     let mut children = build_attribute_nodes(&declared.attributes);
-    children.extend(declared.variables.iter().map(|variable| {
-        let value: Vec<_> = variable.value.iter().collect();
-        Node::new(&variable.name, &value)
-    }));
+    children.extend(build_value_nodes(&declared.variables));
     Node {
         label: format!("new {}{}", declared.storage, declared.wanted),
         children,
@@ -269,7 +267,7 @@ impl Display for Storage {
     }
 }
 
-impl Display for NewVariable {
+impl Display for NamedValue {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.name)?;
         match &self.value {
