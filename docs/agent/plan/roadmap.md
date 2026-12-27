@@ -16,7 +16,7 @@ questions), [emulator](emulator.md), [display](display.md), [debugger](debugger.
 | `zdb` | Console for the debugger in a running emulator | Rust | host |
 | `zasm` | Z80 assembler | Rust | host |
 | `dzasm` | Disassembler for files, later | Rust | host |
-| `zc` | Cross compiler for ZC, our simplified C | Rust | host |
+| `zcc` | Cross compiler for ZC, our simplified C | Rust | host |
 | ROM | 16K image: hardware drivers and the language | ZC + inline asm | Spectrum |
 
 ## Order of work
@@ -114,11 +114,13 @@ A full extension in TypeScript, see [vscode](vscode.md). Steps:
 8. **4h:** help while writing, to discuss.
 9. **4i:** viewer for the contents of TAP files. Not urgent, needs none of the others.
 
-The dialogs for tapes in VS Code are done (D72), those in the browser come after ZC, see [media](media.md). ZC source needs no new functions, only the debug file of `zc`.
+The dialogs for tapes in VS Code are done (D72), those in the browser come after ZC, see [media](media.md). ZC source needs no new functions, only the debug file of `zcc`.
 - **Exit:** the owner steps through an assembled program in VS Code and sees source, registers,
   memory and T-states.
 
 ### 5. ZC compiler
+The steps are in [zc_implementation](zc_implementation.md); step 1 is done. When the syntax is settled: colours for `.zc` files in
+the VS Code extension, see [vscode](vscode.md).
 Plan the compiler as a library that a **language server** can use, too (wish of the owner), see step 4h in [vscode](vscode.md).
 Includes local variables in the debugger, see "Local variables of ZC" in [debugger](debugger.md).
 Built in slices, each one tested by running compiled code in the emulator:
@@ -227,7 +229,7 @@ the command line with the same results.
     crates/web_display/   HTTP server and page for picture and keyboard
     crates/spectrum/      Spectrum hardware and tools; one program per model
     crates/assembler/     assembler
-    crates/compiler/      ZC compiler
+    crates/zcc/      ZC compiler
     scripts/              Python helpers, such as style checks
     examples/             programs that show how to use the tools
     rom/                  ZC and asm sources of the ROM

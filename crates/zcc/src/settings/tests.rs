@@ -1,0 +1,66 @@
+//! Tests of the command line.
+
+use super::*;
+
+/// Parse a command line.
+///
+/// # Arguments
+/// * `line` - The words, with one space between them.
+///
+/// # Returns
+/// The settings.
+///
+/// # Errors
+/// Fails if the command line is wrong.
+fn parse_line(line: &str) -> Result<Settings, UsageError> {
+    let words: Vec<String> = line.split(' ').map(str::to_string).collect();
+    Settings::parse(&words)
+}
+
+/// Verify all options together, with the file between them.
+#[test]
+fn verify_options() {
+    let line = "-D DEBUG -DSIZE=0x20 -L lib/one game.zc -Llib/two \
+                -D LOW=-1 --show tokens";
+    let definitions = [("DEBUG", 1), ("SIZE", 32), ("LOW", -1)];
+    let expected = Settings {
+        path: "game.zc".into(),
+        definitions: definitions
+            .map(|(name, value)| (name.to_string(), value))
+            .into(),
+        libraries: vec!["lib/one".into(), "lib/two".into()],
+        shown_stage: Some(Stage::Tokens),
+    };
+    assert_eq!(parse_line(line).unwrap(), expected);
+}
+
+/// Verify that nothing has a default.
+#[test]
+fn verify_no_defaults() {
+    let settings = parse_line("game.zc").unwrap();
+    assert!(settings.definitions.is_empty());
+    assert!(settings.libraries.is_empty());
+    assert_eq!(settings.shown_stage, None);
+}
+
+/// Verify that wrong command lines are found.
+#[test]
+fn verify_mistakes() {
+    for line in [
+        "-D DEBUG",
+        "game.zc other.zc",
+        "game.zc -D",
+        "game.zc -L",
+        "game.zc -D 5",
+        "game.zc -D while",
+        "game.zc -D A=B",
+        "game.zc -D A=",
+        "game.zc -D A=010",
+        "game.zc -D A -D A=2",
+        "game.zc --show trees",
+        "game.zc --show",
+        "game.zc -x",
+    ] {
+        assert!(parse_line(line).is_err(), "{line}");
+    }
+}

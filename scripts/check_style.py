@@ -16,7 +16,7 @@ MAX_WIDTH = 80
 VERBS = set(
     """accept acknowledge add adjust advance announce answer apply ask assemble assert assign
     begin build calculate call change check close collect combine complement complete
-    compute connect copy correct count create debug decode decrement delete describe
+    compile compute connect copy correct count create debug decode decrement delete describe
     detach disassemble discard draw dump edit eject encode end enter exchange execute
     explain fetch fill find finish format get go handle hold increment input insert jump
     leave list load locate manage match measure name notice notify observe open output

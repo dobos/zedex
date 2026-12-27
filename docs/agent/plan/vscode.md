@@ -186,8 +186,8 @@ The owner may want a full editor for screens later. The code has room for it:
 - A task runs the tool itself (`CustomExecution`), so that it can make the directory and explain a missing tool. `F5` in 4d
   can start the same task first.
 - **Room for ZC:** `src/building/tools.ts` has one entry per tool: name, endings of main files, results with their options,
-  and the setting for more options. `zc` needs a second entry there, its language and the button in `package.json`, and that setting.
-  The matchers already accept messages with columns and numbers with other letters, so `zc` should write
+  and the setting for more options. `zcc` needs a second entry there, its language and the button in `package.json`, and that setting.
+  The matchers already accept messages with columns and numbers with other letters, so `zcc` should write
   `FILE:LINE:COLUMN: error NUMBER: TEXT`.
 - `zasm` has no columns in its messages, so that the whole line is marked. Columns could come with 4h.
 - In workspaces that are not trusted, colours and screens work, but not building.
@@ -247,7 +247,7 @@ The owner may want a full editor for screens later. The code has room for it:
 - Going to the definition of a name, its value and the T-states of an instruction under the mouse, outline of a file.
 - **Wish of the owner, 2026-12-26: a language server** that runs behind VS Code and lets the user navigate in the code. It has to be
   kept in mind from the beginning of ZC, and may come for the assembly files, too.
-- For ZC this means: the parser goes on after errors, keeps the place of every name, and is a library that `zc` and the server share.
+- For ZC this means: the parser goes on after errors, keeps the place of every name, and is a library that `zcc` and the server share.
 - To discuss: one server for both languages, since ZC contains inline assembly; the protocol in Rust, with the framing of
   `debug_protocol`, which is the same; whether assembly comes first as a small trial.
 
@@ -273,3 +273,8 @@ Wish of the owner, 2026-12-26; no date yet. It needs no other step and can come 
 - To decide: is this the page that opens with a click on a `.tap` file; a button that starts the tape in the emulator;
   disassembly of machine code, which would better come from the emulator (4f).
 - **Exit:** the owner opens a tape with a game and sees its loader as a listing and its loading screen.
+
+## Highlighting for ZC
+
+Wish of the owner, 2026-12-27: colours for `.zc` files, as soon as the syntax is settled. Like the words of `zasm`, the
+keywords should come from the compiler (`words.rs`), so that both never differ. `asm` blocks use the colours for assembly.

@@ -31,7 +31,7 @@ Move each item to "Settled", with the date, once agreed.
 | D6 | 8-bit arithmetic without C's promotion to `int` | Yes, with a warning where a result may be cut off |
 | D7 | Whole-program compilation, no linker | Yes |
 | D22 | How ZC handles the paged memory of the 128K | Open; decide with the ZC design |
-| D77 | All other questions about ZC | See [zc_discussion](zc_discussion.md) |
+| D77 | All other questions about ZC | See [zc_discussion](zc_discussion.md); decisions with their reasons are in [zc_design](zc_design.md) |
 | D78 | Floating-point type of ZC | `f4` with 4 bytes everywhere (wish of the owner), the 5 bytes of the original ROM as a separate type without operators; name `f4` or `f32`; format in phase 5b |
 
 ## Blocks phase 7 (ROM kernel)
@@ -134,3 +134,31 @@ Move each item to "Settled", with the date, once agreed.
 | D94 | Placement in ZC is an attribute of a function or variable. No `section` line that holds for all that follows; this replaces that part of D85 | 2026-12-27 |
 | D95 | Registers of parameters are attributes, too: `[[register(BC)]]`. This replaces `register(BC)` of D88 | 2026-12-27 |
 | D96 | ZC has the comments `//` and `/* */` | 2026-12-27 |
+| D97 | Lines with `#` end with the line, without `;`. Sections are defined with `#section`, not with `#pragma`. ZC does not have to be readable for a C compiler | 2026-12-27 |
+| D98 | `variables = NAME` is possible for every section; one section is the default. No `#include ... in`, which replaces D87 | 2026-12-27 |
+| D99 | A function can stand where a constant is required, if it consists of one `return` with constant parts. The checker finds out | 2026-12-27 |
+| D100 | Code that is copied before it runs is compiled for its final address. Copying it is the task of the program | 2026-12-27 |
+| D101 | The compiler and its crate are called `zcc`, not `zc` (replaces that part of D49). Files end with `.zc` | 2026-12-27 |
+| D102 | Unit tests are in a file of their own, such as `lexer/tests.rs`, not at the end of the code | 2026-12-27 |
+| D103 | ZC: local variables also in `for (u8 i = 0; ...)` | 2026-12-27 |
+| D104 | ZC: a condition is a comparison or a `bool`, never a number | 2026-12-27 |
+| D105 | ZC: comparisons come before `&`, `^` and `\|`, as in C, unlike in `zasm` | 2026-12-27 |
+| D106 | ZC: `enum` with start values | 2026-12-27 |
+| D107 | ZC: `#` is for what decides which text is compiled, keywords for what is in the program. `section NAME { ... }` defines a section; replaces `#section` of D97. An undefined section is an error, without guards | 2026-12-27 |
+| D108 | Hints in ZC have single brackets as in C#: `[at(0x1601)]`. Replaces the notation of D88 and D95 | 2026-12-27 |
+| D109 | ZC is not compatible with C, but C code never means something else without an error or warning | 2026-12-27 |
+| D110 | ZC: variables can be declared in every block. A name that hides an outer one is an error | 2026-12-27 |
+| D111 | ZC has `do ... while` and `condition ? a : b`, the second also in constant functions, but not in `#if` and `#define` | 2026-12-27 |
+| D112 | ZC: `import "file.zc";` instead of `#include`, without `in`. `use section NAME;` at the top of a file sets its section | 2026-12-27 |
+| D113 | ZC: a `#define` ends with its file, as in C#. A `const` is known in the whole program, and only once | 2026-12-27 |
+| D114 | ZC: `import "file.zc"` for files of the project, `import <file.zc>` for libraries in the directories of `-L`. Options `-D` and `-L` of `zcc` without defaults and without environment variables; `--machine` later | 2026-12-27 |
+| D115 | ZC: any file can define a section, each once in the program. Names of sections are a convention; a file of the machine defines them, the compiler has none built in | 2026-12-27 |
+| D116 | ZC has no private global names: no `static` outside of functions, and the same name twice is an error | 2026-12-27 |
+| D117 | ZC: `import` stands at the top of a file | 2026-12-27 |
+| D118 | ZC: an empty `case` shares the code of the next one, as in C | 2026-12-27 |
+| D119 | `zcc` keeps the order of the source in memory; optimizations may change it later | 2026-12-27 |
+| D120 | ZC: global variables can have start values. They are loaded into RAM with the program | 2026-12-27 |
+| D121 | Warnings of `zcc` come from a list of rules in a directory of their own, not from code spread over the stages | 2026-12-27 |
+| D122 | ZC: `switch` as in C#: `break` ends it, every case has to end with `break`, `continue`, `return` or `goto`; `goto case VALUE;` and `goto default;` jump without a test | 2026-12-27 |
+| D123 | ZC: further results of a function are `out` parameters as in C#, each in a register. Structs are only in memory | 2026-12-27 |
+| D124 | ZC: structs can be passed by value, on the stack. An `out` parameter is always a value; `out _` ignores it | 2026-12-27 |

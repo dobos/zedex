@@ -1,0 +1,178 @@
+// A small game for tape, on the original ROM: keep the ball in the air.
+// O and P move the bat, H waits, Q ends the game.
+
+// The first 16K of RAM, up to 0x7FFF, are shared with the video chip and
+// slower. Code goes behind them, things that are rarely needed go into them.
+section slow {
+    start = 0x7C00;
+    size = 0x0400;
+}
+
+section fast {
+    start = 0x8000;
+    size = 0x1000;
+    default;
+}
+
+import "hardware.zc";
+import "original_rom.zc";
+import "sprite.zc";
+import "keyboard.zc";
+
+const u8 BAT_ROW = 22;
+const u8 BAT_WIDTH = 3;
+const u8 BALL_TOP = 16;
+const u8 BALL_BOTTOM = BAT_ROW * 8 - 8;     // here it touches the bat
+
+const u8 BACKGROUND = BLACK | WHITE << 3;
+const u8 BAT_COLOUR = BLACK | RED << 3 | BRIGHT;
+
+struct Ball {
+    u8 x;
+    u8 y;
+    i8 step_x;
+    i8 step_y;
+}
+
+// Variables without a start value. The program has to set them.
+Ball ball;
+u8 bat;                                     // column of its left end
+u8 lives;
+u16 score;
+
+// A start value: it is on the tape. It is not set again when the game is
+// started a second time, which is just right here.
+u16 best_score = 0;
+
+[section(slow)]
+const u8[8] BALL_LINES = {
+    0b00111100,
+    0b01111110,
+    0b11111111,
+    0b11111111,
+    0b11111111,
+    0b11111111,
+    0b01111110,
+    0b00111100
+};
+
+[section(slow)]
+const Sprite BALL_SPRITE = { 8, BALL_LINES };
+
+void draw_ball() {
+    draw_sprite(&BALL_SPRITE, ball.x, ball.y);
+}
+
+void draw_bat(u8 colour) {
+    u8 column;
+
+    for (column = bat; column < bat + BAT_WIDTH; column++) {
+        colours[BAT_ROW][column] = colour;
+    }
+}
+
+void start_ball(Ball* new_ball) {
+    new_ball->x = 120;
+    new_ball->y = BALL_TOP;
+    new_ball->step_x = 2;
+    new_ball->step_y = 2;
+}
+
+// By reference: the function gets the address and changes the original.
+void move_ball(Ball* moving) {
+    moving->x += moving->step_x;
+    moving->y += moving->step_y;
+    if (moving->x < 4 || moving->x > 244) {
+        moving->step_x = -moving->step_x;
+    }
+    if (moving->y <= BALL_TOP) {
+        moving->step_y = 2;
+    }
+}
+
+bool is_on_bat() {
+    u8 column = ball.x >> 3;                // the ball covers two columns
+
+    return column + 1 >= bat && column < bat + BAT_WIDTH;
+}
+
+void move_bat() {
+    draw_bat(BACKGROUND);
+    if ((keys[5] & 0b00010) != 0 && bat > 0) {
+        bat--;
+    }
+    if ((keys[5] & 0b00001) != 0 && bat < 32 - BAT_WIDTH) {
+        bat++;
+    }
+    draw_bat(BAT_COLOUR);
+}
+
+void show_score() {
+    print_at(0, 0, "Score ");
+    print_number(score);
+    print_at(0, 12, "Lives ");
+    print_number(lives);
+    print_at(0, 22, "Best ");
+    print_number(best_score);
+}
+
+void check_bat() {
+    if (ball.y != BALL_BOTTOM) {
+        return;
+    }
+    if (is_on_bat()) {
+        ball.step_y = -2;
+        score++;
+        beep(964, 10);
+    } else {
+        draw_ball();                        // removes it
+        start_ball(&ball);
+        draw_ball();
+        lives--;
+        beep(3947, 20);
+    }
+    show_score();
+}
+
+void wait_for_key() {
+    while (read_key() == 0) {
+        wait_frame();
+    }
+}
+
+void main() {
+    open_stream(2);
+    clear_screen();
+    start_keyboard();
+    start_ball(&ball);
+    bat = 14;
+    lives = 3;
+    score = 0;
+    show_score();
+    draw_ball();
+
+    while (lives != 0) {
+        wait_frame();
+        draw_ball();                        // removes it
+        move_ball(&ball);
+        draw_ball();
+        check_bat();
+
+        switch (read_key()) {
+            case 'h', 'H':
+                wait_for_key();
+                break;
+            case 'q', 'Q':
+                lives = 0;                  // ends the loop
+                break;
+            default:
+                break;
+        }
+        move_bat();
+    }
+
+    if (score > best_score) {
+        best_score = score;
+    }
+    show_score();
+}

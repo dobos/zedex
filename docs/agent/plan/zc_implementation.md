@@ -1,7 +1,7 @@
 # Implementation of ZC
 
-How `zc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: proposal; no code yet.
+How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: step 1, the lexer, is written (2026-12-27).
 
 ## Way of working
 
@@ -16,8 +16,8 @@ Wish of the owner, 2026-12-27: they want to learn from this. So:
 The Z80 is isolated, so that another small processor could be added (owner). The general part knows no register,
 no instruction and no address.
 
-    crates/compiler/src/
-        lexer, parser           text -> tokens -> tree
+    crates/zcc/src/
+        lexer, words, parser    text -> tokens -> tree
         constants               #define, #if, sizeof, array sizes: calculates what must be known
         checker                 names and types
         lowering                tree -> simple steps (intermediate code)
@@ -28,7 +28,7 @@ no instruction and no address.
         target/z80/writer       instructions -> text for zasm
         target/z80/optimizer/   registers, and rules on instructions
 
-- `[[register(HL)]]` is only a name for the parser. The target says whether it exists and what fits.
+- `[register(HL)]` is only a name for the parser. The target says whether it exists and what fits.
 - `asm` blocks are only text for the general part. The target reads them.
 - No layer is made more general than the Z80 needs until there is a second processor. It would be a guess.
 
@@ -39,7 +39,7 @@ no instruction and no address.
 destroyed, and nothing has to be saved around a call or an `asm` block.
 
 **2. One table of effects.** For each instruction: which registers and flags it reads and which it changes. For the
-instructions that `zc` generates and for those in `asm` blocks, from the same table. It belongs into the
+instructions that `zcc` generates and for those in `asm` blocks, from the same table. It belongs into the
 assembler, next to the encoder, which knows all instructions already. A test can compare the table with the
 emulator: execute each instruction with random registers and see what changed.
 
@@ -80,7 +80,7 @@ all registers take part.
 | Simpler alternative: go through the function once from start to end | Poletto and Sarkar, *Linear scan register allocation*, 1999. Built for fast compiling, which we do not need |
 | Best possible result for few, irregular registers such as those of the Z80 | Krause, *Optimal register allocation in polynomial time*, 2013, used in SDCC. A later alternative for 5 |
 | Liveness, going backwards | textbook knowledge |
-| One table for `zc` and `asm` blocks, the verifier with notes, comparison with the emulator | our plan; such checks are not new, but no source was used |
+| One table for `zcc` and `asm` blocks, the verifier with notes, comparison with the emulator | our plan; such checks are not new, but no source was used |
 
 Only summaries of web searches were read so far, not the papers. No code is copied from SDCC.
 
@@ -92,7 +92,7 @@ what it saves and restores.
 - **Recursion:** begin with "nothing" for each function of the circle, add up, and repeat until nothing changes. A recursive
   function changes the registers of its own variables, so these are saved around the inner call if they are still needed.
   A value that no level writes, such as a parameter passed on unchanged in its register, needs no saving.
-- **Function pointers:** `zc` sees the whole program. Only functions whose address is taken somewhere, with the same
+- **Function pointers:** `zcc` sees the whole program. Only functions whose address is taken somewhere, with the same
   parameters and result, can be behind the pointer; the sum of their changes counts. If the address can come from
   elsewhere (`extern`, a number, `asm`), all registers count.
 - **Interrupt routines** are not called by anyone, so they have to save everything they change.
@@ -129,10 +129,10 @@ programs before there is any Z80 code, and later both must give the same results
 
 ## Inline assembly
 
-- `zc` reads a block with the parser of `zasm`, to find the registers it changes. It takes the sum over all
+- `zcc` reads a block with the parser of `zasm`, to find the registers it changes. It takes the sum over all
   instructions and does not follow jumps. The text goes to `zasm` unchanged.
 - `CALL` of a known function counts with its `changes`; an unknown one, a macro or `JP (HL)` counts as everything.
-- `PUSH BC` ... `POP BC` inside a block still counts as changed. `[[changes(A)]] asm { ... }` corrects this.
+- `PUSH BC` ... `POP BC` inside a block still counts as changed. `[changes(A)] asm { ... }` corrects this.
 - Whether the code is right is not checked.
 
 ## Constants
@@ -157,12 +157,43 @@ with constants are an optimization, so they cannot stand where a constant is req
 |---|---|---|
 | Command line | `-Werror=C1103`, `-Wno-C1103`, `-Werror` for all | everything |
 | `#pragma` | `#pragma warning(C1103, error)`; also `on`, `off`, `default` | from here to the end of the file, like `section` |
-| Attribute | `[[warning(C1103, off)]]` | one function |
+| Attribute | `[warning(C1103, off)]` | one function |
 
 - The nearest one wins: attribute, then pragma, then command line.
 - An error cannot be switched off. An unknown pragma gets a warning.
 - A register hint for a local variable that cannot be fulfilled is a warning by default.
 - `#pragma optimize(size)` could follow the same rules later.
+
+### Rules
+
+All warnings come from rules (D121). A rule is a file in `rules/` with
+
+- its number, name, default level and explanation, from which the manual is checked,
+- the result it reads: tree, checked program, intermediate code or instructions,
+- a function that goes through this result and returns what it finds.
+
+One list has all rules. After each stage, one loop runs those that read its result:
+
+    for each rule of this stage:
+        if it is off everywhere: skip it
+        for each finding:
+            level = attribute, pragma or command line, for the place of the finding
+            report it as error or warning, or drop it
+
+- A pragma holds for places, so a rule may have to run even if it is off in one file.
+- Rules change nothing. Leaving one out never changes the program.
+- *Errors* stay in the stages: with a wrong type or an unknown name, the stage itself cannot go on.
+- A stage that knows something, such as a register hint it could not fulfil, only records it as a fact. The rule makes the warning.
+
+| First rules | Reads |
+|---|---|
+| Global variable that never changes: could be `const`. Not if its address is taken or `asm` names it | checked program |
+| Variable, function or `import` that is not used | checked program |
+| Bits may be lost in a calculation | checked program |
+| Register hint not fulfilled | instructions |
+| Slow code (`-Wslow`) | instructions |
+
+This is how checkers such as Clippy for Rust are built: many small rules, each with a level.
 
 ## Placement
 
@@ -176,15 +207,15 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 1 | Lexer, for the complete language | `--show tokens`, unit tests |
 | 2 | Parser for expressions: order of operators | `--show tree` |
 | 3 | Parser for statements, declarations and attributes | the samples as trees |
-| 4 | `#define`, `#if`, `#include` | several files as one tree |
+| 4 | `#define`, `#if`, `import` | several files as one tree |
 | 5 | Checker: names and types | error messages with place |
 | 6 | Lowering | `--show intermediate` |
 | 7 | Z80 generator for `u8`, `u16`, `if`, `while`, and the writer | first program runs in the emulator |
 | 8 | Table of effects and verifier | a wrong program that is found |
-| 9 | Functions, `[[register]]`, ROM routines, `asm` | text on the screen |
+| 9 | Functions, `[register]`, ROM routines, `asm` | text on the screen |
 | 10 | Pointers, arrays, structs, `switch`, sections | the samples run |
 | 11 | Optimizations one by one, registers first | code before and after |
 
 Steps 1 to 6 do not know the Z80. Before each step with an algorithm, it is explained with an example (wish of the owner).
 
-Needed for step 1: nothing more. For steps 2 and 3: questions 5, 8, 9, 10 and R9 of [zc_discussion](zc_discussion.md).
+Needed for step 1: nothing more. For step 2: nothing. For step 3: R33 of [zc_discussion](zc_discussion.md).

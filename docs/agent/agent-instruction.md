@@ -28,6 +28,8 @@ cross compiler for a simplified C (ZC).
   to learn from it how a compiler works. Rules in `toolchain.md`, "Compiler internals".
 - ZC compiler: build one step of `zc_implementation.md` at a time, explain it with its unit tests, then wait. Say where ideas
   come from and record them in `docs/sources.md`.
+- ZC language: record every decision with its arguments and the options that were not chosen in
+  `docs/agent/plan/zc_design.md`. These are important for a language.
 - ZC compiler: before each algorithm, above all those for registers, explain it to the owner with an example.
 - Keep the Rust simple and easy to follow; the owner will ask about code that is unclear.
 - The emulator comes first. Its design must allow for other Z80 machines, such as
@@ -70,7 +72,7 @@ Run from the project root, in the conda environment, before handing over code:
 - `docs/agent/plan/decisions.md`: open and settled questions. Recommendations there
   are proposals until the owner agrees.
 - `docs/agent/plan/{emulator,display,debugger,hardware-tricks,assembler,toolchain,optimizations,rom,vscode}.md`: component designs.
-- `docs/agent/coding-style-{rust,typescript,zc,zx}.md`: coding styles. Read before writing code;
+- `docs/agent/coding-style-{rust,typescript,zcc,zx}.md`: coding styles. Read before writing code;
   ask the owner if the one you need is empty.
 
 ## Upkeep

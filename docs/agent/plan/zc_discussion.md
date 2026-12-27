@@ -1,6 +1,6 @@
 # Discussion of ZC
 
-The questions to settle before `zc` is written, for [zc_compiler](zc_compiler.md), the description by the owner. We
+The questions to settle before `zcc` is written, for [zc_compiler](zc_compiler.md), the description by the owner. We
 go through them in this order, because later ones depend on earlier ones. The owner decides; `*` marks the
 recommendation. A settled question gets its answer here and a number in [decisions](decisions.md).
 
@@ -47,7 +47,7 @@ exist (D76).
 
 ### Questions that came out of round 1
 
-**R1. `include` and the current section.** **B (D87)**. Wish of the owner: a file can load another one into slow memory
+**R1. `include` and the current section.** **Replaced by R6**. Wish of the owner: a file can load another one into slow memory
 on purpose. A file is read only once, but several files may include it, each in another section.
 - A: the included file starts in the section that is current at the `include`. Short, but if two files include it from
   different sections, the first one wins, and the order of the lines decides without notice.
@@ -78,57 +78,178 @@ on purpose. A file is read only once, but several files may include it, each in 
 **R5. Order for `#if`.** Follows from D82. Constants used by an `#if` have to be defined before it, or by `-D`. Otherwise the compiler would need
 the answer before it can read the question. Everything else can be in any order.
 
-**R6. Where functions and variables go.** Status: open. Settled by the owner: no `section` line that switches for all that
-follows; placement is an attribute of a function or variable (D94). Wish: put functions into a ROM without changing
-their files. Proposal:
-- *Defining* a section, only in the main file: `#pragma section(rom, start = 0x0000, size = 0x4000, read_only, variables = ram)`.
-- *Choosing* it, strongest first: `[[at(ADDRESS)]]`, `[[section(NAME)]]`, `#include "help.zc" in NAME`, the section
-  marked `default`.
-- *Variables*, global and `static`, go where the functions of their file go, unless this section says `variables = ram`.
-  This one word is enough to compile any file for a ROM.
-- *Names for a purpose:* a general file may say `[[section(fast)]]`. The main file decides what this is, also as another
-  name: `#pragma section(fast, same_as = rom)`.
-- *Copied code* (`relocate`): `#pragma section(fast, start = 0xF000, size = 0x0400, stored_in = rom)`. It is stored in the ROM
-  and runs in RAM. The program copies it at its start.
+**R6. Where functions and variables go.** **Settled (D94, D97, D98).**
+- Definition: `#section rom, start = 0x0000, size = 0x4000, read_only, variables = ram`.
+- *Choosing* it, strongest first: `[[at(ADDRESS)]]`, `[[section(NAME)]]`, the one section marked `default`.
+- `variables = NAME` is possible for every section. Without it, variables go where the functions go.
+- No `#include ... in NAME`. This replaces R1.
 
-**R7. Should `in NAME` be stronger than an attribute in the file?** Status: open
-- A*: no. `[[section(fast)]]` has a reason, such as timing. The main file can still give `fast` another meaning.
-- B: yes, everything in the file moves.
+**R7. `#` or keyword.** **Settled (D107):** `#` is for what decides which text is compiled; keywords are for what is in the program.
+A section is defined with a keyword, see `line_editor.zc`:
 
-**R8. A section marked `default`.** Everything without any placement goes there. Status: open
-- A*: exactly one. One can always tell where something is.
-- B: several, filled in their order: "anywhere, up to the compiler". Needs the feature of question 22 B in `zasm`.
+    section rom {
+        start = 0x0000;
+        size = 0x4000;
+        read_only;
+        default;
+        variables = ram;
+    }
 
-**R9. `#`, keyword or attribute?** Status: open. Proposal:
+**R9. A section that is not defined** is an error. **Settled (D107).** There are no guards.
 
-| Form | Is for | Ends | Example |
-|---|---|---|---|
-| `#...` | how to read and build the source; from here on, or for the whole program | with the line, no `;` | `#include`, `#define`, `#if`, `#pragma section`, `#pragma warning` |
-| keyword | what is in the program | with `;` or a block | `struct`, `const`, `extern`, `static`, `asm` |
-| `[[...]]` | a remark on the next thing only | | `[[at]]`, `[[section]]`, `[[register]]`, `[[naked]]`, `[[warning]]` |
+**R14. Notation of hints.** **B, `[at(0x1A1B), changes(AF, BC)]` as in C# (D108).** No declaration or statement begins with `[` otherwise; array sizes and
+indexes have it behind a type or a name.
 
-- A C compiler ignores unknown pragmas and attributes, so this stays close to C. Only `#include ... in` differs.
-- No `[[pragma]]` and no `#section`: each thing has one form. `warning` has both, because its reach differs.
+**R15. Compatible with C?** **No, but never different without notice (D109).** Where C code means something else in ZC, there is an error or
+a warning: `010`, an empty `case`, `#define A 2 + 3`, sums of `u8` that lose bits.
 
-**R10. Functions where a constant is required**, such as `u8[area(4, 8)] map;`. Status: open
+**R16. Variables in every block.** **B (D110).** A name that hides an outer one is an error, as in C#.
+
+**R17. Using a section for a whole file.** **`use section help;` at the top (D112).** A definition only describes memory. `use` may get
+other meanings later, such as `use section low_ram for variables;`.
+
+**R18. How to add another file.** **`import "keyboard.zc";` (D112).** Each file is read once, the order does not matter, files can import
+each other, and what is set for one file ends with it.
+
+**R19. Is `in NAME` needed when adding a file?** **No (D112).** A file without `use section` goes to the `default` section. If no
+section is marked `default`, a function without a section is an error.
+
+**R20. How far does `#define` reach?** **To the end of its file (D113).** `-D` on the command line is for all files. A `const` is known in the whole
+program, and a second one with its name is an error.
+
+**R21. Files of the project and of a library.** **A. `<...>` works as soon as `-L` is used; no default directory yet (D114)**. Proposal: as in C, but without its search in both places.
+- A*: `import "ball.zc";` is a file of the project, relative to the importing file. `import <text.zc>;` is a file of a library, from the
+  directories of `-I` and that of `zcc`. Neither looks in the place of the other.
+- B: `import text;` without quotes for a library, as in C#.
+- C: only `"..."`, first beside the file, then in the libraries. A file of the project can then hide one of the library.
+
+**R22. One source for several machines.** **`-L lib/spectrum48` chooses the machine for now. A short `--machine NAME` with a default may follow (D114)**. The directory of the machine is searched
+first, then the common one: `-L lib/spectrum48 -L lib/common`. A portable program says `import <hardware.zc>;` and gets the file of its machine, with constants,
+ports and sections. No `#if` is needed in the program.
+
+    lib/common/text.zc
+    lib/spectrum48/hardware.zc, original_rom.zc
+    lib/cpm/hardware.zc
+
+A machine is hardware *and* ROM: the same Spectrum with an interface that brings its own ROM is another machine. Its directory only needs what
+is different, and `-L` lists it in front of `lib/spectrum48`.
+
+**R23. Who defines sections?** **B (D115)**.
+- A: only the main file.
+- B*: any file, but each section once in the whole program, like a `const`. So the layout of a machine is a file
+  that is imported. The values are constant expressions, so a layout can use `const u16 RAM_START` from another file. This
+  needs no `#define`, because sections are not needed while the text is read.
+
+**R24. Names of sections.** **a convention of the libraries, not of the language (D115)**. Files of a library use only these names. A file of the
+machine, `import <machine.zc>;`, defines all of them; the compiler has none built in. Where there is
+no difference, one is another name for the other: `section slow { same_as = code; }`. Programs can add their own.
+
+| Name | For |
+|---|---|
+| `code` | functions and constants |
+| `variables` | variables |
+| `fast` | code that has to be fast, such as drawing |
+| `slow` | what is rarely needed; the contended memory of the Spectrum |
+| `stack`, `heap` | only reserved |
+| `screen` | memory of the display, only reserved |
+
+The program asks for their places with `start(stack)`, `end(stack)` and `sizeof(stack)`, also in `asm`: `LD SP,end(stack)`. The compiler does
+nothing special with them.
+
+**R25. Private names.** **B. The same name twice is an error (D116)**. Without namespaces, all files share their names.
+- A*: as in C, `static` in front of a function or global variable: only known in this file. Two files can use the same name.
+- B: no private names.
+
+**R26. Where `import` can stand.** **A (D117)**
+- A*: only at the top of a file, before the first declaration, as `using` in C#; `#if` around it is possible.
+- B: anywhere.
+
+**R27. Memory banks** (D22; idea of the owner: also cooperative multitasking on a machine of our own, for fun). Several sections at the same
+address, of which only one is visible: `section task1 { start = 0xC000; size = 0x4000; bank = 1; }`. Status: open, for later. It does not change
+`import`.
+- Step 1: `bank` in the definition. Sections may overlap if their banks differ. Each is written to a file of its own, which `zasm`
+  can do already. The program switches with its own `asm`.
+- Step 2: the compiler knows the bank of each function and variable, and reports a direct use from another bank. This finds the typical mistake.
+- Step 3: `[banked]` functions are called through a small routine in common memory that switches, calls and switches back.
+- A pointer has 16 bits and does not say to which bank it belongs. Pointers with a bank need 3 bytes and are slow; not planned.
+- Multitasking needs only step 1: each task has its own bank with code, variables and stack, all compiled for the same addresses. So no
+  relocatable code is needed either. The scheduler is in common memory and changes `SP` and the bank.
+
+**R12. Code that is stored at one address and runs at another.** Two different things:
+
+| | Code knows its address | Who changes it |
+|---|---|---|
+| *Copied* code | yes, one, fixed when compiling | nobody; the program copies the bytes with `LDIR` |
+| *Relocatable* code | no, any | a loader adds the address to each pointer, with a list of their places |
+
+- Settled by the owner: `zcc` compiles copied code as if it were in RAM already. Copying is done by the program.
+- Then only one question is left: how do the bytes get into the ROM image? `zasm` can already write a section to a file of
+  its own (`file = "fast.bin"`). To put them into the same image, `relocate` of `zasm` is planned. Notation when we get there.
+- The word `relocatable` stays free for the second kind. Wanted later, as well as banks (owner, 2026-12-27).
+
+**R13. Memory that is not ours.** A `section system` with `reserve` and without contents is enough, *if* overlapping
+sections are an error. `zasm` does not report this today (tested 2026-12-27): only bytes at the same address
+are found, not reserved memory. To be added to `zasm`. Sections with a `file` of their own may still overlap.
+
+**R10. Functions where a constant is required**, such as `u8[area(4, 8)] map;`. **B (D99)**
 - A: never. Array sizes, `case` and start values of `const` use operators and constants only.
 - B*: allowed if the function is constant: one `return` with parameters, constants and other constant functions.
-  The checker finds out, otherwise it is an error. Not in `#if`, which is decided before functions are known.
+  The checker finds out, otherwise it is an error. `condition ? a : b` is allowed there (D111), and only the chosen side is
+  calculated. So a constant function can call itself, and needs a limit for the depth. Not in `#if`, which is decided before functions are known.
 - C: like B, also with variables and loops. Needs an interpreter with a limit for endless loops.
 - In all of them this belongs to the general part, and what is allowed never depends on `-O`. Where no constant is
   required, `-O0` really calls the function, and an optimization may use the same calculation.
 
-**R11. `static` variables.** Status: open. With `variables = ram` of R6 they need no attribute of their own; `[[section]]` can still
+**R11. `static` variables.** **Settled with R6.** With `variables = ram` of R6 they need no attribute of their own; `[section]` can still
 place a single one.
+
+**R28. `switch` as in C#.** **Settled (D122).**
+- `break` ends the `switch`. `continue` goes on with the loop around it.
+- Each case ends with `break`, `continue`, `return` or `goto`. Otherwise it is an error. So `zcc` finds every place where C code runs into the next case.
+- `goto case 2;` and `goto default;` go on with that case, without a test. Other uses of `goto` do not exist.
+- A `default` is required, as decided before (D80). C# does not require it.
+- Several values: `case 1, 2:`, or `case 1:` directly in front of `case 2:`. A repeated value is an error.
+- To leave the loop around a `switch`: change the condition of the loop, or `return`.
+
+**R32. `else if` and `#elif`.** As in C and C#: `else if` is no word of its own, only an `else` whose statement is another `if`. For directives,
+where this does not work, there is `#elif`.
+
+**R33. Type of a function pointer.** Status: open, was forgotten until now. In C it is `void (*handler)(u8 key)`, with the name in the middle.
+With the whole type in front:
+- A*: `void(u8)* handler;`, the declaration of the function without its name, and `*`. An array of them: `void(u8)*[8] handlers;`.
+- B: `delegate void Handler(u8 key);` as in C#: a type with a name, then `Handler handler;`. Its parameters can have attributes such as
+  `[register(HL)]`, which would be hard to read in A.
+- C: as in C.
+
+**R30. An empty case** shares the code of the next one, as in C and C#. A case that does nothing is `case 1: {}`. **Settled (D118).** A `switch`
+of C without `default` gets an empty one when it is converted.
+
+**R31. Order of declarations.** **None matters (D82)**, except:
+- `#define` and `#if`, from top to bottom in each file.
+- Local variables, which are declared before they are used.
+- A circle has no solution and is an error: `const u8 A = B;` with `const u8 B = A;`, or a struct that contains itself.
+- Steps: read all files into one list, collect all names, then check and compile each function. The order in memory is that of the
+  source, so that the result is always the same (D119); an optimization may change it. Short distances matter there: `JR` reaches
+  -128 to 127 bytes, and `(IX+d)` as well.
+
+## What is still open, and when it is needed
+
+| Step | Questions |
+|---|---|
+| 2, expressions | none |
+| 3, statements and declarations | R33 (function pointers) |
+| 5, checker | 11 (width of a calculation), 12 (32 bits) |
+| 7 to 9, Z80 | 14, 19, 22, 23, 25, 26 |
+| later | 13 and phase 5b (floating point), R12 (relocation), R27 (banks), 27 to 34 (library, streams, command line) |
 
 ## Round 2: variables and expressions
 
-**5. Where local variables are declared.** Status: open
+**5. Where local variables are declared.** **B (D103)**
 - A: only at the start of the function.
 - B*: at the start, and in `for (u8 i = 0; ...)`, where the variable ends with the loop and frees its register.
 - C: anywhere in the function, valid from there to its end.
 
-**6. `static` variables in functions.** Status: open
+**6. `static` variables in functions.** **B, see R11**
 - A: none; a global variable does the same.
 - B*: yes. Fixed address, seen only inside the function, keeps its value. Faster than the stack, but not for recursion.
 - C: *all* locals have fixed addresses unless the function is marked `recursive`. Fastest, and unused space can be shared
@@ -139,16 +260,16 @@ place a single one.
 - B: `typedef`, only as another name for the same type.
 - C: new types that do not mix, so that a row is never passed as a column.
 
-**8. Conditions.** Status: open
+**8. Conditions.** **B (D104)**
 - A: any number, as in C: `if (count)`.
 - B*: only comparisons and `bool`: `if (count != 0)`. Fits the rule against assignments in expressions.
 
-**9. Order of `&`, `^`, `|`.** Status: open
+**9. Order of `&`, `^`, `|`.** **A (D105)**
 - A: as in C, after comparisons: `x & 1 == 0` means `x & (1 == 0)`.
 - B*: before comparisons, as in `zasm`.
 - C: brackets are required when they are mixed.
 
-**10. Constants.** Status: open
+**10. Constants.** **B, also with start values: `enum { A = 5, B }` (D106)**
 - A: only `const u8 NAME = 5;`, a number without memory.
 - B*: also `enum { A, B }` as a list of such constants.
 - C: `enum` as a type of its own, so that `switch` can check that all values are there.
@@ -193,16 +314,56 @@ place a single one.
 - Idea for the first version: generated code calculates only in `A`, `HL` and `DE`. Then `BC` is free for one `u16` or two
   `u8`, and hints and loop variables can use it without an optimizer. Around calls it is saved with `PUSH BC`.
 
-**17. What a called function destroys.** Status: open
+**17. What a called function destroys.** **B, see [zc_implementation](zc_implementation.md)**
 - A: always everything except `IX` and `IY`. Simple; values that are still needed go to the stack.
-- B*: `zc` sees the whole program and finds out for each function, as an optimization. A is the rule wherever it
+- B*: `zcc` sees the whole program and finds out for each function, as an optimization. A is the rule wherever it
   cannot know, such as for calls through pointers.
 - C: called functions save what they use. Safe, but often for nothing.
 
-**18. Several results.** Status: open
-- A*: one result; more through pointers, or a `naked` function for a ROM routine.
-- B: `u8 key, bool valid = read_key();` with a register for each. Fits ROM routines such as `KEY_SCAN`.
-- C: a small struct as result, in registers.
+**18. Several results.** **C, `out` as in C# (D123).** Structs are only in memory. The original ROM needs it for a dozen routines that we list, most often as a value and a flag:
+
+| Routine | Results |
+|---|---|
+| `KEY_INPUT`, `K_TEST` | `A` code, carry valid |
+| `HL_HLxDE` | `HL` product, carry overflow |
+| `FP_TO_BC` | `BC` value, carry error |
+| `PIXEL_ADD` | `HL` address, `A` position |
+| `NEXT_ONE` | `DE` next, `BC` size |
+| `LINE_ADDR` | `HL` line, `DE` previous, zero found |
+
+- A: a pointer for each further result, with a `[naked]` function around the ROM routine. Nothing new, but slow, and one such function by hand
+  for each routine.
+- B*: a struct as result, whose fields are in registers:
+
+      struct KeyCode {
+          u8 code;
+          bool is_valid;
+      }
+
+      [at(0x031E), returns(code = A, is_valid = CARRY)]
+      extern KeyCode test_key(...);
+
+      KeyCode key = test_key(shift, number);
+      if (key.is_valid) { ... }
+
+- C: `out` parameters as in C#: `if (test_key(shift, number, out code)) { ... }`. Good for a value and a flag, but a second kind of
+  parameter.
+- D: a list of variables, `u8 code, bool is_valid = test_key(shift, number);`. No type to define, but new syntax, and results
+  cannot be passed on together.
+
+Details of `out`, settled:
+- It stands in the declaration and at the call, as in C#: `test_key(shift, number, out code)`. So one sees at the call what changes.
+- It is **not an address**. The value comes back in a register, and the caller stores it after the call. `&` is for addresses.
+- Any place that can be assigned is possible: `out code`, `out key.code`, `out table[i]`. The place is found before the call.
+- `out u8 code` declares the variable at the same time, and `out _` drops a result.
+- The function has to assign each `out` parameter before each `return`, otherwise it is an error. It cannot read it before.
+- Registers without `[register]`: the return value first (`A` or `HL`), then the free ones in the order of D38. If they are not enough, it is an error.
+- A register can be used by one parameter going in and by one coming out, as `HL` in `LINE_ADDR`.
+- Not in constant functions.
+
+**Structs by value.** **B (D124)**. The first plan had a copy on the stack for arguments (D38).
+- A*: structs are passed and returned only by address. `a = b;` copies one, which is a plain `LDIR`.
+- B: also by value, with a hidden copy.
 
 **19. Short functions instead of macros.** Status: open
 - A: none; calls everywhere.
@@ -213,7 +374,7 @@ place a single one.
 
 **20. Notation.** See R2. Every section is named explicitly, also for variables (D85).
 
-**21. Included files with their own placement.** Status: open
+**21. Included files with their own placement.** **Replaced by R23**
 - A: they may define sections with addresses. Two files can then disagree.
 - B*: only the main file gives addresses. Included files can name purposes such as `fast` or `slow`, and it is an error
   if the main file does not define them. A file without any goes to the default section.
@@ -229,7 +390,7 @@ place a single one.
 - A: below the program, as now. In slow memory if the program starts there.
 - B*: the main file can give a place; otherwise A.
 
-**24. Start values of global variables.** Status: open
+**24. Start values of global variables.** **B (D120)**
 - A: none; the program sets everything.
 - B*: loaded with the program; an error in a ROM. Not set again at a second start.
 - C: a copy is kept and copied at each start. Works in a ROM too, costs the bytes twice.
@@ -282,14 +443,23 @@ Status: open
 ## Round 8: command line and first version
 
 **33. Command line.** Status: open
-- A*: `zc game.zc -o game.tap` runs `zasm` itself; `-S` stops after the assembly. Options like GCC: `-O`, `-W`, `-D`, `-I`.
-- B: `zc` only writes assembly; the user calls `zasm`.
+- A*: `zcc game.zc -o game.tap` runs `zasm` itself; `-S` stops after the assembly. Options like GCC: `-O`, `-W`, `-D`, `-I`.
+- B: `zcc` only writes assembly; the user calls `zasm`.
 
 **34. First version.** Status: open
 - A*: the whole language without optimizations, then these one by one (D45).
 - B: a small language with registers used well from the start.
 
+## Found while writing the lexer
+
+- **L1. `010`** is 8 in C, but looks like 10. An error for now.
+- **L2. `\n`** is 13 as in `zasm`, because the Spectrum needs it. Another machine may need another value: a matter for the target?
+- **L3. `do ... while` and `condition ? a : b`:** both, but no `?` in `#if` and `#define` (D111). The lexer does not know `do` and `?` yet.
+- **L4. `_` in long numbers**, as in `0b1010_0101`: not possible yet.
+
 ## Later
 
+- `switch` with cases that run into the next one. Without notice this would be the trap of C; an own word for it, such as
+  `fallthrough;`, would be safe.
 - Standard C as input: `typedef` (names such as `int` for our types), `u8 line[32]` beside `u8[32] line`, and
   declarations in advance, which are read and ignored.

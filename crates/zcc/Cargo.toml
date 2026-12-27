@@ -1,0 +1,14 @@
+[package]
+name = "zcc"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "zcc"
+path = "src/main.rs"
+
+[dependencies]
+terminal = { path = "../terminal" }
+
+[lints]
+workspace = true

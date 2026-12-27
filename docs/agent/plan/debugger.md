@@ -199,7 +199,7 @@ Notes for phase 5, nothing is built yet. The statements for `zasm` are sketched 
 
 **Variables that survive a call are on the stack** (note of the owner). In the convention of ZC, a routine may change every
 register except `IX`, `IY` and `SP`. So the caller has to push each variable that it still needs before the `CALL`,
-and `zc` knows where it is. With a record of this, the debugger can show these variables in outer frames.
+and `zcc` knows where it is. With a record of this, the debugger can show these variables in outer frames.
 
 - **A variable moves:** from a register to the stack at `PUSH`, and back at `POP`. Each place is valid for a range of
   addresses. An outer frame stands at its `CALL`, so the range on the stack has to include the `CALL`.
@@ -220,22 +220,22 @@ and `zc` knows where it is. With a record of this, the debugger can show these v
 | `EX DE,HL` | `DE` with `HL` |
 | `EX (SP),HL`, also with `IX`, `IY` | the register with the top of the stack |
 
-- The Z80 does not tell which set is in use, so the debugger cannot find out either. `zc` has to end the old places and
+- The Z80 does not tell which set is in use, so the debugger cannot find out either. `zcc` has to end the old places and
   begin new ones at each exchange. Places therefore need the names `a'`, `bc'` and so on, which the debugger already
   uses for registers.
-- Where two paths of the program meet, both must have exchanged the same sets. This is a rule for `zc` itself.
+- Where two paths of the program meet, both must have exchanged the same sets. This is a rule for `zcc` itself.
 - The second set does not survive a call either: "everything else may change" includes it. It must also be left alone
   by interrupts, and `HL'` has to be unchanged on return to BASIC.
 
 **Cases in which the stack does not help:**
 
 - **Interrupts** come between any two instructions, so the interrupted routine has saved nothing.
-- **Routines that change few registers.** If `zc` uses the lists behind `changes`, it can keep a variable in a register
+- **Routines that change few registers.** If `zcc` uses the lists behind `changes`, it can keep a variable in a register
   during a call. It is then in that register or where an inner routine has saved it.
 - **`IX` of an outer frame**, if an inner routine has a frame of its own.
 
 **Done in 4d: all registers are copied into each call frame** when the call or interrupt begins. The debugger sees every call, so this
-needs no help from `zc` and also works for assembly.
+needs no help from `zcc` and also works for assembly.
 - It solves all three cases, and exchanged registers need nothing extra in outer frames: the copy has both sets.
 - For a variable that was pushed, the place on the stack still counts, because it may have been changed since.
 - A register that was not saved can be shown as `at the call`, since the called routine may change it.

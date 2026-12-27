@@ -1,0 +1,238 @@
+//! Tests of the lexer.
+
+use super::*;
+
+/// Read a source without mistakes.
+///
+/// # Arguments
+/// * `source` - The source.
+///
+/// # Returns
+/// The tokens without their places.
+fn read_kinds(source: &str) -> Vec<TokenKind> {
+    let (tokens, problems) = read_tokens(source.as_bytes());
+    assert_eq!(problems, [], "{source}");
+    tokens.into_iter().map(|token| token.kind).collect()
+}
+
+/// Read a source with mistakes.
+///
+/// # Arguments
+/// * `source` - The source.
+///
+/// # Returns
+/// Kind, line and column of each mistake.
+fn read_problems(source: &[u8]) -> Vec<(MessageKind, usize, usize)> {
+    let (_, problems) = read_tokens(source);
+    let summarize = |problem: &Problem| {
+        (problem.kind, problem.place.line, problem.place.column)
+    };
+    problems.iter().map(summarize).collect()
+}
+
+/// Build the token of a name.
+///
+/// # Arguments
+/// * `name` - The name.
+///
+/// # Returns
+/// The token.
+fn build_name(name: &str) -> TokenKind {
+    TokenKind::Name(name.to_string())
+}
+
+/// Verify the example at the top of this file.
+#[test]
+fn verify_statement() {
+    assert_eq!(
+        read_kinds("lives -= 0x01;   // too slow"),
+        [
+            build_name("lives"),
+            TokenKind::Sign(Sign::SubtractAssign),
+            TokenKind::Number(1),
+            TokenKind::Sign(Sign::Semicolon),
+        ]
+    );
+}
+
+/// Verify that spaces are only needed between words.
+#[test]
+fn verify_spaces() {
+    let expected = read_kinds("u8 [ 32 ] line ; x = y + z ;");
+    assert_eq!(read_kinds("u8[32]line;x=y+z;"), expected);
+    assert_eq!(read_kinds("u8\n[32]\tline;\r\nx=\ry+z;"), expected);
+    assert_eq!(read_kinds("u8/**/[32]line;/* x\n */x=y+z;"), expected);
+    assert_eq!(read_kinds("u8x"), [build_name("u8x")]);
+}
+
+/// Verify that the longest sign wins, even if it makes no sense.
+#[test]
+fn verify_longest_sign() {
+    assert_eq!(
+        read_kinds("a<<=b---c"),
+        [
+            build_name("a"),
+            TokenKind::Sign(Sign::ShiftLeftAssign),
+            build_name("b"),
+            TokenKind::Sign(Sign::Decrement),
+            TokenKind::Sign(Sign::Minus),
+            build_name("c"),
+        ]
+    );
+}
+
+/// Verify all ways to write a number.
+#[test]
+fn verify_numbers() {
+    assert_eq!(
+        read_kinds("0 255 0xfF 0B101 0xFFFFFFFF 9223372036854775807"),
+        [0, 255, 255, 5, 0xFFFF_FFFF, i64::MAX].map(TokenKind::Number)
+    );
+    for number in ["12a", "0b12", "0x", "010", "1_000", "5u", "1.5"] {
+        assert_eq!(
+            read_problems(number.as_bytes()),
+            [(MessageKind::WrongNumber, 1, 1)],
+            "{number}"
+        );
+    }
+    assert_eq!(
+        read_problems(b"9223372036854775808"),
+        [(MessageKind::NumberTooLarge, 1, 1)]
+    );
+}
+
+/// Verify characters and texts, with everything a backslash can do.
+#[test]
+fn verify_quotes() {
+    assert_eq!(
+        read_kinds(r#"'a' '\'' '"' "" "// \"\x7F\\\n""#),
+        [
+            TokenKind::Character(b'a'),
+            TokenKind::Character(b'\''),
+            TokenKind::Character(b'"'),
+            TokenKind::Text(vec![]),
+            TokenKind::Text(b"// \"\x7F\\\r".to_vec()),
+        ]
+    );
+    for source in ["''", "'ab'", "'a"] {
+        assert_eq!(
+            read_problems(source.as_bytes()),
+            [(MessageKind::WrongCharacterValue, 1, 1)],
+            "{source}"
+        );
+    }
+    assert_eq!(
+        read_problems(br#""a\qb" "\x1""#),
+        [
+            (MessageKind::WrongEscape, 1, 3),
+            (MessageKind::WrongEscape, 1, 9),
+        ]
+    );
+}
+
+/// Verify that a line with `#` ends with the line.
+#[test]
+fn verify_directives() {
+    let define = || TokenKind::Directive("define".to_string());
+    let expected = [
+        define(),
+        build_name("SIZE"),
+        TokenKind::Number(2),
+        TokenKind::DirectiveEnd,
+        TokenKind::Keyword(Keyword::Void),
+    ];
+    assert_eq!(read_kinds("#define SIZE 2\nvoid"), expected);
+    assert_eq!(read_kinds("  # define SIZE 2 // two\r\nvoid"), expected);
+    assert_eq!(read_kinds("#define SIZE \\\n 2\nvoid"), expected);
+    assert_eq!(read_kinds("/* a */ #define SIZE /*\n*/ 2\nvoid"), expected);
+    assert_eq!(read_kinds("#define SIZE 2"), expected[..4]);
+
+    for source in ["x #define", "#define A #B", "#define A \\\n#B", "#\n"] {
+        let problems = read_problems(source.as_bytes());
+        assert_eq!(problems.len(), 1, "{source}");
+        assert_eq!(problems[0].0, MessageKind::WrongDirective, "{source}");
+    }
+}
+
+/// Verify that an `asm` block stays as it is and ends at the right `}`.
+#[test]
+fn verify_assembly() {
+    let text = "\n EX AF,AF' ; } 'x\n LD A,'}'\n LD HL,\"}\\\"}\"\n";
+    let source = format!("asm {{{text}}} x");
+    assert_eq!(
+        read_kinds(&source),
+        [
+            TokenKind::Keyword(Keyword::Asm),
+            TokenKind::Sign(Sign::OpenBrace),
+            TokenKind::Assembly(text.as_bytes().to_vec()),
+            TokenKind::Sign(Sign::CloseBrace),
+            build_name("x"),
+        ]
+    );
+    let (tokens, _) = read_tokens(source.as_bytes());
+    assert_eq!(tokens[4].place, Place { line: 5, column: 3 });
+    assert_eq!(
+        read_problems(b"asm { RET ; }\n"),
+        [(MessageKind::OpenAssembly, 1, 6)]
+    );
+}
+
+/// Verify that `<` begins a path behind `import`, and only there.
+#[test]
+fn verify_library_paths() {
+    assert_eq!(
+        read_kinds("import <48k/my-rom.zc>; import \"a.zc\"; a < b > c"),
+        [
+            TokenKind::Keyword(Keyword::Import),
+            TokenKind::LibraryPath(b"48k/my-rom.zc".to_vec()),
+            TokenKind::Sign(Sign::Semicolon),
+            TokenKind::Keyword(Keyword::Import),
+            TokenKind::Text(b"a.zc".to_vec()),
+            TokenKind::Sign(Sign::Semicolon),
+            build_name("a"),
+            TokenKind::Sign(Sign::Less),
+            build_name("b"),
+            TokenKind::Sign(Sign::Greater),
+            build_name("c"),
+        ]
+    );
+    assert_eq!(
+        read_problems(b"import <a.zc;\nb"),
+        [(MessageKind::OpenPath, 1, 8)]
+    );
+}
+
+/// Verify lines and columns, with all line ends and with UTF-8.
+#[test]
+fn verify_places() {
+    let source = "\u{FEFF}a\r\n  b\r/* \u{E9} */ c\n\n\td";
+    let (tokens, problems) = read_tokens(source.as_bytes());
+    assert_eq!(problems, []);
+    let places: Vec<String> =
+        tokens.iter().map(|token| token.place.to_string()).collect();
+    assert_eq!(places, ["1:1", "2:3", "3:9", "5:2"]);
+}
+
+/// Verify that the lexer goes on after a mistake and finds all.
+#[test]
+fn verify_several_problems() {
+    let source = "a @ \u{201C}b\n\"open\nc = 09;\n\\ d /* e";
+    let (tokens, _) = read_tokens(source.as_bytes());
+    assert_eq!(
+        read_problems(source.as_bytes()),
+        [
+            (MessageKind::WrongCharacter, 1, 3),
+            (MessageKind::WrongCharacter, 1, 5),
+            (MessageKind::OpenText, 2, 1),
+            (MessageKind::WrongNumber, 3, 5),
+            (MessageKind::WrongCharacter, 4, 1),
+            (MessageKind::OpenComment, 4, 5),
+        ]
+    );
+    let last = tokens.last().map(|token| &token.kind);
+    assert_eq!(last, Some(&build_name("d")));
+    assert_eq!(
+        read_problems(b"\"\xA3\""),
+        [(MessageKind::WrongCharacter, 1, 2)]
+    );
+}

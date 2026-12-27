@@ -6,7 +6,7 @@ Both tools are written in Rust.
 
 ## Pipeline
 
-    .zc files -> zc -> one .asm file -> zasm -> .bin + .sym + .lst
+    .zc files -> zcc -> one .asm file -> zasm -> .bin + .sym + .lst
 
 - The compiler emits readable assembly with source lines as comments.
 - **No linker or object files.** The ROM is one small program, so it is compiled whole.
@@ -25,24 +25,14 @@ ZC is an assembler with comfort, like an early C compiler but simpler (the owner
 on steroids"). One can tell from the source what code comes out: no hidden padding, copies or
 allocations. Comfort beyond that belongs in the new language.
 
-What it keeps from C: functions, `if`/`while`/`for`/`switch`, structs, arrays,
-pointers, the usual operators, declarations and comments.
-
-| Area | Proposal | Why |
-|---|---|---|
-| Types | `u8 i8 u16 i16`, pointers, arrays, structs; no float or 32-bit | Matches the CPU |
-| Arithmetic | `u8 + u8` stays 8-bit unless widened by a cast or the target type | C's promotion to `int` is costly on a Z80. A deliberate difference from C |
-| Locals | On the stack, in registers where possible; `static` gives a fixed address | Wish of the owner; recursion works everywhere |
-| Arguments | By value or by reference; the first byte in `A`, others in `HL`, `DE`, `BC`, then on the stack | Small, fast calls, easy to use from assembly |
-| Data | `const` data stays with the code. Start values of variables: see "Placement" | ROM code must set up RAM explicitly |
-| Placement | A variable or function can be fixed at an address | Reset vectors, display file, system variables |
-| Preprocessor | `include`, constants, `if` on constants; no macros | Keeps the compiler small |
+The decisions about the language and their reasons are in [zc_design](zc_design.md).
 
 ### Sample programs
 
 In [examples/spectrum48/zc](../../../examples/spectrum48/zc/), written before the compiler to try the language (owner,
-2026-12-26). **Their notation is a proposal**, except for what is listed as agreed here. They were checked by
-translating them to C and running parts of them, and their `asm` blocks with `zasm`; `zc` does not exist yet.
+2026-12-26). They were checked by
+translating them to C and running parts of them, and their `asm` blocks with `zasm`. The lexer of
+`zcc` reads them in its tests.
 
 | File | Shows |
 |---|---|
@@ -51,55 +41,6 @@ translating them to C and running parts of them, and their `asm` blocks with `za
 | `sprite.zc`, `keyboard.zc` | pointers, tables, `switch` |
 | `game.zc` | a program for tape: sections in slow and fast memory, start values |
 | `line_editor.zc` | a ROM of its own: code at `0x0000` and `0x0038`, no start values |
-
-**Agreed:** assignments and `++` are statements, not values (D73); types are written in front, `u8[32] line` (D74);
-the calling convention (D38).
-
-### Registers of routines that are not ours
-
-The routines of the original ROM have no common convention, so each declaration names the registers, like
-`extern` in `zasm` (D88):
-
-    [[at(0x03B5), changes(AF, BC, DE, HL, IX)]]
-    extern void beep([[register(HL)]] u16 pitch, [[register(DE)]] u16 cycles);
-
-    [[at(0x0556), returns(CARRY), changes(AF, BC, DE, HL, IX)]]
-    extern bool load_block(...);
-
-- `zc` loads the registers, and saves `IX` and `IY` around the call if they change. Without `[[register]]`, the convention
-  of ZC applies. Without `changes`, everything except `IX` and `IY` counts as changed.
-- A flag can be an argument or a result, as `bool`.
-- A routine with several results, or one that takes values from the calculator stack, needs a small `naked` function.
-- `at` with the address of an `RST` gives the short call.
-
-`naked`: the compiler adds nothing to the function, not even the `RET`. Its body is one `asm` block.
-
-### Placement
-
-Placement is an attribute (D94), sections are defined in the main file. See R6 to R8 in [zc_discussion](zc_discussion.md).
-
-- Start values are loaded with the program and not set again when it is started a second time.
-- Memory shared with the ULA (`4000-7FFF`) is only a section with another address. The compiler does not know that
-  it is slower.
-- The stack of a program for tape is below its lowest address, because the loader does `CLEAR start-1`. With a
-  section in slow memory, the stack is slow, too, unless the program moves it.
-
-### Variables and `&`
-
-- A variable whose address is taken with `&` has a place in memory, in the stack frame, during the whole function.
-  The optimizer may keep it in a register between such calls, and then has to store it before and load it after.
-- A single small result is better returned than written through a pointer.
-
-### Constants and macros
-
-Proposal: `const u8 NAME = 5;` and `enum { A, B }` are only numbers and take no memory. `const` arrays and structs
-are stored. `inline` functions replace macros: their types are checked, and arguments are evaluated once. No text
-macros in ZC. Bit fields, `union`, `typedef`, `goto` and the comma operator are left out.
-
-### `switch`
-
-Proposal: a case ends where the next one begins, and can list several values. `break` then belongs to the loop
-around the `switch`. In C, an empty `case 'q':` runs into the next one; here it does nothing, so it gets a warning.
 
 ### Arithmetic routines
 
@@ -126,12 +67,6 @@ still open, see phase 5b in the [roadmap](roadmap.md). Proposal:
 - How a ROM calculates, with a stack or without, is not part of the type. Only the 4 bytes and the calls are fixed.
 - To decide: the name. The 8 in `u8` counts bits, the 4 in `f4` bytes; `f32` would match.
 
-### Open questions
-
-- Order of operators: `&`, `^`, `|` before comparisons as in `zasm`, or as in C? Recommendation: as in `zasm`. The
-  samples have brackets and work with both.
-- Can a condition be a number (`if (count)`), or only a comparison or `bool`? Recommendation: only the latter.
-
 ## Inline assembly
 
 - `asm { ... }` blocks use normal assembler syntax and can name ZC variables,
@@ -149,7 +84,7 @@ Each has a fixed number (D63), in the same form as for `zasm`:
     demo.zc:12: error C0301: count is not defined
     demo.zc:30: warning C1101: argument 4 of draw_row is passed on the stack
 
-- `C` stands for `zc`, `Z` for `zasm`. The two lists are independent: `C0203` and `Z0203` are different mistakes.
+- `C` stands for `zcc`, `Z` for `zasm`. The two lists are independent: `C0203` and `Z0203` are different mistakes.
 - The hundreds of the number are the group: 01 characters and syntax, 02 types, 03 names, 04 expressions, 05 statements
   and functions, 06 placement and data, 07 inline assembly, 08 not used, 09 files, 10 warnings,
   11 warnings about slow code, 12 warnings about large code.
@@ -157,7 +92,7 @@ Each has a fixed number (D63), in the same form as for `zasm`:
 - As in `zasm`: one enum with all numbers, a wrong program as a test for each, and a list in the manual that a
   test compares with the enum. Numbers are given when the messages are written, not in advance.
 - `zasm` can report an error in an `asm` block. It keeps its `Z` number, and `line` leads to the place in the ZC
-  source. An error in code that `zc` itself wrote is a mistake of the compiler.
+  source. An error in code that `zcc` itself wrote is a mistake of the compiler.
 
 ## Warnings about slow code
 

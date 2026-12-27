@@ -42,6 +42,9 @@ The headings are fixed so that scripts can check them.
   lifetimes only when there is no simpler way.
 - Intended wraparound is written out (`wrapping_add`), never left to build settings.
 
+- Unit tests are in a file of their own: `lexer.rs` ends with `#[cfg(test)] mod tests;`, and the tests are in
+  `lexer/tests.rs`. Older files still have them at their end.
+
 ## Example
 
     /// A memory map holds the ROM and RAM of a 48K Spectrum.

@@ -1,0 +1,97 @@
+//! The numbers of all errors and warnings.
+//!
+//! The rules are those of `zasm`: a number is never changed, and never used
+//! again. New ones get the next free number of their group. The manual lists
+//! them in `docs/zcc-messages.md`. A test compares both.
+
+use std::fmt;
+
+/// The first number of the warnings.
+const FIRST_WARNING: u16 = 1000;
+
+/// A message kind is a kind of mistake, with its number.
+///
+/// The hundreds of the number are its group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MessageKind {
+    // Characters and syntax.
+    /// A character that is only allowed in comments.
+    WrongCharacter = 101,
+    /// Single quotes without exactly one character.
+    WrongCharacterValue = 102,
+    /// A text without a quote at its end.
+    OpenText = 103,
+    /// A backslash in a text with something unknown behind it.
+    WrongEscape = 104,
+    /// A comment without an end.
+    OpenComment = 105,
+    /// A `#` inside of a line, or without a word behind it.
+    WrongDirective = 106,
+    /// An `asm` block without an end.
+    OpenAssembly = 107,
+    /// The path of a library file without a `>` at its end.
+    OpenPath = 108,
+
+    // Numbers and expressions.
+    /// A number with wrong digits.
+    WrongNumber = 401,
+    /// A number that does not fit into 64 bits.
+    NumberTooLarge = 402,
+
+    // Files.
+    /// A file that cannot be read.
+    UnreadableFile = 901,
+}
+
+impl MessageKind {
+    /// Check whether the program can be compiled in spite of the mistake.
+    ///
+    /// # Returns
+    /// True for a warning, false for an error.
+    pub fn is_warning(self) -> bool {
+        self as u16 >= FIRST_WARNING
+    }
+}
+
+impl fmt::Display for MessageKind {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let word = if self.is_warning() {
+            "warning"
+        } else {
+            "error"
+        };
+        write!(formatter, "{word} C{:04}", *self as u16)
+    }
+}
+
+/// A place is where something begins in a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    /// The line, counted from 1.
+    pub line: usize,
+    /// The character in the line, counted from 1.
+    pub column: usize,
+}
+
+impl fmt::Display for Place {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}:{}", self.line, self.column)
+    }
+}
+
+/// A problem is a mistake and its place in the source.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Problem {
+    /// Where it is.
+    pub place: Place,
+    /// Which kind of mistake it is.
+    pub kind: MessageKind,
+    /// What is wrong, for people.
+    pub text: String,
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}: {}: {}", self.place, self.kind, self.text)
+    }
+}

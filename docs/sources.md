@@ -24,10 +24,10 @@ Known only from the summary of a web search:
 
 | Document | Used for |
 |---|---|
-| Philipp Klaus Krause, [Optimal register allocation in polynomial time](https://link.springer.com/10.1007/978-3-642-37051-9_1), 2013, and its use in [SDCC](https://grok.dragonflybsd.org/source/xref/dports/lang/sdcc/sdcc-4.0.0/src/z80/ralloc2.cc) | Plan for the registers in `zc` |
+| Philipp Klaus Krause, [Optimal register allocation in polynomial time](https://link.springer.com/10.1007/978-3-642-37051-9_1), 2013, and its use in [SDCC](https://grok.dragonflybsd.org/source/xref/dports/lang/sdcc/sdcc-4.0.0/src/z80/ralloc2.cc) | Plan for the registers in `zcc` |
 | Poletto and Sarkar, [Linear scan register allocation](https://www.cse.iitm.ac.in/~krishna/cs3300/linearscan.pdf), 1999; it cites Chaitin and others, 1981 | The same |
 | Chow and Hennessy, *The priority-based coloring approach to register allocation*, 1990, from [lecture notes](https://pages.cs.wisc.edu/~fischer/cs701.f08/lectures/Lecture07.pdf) | The same |
-| Fraser, Hanson and Proebsting, [Engineering a simple, efficient code-generator generator](https://www.microsoft.com/en-us/research/?p=150874), 1992 | Plan for choosing instructions in `zc` |
+| Fraser, Hanson and Proebsting, [Engineering a simple, efficient code-generator generator](https://www.microsoft.com/en-us/research/?p=150874), 1992 | Plan for choosing instructions in `zcc` |
 | Massalin, [Superoptimizer: a look at the smallest program](https://courses.cs.washington.edu/courses/cse501/15sp/papers/massalin.pdf), 1987 | The same |
 | [Code in RAM on the STM32](https://community.st.com/s/article/How-to-place-and-execute-STM32-code-in-SRAM-memory-with-STM32CubeIDE), [`ramfunc` of Microchip](https://onlinedocs.microchip.com/oxy/GUID-BE362C91-6400-481F-9D86-10A1C40CA77C-en-US-8/GUID-4B9AE92B-C43D-4D9F-B53C-47501EE4C45B.html) | Placement in compilers for microcontrollers |
 | Ken Shirriff, [Why the Z-80's data pins are scrambled](https://www.righto.com/2014/09/why-z-80s-data-pins-are-scrambled.html) | Instruction decoder of the Z80 |

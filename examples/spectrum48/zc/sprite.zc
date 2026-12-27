@@ -1,0 +1,28 @@
+// Draw small pictures at any pixel.
+
+import "hardware.zc";
+
+struct Sprite {
+    u8 height;
+    const u8* lines;                        // one byte for each line
+}
+
+// Draw a picture, 8 pixels wide. Drawn again at the same place, it disappears.
+//   x  0 to 247
+void draw_sprite(const Sprite* sprite, u8 x, u8 y) {
+    u8* place;
+    const u8* line;
+    u16 pixels;
+    u8 count;
+
+    line = sprite->lines;
+    for (count = sprite->height; count != 0; count--) {
+        pixels = *line << 8;
+        pixels >>= x & 7;
+        place = find_pixel(x, y);
+        place[0] ^= (u8)(pixels >> 8);
+        place[1] ^= (u8)pixels;
+        line++;
+        y++;
+    }
+}

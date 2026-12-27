@@ -1,0 +1,138 @@
+# Design of the ZC language
+
+What was decided about ZC, **and why**. The numbers belong to [decisions](decisions.md); options that were compared are in
+[zc_discussion](zc_discussion.md). Decided by the owner on 2026-12-26 and 2026-12-27. A decision that changes is corrected here, with the
+reason for the change.
+
+## Principles
+
+| Principle | Reason |
+|---|---|
+| Close to assembly, simpler than C (D44) | One should be able to see in the source what code comes out |
+| Syntax of C, stricter meaning as in C# (D104, D109, D122) | C is known to everyone; the strict rules of C# find typical mistakes |
+| Not compatible with C, but **never different without notice** (D109) | No existing C library fits such small machines. But C code that is taken over must not change its meaning silently: there is an error or a warning |
+| Cross-compiler only (D79) | A compiler that runs on the Z80 would need short names, one pass and declarations in advance. Without it the language can be modern |
+| `#` for what decides which text is compiled, keywords for what is in the program, `[...]` for remarks on the next thing (D107, D108) | One rule that says for every new feature where it belongs |
+
+## Types and names
+
+| Decision | Reason | Not chosen |
+|---|---|---|
+| `u8`, `i8`, `u16`, `i16` (D81) | Short, the size is visible, and it matters on this processor | `char`, `int`: long for unsigned types, unclear sign. `byte`, `int` as in C#: the most familiar name would be the slowest type |
+| The whole type in front: `u8[32] line` (D74) | Type and name are not mixed; as in C# | `u8 line[32]` of C |
+| No `union`, bit fields, comma operator | Bitwise operators do the work of bit fields | |
+| `typedef` later (D81) | Only useful for taking over C code | |
+| No namespaces and no private global names (D83, D116) | Simple. Two things with the same name are an error, never a silent choice | `static` for private names as in C |
+| Any order of declarations (D82) | The compiler reads everything first, so nothing has to be declared in advance and files can import each other | |
+
+Exceptions from any order: `#define` and `#if`, which are read from top to bottom in each file, and local variables. A circle, such as two constants that
+need each other, is an error.
+
+## Expressions and conditions
+
+| Decision | Reason | Not chosen |
+|---|---|---|
+| Assignment is a statement, not a value; only `x++`, no `++x` (D73, D80) | No `if (a = b)` by mistake; order of side effects is never a question | |
+| A condition is a comparison or a `bool` (D104) | As in C#; says what is meant | `if (count)` |
+| Comparison before `&`, `^`, `\|`, as in C (D105) | Do not break a rule that C programmers know. `x & 1 == 0` cannot be a hidden mistake: it mixes a number and a `bool`, which is an error | The other order, as in Python and in `zasm`. `zasm` keeps it, because bits and comparisons are mixed more often in assembly |
+| `condition ? a : b` (D111) | Also makes constant functions useful, as they have only one `return` | Not in `#if` and `#define`, to keep these simple |
+| `010` is an error | It is 8 in C and looks like 10 | |
+
+## Statements
+
+| Decision | Reason | Not chosen |
+|---|---|---|
+| `switch` as in C#: `break` ends it, `continue` belongs to the loop around it (D122) | Same meaning as in C and C#, so nothing changes silently | `break` for the loop around: useful, but a trap for C code. A case that ends by itself: would hide places where C code runs into the next case |
+| Every case has to end with `break`, `continue`, `return` or `goto` (D122) | The compiler then finds each place where C code runs into the next case | |
+| `goto case 2;`, `goto default;`, without a test (D122) | Names its target, so the order of cases does not matter. Does what C does when it runs into the next case | `fallthrough;`, `continue`; other uses of `goto` |
+| Empty `case 1:` shares the code of the next one (D118) | As in C and C# | An empty case that does nothing: needs `{}` |
+| `default` is required (D80) | One has to think about all other values | |
+| Variables in every block and in `for`; no hiding of outer names (D103, D110) | Modern, and little work, as `for` needs the same | Only at the start of functions |
+
+## Functions
+
+| Decision | Reason | Not chosen |
+|---|---|---|
+| Arguments in registers: first byte in `A`, others in `HL`, `DE`, `BC`, then on the stack (D38) | The stack of the Z80 is slow, and the routines of the ROM work with registers, too | |
+| Every function can name its registers, and this is obeyed (D91) | It says where a value *arrives*. A value can always be moved there, so it cannot fail, only cost time | A mere wish |
+| Registers for local variables are a wish; a warning if it fails (D86, D91) | Here it can fail: the register may be needed for something else | An error by default |
+| Further results are `out` parameters, as in C# (D123) | Each result has a place of its own in the declaration, where its register can be written. Structs stay in memory only, so the compiler never has to follow parts of a struct in registers | **Several return values:** no good place to describe each; attributes at the return type would collide with those of the whole function. **A struct in registers:** the compiler has to follow each field. **Pointers:** slow, and a function by hand for each ROM routine |
+| Structs can be passed by value, on the stack (D124) | Makes sense, and programmers know that it is slow. Can be optimized later | Only by address |
+| `inline` functions, no macros with parameters (D84) | Types are checked | |
+| A constant function can stand where a constant is needed: one `return` with constant parts (D99) | Replaces macros. The general part checks it, so what is allowed never depends on the optimization | An interpreter for any function |
+
+### Results
+
+A single result needs no attribute if it is in `A` (8 bits) or `HL` (16 bits):
+
+    [at(0x15D4)]
+    extern u8 wait_for_rom_key();
+
+In another register, `returns` names it. It stands with the attributes of the function and does not collide with them:
+
+    [at(0x1F1A), returns(BC), changes(AF, DE, HL)]
+    extern u16 count_used_memory();
+
+A second result is an `out` parameter:
+
+    [at(0x19B8), returns(DE), changes(AF)]
+    extern u8* find_next_line(
+        [register(HL)]
+        u8* line,
+        [register(BC)]
+        out u16 size
+    );
+
+If both results are equal in rank, the function can also be `void` with two `out` parameters. A flag is best the returned value, since it can
+then be tested directly: `if (read_rom_key(out key))`.
+
+Rules for `out`:
+
+- It is always a **value**, never the address of the variable. `out u8* place` gives an address, not a pointer to a pointer.
+- At the call, `out` is written again: `out key`, `out ball.x`, `out table[i]`; `out u8 key` declares the variable, `out _` ignores the result.
+- Our own functions have to set each `out` parameter before they return.
+- Without `[register]`, the return value comes first, then the free registers in the usual order. If there are not enough, it is an error.
+- The same register can bring a value in and another one out.
+
+## Files, constants, conditions
+
+| Decision | Reason | Not chosen |
+|---|---|---|
+| `import` instead of `#include` (D112) | A file is read once, the order does not matter and its settings end with it. `#include` promises a copy of the text | |
+| `"..."` for files of the project, `<...>` for libraries, each only searched in its own place (D114) | A file cannot hide one of the library | Searching both, as in C |
+| `import` at the top of a file (D117) | Easy to find | |
+| `-D`, `-L` without defaults, no environment variables (D114) | Nothing happens that is not on the command line | |
+| `#define` is a number, calculated once (D89) | `SIZE * 2` does what it says, also after `#define SIZE 2 + 3` | Text, as in C |
+| `#define` ends with its file (D113) | As in C#. A file is read once; otherwise the first one that imports it would decide its `#if` for all | |
+| `const` is known everywhere, and only once (D113) | The way to share constants | |
+| Lines with `#` have no `;` (D97) | As in C: they end with the line | |
+
+## Placement
+
+| Decision | Reason | Not chosen |
+|---|---|---|
+| `section NAME { ... }` defines, `[section(NAME)]` and `use section NAME;` use it (D107, D112) | Defining and using must not look the same | `#pragma section`, `#section` |
+| `use section` only once at the top, no switching in between (D94, D112) | At each function one sees where it goes, without looking for the last switch | |
+| No `import ... in` (D112) | It could only set a default and would be ignored for functions with an attribute | |
+| Any file can define a section, each once; an undefined one is an error (D107, D115) | The layout of a machine is a file that is imported. The compiler knows no machine | Sections built into the compiler; guards |
+| One section is the `default`; without one, a function without a section is an error (D98, D112) | Each program chooses between comfortable and strict | |
+| `variables = ram` in a section (D98) | One word makes any file usable in a ROM | An attribute at each variable |
+| Start values are loaded with the program (D120) | The program decides where its variables are, so their place is known. They are not set again at a second start | |
+| Order in memory as in the source (D119) | The same source always gives the same program | |
+| Copied code is compiled for its final address; the program copies it (D100) | Copying is no task of the compiler. *Relocatable* code, with changed pointers, is something else and comes later | |
+
+- The stack of a program for tape is below its lowest address, because the loader does `CLEAR start-1`. If that is in slow memory, the stack is slow, too.
+- `[at(ADDRESS)]` at an address of `RST` gives the short call.
+
+## Attributes
+
+| Decision | Reason | Not chosen |
+|---|---|---|
+| `[at(0x1A1B), changes(AF, BC)]` (D108) | One sees where it begins and ends, and a new one needs no new keyword. No declaration or statement begins with `[` otherwise | `[[...]]` of C23: heavier. `__at(...)`: each becomes a reserved word. Own words behind the declaration: farthest from C |
+| On a line of their own, also for parameters | Clear; short source is not a goal | |
+
+`[naked]`: the compiler adds nothing to the function, not even the `RET`.
+
+## Open
+
+[zc_discussion](zc_discussion.md) has a table that says which question is needed for which step.

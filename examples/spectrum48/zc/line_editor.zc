@@ -1,0 +1,165 @@
+// A line editor as a ROM of its own. It uses nothing of the original ROM,
+// except the place of the font, which only stands for one of ours.
+
+section rom {
+    start = 0x0000;
+    size = 0x4000;
+    read_only;
+    default;
+    variables = ram;                        // of all files, they cannot be here
+}
+
+section ram {
+    start = 0x5C00;
+    size = 0x0100;
+    reserve;                                // only addresses, nothing is stored
+}
+
+import "hardware.zc";
+import "keyboard.zc";
+
+const u8 LINE_SIZE = 31;                    // leaves a place for the cursor
+const u8 LINE_ROW = 23;
+const u8 NORMAL = BLACK | WHITE << 3;
+const u8 CURSOR = WHITE | BLACK << 3;
+
+// The characters, from the space on.
+[at(0x3D00)]
+extern const u8[96][8] font;
+
+struct Line {
+    u8 length;
+    u8 cursor;                              // 0 to length
+    u8[LINE_SIZE] text;
+}
+
+Line line;
+
+// After power-on nothing is set up, not even the stack. So this function must
+// not have any code from the compiler in front.
+[naked, at(0x0000)]
+void start() {
+    asm {
+        DI
+        LD SP,0                             ; the first PUSH goes to 0xFFFE
+        IM 1
+        EI
+        JP main
+    }
+}
+
+// 50 times a second. HALT in wait_frame needs it.
+[naked, at(0x0038)]
+void handle_interrupt() {
+    asm {
+        EI
+        RET
+    }
+}
+
+void clear_line(Line* edited) {
+    edited->length = 0;
+    edited->cursor = 0;
+}
+
+void insert_character(Line* edited, u8 character) {
+    u8 position;
+
+    if (edited->length == LINE_SIZE) {
+        return;
+    }
+    for (position = edited->length; position > edited->cursor; position--) {
+        edited->text[position] = edited->text[position - 1];
+    }
+    edited->text[position] = character;
+    edited->length++;
+    edited->cursor++;
+}
+
+// Remove the character before the cursor.
+void delete_character(Line* edited) {
+    u8 position;
+
+    if (edited->cursor == 0) {
+        return;
+    }
+    for (position = edited->cursor; position < edited->length; position++) {
+        edited->text[position - 1] = edited->text[position];
+    }
+    edited->length--;
+    edited->cursor--;
+}
+
+// Carry out one key. The result is true when the line is finished.
+bool edit_line(Line* edited, u8 key) {
+    switch (key) {
+        case KEY_ENTER:
+            return true;
+        case KEY_LEFT:
+            if (edited->cursor > 0) {
+                edited->cursor--;
+            }
+            break;
+        case KEY_RIGHT:
+            if (edited->cursor < edited->length) {
+                edited->cursor++;
+            }
+            break;
+        case KEY_DELETE:
+            delete_character(edited);
+            break;
+        default:
+            if (key >= ' ') {
+                insert_character(edited, key);
+            }
+            break;
+    }
+    return false;
+}
+
+void draw_character(u8 row, u8 column, u8 character) {
+    const u8* source;
+    u8* place;
+    u8 count;
+
+    source = font[character - ' '];
+    place = find_pixel(column << 3, row << 3);
+    for (count = 8; count != 0; count--) {
+        *place = *source;
+        source++;
+        place += 256;                       // next line of the same row
+    }
+}
+
+void draw_line(const Line* shown) {
+    u8 column;
+    u8 character;
+
+    for (column = 0; column < 32; column++) {
+        character = ' ';
+        if (column < shown->length) {
+            character = shown->text[column];
+        }
+        draw_character(LINE_ROW, column, character);
+        colours[LINE_ROW][column] = NORMAL;
+    }
+    colours[LINE_ROW][shown->cursor] = CURSOR;
+}
+
+void main() {
+    u8 key;
+
+    start_keyboard();
+    clear_line(&line);
+    draw_line(&line);
+    while (true) {
+        wait_frame();
+        key = read_key();
+        if (key != 0) {
+            if (edit_line(&line, key)) {
+                clear_line(&line);          // a language would run it here
+            }
+            draw_line(&line);
+        }
+    }
+}

@@ -391,6 +391,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "zcc"
+version = "0.1.0"
+dependencies = [
+ "terminal",
+]
+
+[[package]]
 name = "zlib-rs"
 version = "0.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
