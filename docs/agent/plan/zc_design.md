@@ -48,7 +48,11 @@ need each other, is an error.
 | `goto case 2;`, `goto default;`, without a test (D122) | Names its target, so the order of cases does not matter. Does what C does when it runs into the next case | `fallthrough;`, `continue`; other uses of `goto` |
 | Empty `case 1:` shares the code of the next one (D118) | As in C and C# | An empty case that does nothing: needs `{}` |
 | `default` is required (D80) | One has to think about all other values | |
-| Variables in every block and in `for`; no hiding of outer names (D103, D110) | Modern, and little work, as `for` needs the same | Only at the start of functions |
+| Variables anywhere in a block and in `for`; no hiding of outer names (D103, D110, D142) | Modern, and little work: the compiler reads the whole function before it gives out registers and stack | Only at the start of functions or blocks |
+| `u8 a = 1, b;` (D141) | Short. No comma operator is needed: the `,` separates names, as it separates arguments. The type is complete in front, so the trap of C (`u8* a, b` is one pointer) is gone. C code that relies on it gets a type error where `b` is used as a number | One name for each declaration |
+| `for (i = 0, j = 7; i < j; i++, j--)` (D145) | Two pointers that move together are common. At the end of the body, `continue` would skip the second step | Only one statement; the comma operator of C |
+| No lone `;` (D143) | `while (x);` is nearly always a mistake; `{}` shows the intention. C# only warns there | As in C |
+| Several `[...]` in front of a declaration (D144) | As in C#; long lists can be split by topic | Only one |
 
 ## Functions
 

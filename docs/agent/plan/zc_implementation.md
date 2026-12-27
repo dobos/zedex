@@ -231,4 +231,4 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 
 Steps 1 to 6 do not know the Z80. Before each step with an algorithm, it is explained with an example (wish of the owner).
 
-Needed for step 1: nothing more. For step 2: nothing. For step 3: R33 of [zc_discussion](zc_discussion.md).
+Needed for step 1: nothing more. For step 2: nothing. For step 3: nothing; function pointers (R33 of [zc_discussion](zc_discussion.md)) can follow later.

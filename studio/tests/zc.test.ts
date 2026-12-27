@@ -115,6 +115,17 @@ test("types are found by their place", async () => {
     ]);
 });
 
+test("a for loop can have several variables", async () => {
+    const names = "i=name 0=number j=name 7=number i=name j=name i=name j=name";
+    await checkCases([
+        [
+            "for (u8 i = 0, j = 7; i < j; i++, j--) {",
+            `for=control u8=type ${names}`,
+        ],
+        ["for (i = 0, j = 7; i < j; i++, j--) {", `for=control ${names}`],
+    ]);
+});
+
 test("casts are found by the rule of zcc", async () => {
     await checkCases([
         ["y = (f5)x;", "y=name f5=type x=name"],
@@ -143,6 +154,8 @@ test("attributes are not indexes", async () => {
         ],
         ["[section(slow)]", "section=attribute slow=section"],
         ["    [naked]", "naked=attribute"],
+        ["[naked] [at(0)]", "naked=attribute at=attribute 0=number"],
+        ["x = table[i][j];", "x=name table=name i=name j=name"],
         ["place[HL] = 1;", "place=name HL=constant 1=number"],
         ["x = place[i];", "x=name place=name i=name"],
     ]);

@@ -178,3 +178,8 @@ Move each item to "Settled", with the date, once agreed.
 | D138 | ZC: `const u8*` as in C: the data behind the pointer can only be read through it. `u8*` becomes `const u8*` silently, back only with a cast | 2026-12-27 |
 | D139 | ZC: with `in`, numbers and pointers travel as values and structs as addresses. The type alone decides, never the optimizer | 2026-12-27 |
 | D140 | ZC: a keyword says what a parameter means (`in`, `out`, or a copy), attributes only say where it travels. They are the same for all three | 2026-12-27 |
+| D141 | ZC: one declaration can have several names, `u8 a = 1, b;`, also in a `struct` and in `for`. The type belongs to all of them, so `u8* a, b;` are two pointers | 2026-12-27 |
+| D142 | ZC: local variables can be declared anywhere in a block and are known from there to its end. Makes D103 and D110 more precise | 2026-12-27 |
+| D143 | ZC: no lone `;` as a statement. Braces after `if` and loops are optional | 2026-12-27 |
+| D144 | ZC: any number of `[...]` in front of a declaration, with the same meaning as one with commas | 2026-12-27 |
+| D145 | ZC: the first and last part of `for` can be several statements with commas, `i++, j--`, as in C#. There is still no comma operator | 2026-12-27 |

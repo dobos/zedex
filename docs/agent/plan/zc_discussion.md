@@ -454,6 +454,8 @@ Put off on purpose, without a step:
 - B*: at the start, and in `for (u8 i = 0; ...)`, where the variable ends with the loop and frees its register.
 - C: anywhere in the function, valid from there to its end.
 
+Later the owner chose C, for every block (D110, D142).
+
 **6. `static` variables in functions.** **B, see R11**
 - A: none; a global variable does the same.
 - B*: yes. Fixed address, seen only inside the function, keeps its value. Faster than the stack, but not for recursion.

@@ -91,19 +91,20 @@ type_name      = "void" | "bool" | "u8" | "i8" | "u16" | "i16" | NAME ;
 file           = { import } [ "use" "section" NAME ";" ] { declaration } ;
 import         = "import" ( TEXT | LIBRARY_PATH ) ";" ;
 declaration    = section | enumeration | alias
-               | [ attributes ] ( structure | function | variable ) ;
+               | { attributes } ( structure | function | variable ) ;
 
 section        = "section" NAME "{" { section_entry } "}" ;
 section_entry  = ( NAME | "default" ) [ "=" expression ] ";" ;
 enumeration    = "enum" "{" enum_value { "," enum_value } [ "," ] "}" ;
 enum_value     = NAME [ "=" expression ] ;
 alias          = "typedef" type NAME ";" ;
-structure      = "struct" NAME "{" { type NAME ";" } "}" ;
-variable       = [ "extern" ] type NAME [ "=" value ] ";" ;
+structure      = "struct" NAME "{" { type NAME { "," NAME } ";" } "}" ;
+variable       = [ "extern" ] type variable_name { "," variable_name } ";" ;
+variable_name  = NAME [ "=" value ] ;
 
 function       = [ "inline" | "extern" ] type NAME
                  "(" [ parameter { "," parameter } ] ")" ( block | ";" ) ;
-parameter      = [ attributes ] [ "in" | "out" ] type NAME ;
+parameter      = { attributes } [ "in" | "out" ] type NAME ;
 
 attributes     = "[" attribute { "," attribute } "]" ;
 attribute      = ( NAME | "section" ) [ "(" expression { "," expression } ")" ] ;
@@ -111,6 +112,8 @@ attribute      = ( NAME | "section" ) [ "(" expression { "," expression } ")" ] 
 
 - Attributes are words, not keywords: `[at(0x1601), register(HL)]`. Which ones exist, and where, is checked later.
 - An `extern` function ends with `;`, all others have a block.
+- `[naked] [at(0)]` and `[naked, at(0)]` mean the same. The same attribute twice is an error, which is checked later.
+- The type belongs to all names behind it: in `u8* a, b;`, both are pointers, as in C#. In C, `b` would be a `u8`.
 
 ## Statements
 
@@ -122,15 +125,16 @@ statement      = block
                | "if" "(" expression ")" statement [ "else" statement ]
                | "while" "(" expression ")" statement
                | "do" statement "while" "(" expression ")" ";"
-               | "for" "(" [ local | action ] ";" [ expression ] ";" [ action ] ")"
+               | "for" "(" [ local | actions ] ";" [ expression ] ";" [ actions ] ")"
                  statement
                | "switch" "(" expression ")" "{" { case } "}"
                | "break" ";" | "continue" ";"
                | "return" [ value ] ";"
                | "goto" ( "case" expression | "default" ) ";"
-               | [ attributes ] "asm" ASSEMBLY ;
+               | { attributes } "asm" ASSEMBLY ;
 
-local          = [ attributes ] [ "static" ] type NAME [ "=" value ] ;
+local          = { attributes } [ "static" ] type variable_name { "," variable_name } ;
+actions        = action { "," action } ;
 action         = postfix
                | unary ( "++" | "--" )
                | unary ( "=" | "+=" | "-=" | "*=" | "/=" | "%="
@@ -139,6 +143,9 @@ case           = ( "case" expression { "," expression } | "default" ) ":"
                  { statement } ;
 ```
 
+- A `local` can stand anywhere in a block. It is known from there to the end of the block.
+- Several `actions` are only possible in `for`: `for (i = 0, j = 7; i < j; i++, j--)`. They run from left to right.
+- A lone `;` is no statement. A loop without content is written `while (x) {}`.
 - An `action` that is only a `postfix` has to be a call.
 - `else if` is no word of its own: the statement behind `else` is another `if`.
 - Every `case` with statements ends with `break`, `continue`, `return` or `goto`. An empty one shares those of the next.
@@ -159,5 +166,4 @@ They decide which text is compiled. Each ends with its line, without `;`.
 
 - The type of a function pointer (R33 in [zc_discussion](agent/plan/zc_discussion.md)).
 - How a type like `f5` describes its format (R41, R42).
-- Smaller points, written here as in C or in the simplest way, to be confirmed with step 3: one name for each declaration (no `u8 a, b;`); no lone `;` as a statement; braces are not
-  required after `if` and loops; one `[...]` for each declaration; `#define NAME` without a value; no `#ifndef`.
+- `#define NAME` without a value, and `#ifndef`: to be settled with step 4.

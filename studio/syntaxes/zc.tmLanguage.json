@@ -145,8 +145,8 @@
     "attributes": {
       "patterns": [
         {
-          "comment": "A [ behind a name, a type or a ) is an index or a size instead.",
-          "begin": "(?:^|(?<=[(,;:{}])|(?<=\\*/))\\s*(\\[)(?=\\s*[A-Za-z_])|(\\[)(?=[^\\]]*\\]\\s*asm\\b)",
+          "comment": "A [ directly behind a name, a type, a ) or a ] is an index or a size.",
+          "begin": "(?:^|(?<=[(,;:{}])|(?<=\\*/)|(?<=\\])(?=\\s))\\s*(\\[)(?=\\s*[A-Za-z_])|(\\[)(?=[^\\]]*\\]\\s*asm\\b)",
           "beginCaptures": {
             "1": {
               "name": "punctuation.section.brackets.zedex-zc"
