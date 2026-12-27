@@ -267,8 +267,24 @@ fn parse_statement_text(source: &str) -> Result<String, (MessageKind, usize)> {
             let texts = statements.iter().map(ToString::to_string);
             Ok(texts.collect::<Vec<_>>().join(" "))
         }
-        Err(problem) => Err((problem.kind, problem.place.column)),
+        Err(problems) => Err(get_single_problem(source, &problems)),
     }
+}
+
+/// Get the only mistake that was found.
+///
+/// # Arguments
+/// * `source` - The source with one mistake.
+/// * `problems` - What the parser has found. More than one would be false.
+///
+/// # Returns
+/// The kind of mistake and its column.
+fn get_single_problem(
+    source: &str,
+    problems: &[Problem],
+) -> (MessageKind, usize) {
+    assert_eq!(problems.len(), 1, "{source}: {problems:?}");
+    (problems[0].kind, problems[0].place.column)
 }
 
 /// Verify how several statements are understood.
@@ -430,10 +446,10 @@ fn verify_switch() {
 fn verify_statement_mistakes() {
     use MessageKind as Kind;
     for (source, kind, column) in [
-        ("x = 5", Kind::UnexpectedToken, 5),
+        ("x = 5", Kind::MissingSemicolon, 5),
         ("x = 5 y = 6;", Kind::UnexpectedToken, 7),
         (";", Kind::UnexpectedToken, 1),
-        ("{ x = 5;", Kind::UnexpectedToken, 8),
+        ("{ x = 5;", Kind::OpenBlock, 1),
         ("}", Kind::UnexpectedToken, 1),
         ("u8 = 5;", Kind::UnexpectedToken, 4),
         ("u8 a, u8 b;", Kind::UnexpectedToken, 7),
@@ -450,7 +466,7 @@ fn verify_statement_mistakes() {
         ("if (a & 1 = 0) b++;", Kind::WrongAssignment, 11),
         ("while (a)", Kind::UnexpectedToken, 9),
         ("do a++; until (b);", Kind::UnexpectedToken, 9),
-        ("do a++; while (b)", Kind::UnexpectedToken, 17),
+        ("do a++; while (b)", Kind::MissingSemicolon, 17),
         ("for (a; b; c++) {}", Kind::UnusedValue, 6),
         ("for (a = 0, b < 5; c++) {}", Kind::UnusedValue, 13),
         ("for (a = 0; b) {}", Kind::UnexpectedToken, 14),
@@ -458,7 +474,7 @@ fn verify_statement_mistakes() {
         ("switch (a) { b++; }", Kind::UnexpectedToken, 14),
         ("switch (a) { case: }", Kind::UnexpectedToken, 18),
         ("switch (a) { case 1 b++; }", Kind::UnexpectedToken, 21),
-        ("switch (a) { default:", Kind::UnexpectedToken, 21),
+        ("switch (a) { default:", Kind::OpenBlock, 12),
         ("goto end;", Kind::UnexpectedToken, 6),
         ("[naked] a++;", Kind::UnexpectedToken, 9),
         ("[] u8 a;", Kind::UnexpectedToken, 2),
@@ -467,7 +483,7 @@ fn verify_statement_mistakes() {
         ("if (a) [register(B)] u8 b;", Kind::UnexpectedToken, 8),
         ("for ([naked] a = 1;;) {}", Kind::UnexpectedToken, 16),
         ("u8 a[4];", Kind::UnexpectedToken, 5),
-        ("break", Kind::UnexpectedToken, 1),
+        ("break", Kind::MissingSemicolon, 1),
         ("a + b = 1;", Kind::WrongAssignment, 7),
         ("a == 5;", Kind::UnusedValue, 1),
         ("a + 5;", Kind::UnusedValue, 1),
@@ -571,7 +587,7 @@ fn parse_file_text(source: &str) -> Result<String, (MessageKind, usize)> {
     assert_eq!(problems, [], "{source}");
     match parse_file(&tokens) {
         Ok(file) => Ok(file.to_string().trim_end().replace('\n', " ")),
-        Err(problem) => Err((problem.kind, problem.place.column)),
+        Err(problems) => Err(get_single_problem(source, &problems)),
     }
 }
 
@@ -639,14 +655,11 @@ fn verify_declaration_mistakes() {
         ("void f(in out u8 a) {}", 11),
         ("void f(out in u8 a) {}", 12),
         ("void f(u8 a = 1) {}", 13),
-        ("void f() { a++; ", 15),
         ("void f() {};", 12),
         ("u8 a[4];", 5),
         ("u8 a, f();", 8),
-        ("u8 a", 4),
         (";", 1),
         ("import a;", 8),
-        ("import \"a.zc\"", 8),
         ("u8 a; import \"a.zc\";", 7),
         ("use section a; import \"a.zc\";", 16),
         ("use a;", 5),
@@ -655,7 +668,6 @@ fn verify_declaration_mistakes() {
         ("section a;", 10),
         ("section a { start = 0 }", 23),
         ("section a { start: 0; }", 18),
-        ("section a { start = 0;", 22),
         ("[at(0)] section a { }", 9),
         ("enum Colour { RED }", 6),
         ("enum { }", 8),
@@ -672,7 +684,6 @@ fn verify_declaration_mistakes() {
         ("struct A { u8 x = 1; }", 17),
         ("struct A { u8 x[4]; }", 16),
         ("struct A { u8 x; };", 19),
-        ("struct A { u8 x;", 16),
     ] {
         let result = parse_file_text(source);
         let expected = Err((MessageKind::UnexpectedToken, column));
@@ -727,4 +738,107 @@ function f
     ];
     let tree = parse_file(&tokens).unwrap().draw_tree();
     assert_eq!(tree.lines().collect::<Vec<_>>(), expected);
+}
+
+/// Find all mistakes in a file.
+///
+/// # Arguments
+/// * `source` - The file.
+///
+/// # Returns
+/// The number and line of each mistake.
+fn find_problems(source: &str) -> Vec<(u16, usize)> {
+    let (tokens, problems) = read_tokens(source.as_bytes());
+    assert_eq!(problems, [], "{source}");
+    let problems = parse_file(&tokens).err().unwrap_or_default();
+    let get_entry =
+        |problem: &Problem| (problem.kind as u16, problem.place.line);
+    problems.iter().map(get_entry).collect()
+}
+
+/// Verify that several mistakes are found in one run.
+#[test]
+fn verify_several_mistakes() {
+    let source = "\
+import a;
+u8 line[4];
+void f() {
+    x = 5
+    y == 6;
+    if x) {
+        z = ;
+    } else {
+        return
+    }
+    for (i = 0; i < 5) { w + 1; }
+    y = 1;
+}
+void g(u8 a[4]) {
+    b c d;
+}
+section s {
+    start: 0;
+    size 5;
+}
+";
+    let expected = [
+        (109, 1),
+        (109, 2),
+        (110, 4),
+        (405, 5),
+        (109, 6),
+        (109, 7),
+        (110, 9),
+        (109, 11),
+        (405, 11),
+        (109, 14),
+        (109, 15),
+        (109, 18),
+        (109, 19),
+    ];
+    assert_eq!(find_problems(source), expected);
+}
+
+/// Verify that a missing `}` is reported once, at the right `{`.
+#[test]
+fn verify_missing_braces() {
+    let start = "void f() {\n    if (a) {\n        b++;\n";
+    let end = "    c++;\n}\nvoid g() {\n    d == 1;\n}\n";
+    let source = format!("{start}{end}");
+    assert_eq!(find_problems(&source), [(111, 2), (405, 7)]);
+    // The } of the function itself.
+    let source = "void f() {\n    a++;\n[naked]\nvoid g() {\n    b++;\n}\n";
+    assert_eq!(find_problems(source), [(111, 1)]);
+    // At the end of the file.
+    assert_eq!(find_problems("void f() {\n    a++;\n"), [(111, 1)]);
+    assert_eq!(find_problems("struct A {\n    u8 a;\n"), [(111, 1)]);
+    // In front of something that cannot be a field, or a case.
+    let source = "struct A {\n    u8 a;\nconst u8 B = 1;\n";
+    assert_eq!(find_problems(source), [(111, 1)]);
+    let source = "void f() {\n    switch (a) {\n        case 1:\n            \
+                  if (b) {\n                c++;\n        case 2:\n            \
+                  break;\n    }\n}\n";
+    assert_eq!(find_problems(source), [(111, 4)]);
+}
+
+/// Verify that a `}` or `{` too many or too few is reported once.
+#[test]
+fn verify_extra_braces() {
+    let source = "void f() {\n    a++;\n    }\n    b++;\n    \
+                  if (c) { d++; }\n}\nvoid g() {}\n";
+    assert_eq!(find_problems(source), [(109, 4)]);
+    assert_eq!(find_problems("void f() {}\n}\nu8 a;\n"), [(109, 2)]);
+    let source = "void f()\n    a++;\n    b++;\n}\nu8 c;\n";
+    assert_eq!(find_problems(source), [(109, 2)]);
+    let source = "void f() {\n    switch a) {\n        case 1:\n            \
+                  break;\n        default:\n            break;\n    }\n}\n";
+    assert_eq!(find_problems(source), [(109, 2)]);
+}
+
+/// Verify that a function inside of another one is read, but not allowed.
+#[test]
+fn verify_inner_function() {
+    let source = "void f() {\n    u8 g(u8 a) {\n        return a;\n    }\n    \
+                  b++;\n}\n";
+    assert_eq!(find_problems(source), [(109, 2)]);
 }

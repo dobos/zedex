@@ -186,4 +186,4 @@ Move each item to "Settled", with the date, once agreed.
 | D146 | ZC: `=`, `+=`, `x++`, `++x` and so on are expressions with a value, as in C#. Only an assignment, a step or a call can be a statement, so `*p++;` is an error. Replaces D73 | 2026-12-27 |
 | D147 | ZC: expressions are calculated strictly from left to right, as in C#. An optimization may change the order only if nobody can notice | 2026-12-27 |
 | D148 | ZC: a declaration cannot be the only statement behind `if`, `else` or a loop, as in C#; it needs a block | 2026-12-27 |
-| D149 | ZC: a `;` behind the `}` of `struct` or `enum`, as C requires it, is an error. Proposal of the agent, to be confirmed by the owner; C# allows it | 2026-12-27 |
+| D149 | ZC: a `;` behind the `}` of `struct` or `enum`, as C requires it, is an error. C# allows it | 2026-12-27 |

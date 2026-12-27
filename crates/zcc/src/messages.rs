@@ -33,6 +33,10 @@ pub enum MessageKind {
     OpenPath = 108,
     /// A token at a place where another one is expected.
     UnexpectedToken = 109,
+    /// A `;` that is missing at the end of a line.
+    MissingSemicolon = 110,
+    /// A `{` without a `}`.
+    OpenBlock = 111,
 
     // Numbers and expressions.
     /// A number with wrong digits.

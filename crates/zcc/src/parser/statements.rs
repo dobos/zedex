@@ -56,7 +56,9 @@ impl Parser<'_> {
             return Ok(Statement { kind, place });
         }
         let kind = if self.take_keyword(Keyword::Return) {
-            let has_value = !self.has_sign(0, Sign::Semicolon);
+            // In front of a }, only the ; is missing.
+            let has_value = !self.has_sign(0, Sign::Semicolon)
+                && !self.has_sign(0, Sign::CloseBrace);
             let value = has_value.then(|| self.parse_value()).transpose()?;
             StatementKind::Return(value)
         } else if self.is_variable_start() {
@@ -64,7 +66,7 @@ impl Parser<'_> {
         } else {
             StatementKind::Action(self.parse_action()?)
         };
-        self.take_required_sign(Sign::Semicolon)?;
+        self.take_end()?;
         Ok(Statement { kind, place })
     }
 
@@ -85,7 +87,7 @@ impl Parser<'_> {
             return Err(self.report_text(text));
         }
         let variables = self.parse_variables(attributes)?;
-        self.take_required_sign(Sign::Semicolon)?;
+        self.take_end()?;
         Ok(StatementKind::Variables(variables))
     }
 
@@ -95,16 +97,14 @@ impl Parser<'_> {
     /// The statements.
     ///
     /// # Errors
-    /// Fails at the first mistake.
+    /// Fails if there is no `{`, or too many blocks around it. Mistakes in
+    /// the statements are noted.
     pub(super) fn parse_block(&mut self) -> Result<Vec<Statement>, Problem> {
-        self.take_required_sign(Sign::OpenBrace)?;
+        let open = self.take_start()?;
         self.begin_level()?;
         let mut statements = Vec::new();
-        while !self.take_sign(Sign::CloseBrace) {
-            if self.peek(0).is_none() {
-                return Err(self.report_unexpected("}"));
-            }
-            statements.push(self.parse_statement()?);
+        while self.is_block_open(open) {
+            statements.extend(self.parse_or_recover(Self::parse_statement));
         }
         self.depth -= 1;
         Ok(statements)
@@ -163,6 +163,10 @@ impl Parser<'_> {
         loop {
             let place = self.find_place();
             let name = self.take_new_name()?;
+            if self.has_sign(0, Sign::OpenBracket) {
+                let text = "a function cannot be inside of another one";
+                return Err(self.report_text(text));
+            }
             let has_value = self.take_sign(Sign::Assign);
             let value = has_value.then(|| self.parse_value()).transpose()?;
             variables.push(NamedValue { name, value, place });

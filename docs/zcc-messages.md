@@ -21,6 +21,8 @@ Every message has a number that never changes, even if its text does:
 | `C0107` | An `asm` block has no `}`. A `}` in a comment or text of the assembler does not count. |
 | `C0108` | The path of a library file in `import <...>` has no `>`. |
 | `C0109` | Something else is expected at this place, such as a value, a name or a `)`. |
+| `C0110` | A `;` is missing at the end of a line. The place is that of the last word or sign in front of it. |
+| `C0111` | A `{` has no `}`. If several are open, `zcc` takes the one whose `}` stands too far to the left. |
 
 ## Numbers and expressions
 

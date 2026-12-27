@@ -25,27 +25,21 @@ impl Parser<'_> {
     /// Parse a file up to its end.
     ///
     /// # Returns
-    /// The file.
-    ///
-    /// # Errors
-    /// Fails at the first mistake.
-    pub(super) fn parse_file(&mut self) -> Result<File, Problem> {
+    /// The file, without the parts that have a mistake.
+    pub(super) fn parse_file(&mut self) -> File {
         let mut imports = Vec::new();
         while self.has_keyword(Keyword::Import) {
-            imports.push(self.parse_import()?);
+            imports.extend(self.parse_or_recover(Self::parse_import));
         }
-        let has_section = self.has_keyword(Keyword::Use);
-        let section =
-            has_section.then(|| self.parse_used_section()).transpose()?;
-        let mut declarations = Vec::new();
-        while self.peek(0).is_some() {
-            declarations.push(self.parse_declaration()?);
+        let mut section = None;
+        if self.has_keyword(Keyword::Use) {
+            section = self.parse_or_recover(Self::parse_used_section);
         }
-        Ok(File {
+        File {
             imports,
             section,
-            declarations,
-        })
+            declarations: self.parse_declarations(),
+        }
     }
 
     /// Parse one import with its `;`.
@@ -55,7 +49,7 @@ impl Parser<'_> {
     ///
     /// # Errors
     /// Fails at the first mistake.
-    fn parse_import(&mut self) -> Result<Import, Problem> {
+    pub(super) fn parse_import(&mut self) -> Result<Import, Problem> {
         self.position += 1;
         let place = self.find_place();
         let (path, is_library) = match self.peek(0) {
@@ -67,7 +61,7 @@ impl Parser<'_> {
             }
         };
         self.position += 1;
-        self.take_required_sign(Sign::Semicolon)?;
+        self.take_end()?;
         Ok(Import {
             path,
             is_library,
@@ -89,7 +83,7 @@ impl Parser<'_> {
         }
         let place = self.find_place();
         let name = self.take_required_name()?;
-        self.take_required_sign(Sign::Semicolon)?;
+        self.take_end()?;
         Ok(UsedSection { name, place })
     }
 
@@ -117,10 +111,6 @@ impl Parser<'_> {
                     let text = format!("{word} cannot have attributes");
                     return Err(self.report_text(&text));
                 }
-            }
-            Keyword::Import => {
-                let text = "every import has to stand at the top of the file";
-                return Err(self.report_text(text));
             }
             Keyword::Use => {
                 let text = "use section is only possible once, between the \
@@ -159,26 +149,32 @@ impl Parser<'_> {
     fn parse_section(&mut self) -> Result<Section, Problem> {
         let place = self.find_place();
         let name = self.take_required_name()?;
-        self.take_required_sign(Sign::OpenBrace)?;
-        let mut entries = Vec::new();
-        while !self.take_sign(Sign::CloseBrace) {
-            let place = self.find_place();
-            let name = if self.take_keyword(Keyword::Default) {
-                Keyword::Default.to_string()
-            } else {
-                self.take_required_name()?
-            };
-            let has_value = self.take_sign(Sign::Assign);
-            let value =
-                has_value.then(|| self.parse_expression()).transpose()?;
-            self.take_required_sign(Sign::Semicolon)?;
-            entries.push(NamedValue { name, value, place });
-        }
+        let entries = self.parse_entries(Self::parse_entry)?;
         Ok(Section {
             name,
             entries,
             place,
         })
+    }
+
+    /// Parse an entry of a section with its `;`.
+    ///
+    /// # Returns
+    /// The entry.
+    ///
+    /// # Errors
+    /// Fails at the first mistake.
+    fn parse_entry(&mut self) -> Result<NamedValue, Problem> {
+        let place = self.find_place();
+        let name = if self.take_keyword(Keyword::Default) {
+            Keyword::Default.to_string()
+        } else {
+            self.take_required_name()?
+        };
+        let has_value = self.take_sign(Sign::Assign);
+        let value = has_value.then(|| self.parse_expression()).transpose()?;
+        self.take_end()?;
+        Ok(NamedValue { name, value, place })
     }
 
     /// Parse what stands behind `enum`.
@@ -227,7 +223,7 @@ impl Parser<'_> {
         let wanted = self.parse_type()?;
         let place = self.find_place();
         let name = self.take_new_name()?;
-        self.take_required_sign(Sign::Semicolon)?;
+        self.take_end()?;
         Ok(Alias {
             wanted,
             name,
@@ -252,29 +248,39 @@ impl Parser<'_> {
             );
             return Err(self.report_text(&text));
         }
-        self.take_required_sign(Sign::OpenBrace)?;
-        let mut fields = Vec::new();
-        while !self.take_sign(Sign::CloseBrace) {
-            let wanted = self.parse_type()?;
-            loop {
-                let place = self.find_place();
-                let name = self.take_new_name()?;
-                fields.push(Field {
-                    wanted: wanted.clone(),
-                    name,
-                    place,
-                });
-                if !self.take_sign(Sign::Comma) {
-                    break;
-                }
-            }
-            self.take_required_sign(Sign::Semicolon)?;
-        }
+        let lines = self.parse_entries(Self::parse_fields)?;
+        let fields = lines.into_iter().flatten().collect();
         Ok(Structure {
             attributes: vec![],
             name,
             fields,
             place,
         })
+    }
+
+    /// Parse the fields of one type in a struct, with their `;`.
+    ///
+    /// # Returns
+    /// The fields.
+    ///
+    /// # Errors
+    /// Fails at the first mistake.
+    fn parse_fields(&mut self) -> Result<Vec<Field>, Problem> {
+        let wanted = self.parse_type()?;
+        let mut fields = Vec::new();
+        loop {
+            let place = self.find_place();
+            let name = self.take_new_name()?;
+            fields.push(Field {
+                wanted: wanted.clone(),
+                name,
+                place,
+            });
+            if !self.take_sign(Sign::Comma) {
+                break;
+            }
+        }
+        self.take_end()?;
+        Ok(fields)
     }
 }

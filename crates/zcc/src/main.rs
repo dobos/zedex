@@ -84,7 +84,7 @@ fn compile_file(settings: &Settings) -> ExitCode {
                     print!("{}", file.draw_tree());
                 }
             }
-            Err(problem) => problems.push(problem),
+            Err(found) => problems.extend(found),
         }
     }
     print_problems(&path.to_string(), &problems)
@@ -126,7 +126,7 @@ fn show_statements(text: &str) -> ExitCode {
                     println!("{statement}\n\n{}", statement.draw_tree());
                 }
             }
-            Err(problem) => problems.push(problem),
+            Err(found) => problems.extend(found),
         }
     }
     print_problems("statement", &problems)

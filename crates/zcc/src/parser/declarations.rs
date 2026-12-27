@@ -75,7 +75,7 @@ impl Parser<'_> {
                 Storage::Normal
             };
             let variables = self.parse_names(attributes, storage, wanted)?;
-            self.take_required_sign(Sign::Semicolon)?;
+            self.take_end()?;
             DeclarationKind::Variables(variables)
         };
         Ok(Declaration { kind, place })
@@ -107,7 +107,7 @@ impl Parser<'_> {
                             exists already";
                 return Err(self.report_text(text));
             }
-            self.take_required_sign(Sign::Semicolon)?;
+            self.take_end()?;
             None
         } else {
             if self.has_sign(0, Sign::Semicolon) {

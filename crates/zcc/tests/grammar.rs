@@ -279,7 +279,9 @@ fn has_ambiguous_brackets(text: &str) -> bool {
 #[test]
 fn verify_expressions() {
     verify_sentences("value", |tokens| {
-        parse_expression(tokens).map(|expression| expression.to_string())
+        parse_expression(tokens)
+            .map(|expression| expression.to_string())
+            .map_err(|problem| vec![problem])
     });
 }
 
@@ -311,7 +313,7 @@ fn verify_declarations() {
 /// * `parse_tokens` - Parses such a text and writes it with all brackets.
 fn verify_sentences(
     rule: &str,
-    parse_tokens: impl Fn(&[Token]) -> Result<String, Problem>,
+    parse_tokens: impl Fn(&[Token]) -> Result<String, Vec<Problem>>,
 ) {
     let grammar = read_grammar();
     let mut random = Random(1);
@@ -328,7 +330,8 @@ fn verify_sentences(
         let (tokens, problems) = read_tokens(text.as_bytes());
         assert_eq!(problems, [], "{text}");
         let result = parse_tokens(&tokens);
-        let written = result.unwrap_or_else(|error| panic!("{text}\n{error}"));
+        let written =
+            result.unwrap_or_else(|error| panic!("{text}\n{error:?}"));
         let (again, _) = read_tokens(written.as_bytes());
         assert_eq!(parse_tokens(&again).as_ref(), Ok(&written), "{text}");
         longest = longest.max(tokens.len());

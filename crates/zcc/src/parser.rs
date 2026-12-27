@@ -8,7 +8,8 @@
 //! next token to its caller. The functions call each other as the rules
 //! contain each other, which is called *recursive descent*.
 //!
-//! The first mistake ends everything.
+//! The first mistake ends an expression. In statements and files the parser
+//! goes on behind it, see `recovery`.
 
 use crate::lexer::{Token, TokenKind};
 use crate::messages::{MessageKind, Place, Problem};
@@ -19,6 +20,7 @@ mod control_flow;
 mod declarations;
 mod expressions;
 mod files;
+mod recovery;
 mod statements;
 mod types;
 
@@ -34,6 +36,19 @@ struct Parser<'a> {
     position: usize,
     /// How many expressions and blocks around the next token are open.
     depth: usize,
+    /// All mistakes so far.
+    problems: Vec<Problem>,
+    /// Index of the first token of the current declaration.
+    outer_start: Option<usize>,
+    /// Index of a `{` whose `}` stands too far to the left. It could be that
+    /// of another block.
+    suspect: Option<usize>,
+    /// Whether all open blocks are given up, because a `}` is missing.
+    is_leaving: bool,
+    /// How many `switch` are open around the current statement.
+    open_switches: usize,
+    /// The last `case` or `default` in front of which a `}` was missing.
+    reported_case: Option<usize>,
 }
 
 /// Parse a single expression.
@@ -64,14 +79,13 @@ pub fn parse_expression(tokens: &[Token]) -> Result<Expression, Problem> {
 /// The statements.
 ///
 /// # Errors
-/// Fails at the first mistake.
-pub fn parse_statements(tokens: &[Token]) -> Result<Vec<Statement>, Problem> {
+/// Fails with all mistakes.
+pub fn parse_statements(
+    tokens: &[Token],
+) -> Result<Vec<Statement>, Vec<Problem>> {
     let mut parser = Parser::new(tokens);
-    let mut statements = Vec::new();
-    while parser.position < tokens.len() {
-        statements.push(parser.parse_statement()?);
-    }
-    Ok(statements)
+    let statements = parser.parse_all_statements();
+    parser.finish(statements)
 }
 
 /// Parse a whole file.
@@ -83,9 +97,11 @@ pub fn parse_statements(tokens: &[Token]) -> Result<Vec<Statement>, Problem> {
 /// The file. Those that it imports are not opened.
 ///
 /// # Errors
-/// Fails at the first mistake.
-pub fn parse_file(tokens: &[Token]) -> Result<File, Problem> {
-    Parser::new(tokens).parse_file()
+/// Fails with all mistakes.
+pub fn parse_file(tokens: &[Token]) -> Result<File, Vec<Problem>> {
+    let mut parser = Parser::new(tokens);
+    let file = parser.parse_file();
+    parser.finish(file)
 }
 
 impl<'a> Parser<'a> {
@@ -101,6 +117,12 @@ impl<'a> Parser<'a> {
             tokens,
             position: 0,
             depth: 0,
+            problems: vec![],
+            outer_start: None,
+            suspect: None,
+            is_leaving: false,
+            open_switches: 0,
+            reported_case: None,
         }
     }
 

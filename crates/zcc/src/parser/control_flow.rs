@@ -49,11 +49,11 @@ impl Parser<'_> {
             Keyword::Goto => Self::parse_goto,
             Keyword::Asm => |parser: &mut Self| parser.parse_assembly(vec![]),
             Keyword::Break => |parser: &mut Self| {
-                parser.take_required_sign(Sign::Semicolon)?;
+                parser.take_end()?;
                 Ok(StatementKind::Break)
             },
             Keyword::Continue => |parser: &mut Self| {
-                parser.take_required_sign(Sign::Semicolon)?;
+                parser.take_end()?;
                 Ok(StatementKind::Continue)
             },
             Keyword::Else => {
@@ -62,7 +62,13 @@ impl Parser<'_> {
             }
             Keyword::Case | Keyword::Default => {
                 let text = format!("{word} is only possible in a switch");
-                return Err(self.report_text(&text));
+                self.add_problem(self.report_text(&text));
+                // The head of the switch was wrong, or it has ended too
+                // early. The other cases would only repeat the message.
+                while self.is_rest_open() {
+                    self.parse_case();
+                }
+                return Ok(Some(StatementKind::Block(vec![])));
             }
             _ => return Ok(None),
         };
@@ -162,7 +168,7 @@ impl Parser<'_> {
             return Err(self.report_unexpected("while"));
         }
         let condition = self.parse_head()?;
-        self.take_required_sign(Sign::Semicolon)?;
+        self.take_end()?;
         Ok(StatementKind::DoWhile(body, condition))
     }
 
@@ -236,25 +242,61 @@ impl Parser<'_> {
     /// the next one is not checked here.
     fn parse_switch(&mut self) -> Result<StatementKind, Problem> {
         let value = self.parse_head()?;
-        self.take_required_sign(Sign::OpenBrace)?;
+        Ok(StatementKind::Switch(value, self.parse_cases()?))
+    }
+
+    /// Parse the cases of a `switch` with the brackets around them.
+    ///
+    /// # Returns
+    /// The cases.
+    ///
+    /// # Errors
+    /// Fails if there is no `{`, or too many blocks around it. Mistakes in
+    /// the cases are noted.
+    pub(super) fn parse_cases(&mut self) -> Result<Vec<Case>, Problem> {
+        let open = self.take_start()?;
         self.begin_level()?;
         let mut cases = Vec::new();
-        while !self.take_sign(Sign::CloseBrace) {
-            cases.push(self.parse_case()?);
+        // Inside of the cases, a further case means that a } is missing.
+        let around = self.open_switches;
+        self.open_switches = 0;
+        while self.is_block_open(open) {
+            self.open_switches = around + 1;
+            cases.push(self.parse_case());
+            self.open_switches = 0;
         }
+        self.open_switches = around;
         self.depth -= 1;
-        Ok(StatementKind::Switch(value, cases))
+        Ok(cases)
     }
 
     /// Parse one case of a `switch` with its statements.
     ///
     /// # Returns
-    /// The case.
+    /// The case. After a mistake in its first line, its statements are read
+    /// all the same.
+    fn parse_case(&mut self) -> Case {
+        let place = self.find_place();
+        let values = self.parse_or_recover(Self::parse_case_values);
+        let mut statements = Vec::new();
+        while !self.is_case_end() {
+            statements.extend(self.parse_or_recover(Self::parse_statement));
+        }
+        Case {
+            values: values.unwrap_or_default(),
+            statements,
+            place,
+        }
+    }
+
+    /// Parse the first line of a case with its `:`.
+    ///
+    /// # Returns
+    /// The values, none for `default`.
     ///
     /// # Errors
     /// Fails at the first mistake.
-    fn parse_case(&mut self) -> Result<Case, Problem> {
-        let place = self.find_place();
+    fn parse_case_values(&mut self) -> Result<Vec<Expression>, Problem> {
         let mut values = Vec::new();
         if !self.take_keyword(Keyword::Default) {
             if !self.take_keyword(Keyword::Case) {
@@ -266,15 +308,7 @@ impl Parser<'_> {
             }
         }
         self.take_required_sign(Sign::Colon)?;
-        let mut statements = Vec::new();
-        while !self.is_case_end() {
-            statements.push(self.parse_statement()?);
-        }
-        Ok(Case {
-            values,
-            statements,
-            place,
-        })
+        Ok(values)
     }
 
     /// Check whether the statements of a case end here.
@@ -282,13 +316,15 @@ impl Parser<'_> {
     /// # Returns
     /// True at the next case, at the `}` and at the end of the file.
     fn is_case_end(&self) -> bool {
-        matches!(
-            self.peek(0),
-            None | Some(
-                TokenKind::Keyword(Keyword::Case | Keyword::Default)
-                    | TokenKind::Sign(Sign::CloseBrace)
+        self.is_leaving
+            || self.is_outer_start()
+            || matches!(
+                self.peek(0),
+                None | Some(
+                    TokenKind::Keyword(Keyword::Case | Keyword::Default)
+                        | TokenKind::Sign(Sign::CloseBrace)
+                )
             )
-        )
     }
 
     /// Parse what stands behind `goto`.
@@ -306,7 +342,7 @@ impl Parser<'_> {
         } else {
             return Err(self.report_unexpected("case or default"));
         };
-        self.take_required_sign(Sign::Semicolon)?;
+        self.take_end()?;
         Ok(StatementKind::Goto(target))
     }
 

@@ -7,6 +7,8 @@ use zcc::parser::parse_file;
 
 const SAMPLES: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/spectrum48/zc");
+const MESSAGES: &str =
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/zc/messages.zc");
 
 /// Read all sample programs.
 ///
@@ -55,7 +57,7 @@ fn verify_trees() {
     for (path, source) in read_samples() {
         let (tokens, _) = read_tokens(&source);
         let file = parse_file(&tokens)
-            .unwrap_or_else(|problem| panic!("{path}:{problem}"));
+            .unwrap_or_else(|problems| panic!("{path}:{}", problems[0]));
         assert!(!file.declarations.is_empty(), "{path}");
         let written = file.to_string();
         let (tokens, _) = read_tokens(written.as_bytes());
@@ -74,4 +76,71 @@ fn verify_cut_trees() {
         // Most places are inside of something.
         assert!(errors.count() > tokens.len() / 2, "{path}");
     }
+}
+
+/// Verify that a single wrong token does not cause several messages.
+///
+/// # Details
+/// Each token is left out once. Often the rest is still a program. Where it is
+/// not, one message is right, and all others would be false. A few cannot be
+/// avoided: without the `{` of a loop, its `}` has to belong to another block.
+#[test]
+fn verify_single_messages() {
+    let mut single = 0;
+    let mut several = 0;
+    for (path, source) in read_samples() {
+        let (tokens, _) = read_tokens(&source);
+        for index in 0..tokens.len() {
+            let mut damaged = tokens.clone();
+            damaged.remove(index);
+            if let Err(problems) = parse_file(&damaged) {
+                assert!(problems.len() < 6, "{path}:{}", tokens[index].place);
+                single += usize::from(problems.len() == 1);
+                several += usize::from(problems.len() > 1);
+            }
+        }
+    }
+    assert!(single > 2000, "only {single}");
+    assert!(single > several * 50, "{several} beside {single}");
+}
+
+/// Verify that how lines are indented means nothing in a correct program.
+#[test]
+fn verify_indentation() {
+    for (path, source) in read_samples() {
+        let write_file = |source: &str| {
+            let (tokens, _) = read_tokens(source.as_bytes());
+            parse_file(&tokens).map(|file| file.to_string())
+        };
+        let source = String::from_utf8(source).unwrap();
+        let expected = write_file(&source);
+        // The lines of an asm block are kept as they are.
+        let remove_spaces = |text: &str| {
+            let lines = text.lines().map(str::trim_start);
+            lines.collect::<Vec<_>>().join("\n")
+        };
+        let flat = write_file(&remove_spaces(&source)).unwrap();
+        let expected = expected.unwrap();
+        assert_eq!(flat, remove_spaces(&expected) + "\n", "{path}");
+    }
+}
+
+/// Verify that all mistakes in the example for messages are found, and no
+/// others. Their numbers are in its comments.
+#[test]
+fn verify_messages() {
+    let source = fs::read_to_string(MESSAGES).unwrap();
+    let expected: Vec<_> = (1..)
+        .zip(source.lines())
+        .filter_map(|(line, text)| {
+            let (_, number) = text.split_once("// C")?;
+            Some((line, number.split_once(':')?.0.parse::<u16>().unwrap()))
+        })
+        .collect();
+    assert!(expected.len() > 5);
+    let (tokens, _) = read_tokens(source.as_bytes());
+    let problems = parse_file(&tokens).unwrap_err();
+    let found = problems.iter();
+    let found = found.map(|found| (found.place.line, found.kind as u16));
+    assert_eq!(found.collect::<Vec<_>>(), expected);
 }

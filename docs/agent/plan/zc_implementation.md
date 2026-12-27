@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 (lexer), 2 (parser for expressions) and 3a to 3d (whole files, without `#` lines) are written (2026-12-27).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 (lexer), 2 and 3 (parser, still without `#` lines) are written (2026-12-27).
 
 ## Way of working
 
@@ -51,6 +51,12 @@ no instruction and no address.
   can be longer than 64.
 - **Function or variable?** Both begin with attributes, a type and a name. The token behind the name decides: `(` makes a function.
 - **Attributes** are a name with expressions, `AF` in `changes(AF)` is a name like any other. So the parser knows no register, and a new attribute needs no change in it.
+- **After a mistake** the parser goes on (*panic mode*, textbook knowledge; no source was read): it gives up the statement, skips to a safe place such as the next `;`, and
+  reads on. Missing `;` at the end of a line, missing `}` and a `}` too many are treated on their own. The last two are found by looking at how lines are indented, but only
+  after a mistake; a correct program can be indented in any way. All in `parser/recovery.rs`.
+- **Measured** (2026-12-27): each token of the samples left out once gives 3009 wrong files; 99 % of them get exactly one message. Before the special cases it were 95 %.
+  A test keeps this above 98 %.
+- After a mistake there is no tree, so the checker never sees a program with holes. A language server will need one later: `parse_file` would have to return both.
 - **Imports** are only noted. The parser sees one file and opens no other; step 4 follows them.
 - Left to the checker (step 5): which entries a section can have, an empty struct, which attributes exist and where, the same one twice, `extern` with a start value, one address for several variables, `break` and `continue` outside of a loop, `goto case` outside of a `switch` or without its target, a missing `default`, a case that runs into the
   next one, a last case without statements, the same value twice, `static` in `for`, a condition that is not a `bool`.
@@ -235,7 +241,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 3b | `if`, loops, `switch`, `asm`. Done | `zcc --statement` with the loop of `game.zc` |
 | 3c | Functions, parameters, attributes, `extern`, global variables. Done | `zcc --show tree original_rom.zc` |
 | 3d | `struct`, `enum`, `typedef`, `section`, `import`, `use section`. Done | `zcc --show tree`, the samples as trees |
-| 3e | Going on after a mistake | several messages in one run |
+| 3e | Going on after a mistake. Done | `zcc examples/zc/messages.zc` |
 | 4 | `#define`, `#if`, `import` | several files as one tree |
 | 5 | Checker: names and types | error messages with place |
 | 6 | Lowering | `--show intermediate` |

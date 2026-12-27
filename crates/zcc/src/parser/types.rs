@@ -47,7 +47,7 @@ impl Parser<'_> {
         if self.is_type_word(0) {
             return true;
         }
-        self.find_type_end().is_some_and(|(end, _)| {
+        self.find_type_end(0).is_some_and(|(end, _)| {
             matches!(self.peek(end), Some(TokenKind::Name(_)))
         })
     }
@@ -62,22 +62,29 @@ impl Parser<'_> {
     /// could also be a value.
     pub(super) fn is_type_before(&self, sign: Sign) -> bool {
         self.is_type_word(0)
-            || self.find_type_end().is_some_and(|(end, is_certain)| {
+            || self.find_type_end(0).is_some_and(|(end, is_certain)| {
                 is_certain && self.has_sign(end, sign)
             })
     }
 
-    /// Find the end of something that looks like a type with a name.
+    /// Find the end of something that looks like a type.
+    ///
+    /// # Arguments
+    /// * `start` - The offset of its first token.
     ///
     /// # Returns
     /// The offset of the token behind `Ball`, `Ball*` or `Ball[2]*`, and
     /// whether it has a part that no value can have at its end: a `*`, `const`
-    /// or `[]`. Nothing if there is no name.
-    fn find_type_end(&self) -> Option<(usize, bool)> {
-        let Some(TokenKind::Name(_)) = self.peek(0) else {
+    /// or `[]`. Nothing if there is neither a name nor a word such as `u8`.
+    pub(super) fn find_type_end(&self, start: usize) -> Option<(usize, bool)> {
+        let is_constant =
+            self.peek(start) == Some(&TokenKind::Keyword(Keyword::Const));
+        let start = start + usize::from(is_constant);
+        let is_name = matches!(self.peek(start), Some(TokenKind::Name(_)));
+        if !is_name && !self.is_type_word(start) {
             return None;
-        };
-        let mut offset = 1;
+        }
+        let mut offset = start + 1;
         let mut open_squares = 0;
         let mut is_certain = false;
         loop {

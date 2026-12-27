@@ -1,0 +1,33 @@
+// A program full of mistakes, to see the messages of zcc. Behind each one is
+// its number. All are found in one run.
+
+import "hardware.zc";
+
+u8 lives                            // C0110: no ;
+
+void show_score() {
+    u8 line[4];                     // C0109: the size belongs to the type
+
+    if lives == 0) {                // C0109: no (
+        lives == 3;                 // C0405: compares, does not assign
+    } else {
+        print("Lives "
+    }                               // C0109: no )
+    return                          // C0110: no ;
+}
+
+void lose_life() {
+    while (lives != 0) {            // C0111: no }
+        lives--;
+}
+
+void main() {
+    show_score(;                    // C0109: no )
+    switch lives) {                 // C0109: no (
+        case 0:
+            lose_life();
+            break;
+        default:
+            break;
+    }
+}
