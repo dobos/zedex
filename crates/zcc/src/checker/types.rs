@@ -151,7 +151,6 @@ impl Checker<'_> {
                     self.find_symbol_value(index);
                 } else if let Some(value) = &variable.value {
                     self.check_expression(value);
-                    self.scopes = Default::default();
                 }
             }
             SymbolKind::EnumValue(..) => {

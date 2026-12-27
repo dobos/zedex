@@ -87,12 +87,12 @@ the answer before it can read the question. Everything else can be in any order.
 **R7. `#` or keyword.** **Settled (D107):** `#` is for what decides which text is compiled; keywords are for what is in the program.
 A section is defined with a keyword, see `line_editor.zc`:
 
-    section rom {
+    section ROM {
         start = 0x0000;
         size = 0x4000;
         read_only;
         default;
-        variables = ram;
+        variables = RAM;
     }
 
 **R9. A section that is not defined** is an error. **Settled (D107).** There are no guards.
@@ -105,8 +105,8 @@ a warning: `010`, an empty `case`, `#define A 2 + 3`, sums of `u8` that lose bit
 
 **R16. Variables in every block.** **B (D110).** A name that hides an outer one is an error, as in C#.
 
-**R17. Using a section for a whole file.** **`use section help;` at the top (D112).** A definition only describes memory. `use` may get
-other meanings later, such as `use section low_ram for variables;`.
+**R17. Using a section for a whole file.** **`use section HELP;` at the top (D112).** A definition only describes memory. `use` may get
+other meanings later, such as `use section LOW_RAM for variables;`.
 
 **R18. How to add another file.** **`import "keyboard.zc";` (D112).** Each file is read once, the order does not matter, files can import
 each other, and what is set for one file ends with it.
@@ -140,20 +140,20 @@ is different, and `-L` lists it in front of `lib/spectrum48`.
   that is imported. The values are constant expressions, so a layout can use `const u16 RAM_START` from another file. This
   needs no `#define`, because sections are not needed while the text is read.
 
-**R24. Names of sections.** **a convention of the libraries, not of the language (D115)**. Files of a library use only these names. A file of the
+**R24. Names of sections.** **a convention of the libraries, not of the language (D115)**, in capitals (D167). Files of a library use only these names. A file of the
 machine, `import <machine.zc>;`, defines all of them; the compiler has none built in. Where there is
-no difference, one is another name for the other: `section slow { same_as = code; }`. Programs can add their own.
+no difference, one is another name for the other: `section SLOW { same_as = CODE; }`. Programs can add their own.
 
 | Name | For |
 |---|---|
-| `code` | functions and constants |
-| `variables` | variables |
-| `fast` | code that has to be fast, such as drawing |
-| `slow` | what is rarely needed; the contended memory of the Spectrum |
-| `stack`, `heap` | only reserved |
-| `screen` | memory of the display, only reserved |
+| `CODE` | functions and constants |
+| `VARIABLES` | variables |
+| `FAST` | code that has to be fast, such as drawing |
+| `SLOW` | what is rarely needed; the contended memory of the Spectrum |
+| `STACK`, `HEAP` | only reserved |
+| `SCREEN` | memory of the display, only reserved |
 
-The program asks for their places with `start(stack)`, `end(stack)` and `sizeof(stack)`, also in `asm`: `LD SP,end(stack)`. The compiler does
+The program asks for their places with `start(STACK)`, `end(STACK)` and `sizeof(STACK)`, also in `asm`: `LD SP,end(STACK)`. The compiler does
 nothing special with them.
 
 **R25. Private names.** **B. The same name twice is an error (D116)**. Without namespaces, all files share their names.
@@ -217,7 +217,7 @@ are found, not reserved memory. To be added to `zasm`. Sections with a `file` of
 - In all of them this belongs to the general part, and what is allowed never depends on `-O`. Where no constant is
   required, `-O0` really calls the function, and an optimization may use the same calculation.
 
-**R11. `static` variables.** **Settled with R6.** With `variables = ram` of R6 they need no attribute of their own; `[section]` can still
+**R11. `static` variables.** **Settled with R6.** With `variables = RAM` of R6 they need no attribute of their own; `[section]` can still
 place a single one.
 
 **R28. `switch` as in C#.** **Settled (D122).**
@@ -432,15 +432,6 @@ of C without `default` gets an empty one when it is converted.
 | 7 to 9, Z80 | 19, 22, 23, 25, 26 |
 | later | 13 and phase 5b (floating point), R12 (relocation), R27 (banks), 27 to 34 (library, streams, command line) |
 
-Chosen while building step 5, to be confirmed by the owner:
-
-| What | Chosen | Reason |
-|---|---|---|
-| Can a section have the same name as something else? | yes, sections have names of their own | Otherwise a library section `code` would forbid a parameter `code` |
-| Can a local variable have the name of a global one? | no, as D110 says | But then a new global `line` causes an error in each library function with a local `line`. C# allows it for the fields of a class |
-| Variables declared in a `case` | end with this `case` | In C and C# they are known in all cases behind it, but have no value there |
-| `if (f(out u8 a))` | `a` is known behind the `if`, too | As in C#: `if (!f(out u8 a)) return;` |
-
 Put off on purpose, without a step:
 
 | What | See |
@@ -571,7 +562,7 @@ Details of `out`, settled:
 - It stands in the declaration and at the call, as in C#: `test_key(shift, number, out code)`. So one sees at the call what changes.
 - It is **not an address**. The value comes back in a register, and the caller stores it after the call. `&` is for addresses.
 - Any place that can be assigned is possible: `out code`, `out key.code`, `out table[i]`. The place is found before the call.
-- `out u8 code` declares the variable at the same time, and `out` alone, before `,` or `)`, drops a result (D125).
+- `out` alone, before `,` or `)`, drops a result (D125). A call cannot declare the variable (D168).
 - The function has to assign each `out` parameter before each `return`, otherwise it is an error. It cannot read it before.
 - Registers without `[register]`: the return value first (`A` or `HL`), then the free ones in the order of D38. If they are not enough, it is an error.
 - A register can be used by one parameter going in and by one coming out, as `HL` in `LINE_ADDR`.

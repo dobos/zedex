@@ -79,7 +79,7 @@ pub struct Import {
     pub place: Place,
 }
 
-/// A used section is the name in `use section rom;`.
+/// A used section is the name in `use section ROM;`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UsedSection {
     /// The name of the section.
@@ -110,7 +110,7 @@ pub enum DeclarationKind {
     Enumeration(Vec<NamedValue>),
     /// `typedef f5 float;`
     Alias(Alias),
-    /// `section rom { start = 0; }`
+    /// `section ROM { start = 0; }`
     Section(Section),
 }
 
@@ -388,8 +388,6 @@ pub enum Argument {
     Value(Expression),
     /// `out x`, a place for a result.
     Result(Expression),
-    /// `out u8 x`, a new variable for a result, and where its name is.
-    NewResult(Type, String, Place),
     /// `out`, a result that is not needed.
     IgnoredResult,
 }

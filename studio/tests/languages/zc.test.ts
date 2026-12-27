@@ -157,7 +157,7 @@ test("attributes are not indexes", async () => {
             "f([register(HL)] u8* p)",
             "f=function register=attribute " + "HL=register u8=type p=name",
         ],
-        ["[section(slow)]", "section=attribute slow=section"],
+        ["[section(SLOW)]", "section=attribute SLOW=section"],
         ["    [naked]", "naked=attribute"],
         ["[naked] [at(0)]", "naked=attribute at=attribute 0=number"],
         ["x = table[i][j];", "x=name table=name i=name j=name"],
@@ -169,13 +169,13 @@ test("attributes are not indexes", async () => {
 test("sections and enumerations name their parts", async () => {
     await checkCases([
         [
-            "section fast {\n    start = 0x80;\n    default;\n}\nu8 x;",
-            "section=storage.type.section fast=section start=member " +
+            "section FAST {\n    start = 0x80;\n    default;\n}\nu8 x;",
+            "section=storage.type.section FAST=section start=member " +
                 "0x80=number default=member u8=type x=name",
         ],
         [
-            "use section fast;",
-            "use=keyword.control.import " + "section=storage.type fast=section",
+            "use section FAST;",
+            "use=keyword.control.import " + "section=storage.type FAST=section",
         ],
         [
             "enum { RED, second = RED + 1,\n    last }",
@@ -202,8 +202,8 @@ test("lines with # end with their line", async () => {
                 "DEBUG=constant B=constant #endif=directive",
         ],
         [
-            "section rom {\n#if SIZE\n    start = 0;\n#endif\n}",
-            "section=storage.type.section rom=section #if=directive SIZE=constant " +
+            "section ROM {\n#if SIZE\n    start = 0;\n#endif\n}",
+            "section=storage.type.section ROM=section #if=directive SIZE=constant " +
                 "start=member 0=number #endif=directive",
         ],
         // Two names in a row are no type and variable here.

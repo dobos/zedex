@@ -46,7 +46,8 @@ void main() {
     total += square;                // C0501: its block has ended
     line[i] = total;                // C0501: the loop has ended
 
-    u8 value = read_value(out bool is_valid);
+    bool is_valid;
+    u8 value = read_value(out is_valid);
     if (is_valid) {
         u8 lives = value;           // C0502: hides the one of the program
         u8 value = 1;               // C0502: hides the one above

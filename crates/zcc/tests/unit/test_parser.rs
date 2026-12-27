@@ -176,9 +176,6 @@ fn verify_arguments() {
         ("f(out a[i].b, out)", "f(out a[i].b, out)"),
         ("f(out, 1)", "f(out, 1)"),
         ("f(out *a)", "f(out (*a))"),
-        ("f(out u8 a)", "f(out u8 a)"),
-        ("f(out f5 a, out Ball* b)", "f(out f5 a, out Ball* b)"),
-        ("f(out Ball[n + 1] a)", "f(out Ball[(n + 1)] a)"),
     ]);
 }
 
@@ -609,11 +606,11 @@ fn verify_declarations() {
         "[at(5633), changes(AF, BC_)] extern void f([register(A)] u8 a);",
         "extern bool read([register(A)] out u8 key, in Ball ball);",
         "[at(40)] extern void f([after_call] u8[] commands);",
-        "[section(slow)] const Sprite SPRITE = {8, LINES};",
+        "[section(SLOW)] const Sprite SPRITE = {8, LINES};",
         "import \"a.zc\"; import <rom/b.zc>; u8 a;",
-        "import \"a.zc\"; use section slow; u8 a;",
-        "use section slow;",
-        "section rom { start = 0; size = (2 * 8); read_only; default; }",
+        "import \"a.zc\"; use section SLOW; u8 a;",
+        "use section SLOW;",
+        "section ROM { start = 0; size = (2 * 8); read_only; default; }",
         "section empty { }",
         "enum { RED, GREEN = (1 << 2), BLUE }",
         "typedef const u8*[4] Lines;",
@@ -716,12 +713,12 @@ function f
     assert_eq!(declarations[0].draw_tree(), expected);
     assert_eq!(declarations[1].draw_tree(), "new extern u8\n└─ c\n");
     let source =
-        b"import <a.zc>; use section rom; [packed] struct A { u8 x, y; } \
-        enum { RED, GREEN = 4 } typedef f5 float; section rom { default; }";
+        b"import <a.zc>; use section ROM; [packed] struct A { u8 x, y; } \
+        enum { RED, GREEN = 4 } typedef f5 float; section ROM { default; }";
     let (tokens, _) = read_tokens(source);
     let expected = [
         "import <a.zc>;",
-        "use section rom;",
+        "use section ROM;",
         "",
         "struct A",
         "├─ attribute packed",
@@ -735,7 +732,7 @@ function f
         "",
         "typedef float = f5",
         "",
-        "section rom",
+        "section ROM",
         "└─ default",
     ];
     let tree = parse_file(&tokens, &Definitions::new())
@@ -864,5 +861,18 @@ fn verify_reserved_words() {
             assert_eq!(problems.len(), 1, "{source}");
             assert!(problems[0].text.contains(word), "{}", problems[0]);
         }
+    }
+}
+
+/// Verify that a call cannot declare a variable, and that the message names it.
+#[test]
+fn verify_no_new_results() {
+    for wanted in ["u8", "f5", "Ball*", "Ball[n + 1]", "const u8*"] {
+        let source = format!("if (get(1, out {wanted} key)) {{}}");
+        let (tokens, _) = read_tokens(source.as_bytes());
+        let problems = parse_statements(&tokens).expect_err(&source);
+        assert_eq!(problems.len(), 1, "{source}");
+        assert_eq!(problems[0].place.column, 16, "{source}");
+        assert!(problems[0].text.contains("write out key"), "{source}");
     }
 }

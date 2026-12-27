@@ -4,7 +4,7 @@
 //! |---|---|
 //! | `parse_file` | imports, `use section`, then declarations |
 //! | `parse_import` | `import "sprite.zc";` |
-//! | `parse_section` | `section rom { start = 0; }` |
+//! | `parse_section` | `section ROM { start = 0; }` |
 //! | `parse_enumeration` | `enum { RED, GREEN = 4 }` |
 //! | `parse_alias` | `typedef f5 float;` |
 //! | `parse_structure` | `struct Ball { u8 x, y; }` |

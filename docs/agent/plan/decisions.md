@@ -202,3 +202,7 @@ Move each item to "Settled", with the date, once agreed.
 | D162 | ZC: mixed types are calculated as in C#, but from 8 bits on: with the smallest type that holds all values of both, `u8` with `i8` is `i16`. `u16` with `i8` or `i16` has none and needs a cast. Constants take the type of the other side if they fit, otherwise the next that does; constants alone are calculated exactly and have to fit the target | 2026-12-27 |
 | D163 | ZC: the warning that bits may be lost, as in `u16 sum = x + y` with two `u8`, is on by default | 2026-12-27 |
 | D164 | ZC: `#pragma widen on` for a file that comes from C: `u8` and `i8` become `i16` before each calculation, `u16` if the other side is `u16`. It counts only for what is calculated in this file, not for the types of variables and parameters. No option on the command line | 2026-12-27 |
+| D165 | ZC: also a global name cannot be hidden by a local one. Every name is unique in its scope and all scopes around it. Makes D110 more precise | 2026-12-27 |
+| D166 | ZC: a name that is declared between braces ends with them, so all cases of a `switch` share their names. One in the head of a `for` ends with the loop, a parameter with its function | 2026-12-27 |
+| D167 | ZC: names of sections are apart from all others, so a section and a variable can have the same. By convention they have capitals, `section SLOW` | 2026-12-27 |
+| D168 | ZC: a call cannot declare a variable. `out key` needs a `key` that exists. `out u8 key` was only in an example and never decided | 2026-12-27 |

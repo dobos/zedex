@@ -5,7 +5,7 @@
 //! | `parse_declaration` | everything that can stand outside of functions |
 //! | `parse_function` | `f(u8 a) { ... }`, behind the type |
 //! | `parse_parameter` | `[register(A)] in u8 a` |
-//! | `parse_attributes` | `[naked, at(0)] [section(rom)]` |
+//! | `parse_attributes` | `[naked, at(0)] [section(ROM)]` |
 //!
 //! Functions and variables begin alike: attributes, a type, a name. The
 //! token behind the name decides: a `(` makes it a function. The whole type

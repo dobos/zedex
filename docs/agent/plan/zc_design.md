@@ -57,6 +57,8 @@ need each other, is an error.
 | Empty `case 1:` shares the code of the next one (D118) | As in C and C# | An empty case that does nothing: needs `{}` |
 | `default` is required (D80) | One has to think about all other values | |
 | Variables anywhere in a block and in `for`; no hiding of outer names (D103, D110, D142) | Modern, and little work: the compiler reads the whole function before it gives out registers and stack | Only at the start of functions or blocks |
+| A name ends with the braces in which it is declared; one from the head of a `for` with the loop, a parameter with its function (D166) | One rule without exceptions, also for `switch`, as in C and C# | Each `case` as a block of its own |
+| `out key` only with a variable that exists (D168) | Otherwise a call could declare names in the middle of a condition, and each statement would need a rule for how long they live | `out u8 key` as in C# |
 | `u8 a = 1, b;` (D141) | Short. No comma operator is needed: the `,` separates names, as it separates arguments. The type is complete in front, so the trap of C (`u8* a, b` is one pointer) is gone. C code that relies on it gets a type error where `b` is used as a number | One name for each declaration |
 | `for (i = 0, j = 7; i < j; i++, j--)` (D145) | Two pointers that move together are common. At the end of the body, `continue` would skip the second step | Only one statement; the comma operator of C |
 | No lone `;` (D143) | `while (x);` is nearly always a mistake; `{}` shows the intention. C# only warns there | As in C |
@@ -106,7 +108,7 @@ then be tested directly: `if (read_rom_key(out key))`.
 Rules for `out`:
 
 - It is always a **value**, never the address of the variable. `out u8* place` gives an address, not a pointer to a pointer.
-- At the call, `out` is written again: `out key`, `out ball.x`, `out table[i]`; `out u8 key` declares the variable, `out` alone ignores the result (D125). C# writes `out _`; the `_` says nothing more, and here it is a normal name.
+- At the call, `out` is written again: `out key`, `out ball.x`, `out table[i]`. `out` alone ignores the result (D125). The variable has to exist (D168). C# writes `out _`; the `_` says nothing more, and here it is a normal name.
 - Our own functions have to set each `out` parameter before they return.
 - Without `[register]`, the return value comes first, then the free registers in the usual order. If there are not enough, it is an error.
 - The same register can bring a value in and another one out.
@@ -137,9 +139,10 @@ Rules for `out`:
 | `section NAME { ... }` defines, `[section(NAME)]` and `use section NAME;` use it (D107, D112) | Defining and using must not look the same | `#pragma section`, `#section` |
 | `use section` only once at the top, no switching in between (D94, D112) | At each function one sees where it goes, without looking for the last switch | |
 | No `import ... in` (D112) | It could only set a default and would be ignored for functions with an attribute | |
+| Names of sections in capitals, `section SLOW` (D167) | A convention, as for constants; the compiler does not ask for it. The names are apart from all others, since they only stand where a section is meant | `.text` of GCC: no name in ZC. `__code`: looks like a part of the compiler |
 | Any file can define a section, each once; an undefined one is an error (D107, D115) | The layout of a machine is a file that is imported. The compiler knows no machine | Sections built into the compiler; guards |
 | One section is the `default`; without one, a function without a section is an error (D98, D112) | Each program chooses between comfortable and strict | |
-| `variables = ram` in a section (D98) | One word makes any file usable in a ROM | An attribute at each variable |
+| `variables = RAM` in a section (D98) | One word makes any file usable in a ROM | An attribute at each variable |
 | Start values are loaded with the program (D120) | The program decides where its variables are, so their place is known. They are not set again at a second start | |
 | Order in memory as in the source (D119) | The same source always gives the same program | |
 | Copied code is compiled for its final address; the program copies it (D100) | Copying is no task of the compiler. *Relocatable* code, with changed pointers, is something else and comes later | |

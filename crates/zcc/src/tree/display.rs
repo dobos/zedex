@@ -219,9 +219,6 @@ impl Display for Argument {
         match self {
             Self::Value(value) => write!(formatter, "{value}"),
             Self::Result(place) => write!(formatter, "out {place}"),
-            Self::NewResult(wanted, name, _) => {
-                write!(formatter, "out {wanted} {name}")
-            }
             Self::IgnoredResult => formatter.write_str("out"),
         }
     }

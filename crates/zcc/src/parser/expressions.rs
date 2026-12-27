@@ -491,11 +491,20 @@ impl Parser<'_> {
         if is_ignored {
             return Ok(Argument::IgnoredResult);
         }
+        // As in C# with `out u8 key`. A new name has a declaration of its own.
         if self.is_declaration() {
-            let wanted = self.parse_type()?;
-            let place = self.find_place();
-            let name = self.take_new_name()?;
-            return Ok(Argument::NewResult(wanted, name, place));
+            let name = self.find_type_end(0).and_then(|(end, _)| {
+                match self.peek(end) {
+                    Some(TokenKind::Name(name)) => Some(name.as_str()),
+                    _ => None,
+                }
+            });
+            let name = name.unwrap_or("NAME");
+            let text = format!(
+                "a call cannot declare a variable; declare {name} before it \
+                 and write out {name} here"
+            );
+            return Err(self.report_text(&text));
         }
         Ok(Argument::Result(self.parse_unary()?))
     }

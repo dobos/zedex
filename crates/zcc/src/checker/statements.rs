@@ -1,18 +1,15 @@
 //! Round 3 for functions and statements.
 //!
 //! This goes through the statements in the order of the source, and opens and
-//! closes blocks on the way. What counts as a block, besides `{ }`:
+//! closes blocks on the way:
 //!
-//! | Part | Its names end with |
-//! |---|---|
-//! | parameters | the function |
-//! | what stands behind `if`, `else` or a loop | itself |
-//! | `for (u8 i = 0; ...)`, `while (f(out u8 a))` | the loop |
-//! | `if (f(out u8 a))` | the block around the `if`, as in C# |
-//! | `else if (f(out u8 a))` | the whole chain |
-//! | one `case` | itself |
+//! - A name that is declared between `{` and `}` ends with the `}`. All cases
+//!   of a `switch` are in the same braces, so they share their names.
+//! - What is declared in the head of a `for` ends with the loop.
+//! - A parameter ends with its function.
 //!
-//! So `if (!read_key(out u8 key)) return;` can be followed by a use of `key`.
+//! No other place can declare a name. Behind `if` or a loop without braces, a
+//! declaration is a mistake that the parser finds.
 
 use super::Checker;
 use super::names::SymbolKind;
@@ -102,41 +99,23 @@ impl Checker<'_> {
                 self.check_branches(branches, otherwise.as_deref());
             }
             StatementKind::While(condition, body) => {
-                self.scopes.begin();
                 self.check_expression(condition);
-                self.check_part(body);
-                self.scopes.end();
+                self.check_statement(body);
             }
             StatementKind::DoWhile(body, condition) => {
-                self.check_part(body);
-                self.scopes.begin();
+                self.check_statement(body);
                 self.check_expression(condition);
-                self.scopes.end();
             }
             StatementKind::For(parts) => self.check_for(parts),
             StatementKind::Switch(value, cases) => {
                 self.check_expression(value);
-                for case in cases {
-                    self.check_case(case);
-                }
+                self.check_cases(cases);
             }
             StatementKind::Return(None)
             | StatementKind::Goto(None)
             | StatementKind::Break
             | StatementKind::Continue
             | StatementKind::Assembly(..) => {}
-        }
-    }
-
-    /// Check the statement behind `if`, `else` or a loop.
-    ///
-    /// # Arguments
-    /// * `body` - The statement. Its names end with it, also without `{ }`.
-    fn check_part(&mut self, body: &Statement) {
-        if let StatementKind::Block(statements) = &body.kind {
-            self.check_body(statements);
-        } else {
-            self.check_body(std::slice::from_ref(body));
         }
     }
 
@@ -150,19 +129,12 @@ impl Checker<'_> {
         branches: &[Branch],
         otherwise: Option<&Statement>,
     ) {
-        for (index, branch) in branches.iter().enumerate() {
-            // From here on, everything is behind an else.
-            if index == 1 {
-                self.scopes.begin();
-            }
+        for branch in branches {
             self.check_expression(&branch.condition);
-            self.check_part(&branch.body);
+            self.check_statement(&branch.body);
         }
         if let Some(body) = otherwise {
-            self.check_part(body);
-        }
-        if branches.len() > 1 {
-            self.scopes.end();
+            self.check_statement(body);
         }
     }
 
@@ -182,19 +154,26 @@ impl Checker<'_> {
         for step in &parts.steps {
             self.check_statement(step);
         }
-        self.check_part(&parts.body);
+        self.check_statement(&parts.body);
         self.scopes.end();
     }
 
-    /// Check one `case` of a `switch`.
+    /// Check all cases of a `switch`.
     ///
     /// # Arguments
-    /// * `case` - The case.
-    fn check_case(&mut self, case: &Case) {
-        for value in &case.values {
-            self.check_expression(value);
+    /// * `cases` - The cases. A name is known from its declaration to the last
+    ///   one of them.
+    fn check_cases(&mut self, cases: &[Case]) {
+        self.scopes.begin();
+        for case in cases {
+            for value in &case.values {
+                self.check_expression(value);
+            }
+            for statement in &case.statements {
+                self.check_statement(statement);
+            }
         }
-        self.check_body(&case.statements);
+        self.scopes.end();
     }
 
     /// Check a declaration of local variables, and add their names.

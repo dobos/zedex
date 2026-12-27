@@ -4,15 +4,15 @@
 import "hardware.zc";
 import "keyboard.zc";
 
-section rom {
+section ROM {
     start = 0x0000;
     size = 0x4000;
     read_only;
     default;
-    variables = ram;                        // of all files, they cannot be here
+    variables = RAM;                        // of all files, they cannot be here
 }
 
-section ram {
+section RAM {
     start = 0x5C00;
     size = 0x0100;
     reserve;                                // only addresses, nothing is stored

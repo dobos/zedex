@@ -1,15 +1,10 @@
 //! Round 3 for expressions: is every name known?
 //!
 //! For now, this only looks at names. The types of expressions follow.
-//!
-//! The parts are visited in the order in which they are calculated, from left
-//! to right, because `out u8 key` declares a variable in the middle:
-//! `read_key(out u8 key) && key != 0`.
 
 use super::Checker;
-use super::scopes::Local;
 use crate::messages::{MessageKind, Place};
-use crate::tree::{Argument, Expression, ExpressionKind, Storage};
+use crate::tree::{Argument, Expression, ExpressionKind};
 
 impl Checker<'_> {
     /// Check the names in an expression.
@@ -76,34 +71,13 @@ impl Checker<'_> {
             ExpressionKind::Call(function, arguments) => {
                 self.check_parts(function);
                 for argument in arguments {
-                    self.check_argument(argument);
+                    if let Argument::Value(value) | Argument::Result(value) =
+                        argument
+                    {
+                        self.check_parts(value);
+                    }
                 }
             }
-        }
-    }
-
-    /// Check an argument of a call.
-    ///
-    /// # Arguments
-    /// * `argument` - The argument. `out u8 x` declares a variable.
-    fn check_argument(&mut self, argument: &Argument) {
-        match argument {
-            Argument::Value(value) | Argument::Result(value) => {
-                self.check_parts(value);
-            }
-            Argument::NewResult(wanted, name, place) => {
-                let storage = Storage::Normal;
-                let known = self.resolve_variable_type(wanted, storage, None);
-                self.add_local(Local {
-                    name: name.clone(),
-                    place: *place,
-                    word: "variable",
-                    known,
-                    value: None,
-                    depth: 0,
-                });
-            }
-            Argument::IgnoredResult => {}
         }
     }
 

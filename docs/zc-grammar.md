@@ -73,7 +73,7 @@ postfix        = primary { "[" expression "]"
                          | "++" | "--" } ;
 arguments      = "(" [ argument { "," argument } ] ")" ;
 argument       = value
-               | "out" [ unary | type NAME ] ;
+               | "out" [ unary ] ;
 primary        = NUMBER | FRACTION | CHARACTER | TEXT | "true" | "false"
                | NAME
                | "(" expression ")"
@@ -85,6 +85,7 @@ primary        = NUMBER | FRACTION | CHARACTER | TEXT | "true" | "false"
 - **Order:** everything is calculated from left to right, as in C#. In `i + i++`, the first `i` is the old value. In C, that is not defined.
 - `a = b = c` is `a = (b = c)`. The value of an assignment is what was stored, after it was fitted to the type of the target.
 - `x++` has the old value of `x`, `++x` the new one. `*p++` is `*(p++)`: it reads what is at the address, and moves the pointer.
+- `out key` stores a result in a variable that exists already, `out` alone drops it. A call cannot declare a variable, unlike in C#.
 - `a + b = c` is an error: only a `unary` can stand in front of `=`.
 
 ## Types
@@ -157,7 +158,8 @@ case           = ( "case" expression { "," expression } | "default" ) ":"
                  {# statement } ;
 ```
 
-- A `local` can stand anywhere in a block. It is known from there to the end of the block.
+- A `local` can stand anywhere in a block. It is known from there to the end of the block. One in the head of a `for` is known in the whole loop.
+  All cases of a `switch` are in the same block. A name cannot be the same as one that is known already.
 - Several `actions` are only possible in `for`: `for (i = 0, j = 7; i < j; i++, j--)`. They run from left to right.
 - A lone `;` is no statement. A loop without content is written `while (x) {}`.
 - An `action` is an expression whose outermost operation does something, as in C#. `*p++;` is an error, because it reads a value for nothing:

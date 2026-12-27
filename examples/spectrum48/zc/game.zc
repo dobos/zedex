@@ -8,12 +8,12 @@ import "keyboard.zc";
 
 // The first 16K of RAM, up to 0x7FFF, are shared with the video chip and
 // slower. Code goes behind them, things that are rarely needed go into them.
-section slow {
+section SLOW {
     start = 0x7C00;
     size = 0x0400;
 }
 
-section fast {
+section FAST {
     start = 0x8000;
     size = 0x1000;
     default;
@@ -44,7 +44,7 @@ u16 score;
 // started a second time, which is just right here.
 u16 best_score = 0;
 
-[section(slow)]
+[section(SLOW)]
 const u8[8] BALL_LINES = {
     0b00111100,
     0b01111110,
@@ -56,7 +56,7 @@ const u8[8] BALL_LINES = {
     0b00111100
 };
 
-[section(slow)]
+[section(SLOW)]
 const Sprite BALL_SPRITE = { 8, BALL_LINES };
 
 void draw_ball() {

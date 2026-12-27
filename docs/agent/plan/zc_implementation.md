@@ -45,7 +45,7 @@ no instruction and no address.
 - **Assignments** work from right to left: the parser reads one value with its signs in front; if `=` follows, everything behind it is the right side.
 - Not more than 64 levels inside each other, so that no source can use up the stack of the compiler.
 - The rules are in [zc-grammar](../../zc-grammar.md). A test builds random expressions from that text, and the parser has to accept them. Not generated from it (question of the
-  owner): messages are better by hand, and casts and `out` need a look ahead.
+  owner): messages are better by hand, and casts need a look ahead.
 - **Declaration or action?** `Ball* b;` and `b->x = 1;` both begin with a name, and types are not known yet. The parser looks ahead over `*`, `const` and
   `[...]`; if a second name follows, it is a declaration. C compilers need a list of all types for this, because `a * b;` is a valid statement there.
 - **`else`** belongs to the nearest `if`, because the inner `if` is read first and takes it. A chain of `else if` is one node with several branches, read in a loop, so it
@@ -101,7 +101,8 @@ Three rounds over the whole program, only if it has no syntax error:
 - **Type, value and layout** are three separate questions about a name. So a struct can have a pointer to itself, and `const u16 A = sizeof(A);` is no circle.
 - At most 100 names can wait for each other, so that no source uses up the stack. Only constants in reverse order need many. Not limited: a single expression with
   thousands of operators; about 10000 end the compiler without a message.
-- **Local names are a stack**: at the end of a block, all that came since its beginning are taken away. Textbook knowledge.
+- **Local names are a stack**: at the end of a block, all that came since its beginning are taken away. Textbook knowledge. Only braces, the head of a
+  `for` and functions begin a block (D166).
 - **One mistake, one message:** what could not be worked out is noted as "no answer", and all that needs it stays silent.
 - `calculate_expression` of `constants` is shared with `#define`. The caller brings its `Surroundings`: what a name stands for, and whether `sizeof` and casts are possible.
 - **Compared with GCC** (2026-12-27): sizes of structs and values of constants of about 80 random programs with `g++` (structs without gaps), and with `gcc` which names are unknown in

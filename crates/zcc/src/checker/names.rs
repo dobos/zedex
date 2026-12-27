@@ -8,7 +8,7 @@
 //! on the list all the same, so that mistakes in it are found.
 //!
 //! Sections have a table of their own. Their names only stand where nothing
-//! else is possible, such as in `[section(code)]`, so `code` can still be the
+//! else is possible, such as in `[section(CODE)]`, so `code` can still be the
 //! name of a variable.
 
 use super::Checker;
