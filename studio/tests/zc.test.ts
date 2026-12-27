@@ -1,0 +1,280 @@
+// Checks the colours of ZC sources.
+
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import { PROJECT_DIRECTORY, readTokens } from "./tokenizer.ts";
+
+const EXAMPLES = new URL("examples/spectrum48/zc/", PROJECT_DIRECTORY);
+const WORDS = new URL("crates/zcc/src/words.rs", PROJECT_DIRECTORY);
+
+/** Short names for the scopes, to keep the expected results readable. */
+const SHORT_NAMES: Record<string, string> = {
+    "constant.language.boolean": "boolean",
+    "constant.numeric.binary": "number",
+    "constant.numeric.decimal": "number",
+    "constant.numeric.float": "number",
+    "constant.numeric.hex": "number",
+    "entity.name.function": "function",
+    "entity.name.section": "section",
+    "entity.name.type": "type",
+    "entity.other.attribute-name": "attribute",
+    "keyword.control": "control",
+    "keyword.control.directive": "directive",
+    "storage.modifier": "modifier",
+    "storage.type.built-in": "type",
+    "variable.other": "name",
+    "variable.other.constant": "constant",
+    "variable.other.enummember": "constant",
+    "variable.other.property": "member",
+    "variable.other.register": "register",
+};
+
+/**
+ * Describe the tokens of a text, leaving out signs.
+ *
+ * @param text - One or more lines.
+ * @returns A text such as `u8=type x=name`.
+ */
+async function describeText(text: string): Promise<string> {
+    const lines = await readTokens("zedex-zc", text);
+    return lines
+        .flat()
+        .filter(
+            (token) => !/^(punctuation|keyword\.operator$)/.test(token.scope),
+        )
+        .filter((token) => token.scope !== "keyword.operator.assignment")
+        .map(
+            (token) =>
+                `${token.text}=${SHORT_NAMES[token.scope] ?? token.scope}`,
+        )
+        .join(" ");
+}
+
+/**
+ * Check the descriptions of several texts.
+ *
+ * @param cases - Each text with its expected description.
+ */
+async function checkCases(cases: [string, string][]): Promise<void> {
+    for (const [text, expected] of cases) {
+        assert.equal(await describeText(text), expected, text);
+    }
+}
+
+test("every keyword of zcc has a colour", async () => {
+    const source = readFileSync(WORDS, "utf8");
+    const words = [...source.matchAll(/^ {4}\("(\w+)", Keyword::/gm)];
+    const count = /KEYWORDS: \[.*; (\d+)\]/.exec(source)?.[1];
+    assert.equal(words.length, Number(count));
+    for (const [, word = ""] of words) {
+        const [tokens = []] = await readTokens("zedex-zc", word);
+        assert.equal(tokens.length, 1, word);
+        assert.match(
+            tokens[0]?.scope ?? "",
+            /^(keyword|storage|constant\.language)/,
+            word,
+        );
+        // A longer name is not a keyword.
+        assert.equal(await describeText(`${word}_x`), `${word}_x=name`);
+    }
+});
+
+test("every sign of zcc is one token", async () => {
+    const source = readFileSync(WORDS, "utf8");
+    const signs = [...source.matchAll(/^ {4}\("(\W+)", Sign::/gm)];
+    const count = /SIGNS: \[.*; (\d+)\]/.exec(source)?.[1];
+    assert.equal(signs.length, Number(count));
+    for (const [, sign = ""] of signs) {
+        const [tokens = []] = await readTokens("zedex-zc", `a ${sign} b`);
+        const token = tokens.find((other) => other.text === sign);
+        assert.match(token?.scope ?? "", /^(keyword|punctuation)/, sign);
+    }
+});
+
+test("types are found by their place", async () => {
+    await checkCases([
+        ["Ball ball;", "Ball=type ball=name"],
+        ["Ball* moving = x;", "Ball=type moving=name x=name"],
+        ["f5[N][2] table;", "f5=type N=constant 2=number table=name"],
+        ["const f5* const p;", "const=modifier f5=type const=modifier p=name"],
+        [
+            "typedef f5 float;",
+            "typedef=storage.type.typedef f5=type float=type",
+        ],
+        ["struct Ball {", "struct=storage.type.struct Ball=type"],
+        ["x = a * b;", "x=name a=name b=name"],
+        ["x = a*b;", "x=name a=name b=name"],
+        [
+            "f5 sin(in f5 angle, out u8 x)",
+            "f5=type sin=function in=modifier f5=type angle=name " +
+                "out=modifier u8=type x=name",
+        ],
+        ["read(out key);", "read=function out=modifier key=name"],
+    ]);
+});
+
+test("casts are found by the rule of zcc", async () => {
+    await checkCases([
+        ["y = (f5)x;", "y=name f5=type x=name"],
+        ["y = (f5)(-x);", "y=name f5=type x=name"],
+        ["y = (f5)-x;", "y=name f5=name x=name"],
+        ["y = (f5)*x;", "y=name f5=name x=name"],
+        ["y = (Ball*)x;", "y=name Ball=type x=name"],
+        ["return (f5)1.5;", "return=control f5=type 1.5=number"],
+        ["if (done) stop();", "if=control done=name stop=function"],
+        ["while (done) x++;", "while=control done=name x=name"],
+        ["if ((f5)x < y) {", "if=control f5=type x=name y=name"],
+        ["print(text);", "print=function text=name"],
+    ]);
+});
+
+test("attributes are not indexes", async () => {
+    await checkCases([
+        [
+            "[at(0x10), returns(CARRY), changes(AF, DE_)]",
+            "at=attribute 0x10=number returns=attribute CARRY=register " +
+                "changes=attribute AF=register DE_=register",
+        ],
+        [
+            "f([register(HL)] u8* p)",
+            "f=function register=attribute " + "HL=register u8=type p=name",
+        ],
+        ["[section(slow)]", "section=attribute slow=section"],
+        ["    [naked]", "naked=attribute"],
+        ["place[HL] = 1;", "place=name HL=constant 1=number"],
+        ["x = place[i];", "x=name place=name i=name"],
+    ]);
+});
+
+test("sections and enumerations name their parts", async () => {
+    await checkCases([
+        [
+            "section fast {\n    start = 0x80;\n    default;\n}\nu8 x;",
+            "section=storage.type.section fast=section start=member " +
+                "0x80=number default=member u8=type x=name",
+        ],
+        [
+            "use section fast;",
+            "use=keyword.control.import " + "section=storage.type fast=section",
+        ],
+        [
+            "enum { RED, second = RED + 1,\n    last }",
+            "enum=storage.type.enum RED=constant second=constant " +
+                "RED=constant 1=number last=constant",
+        ],
+        ["ball->x = other.y;", "ball=name x=member other=name y=member"],
+    ]);
+});
+
+test("lines with # end with their line", async () => {
+    await checkCases([
+        [
+            "#define SIZE 5\nu8 x;",
+            "#define=directive SIZE=constant 5=number u8=type x=name",
+        ],
+        [
+            "# if A && \\\n    B\nu8 x;",
+            "# if=directive A=constant \\= B=constant u8=type x=name",
+        ],
+        [
+            "#pragma warning(201, off)",
+            "#pragma=directive warning=support.function.pragma " +
+                "201=number off=constant.language.level",
+        ],
+    ]);
+});
+
+test("numbers and texts are those of zcc", async () => {
+    for (const number of ["0", "25", "0xFF", "0b101", "1.5", "1.5e-3", "1e6"]) {
+        assert.equal(await describeText(number), `${number}=number`);
+    }
+    for (const number of ["010", "0x", "0b2", "1_0", "5x", "1.5.2", "0x1.5"]) {
+        assert.equal(
+            await describeText(number),
+            `${number}=invalid.illegal.number`,
+        );
+    }
+    await checkCases([
+        ["'a'", "'a'=string.quoted.single"],
+        ["'\\x41'", "'\\x41'=string.quoted.single"],
+        ["'ab'", "'ab'=invalid.illegal.character"],
+        ["'\\q'", "'\\q'=invalid.illegal.character"],
+        [
+            "import <rom/text.zc>;",
+            "import=keyword.control.import " +
+                "<rom/text.zc>=string.quoted.other.path",
+        ],
+    ]);
+    // A text that is still open ends with its line.
+    const [first = [], second = []] = await readTokens(
+        "zedex-zc",
+        '"a\\n\\q // b\nu8 x;',
+    );
+    const scopes = first.map((token) => `${token.text}=${token.scope}`);
+    assert.ok(scopes.includes("\\n=constant.character.escape"));
+    assert.ok(scopes.includes("\\q=invalid.illegal.escape"));
+    assert.ok(scopes.includes("// b=string.quoted.double"));
+    assert.equal(second[0]?.scope, "storage.type.built-in");
+});
+
+test("asm blocks have the colours of assembly", async () => {
+    const instruction = "keyword.other.instruction";
+    const flow = "keyword.control.flow";
+    const start = "asm=keyword.control.assembly";
+    await checkCases([
+        [
+            "asm { EX AF,AF' }\nu8 x;",
+            `${start} EX=${instruction} AF=register AF'=register ` +
+                "u8=type x=name",
+        ],
+        [
+            "asm {\n    RET ; not } here\n}\nu8 x;",
+            `${start} RET=${flow} ` +
+                "; not } here=comment.line.semicolon u8=type x=name",
+        ],
+        [
+            "asm\n{\n    LD A,'}'\n    DB \"}\"\n}\nu8 x;",
+            `${start} LD=${instruction} A=register ` +
+                "'}'=string.quoted.single DB=storage.type.data " +
+                "}=string.quoted.double u8=type x=name",
+        ],
+        [
+            "[changes(A)] asm { RET }",
+            `changes=attribute A=register ${start} RET=${flow}`,
+        ],
+    ]);
+});
+
+test("everything in the examples has a colour", async () => {
+    const names = readdirSync(EXAMPLES).filter((name) => name.endsWith(".zc"));
+    assert.ok(names.length >= 8);
+    for (const name of names) {
+        const text = readFileSync(new URL(name, EXAMPLES), "utf8");
+        const types = new Set(
+            [...text.matchAll(/^struct (\w+)|^typedef .* (\w+);/gm)].map(
+                (match) => match[1] ?? match[2],
+            ),
+        );
+        for (const type of ["f5", "float", "Sprite"]) {
+            types.add(type);
+        }
+        const lines = await readTokens("zedex-zc", text);
+        for (const [index, tokens] of lines.entries()) {
+            const place = `${name}:${String(index + 1)}`;
+            for (const token of tokens) {
+                assert.doesNotMatch(token.scope, /invalid/, place);
+                assert.notEqual(token.scope, "", `${place} ${token.text}`);
+                if (token.scope === "entity.name.type") {
+                    assert.ok(types.has(token.text), `${place} ${token.text}`);
+                } else if (types.has(token.text)) {
+                    assert.fail(`${place} ${token.text} is a type`);
+                }
+            }
+        }
+        // A block that does not end would colour the last line wrongly.
+        const last = lines.findLast((tokens) => tokens.length > 0);
+        assert.match(last?.at(-1)?.scope ?? "", /^punctuation/, name);
+    }
+});

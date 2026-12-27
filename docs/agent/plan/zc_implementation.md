@@ -218,7 +218,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 |---|---|---|
 | 1 | Lexer, for the complete language | `--show tokens`, unit tests |
 | 2 | Parser for expressions: order of operators | `zcc --expression "a + b * c"` |
-| 2a | Colours for `.zc` in the VS Code extension (order set by the owner) | a sample in the editor |
+| 2a | Colours for `.zc` in the VS Code extension (order set by the owner). Done, see [vscode](vscode.md) | a sample in the editor |
 | 3 | Parser for statements, declarations and attributes | `--show tree`, the samples as trees |
 | 4 | `#define`, `#if`, `import` | several files as one tree |
 | 5 | Checker: names and types | error messages with place |

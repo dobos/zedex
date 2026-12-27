@@ -278,3 +278,13 @@ Wish of the owner, 2026-12-26; no date yet. It needs no other step and can come 
 
 Wish of the owner, 2026-12-27: colours for `.zc` files, as soon as the syntax is settled. Like the words of `zasm`, the
 keywords should come from the compiler (`words.rs`), so that both never differ. `asm` blocks use the colours for assembly.
+
+**Done** in version 0.6.0: `syntaxes/zc.tmLanguage.json`, `languages/zc.json`, `tests/zc.test.ts`.
+
+- The tests take the keywords and signs from `words.rs`, so a new keyword without a colour makes them fail. In the samples,
+  every word must have a colour, and all types must be found.
+- Colours come from patterns for parts of a line, not from the parser. A type of our own is found by its place: in front of
+  another name (`Ball ball`), or in a cast by the rule of D131. The `*` must touch the type: `Ball* ball` is a declaration,
+  `a * b` a multiplication. Names in capitals count as constants.
+- `sizeof(Ball)` and `Ball *ball` therefore stay without the colour of a type. Only a language server could know better.
+- Not included: snippets, and building with `zcc`, which does not produce programs yet.

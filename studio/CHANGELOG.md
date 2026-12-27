@@ -1,5 +1,10 @@
 # Changes
 
+## 0.6.0
+
+- Colours for ZC sources (`.zc`). `asm` blocks have those of assembly.
+- Comments with `Ctrl+/` and pairs of brackets in ZC sources.
+
 ## 0.5.1
 
 - When a program needs a tape, a window for the file opens.

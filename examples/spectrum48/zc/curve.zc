@@ -1,0 +1,24 @@
+// Draw a sine curve, on the original ROM.
+
+import "original_rom.zc";
+import "f5.zc";
+
+section program {
+    start = 0x8000;
+    size = 0x1000;
+    default;
+}
+
+const float STEP = 0.02454;                 // a full circle has 256 steps
+
+void main() {
+    float angle = 0;
+    u8 x = 0;
+
+    clear_screen();
+    do {
+        plot(x, (u8)(88 + 80 * sin(angle)));
+        angle = angle + STEP;
+        x++;                                // 0 follows after 255
+    } while (x != 0);
+}

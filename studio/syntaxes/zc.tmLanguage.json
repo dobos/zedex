@@ -1,0 +1,613 @@
+{
+  "name": "ZC",
+  "scopeName": "source.zedex-zc",
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#directives"
+    },
+    {
+      "include": "#imports"
+    },
+    {
+      "include": "#assembly"
+    },
+    {
+      "include": "#attributes"
+    },
+    {
+      "include": "#declarations"
+    },
+    {
+      "include": "#expressions"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "match": "//.*$",
+          "name": "comment.line.double-slash.zedex-zc"
+        },
+        {
+          "begin": "/\\*",
+          "end": "\\*/",
+          "name": "comment.block.zedex-zc",
+          "patterns": []
+        }
+      ]
+    },
+    "directives": {
+      "patterns": [
+        {
+          "comment": "It ends with its line, unless a \\ stands there.",
+          "begin": "^\\s*(#\\s*(?:define|if|ifdef|elif|else|endif|pragma))\\b",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.directive.zedex-zc"
+            }
+          },
+          "end": "(?<!\\\\)$",
+          "patterns": [
+            {
+              "match": "\\G\\s*(warning)\\b",
+              "captures": {
+                "1": {
+                  "name": "support.function.pragma.zedex-zc"
+                }
+              }
+            },
+            {
+              "match": "\\b(?:error|on|off|default)\\b(?=\\s*\\))",
+              "name": "constant.language.level.zedex-zc"
+            },
+            {
+              "include": "#expressions"
+            }
+          ]
+        }
+      ]
+    },
+    "imports": {
+      "patterns": [
+        {
+          "match": "\\b(import)\\s*(<[^>]*>)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.import.zedex-zc"
+            },
+            "2": {
+              "name": "string.quoted.other.path.zedex-zc"
+            }
+          }
+        },
+        {
+          "match": "\\b(use)\\s+(section)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.import.zedex-zc"
+            },
+            "2": {
+              "name": "storage.type.zedex-zc"
+            },
+            "3": {
+              "name": "entity.name.section.zedex-zc"
+            }
+          }
+        },
+        {
+          "match": "\\b(?:import|use)\\b",
+          "name": "keyword.control.import.zedex-zc"
+        }
+      ]
+    },
+    "assembly": {
+      "patterns": [
+        {
+          "comment": "The inside belongs to zasm and has its comments.",
+          "begin": "\\basm\\b",
+          "beginCaptures": {
+            "0": {
+              "name": "keyword.control.assembly.zedex-zc"
+            }
+          },
+          "end": "(?<=\\})|(?=[;)])",
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "begin": "\\{",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.begin.zedex-zc"
+                }
+              },
+              "end": "\\}",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.end.zedex-zc"
+                }
+              },
+              "contentName": "meta.embedded.block.assembly.zedex-zc",
+              "patterns": [
+                {
+                  "include": "source.zedex-asm"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "attributes": {
+      "patterns": [
+        {
+          "comment": "A [ behind a name, a type or a ) is an index or a size instead.",
+          "begin": "(?:^|(?<=[(,;:{}])|(?<=\\*/))\\s*(\\[)(?=\\s*[A-Za-z_])|(\\[)(?=[^\\]]*\\]\\s*asm\\b)",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.section.brackets.zedex-zc"
+            },
+            "2": {
+              "name": "punctuation.section.brackets.zedex-zc"
+            }
+          },
+          "end": "\\]",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.brackets.zedex-zc"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "begin": "\\b(register|returns|changes)\\s*(\\()",
+              "beginCaptures": {
+                "1": {
+                  "name": "entity.other.attribute-name.zedex-zc"
+                },
+                "2": {
+                  "name": "punctuation.section.parens.zedex-zc"
+                }
+              },
+              "end": "\\)",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.parens.zedex-zc"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#comments"
+                },
+                {
+                  "match": "\\b(?:A|F|B|C|D|E|H|L|AF|BC|DE|HL|CARRY)_?\\b|\\b(?:I|R|IX|IY|IXH|IXL|IYH|IYL|SP)\\b",
+                  "name": "variable.other.register.zedex-zc"
+                },
+                {
+                  "include": "#expressions"
+                }
+              ]
+            },
+            {
+              "begin": "\\b(section)\\s*(\\()",
+              "beginCaptures": {
+                "1": {
+                  "name": "entity.other.attribute-name.zedex-zc"
+                },
+                "2": {
+                  "name": "punctuation.section.parens.zedex-zc"
+                }
+              },
+              "end": "\\)",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.parens.zedex-zc"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#comments"
+                },
+                {
+                  "match": "[A-Za-z_]\\w*",
+                  "name": "entity.name.section.zedex-zc"
+                }
+              ]
+            },
+            {
+              "begin": "\\b([A-Za-z_]\\w*)\\s*(\\()",
+              "beginCaptures": {
+                "1": {
+                  "name": "entity.other.attribute-name.zedex-zc"
+                },
+                "2": {
+                  "name": "punctuation.section.parens.zedex-zc"
+                }
+              },
+              "end": "\\)",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.parens.zedex-zc"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#expressions"
+                }
+              ]
+            },
+            {
+              "match": "\\b[A-Za-z_]\\w*",
+              "name": "entity.other.attribute-name.zedex-zc"
+            },
+            {
+              "match": ",",
+              "name": "punctuation.separator.comma.zedex-zc"
+            }
+          ]
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(struct)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.struct.zedex-zc"
+            },
+            "2": {
+              "name": "entity.name.type.zedex-zc"
+            }
+          }
+        },
+        {
+          "begin": "\\btypedef\\b",
+          "beginCaptures": {
+            "0": {
+              "name": "storage.type.typedef.zedex-zc"
+            }
+          },
+          "end": "(?=;)",
+          "patterns": [
+            {
+              "match": "\\b[A-Za-z_]\\w*(?=\\s*;)",
+              "name": "entity.name.type.zedex-zc"
+            },
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#words"
+            },
+            {
+              "include": "#types"
+            },
+            {
+              "include": "#expressions"
+            }
+          ]
+        },
+        {
+          "begin": "\\b(enum)\\s*(\\{)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.enum.zedex-zc"
+            },
+            "2": {
+              "name": "punctuation.section.block.begin.zedex-zc"
+            }
+          },
+          "end": "\\}",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.block.end.zedex-zc"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "match": "(?:\\G|^|(?<=,))\\s*([A-Za-z_]\\w*)",
+              "captures": {
+                "1": {
+                  "name": "variable.other.enummember.zedex-zc"
+                }
+              }
+            },
+            {
+              "include": "#expressions"
+            }
+          ]
+        },
+        {
+          "begin": "\\b(section)\\s+([A-Za-z_]\\w*)\\s*(\\{)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.section.zedex-zc"
+            },
+            "2": {
+              "name": "entity.name.section.zedex-zc"
+            },
+            "3": {
+              "name": "punctuation.section.block.begin.zedex-zc"
+            }
+          },
+          "end": "\\}",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.block.end.zedex-zc"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "match": "\\bdefault\\b",
+              "name": "variable.other.property.zedex-zc"
+            },
+            {
+              "match": "(?:\\G|^|(?<=;))\\s*([A-Za-z_]\\w*)(?=\\s*[=;])",
+              "captures": {
+                "1": {
+                  "name": "variable.other.property.zedex-zc"
+                }
+              }
+            },
+            {
+              "include": "#expressions"
+            }
+          ]
+        }
+      ]
+    },
+    "words": {
+      "patterns": [
+        {
+          "comment": "With the (, so that if (name) is not taken for a cast.",
+          "match": "\\b(if|while|for|switch)\\s*(\\()",
+          "captures": {
+            "1": {
+              "name": "keyword.control.zedex-zc"
+            },
+            "2": {
+              "name": "punctuation.section.parens.zedex-zc"
+            }
+          }
+        },
+        {
+          "match": "\\b(?:if|else|while|do|for|switch|case|default|break|continue|return|goto)\\b",
+          "name": "keyword.control.zedex-zc"
+        },
+        {
+          "match": "\\b(?:const|extern|inline|static|in|out)\\b",
+          "name": "storage.modifier.zedex-zc"
+        },
+        {
+          "match": "\\b(?:struct|enum|typedef|section)\\b",
+          "name": "storage.type.zedex-zc"
+        },
+        {
+          "match": "\\b(?:void|bool|u8|i8|u16|i16)\\b",
+          "name": "storage.type.built-in.zedex-zc"
+        },
+        {
+          "match": "\\b(?:true|false)\\b",
+          "name": "constant.language.boolean.zedex-zc"
+        },
+        {
+          "match": "\\bsizeof\\b",
+          "name": "keyword.operator.word.sizeof.zedex-zc"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "comment": "(Name*) can only be a type.",
+          "match": "(\\()\\s*(?:(const)\\s+)?(?!(?:void|bool|u8|i8|u16|i16|true|false)\\b)([A-Za-z_]\\w*)(\\*+)\\s*(\\))",
+          "captures": {
+            "1": {
+              "name": "punctuation.section.parens.zedex-zc"
+            },
+            "2": {
+              "name": "storage.modifier.zedex-zc"
+            },
+            "3": {
+              "name": "entity.name.type.zedex-zc"
+            },
+            "4": {
+              "name": "keyword.operator.zedex-zc"
+            },
+            "5": {
+              "name": "punctuation.section.parens.zedex-zc"
+            }
+          }
+        },
+        {
+          "comment": "The rule of C#: what follows decides if (name) is a cast. (name)-x subtracts.",
+          "match": "(?:(?<![\\w\\])])|(?<=\\breturn))(\\()\\s*(?:(const)\\s+)?(?!(?:void|bool|u8|i8|u16|i16|true|false)\\b)([A-Za-z_]\\w*)()\\s*(\\))(?=\\s*[\\w\\\"'(!~])",
+          "captures": {
+            "1": {
+              "name": "punctuation.section.parens.zedex-zc"
+            },
+            "2": {
+              "name": "storage.modifier.zedex-zc"
+            },
+            "3": {
+              "name": "entity.name.type.zedex-zc"
+            },
+            "5": {
+              "name": "punctuation.section.parens.zedex-zc"
+            }
+          }
+        },
+        {
+          "comment": "A type stands in front of another name. The * belongs to the type without a space, because a * b multiplies.",
+          "match": "\\b[A-Za-z_]\\w*\\b(?=(?:\\*(?:\\s*const\\b)?|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\])*\\s+[A-Za-z_])",
+          "name": "entity.name.type.zedex-zc"
+        }
+      ]
+    },
+    "expressions": {
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#texts"
+        },
+        {
+          "include": "#numbers"
+        },
+        {
+          "include": "#words"
+        },
+        {
+          "include": "#types"
+        },
+        {
+          "include": "#names"
+        },
+        {
+          "include": "#signs"
+        }
+      ]
+    },
+    "texts": {
+      "patterns": [
+        {
+          "begin": "\"",
+          "end": "\"|$",
+          "name": "string.quoted.double.zedex-zc",
+          "patterns": [
+            {
+              "include": "#escapes"
+            }
+          ]
+        },
+        {
+          "match": "'(?:\\\\(?:x[0-9A-Fa-f]{2}|[n\\\"'\\\\])|[^\\\\'])'",
+          "name": "string.quoted.single.zedex-zc"
+        },
+        {
+          "comment": "Exactly one character is possible.",
+          "match": "'(?:\\\\.|[^\\\\'])*(?:'|$)",
+          "name": "invalid.illegal.character.zedex-zc"
+        }
+      ]
+    },
+    "escapes": {
+      "patterns": [
+        {
+          "match": "\\\\(?:x[0-9A-Fa-f]{2}|[n\\\"'\\\\])",
+          "name": "constant.character.escape.zedex-zc"
+        },
+        {
+          "match": "\\\\.",
+          "name": "invalid.illegal.escape.zedex-zc"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "match": "\\b0[xX][0-9A-Fa-f]+\\b(?!\\.\\d)",
+          "name": "constant.numeric.hex.zedex-zc"
+        },
+        {
+          "match": "\\b0[bB][01]+\\b(?!\\.\\d)",
+          "name": "constant.numeric.binary.zedex-zc"
+        },
+        {
+          "match": "\\b\\d+(?:\\.\\d+(?:[eE][-+]?\\d+)?|[eE][-+]?\\d+)\\b(?!\\.\\d)",
+          "name": "constant.numeric.float.zedex-zc"
+        },
+        {
+          "match": "\\b(?:0|[1-9]\\d*)\\b(?!\\.\\d)",
+          "name": "constant.numeric.decimal.zedex-zc"
+        },
+        {
+          "comment": "Also 010, which means 8 in C.",
+          "match": "\\b\\d\\w*(?:\\.\\d\\w*)*",
+          "name": "invalid.illegal.number.zedex-zc"
+        }
+      ]
+    },
+    "names": {
+      "patterns": [
+        {
+          "match": "(\\.|->)\\s*([A-Za-z_]\\w*)\\b(?!\\s*\\()",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.zedex-zc"
+            },
+            "2": {
+              "name": "variable.other.property.zedex-zc"
+            }
+          }
+        },
+        {
+          "match": "\\b[A-Za-z_]\\w*(?=\\s*\\()",
+          "name": "entity.name.function.zedex-zc"
+        },
+        {
+          "match": "\\b[A-Z][A-Z0-9_]*\\b",
+          "name": "variable.other.constant.zedex-zc"
+        },
+        {
+          "match": "\\b[A-Za-z_]\\w*",
+          "name": "variable.other.zedex-zc"
+        }
+      ]
+    },
+    "signs": {
+      "patterns": [
+        {
+          "match": "\\.|->",
+          "name": "punctuation.accessor.zedex-zc"
+        },
+        {
+          "match": "<<=|>>=|[-+*/%&|^]=|(?<![=!<>])=(?!=)",
+          "name": "keyword.operator.assignment.zedex-zc"
+        },
+        {
+          "match": "\\+\\+|--|<<|>>|[<>=!]=|&&|\\|\\||[-+*/%&|^~!<>?:]",
+          "name": "keyword.operator.zedex-zc"
+        },
+        {
+          "match": ",",
+          "name": "punctuation.separator.comma.zedex-zc"
+        },
+        {
+          "match": ";",
+          "name": "punctuation.terminator.statement.zedex-zc"
+        },
+        {
+          "match": "[()]",
+          "name": "punctuation.section.parens.zedex-zc"
+        },
+        {
+          "match": "[\\[\\]]",
+          "name": "punctuation.section.brackets.zedex-zc"
+        },
+        {
+          "match": "\\{",
+          "name": "punctuation.section.block.begin.zedex-zc"
+        },
+        {
+          "match": "\\}",
+          "name": "punctuation.section.block.end.zedex-zc"
+        }
+      ]
+    }
+  }
+}

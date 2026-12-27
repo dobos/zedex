@@ -6,8 +6,8 @@ Work on Z80 programs for the ZX Spectrum with the tools of the
 ## What it does
 
 - **Colours** for assembly sources of `zasm` (`.asm`, `.inc`), for its debug
-  files (`.dbg`) and for its listings (`.lst`).
-- **Editing** of sources: comments with `Ctrl+/`, and folding and indentation of
+  files (`.dbg`) and for its listings (`.lst`), and for ZC sources (`.zc`).
+- **Editing** of assembly sources: comments with `Ctrl+/`, and folding and indentation of
   blocks such as `proc` ... `end proc`.
 - **Snippets** for blocks: type `proc`, `macro`, `if`, `repeat`, `struct` or
   `section`, and take the suggestion. `Tab` goes to the next gap.

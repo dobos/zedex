@@ -1,8 +1,8 @@
 {
   "name": "zedex",
   "displayName": "Zedex Studio",
-  "description": "Z80 assembly for the ZX Spectrum with the tools of the zedex project",
-  "version": "0.5.1",
+  "description": "Z80 assembly and ZC for the ZX Spectrum with the tools of the zedex project",
+  "version": "0.6.0",
   "publisher": "dobos",
   "license": "MIT",
   "repository": {
@@ -188,6 +188,16 @@
           ".lst"
         ],
         "configuration": "./languages/listing.json"
+      },
+      {
+        "id": "zedex-zc",
+        "aliases": [
+          "ZC"
+        ],
+        "extensions": [
+          ".zc"
+        ],
+        "configuration": "./languages/zc.json"
       }
     ],
     "snippets": [
@@ -211,6 +221,14 @@
         "language": "zedex-listing",
         "scopeName": "source.zedex-listing",
         "path": "./syntaxes/listing.tmLanguage.json"
+      },
+      {
+        "language": "zedex-zc",
+        "scopeName": "source.zedex-zc",
+        "path": "./syntaxes/zc.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.block.assembly.zedex-zc": "zedex-asm"
+        }
       }
     ],
     "menus": {
