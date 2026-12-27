@@ -7,11 +7,11 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { JSDOM } from "jsdom";
 
-import type { ShowMessage } from "../src/screen/messages.ts";
-import { SCREEN_SIZE } from "../src/screen/screen.ts";
-import { findScreens } from "../src/screen/screenFile.ts";
-import { buildBlock } from "./tapes.ts";
-import { EXTENSION_DIRECTORY } from "./tokenizer.ts";
+import type { ShowMessage } from "../../src/screen/messages.ts";
+import { SCREEN_SIZE } from "../../src/screen/screen.ts";
+import { findScreens } from "../../src/screen/screenFile.ts";
+import { buildBlock } from "../support/tapes.ts";
+import { EXTENSION_DIRECTORY } from "../support/tokenizer.ts";
 
 /** An open page, with what a test needs of it. */
 interface Page {

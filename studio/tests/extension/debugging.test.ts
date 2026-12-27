@@ -13,12 +13,11 @@ import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { type FakeUri, startExtension, world } from "../support/editor.ts";
 import {
-    findDebuggerPort,
-    listEmulatorOptions,
-} from "../src/debugging/launch.ts";
-import { type FakeUri, startExtension, world } from "./editor.ts";
-import { EXTENSION_DIRECTORY, PROJECT_DIRECTORY } from "./tokenizer.ts";
+    EXTENSION_DIRECTORY,
+    PROJECT_DIRECTORY,
+} from "../support/tokenizer.ts";
 
 const locate = (path: string, base: URL): string =>
     fileURLToPath(new URL(path, base));
@@ -190,25 +189,6 @@ test("what starts and stops the machine is logged", () => {
             "demo: debugger: stopped step",
         ],
     );
-});
-
-test("the emulator gets its options", () => {
-    const settings = { rom: "/a.rom", displayPort: 5, arguments: ["--x"] };
-    assert.equal(
-        listEmulatorOptions(settings).join(" "),
-        "--rom /a.rom --debug wait --debug-port 0 " +
-            "--display web --display-port 5 --x",
-    );
-    const hidden = listEmulatorOptions({ ...settings, displayPort: undefined });
-    assert.ok(!hidden.includes("--display"));
-});
-
-test("the port is found when its line is complete", () => {
-    const text = "display at http://localhost:8048/\n";
-    const line = "debugger listens on 127.0.0.1:41234";
-    assert.equal(findDebuggerPort(text), undefined);
-    assert.equal(findDebuggerPort(text + line), undefined);
-    assert.equal(findDebuggerPort(`${text}${line}\n`), 41234);
 });
 
 test("what is missing is explained", async () => {

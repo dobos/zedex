@@ -1,13 +1,18 @@
-// Checks the parts of the extension that VS Code calls directly.
+// Checks the command for the version, and the viewer for screens.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import type { ShowMessage } from "../src/screen/messages.ts";
-import { SCREEN_SIZE } from "../src/screen/screen.ts";
-import { FakeEmitter, FakeUri, startExtension, world } from "./editor.ts";
-import { EXTENSION_DIRECTORY } from "./tokenizer.ts";
+import type { ShowMessage } from "../../src/screen/messages.ts";
+import { SCREEN_SIZE } from "../../src/screen/screen.ts";
+import {
+    FakeEmitter,
+    FakeUri,
+    startExtension,
+    world,
+} from "../support/editor.ts";
+import { EXTENSION_DIRECTORY } from "../support/tokenizer.ts";
 
 await startExtension();
 

@@ -194,3 +194,4 @@ Move each item to "Settled", with the date, once agreed.
 | D154 | ZC: `#define` of a name that `-D` has already is an error, like any second definition. A default value is written with `#ifdef`, `#else` | 2026-12-27 |
 | D155 | ZC: in a part that is left out, only the syntax is checked. Names are looked up after the `#` lines are decided, so none are looked up there | 2026-12-27 |
 | D156 | Unit tests are in `tests/unit`, with the directories of `src` and `test_` in front of the file name, such as `tests/unit/parser/test_files.rs`. Integration tests stay in `tests`. Replaces D102 | 2026-12-27 |
+| D157 | Tests of the VS Code extension are grouped: `unit` like `src`, `extension`, `languages`, and `support` for helpers. Names keep the ending `.test.ts` | 2026-12-27 |

@@ -6,9 +6,9 @@ import oniguruma from "vscode-oniguruma";
 import textmate from "vscode-textmate";
 
 /** Directory of the extension. */
-export const EXTENSION_DIRECTORY = new URL("../", import.meta.url);
+export const EXTENSION_DIRECTORY = new URL("../../", import.meta.url);
 /** Directory of the whole project. */
-export const PROJECT_DIRECTORY = new URL("../../", import.meta.url);
+export const PROJECT_DIRECTORY = new URL("../../../", import.meta.url);
 
 /** A token is a part of a line with one colour. */
 export interface Token {

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { listFiles, PackageManager } from "@vscode/vsce";
 
-import { EXTENSION_DIRECTORY } from "./tokenizer.ts";
+import { EXTENSION_DIRECTORY } from "./support/tokenizer.ts";
 
 /** Files that the extension consists of; nothing else may be in it. */
 const ALLOWED_FILES =

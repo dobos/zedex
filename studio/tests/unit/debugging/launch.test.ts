@@ -1,0 +1,28 @@
+// Checks how the emulator is started for debugging.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+    findDebuggerPort,
+    listEmulatorOptions,
+} from "../../../src/debugging/launch.ts";
+
+test("the emulator gets its options", () => {
+    const settings = { rom: "/a.rom", displayPort: 5, arguments: ["--x"] };
+    assert.equal(
+        listEmulatorOptions(settings).join(" "),
+        "--rom /a.rom --debug wait --debug-port 0 " +
+            "--display web --display-port 5 --x",
+    );
+    const hidden = listEmulatorOptions({ ...settings, displayPort: undefined });
+    assert.ok(!hidden.includes("--display"));
+});
+
+test("the port is found when its line is complete", () => {
+    const text = "display at http://localhost:8048/\n";
+    const line = "debugger listens on 127.0.0.1:41234";
+    assert.equal(findDebuggerPort(text), undefined);
+    assert.equal(findDebuggerPort(text + line), undefined);
+    assert.equal(findDebuggerPort(`${text}${line}\n`), 41234);
+});

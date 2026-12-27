@@ -14,10 +14,11 @@ import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { prepareJob } from "../src/building/job.ts";
-import { findTool } from "../src/building/tools.ts";
-import { type FakeTask, startExtension, world } from "./editor.ts";
-import { EXTENSION_DIRECTORY, PROJECT_DIRECTORY } from "./tokenizer.ts";
+import { type FakeTask, startExtension, world } from "../support/editor.ts";
+import {
+    EXTENSION_DIRECTORY,
+    PROJECT_DIRECTORY,
+} from "../support/tokenizer.ts";
 
 /** A way to read messages, as in `package.json`. */
 interface Matcher {
@@ -31,10 +32,7 @@ const manifest = JSON.parse(
     contributes: {
         problemMatchers: Matcher[];
         configuration: {
-            properties: Record<
-                string,
-                { default: unknown; items?: { enum?: string[] } }
-            >;
+            properties: Record<string, { default: unknown }>;
         };
     };
 };
@@ -132,61 +130,6 @@ function findProblems(line: string): Record<string, string | undefined>[] {
         ];
     });
 }
-
-test("a tool is chosen by the ending of the main file", () => {
-    assert.equal(findTool("a/demo.asm")?.name, "zasm");
-    assert.equal(findTool("DEMO.ASM")?.name, "zasm");
-    assert.equal(findTool("spectrum48.inc"), undefined);
-});
-
-test("the settings offer all results of zasm", () => {
-    const tool = findTool("demo.asm");
-    assert.ok(tool);
-    const { properties } = manifest.contributes.configuration;
-    assert.deepEqual(
-        properties["zedex.build.results"]?.items?.enum?.toSorted(),
-        Object.keys(tool.results).toSorted(),
-    );
-    // zasm still has these options.
-    const source = readFileSync(
-        new URL("crates/assembler/src/main.rs", PROJECT_DIRECTORY),
-        "utf8",
-    );
-    for (const { option } of Object.values(tool.results)) {
-        assert.ok(source.includes(`take_value("${option}")`), option);
-    }
-});
-
-test("paths inside of the project are short", () => {
-    const tool = findTool("demo.asm");
-    assert.ok(tool);
-    const request = {
-        tool,
-        program: "source/my demo.asm",
-        projectDirectory: "/work",
-        outputDirectory: "target",
-        results: ["tape", "debugFile"] as const,
-        arguments: ["--sizes"],
-    };
-    assert.deepEqual(prepareJob(request), {
-        arguments: [
-            "source/my demo.asm",
-            "--tap",
-            "target/my demo.tap",
-            "--debug-file",
-            "target/my demo.dbg",
-            "--sizes",
-        ],
-        workingDirectory: "/work",
-        outputDirectory: "/work/target",
-        results: {
-            tape: "/work/target/my demo.tap",
-            debugFile: "/work/target/my demo.dbg",
-        },
-    });
-    const outside = prepareJob({ ...request, outputDirectory: "/tmp/out" });
-    assert.equal(outside.arguments[2], "/tmp/out/my demo.tap");
-});
 
 test("the open program is built with the settings", async () => {
     world.openFile = join(directory, "source", "demo.asm");

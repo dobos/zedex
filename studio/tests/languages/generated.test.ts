@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { readTokens } from "./tokenizer.ts";
+import { readTokens } from "../support/tokenizer.ts";
 
 /** One line of each kind, as described in the `debug_file.rs` of zasm. */
 const DEBUG_FILE = `zasm-debug 1

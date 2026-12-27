@@ -71,7 +71,7 @@ Like the usual scaffolding of the generator of Microsoft (`yo code`), without it
       pages/                       HTML and styles of the pages
       src/building/                4c: tasks and messages
       src/debugging/               4d: starts the emulator and connects
-      tests/                       tests that run without VS Code
+      tests/                       tests that run without VS Code: unit, extension, languages; support has helpers
       node_modules/, .npm-cache/   packages, not in git
       build/                       extension.cjs, screen.js and zedex.vsix, not in git
 
@@ -279,7 +279,7 @@ Wish of the owner, 2026-12-26; no date yet. It needs no other step and can come 
 Wish of the owner, 2026-12-27: colours for `.zc` files, as soon as the syntax is settled. Like the words of `zasm`, the
 keywords should come from the compiler (`words.rs`), so that both never differ. `asm` blocks use the colours for assembly.
 
-**Done** in version 0.6.0: `syntaxes/zc.tmLanguage.json`, `languages/zc.json`, `tests/zc.test.ts`.
+**Done** in version 0.6.0: `syntaxes/zc.tmLanguage.json`, `languages/zc.json`, `tests/languages/zc.test.ts`.
 
 - The tests take the keywords and signs from `words.rs`, so a new keyword without a colour makes them fail. In the samples,
   every word must have a colour, and all types must be found.

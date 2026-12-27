@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { PROJECT_DIRECTORY, readTokens } from "./tokenizer.ts";
+import { PROJECT_DIRECTORY, readTokens } from "../support/tokenizer.ts";
 
 const EXAMPLES = [
     "examples/spectrum48/zc/",

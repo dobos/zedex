@@ -4,7 +4,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { EXTENSION_DIRECTORY, PROJECT_DIRECTORY } from "./tokenizer.ts";
+import {
+    EXTENSION_DIRECTORY,
+    PROJECT_DIRECTORY,
+} from "../support/tokenizer.ts";
 
 /** The parts of the configuration that are checked here. */
 interface Configuration {

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { EXTENSION_DIRECTORY, readTokens } from "./tokenizer.ts";
+import { EXTENSION_DIRECTORY, readTokens } from "../support/tokenizer.ts";
 
 /** A snippet is a text with gaps to fill in. */
 interface Snippet {
