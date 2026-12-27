@@ -1,7 +1,7 @@
 //! Building trees from tokens.
 //!
 //! This is the second stage. So far it knows expressions, the types in them
-//! and simple statements. Control flow, functions and files follow.
+//! and statements. Functions and files follow.
 //!
 //! The parser goes through the tokens once. For each rule of the language
 //! there is a function that reads one thing, such as a call, and leaves the
@@ -15,6 +15,7 @@ use crate::messages::{MessageKind, Place, Problem};
 use crate::tree::{Expression, Statement};
 use crate::words::{Keyword, Sign};
 
+mod control_flow;
 mod expressions;
 mod statements;
 mod types;

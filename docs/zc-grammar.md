@@ -5,7 +5,7 @@ rules are in [zc_design](agent/plan/zc_design.md).
 
 | Part | State |
 |---|---|
-| Expressions, types, blocks, `local` without attributes, `action`, `return` | `zcc` knows them; a test compares its parser with this text |
+| Expressions, types, statements, but no attributes | `zcc` knows them; a test compares its parser with this text |
 | Everything else | agreed, but not written yet. Open points are at the end |
 
 ## How to read it
@@ -127,14 +127,14 @@ attribute      = ( NAME | "section" ) [ "(" expression { "," expression } ")" ] 
 
 ```ebnf
 block          = "{" { statement } "}" ;
-statement      = block
-               | local ";"
+statement      = local ";" | body ;
+body           = block
                | action ";"
-               | "if" "(" expression ")" statement [ "else" statement ]
-               | "while" "(" expression ")" statement
-               | "do" statement "while" "(" expression ")" ";"
+               | "if" "(" expression ")" body [ "else" body ]
+               | "while" "(" expression ")" body
+               | "do" body "while" "(" expression ")" ";"
                | "for" "(" [ local | actions ] ";" [ expression ] ";" [ actions ] ")"
-                 statement
+                 body
                | "switch" "(" expression ")" "{" { case } "}"
                | "break" ";" | "continue" ";"
                | "return" [ value ] ";"
@@ -156,7 +156,8 @@ case           = ( "case" expression { "," expression } | "default" ) ":"
 - An `action` is an expression whose outermost operation does something, as in C#. `*p++;` is an error, because it reads a value for nothing:
   write `p++;`, or `(*p)++;` to change the value. `*p++ = 5;` is fine.
 - `a * b;` declares a pointer `b`, as in C. As a multiplication it would do nothing.
-- `else if` is no word of its own: the statement behind `else` is another `if`.
+- `else if` is no word of its own: the `body` behind `else` is another `if`. An `else` belongs to the nearest `if`.
+- A `local` cannot be the `body` of an `if` or a loop, as in C#. It would end at once.
 - Every `case` with statements ends with `break`, `continue`, `return` or `goto`. An empty one shares those of the next.
 
 ## Lines with `#`

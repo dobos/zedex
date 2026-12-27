@@ -7,6 +7,8 @@
 //! | `parse_variables` | `u8 a = 1, b` |
 //! | `parse_action` | `x += 2`, `x++` or `print(x)` |
 //!
+//! Those that decide what runs next, such as `if`, are in `control_flow`.
+//!
 //! Most statements show with their first token what they are. Only two kinds
 //! can begin with a name: a declaration such as `Ball* b;`, and an action
 //! such as `b->x = 1;`. Which names are types is not known yet, because they
@@ -45,11 +47,10 @@ impl Parser<'_> {
         }
         if self.has_sign(0, Sign::Semicolon) {
             let text = "a ; alone is no statement; an empty block is {}";
-            return Err(Problem {
-                place,
-                kind: MessageKind::UnexpectedToken,
-                text: text.to_string(),
-            });
+            return Err(self.report_text(text));
+        }
+        if let Some(kind) = self.parse_control_flow()? {
+            return Ok(Statement { kind, place });
         }
         let kind = if self.take_keyword(Keyword::Return) {
             let has_value = !self.has_sign(0, Sign::Semicolon);
@@ -89,7 +90,7 @@ impl Parser<'_> {
     ///
     /// # Returns
     /// True for `static u8 x;` and `Ball* b;`, false for an action.
-    fn is_variable_start(&self) -> bool {
+    pub(super) fn is_variable_start(&self) -> bool {
         self.peek(0) == Some(&TokenKind::Keyword(Keyword::Static))
             || self.is_declaration()
     }
@@ -101,7 +102,7 @@ impl Parser<'_> {
     ///
     /// # Errors
     /// Fails at the first mistake.
-    fn parse_variables(&mut self) -> Result<Variables, Problem> {
+    pub(super) fn parse_variables(&mut self) -> Result<Variables, Problem> {
         let is_static = self.take_keyword(Keyword::Static);
         let wanted = self.parse_type()?;
         let mut variables = Vec::new();
@@ -134,7 +135,7 @@ impl Parser<'_> {
     /// # Details
     /// The rule is that of C#. The outermost operation decides, so `*p++` is
     /// refused: it moves the pointer, but then reads a value for nothing.
-    fn parse_action(&mut self) -> Result<Expression, Problem> {
+    pub(super) fn parse_action(&mut self) -> Result<Expression, Problem> {
         let place = self.find_place();
         if !self.can_start_value() {
             return Err(self.report_unexpected("a statement"));

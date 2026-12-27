@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 (lexer), 2 (parser for expressions) and 3a (simple statements) are written (2026-12-27).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 (lexer), 2 (parser for expressions) 3a (simple statements) and 3b (control flow) are written (2026-12-27).
 
 ## Way of working
 
@@ -47,6 +47,10 @@ no instruction and no address.
   owner): messages are better by hand, and casts and `out` need a look ahead.
 - **Declaration or action?** `Ball* b;` and `b->x = 1;` both begin with a name, and types are not known yet. The parser looks ahead over `*`, `const` and
   `[...]`; if a second name follows, it is a declaration. C compilers need a list of all types for this, because `a * b;` is a valid statement there.
+- **`else`** belongs to the nearest `if`, because the inner `if` is read first and takes it. A chain of `else if` is one node with several branches, read in a loop, so it
+  can be longer than 64.
+- Left to the checker (step 5): `break` and `continue` outside of a loop, `goto case` outside of a `switch` or without its target, a missing `default`, a case that runs into the
+  next one, a last case without statements, the same value twice, `static` in `for`, a condition that is not a `bool`.
 - Names are not looked up. What the parser cannot know, it leaves to the checker: whether `sizeof(line)` measures a type or a variable.
 
 ## Registers
@@ -225,7 +229,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 2 | Parser for expressions: order of operators | `zcc --expression "a + b * c"` |
 | 2a | Colours for `.zc` in the VS Code extension (order set by the owner). Done, see [vscode](vscode.md) | a sample in the editor |
 | 3a | Simple statements: assignments, `x++`, calls, variables, `return`, blocks. Done | `zcc --statement "x += 2;"` |
-| 3b | `if`, loops, `switch`, `asm` | the loop of `game.zc` as a tree |
+| 3b | `if`, loops, `switch`, `asm`. Done | `zcc --statement` with the loop of `game.zc` |
 | 3c | Functions, parameters, attributes, `extern`, global variables | `hardware.zc` without its `enum` |
 | 3d | `struct`, `enum`, `typedef`, `section`, `import`, `use section` | `--show tree`, the samples as trees |
 | 3e | Going on after a mistake | several messages in one run |

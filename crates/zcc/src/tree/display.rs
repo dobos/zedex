@@ -2,16 +2,17 @@
 //!
 //! `{}` writes an expression with brackets around every operation, so that
 //! one sees what belongs together: `a + b * c` becomes `(a + (b * c))`.
-//! Statements are written in one line. `draw_tree` draws both with one line
-//! for each part.
+//! `draw_tree` draws it with one line for each part. The same for statements
+//! is in `statements`.
 
 use std::fmt::{self, Display, Formatter};
 
 use super::{
-    Argument, BinaryOperation, Expression, ExpressionKind, NewVariable,
-    Statement, StatementKind, StepOperation, Type, TypeKind, UnaryOperation,
-    Variables,
+    Argument, BinaryOperation, Expression, ExpressionKind, StepOperation, Type,
+    TypeKind, UnaryOperation,
 };
+
+mod statements;
 
 /// A node is a part of a drawing: a line of text with others below it.
 struct Node {
@@ -27,18 +28,6 @@ impl Expression {
     pub fn draw_tree(&self) -> String {
         let mut text = String::new();
         build_node(self).draw("", "", &mut text);
-        text
-    }
-}
-
-impl Statement {
-    /// Draw the tree of the statement.
-    ///
-    /// # Returns
-    /// Several lines, each with a line end.
-    pub fn draw_tree(&self) -> String {
-        let mut text = String::new();
-        build_statement_node(self).draw("", "", &mut text);
         text
     }
 }
@@ -78,42 +67,6 @@ impl Node {
             };
             let first = format!("{others}{corner}");
             child.draw(&first, &format!("{others}{line}"), text);
-        }
-    }
-}
-
-/// Build the drawing of a statement.
-///
-/// # Arguments
-/// * `statement` - The statement.
-///
-/// # Returns
-/// Its node, with all parts below it.
-fn build_statement_node(statement: &Statement) -> Node {
-    use StatementKind as Kind;
-    match &statement.kind {
-        Kind::Block(statements) => Node {
-            label: "block".to_string(),
-            children: statements.iter().map(build_statement_node).collect(),
-        },
-        Kind::Variables(declared) => {
-            let word = if declared.is_static { "static " } else { "" };
-            let build_variable = |variable: &NewVariable| {
-                let value: Vec<_> = variable.value.iter().collect();
-                Node::new(&variable.name, &value)
-            };
-            Node {
-                label: format!("new {word}{}", declared.wanted),
-                children: declared
-                    .variables
-                    .iter()
-                    .map(build_variable)
-                    .collect(),
-            }
-        }
-        Kind::Action(action) => build_node(action),
-        Kind::Return(value) => {
-            Node::new("return", &value.iter().collect::<Vec<_>>())
         }
     }
 }
@@ -195,53 +148,6 @@ fn write_list(
         write!(formatter, "{comma}{item}")?;
     }
     Ok(())
-}
-
-impl Display for Statement {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        use StatementKind as Kind;
-        match &self.kind {
-            Kind::Block(statements) => {
-                formatter.write_str("{ ")?;
-                for statement in statements {
-                    write!(formatter, "{statement} ")?;
-                }
-                formatter.write_str("}")
-            }
-            Kind::Variables(declared) => write!(formatter, "{declared};"),
-            Kind::Action(action) => {
-                // The brackets around the whole action say nothing.
-                let text = action.to_string();
-                let inner = text
-                    .strip_prefix('(')
-                    .and_then(|text| text.strip_suffix(')'))
-                    .filter(|_| {
-                        !matches!(action.kind, ExpressionKind::Call(..))
-                    });
-                write!(formatter, "{};", inner.unwrap_or(&text))
-            }
-            Kind::Return(Some(value)) => write!(formatter, "return {value};"),
-            Kind::Return(None) => formatter.write_str("return;"),
-        }
-    }
-}
-
-impl Display for Variables {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        let word = if self.is_static { "static " } else { "" };
-        write!(formatter, "{word}{} ", self.wanted)?;
-        write_list(formatter, &self.variables)
-    }
-}
-
-impl Display for NewVariable {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.name)?;
-        match &self.value {
-            Some(value) => write!(formatter, " = {value}"),
-            None => Ok(()),
-        }
-    }
 }
 
 impl Display for Expression {

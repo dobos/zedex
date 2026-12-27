@@ -43,6 +43,58 @@ pub enum StatementKind {
     Action(Expression),
     /// `return x`, or `return` alone.
     Return(Option<Expression>),
+    /// `if (a) ... else if (b) ... else ...`. At least one branch, and what
+    /// runs if no condition is true.
+    If(Vec<Branch>, Option<Box<Statement>>),
+    /// `while (x) ...`
+    While(Expression, Box<Statement>),
+    /// `do ... while (x);`
+    DoWhile(Box<Statement>, Expression),
+    /// `for (u8 i = 0; i < 8; i++) ...`
+    For(ForLoop),
+    /// `switch (x) { ... }`
+    Switch(Expression, Vec<Case>),
+    /// `break`
+    Break,
+    /// `continue`
+    Continue,
+    /// `goto case x`, or `goto default` without a value.
+    Goto(Option<Expression>),
+    /// `asm { ... }`, the text between the brackets.
+    Assembly(Vec<u8>),
+}
+
+/// A branch is a condition of an `if` with what it decides about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Branch {
+    /// When the branch runs, if no branch before it did.
+    pub condition: Expression,
+    /// What runs.
+    pub body: Box<Statement>,
+}
+
+/// A for loop has all its parts in one line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForLoop {
+    /// What runs once: a declaration, or any number of actions.
+    pub start: Vec<Statement>,
+    /// Checked before each round. Without it, only `break` ends the loop.
+    pub condition: Option<Expression>,
+    /// Actions that run after each round, also after `continue`.
+    pub steps: Vec<Statement>,
+    /// What is repeated.
+    pub body: Box<Statement>,
+}
+
+/// A case is one part of a `switch`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Case {
+    /// The values for which it runs. `default` has none.
+    pub values: Vec<Expression>,
+    /// What runs. If there is nothing, that of the next case.
+    pub statements: Vec<Statement>,
+    /// Where `case` or `default` is.
+    pub place: Place,
 }
 
 /// Variables are what one declaration in a function creates.

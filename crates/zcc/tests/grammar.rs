@@ -14,11 +14,6 @@ use zcc::parser::{parse_expression, parse_statements};
 
 const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
-/// The first words of the statements that the parser does not know yet.
-const LATER_STATEMENTS: [&str; 8] = [
-    "if", "while", "do", "for", "switch", "break", "continue", "goto",
-];
-
 /// How many random expressions, and how many statements, are built.
 const SENTENCES: usize = 10_000;
 
@@ -186,6 +181,7 @@ impl Grammar {
                     "NUMBER" => &["1", "0xFF"],
                     "FRACTION" => &["1.5", "2e3"],
                     "CHARACTER" => &["'A'"],
+                    "ASSEMBLY" => &["{ RET }"],
                     _ => &["\"text\""],
                 };
                 text.push_str(examples[random.get_next(examples.len())]);
@@ -285,41 +281,34 @@ fn has_ambiguous_brackets(text: &str) -> bool {
 fn remove_later_rules(grammar: &mut Grammar) {
     let nothing = Part::Sequence(vec![]);
     grammar.rules.insert("attributes".to_string(), nothing);
-    let Some(Part::Choice(choices)) = grammar.rules.get_mut("statement") else {
-        panic!("statement is no choice");
-    };
-    let count = choices.len();
-    choices.retain(|choice| {
-        let text = format!("{choice:?}");
-        // The rule for asm begins with attributes, so it is searched inside.
-        !text.contains("Word(\"asm\")")
-            && !LATER_STATEMENTS.iter().any(|word| {
-                text.starts_with(&format!("Sequence([Word(\"{word}\")"))
-            })
-    });
-    assert_eq!(choices.len(), count - LATER_STATEMENTS.len() - 1);
 }
 
 /// Verify that the parser accepts all expressions that the grammar allows.
 #[test]
 fn verify_expressions() {
-    verify_sentences("value", |tokens| parse_expression(tokens).map(drop));
+    verify_sentences("value", |tokens| {
+        parse_expression(tokens).map(|expression| expression.to_string())
+    });
 }
 
 /// Verify that the parser accepts all statements that the grammar allows.
 #[test]
 fn verify_statements() {
-    verify_sentences("statement", |tokens| parse_statements(tokens).map(drop));
+    verify_sentences("statement", |tokens| {
+        parse_statements(tokens).map(|statements| statements[0].to_string())
+    });
 }
 
-/// Verify that the parser accepts random texts from a rule.
+/// Verify that the parser accepts random texts from a rule. What it writes
+/// with all brackets has to mean the same, so it must not change if it is
+/// parsed again.
 ///
 /// # Arguments
 /// * `rule` - The rule.
-/// * `parse_tokens` - Parses such a text.
+/// * `parse_tokens` - Parses such a text and writes it with all brackets.
 fn verify_sentences(
     rule: &str,
-    parse_tokens: impl Fn(&[Token]) -> Result<(), Problem>,
+    parse_tokens: impl Fn(&[Token]) -> Result<String, Problem>,
 ) {
     let mut grammar = read_grammar();
     remove_later_rules(&mut grammar);
@@ -337,7 +326,9 @@ fn verify_sentences(
         let (tokens, problems) = read_tokens(text.as_bytes());
         assert_eq!(problems, [], "{text}");
         let result = parse_tokens(&tokens);
-        assert!(result.is_ok(), "{text}\n{}", result.unwrap_err());
+        let written = result.unwrap_or_else(|error| panic!("{text}\n{error}"));
+        let (again, _) = read_tokens(written.as_bytes());
+        assert_eq!(parse_tokens(&again).as_ref(), Ok(&written), "{text}");
         longest = longest.max(tokens.len());
     }
     assert!(longest > 50, "only {longest} tokens");

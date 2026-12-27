@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::lexer::read_tokens;
-use crate::tree::{ExpressionKind, TypeKind};
+use crate::tree::{ExpressionKind, StatementKind, TypeKind};
 
 /// Parse an expression.
 ///
@@ -340,6 +340,81 @@ fn verify_blocks() {
     ]);
 }
 
+/// Verify `if`, and to which one an `else` belongs.
+#[test]
+fn verify_branches() {
+    verify_statement_cases(&[
+        ("if (a) b();", "if (a) b();"),
+        ("if (a == b && c) { d(); }", "if ((a == b) && c) { d(); }"),
+        ("if (a) b(); else { c(); }", "if (a) b(); else { c(); }"),
+        // (a) is no cast here.
+        ("if (a) (*b)++;", "if (a) (*b)++;"),
+        ("if (a) ++b;", "if (a) ++b;"),
+        (
+            "if (a) { } else if (b) c(); else if (d) { } else e();",
+            "if (a) { } else if (b) c(); else if (d) { } else e();",
+        ),
+    ]);
+    let count_branches = |source: &str| {
+        let (tokens, _) = read_tokens(source.as_bytes());
+        match &parse_statements(&tokens).unwrap()[0].kind {
+            StatementKind::If(branches, other) => {
+                (branches.len(), other.is_some())
+            }
+            _ => panic!("no if"),
+        }
+    };
+    let source = "if (a) if (b) c(); else d();";
+    assert_eq!(count_branches(source), (1, false));
+    let source = "if (a) { if (b) c(); } else d();";
+    assert_eq!(count_branches(source), (1, true));
+    // A long chain is not deep.
+    let source = "if (a) b(); else ".repeat(1000) + "c();";
+    assert_eq!(count_branches(&source), (1000, true));
+}
+
+/// Verify all loops.
+#[test]
+fn verify_loops() {
+    verify_statement_cases(&[
+        ("while (a != 0) a--;", "while (a != 0) a--;"),
+        ("while (true) {}", "while (true) { }"),
+        ("do a++; while (a < 5);", "do a++; while (a < 5);"),
+        ("do { a++; } while (b());", "do { a++; } while (b());"),
+        ("for (;;) { break; }", "for (;;) { break; }"),
+        (
+            "for (u8 i = 0, j = 7; i < j; i++, j--) { continue; }",
+            "for (u8 i = 0, j = 7; i < j; i++, j--) { continue; }",
+        ),
+        (
+            "for (i = 0, p = &a; ; f(i, 1)) *p++ = i;",
+            "for (i = 0, p = (&a);; f(i, 1)) (*(p++)) = i;",
+        ),
+    ]);
+}
+
+/// Verify `switch`, `goto` and `asm`.
+#[test]
+fn verify_switch() {
+    verify_statement_cases(&[
+        ("switch (a) { }", "switch (a) { }"),
+        (
+            "switch (a) { case 'h', 'H': b(); break; default: return; }",
+            "switch (a) { case 'h', 'H': b(); break; default: return; }",
+        ),
+        (
+            "switch (a) { case 1: case b ? 2 : 3: goto case 1 + 1; }",
+            "switch (a) { case 1: case (b ? 2 : 3): goto case (1 + 1); }",
+        ),
+        (
+            "switch (a) { default: u8 x; goto default; }",
+            "switch (a) { default: u8 x; goto default; }",
+        ),
+        ("asm { LD A,'}' }", "asm { LD A,'}' }"),
+        ("asm {}", "asm {}"),
+    ]);
+}
+
 /// Verify that mistakes in statements are found at the right place.
 #[test]
 fn verify_statement_mistakes() {
@@ -357,6 +432,25 @@ fn verify_statement_mistakes() {
         ("static x = 5;", Kind::UnexpectedToken, 10),
         ("a, b = 1;", Kind::UnexpectedToken, 2),
         ("else x = 1;", Kind::UnexpectedToken, 1),
+        ("case 1:", Kind::UnexpectedToken, 1),
+        ("if a) b++;", Kind::UnexpectedToken, 4),
+        ("if (a);", Kind::UnexpectedToken, 7),
+        ("if (a) u8 b;", Kind::UnexpectedToken, 8),
+        ("if (a) b++ else c++;", Kind::UnexpectedToken, 12),
+        ("if (a & 1 = 0) b++;", Kind::WrongAssignment, 11),
+        ("while (a)", Kind::UnexpectedToken, 9),
+        ("do a++; until (b);", Kind::UnexpectedToken, 9),
+        ("do a++; while (b)", Kind::UnexpectedToken, 17),
+        ("for (a; b; c++) {}", Kind::UnusedValue, 6),
+        ("for (a = 0, b < 5; c++) {}", Kind::UnusedValue, 13),
+        ("for (a = 0; b) {}", Kind::UnexpectedToken, 14),
+        ("for (;; a++;) {}", Kind::UnexpectedToken, 12),
+        ("switch (a) { b++; }", Kind::UnexpectedToken, 14),
+        ("switch (a) { case: }", Kind::UnexpectedToken, 18),
+        ("switch (a) { case 1 b++; }", Kind::UnexpectedToken, 21),
+        ("switch (a) { default:", Kind::UnexpectedToken, 21),
+        ("goto end;", Kind::UnexpectedToken, 6),
+        ("break", Kind::UnexpectedToken, 1),
         ("a + b = 1;", Kind::WrongAssignment, 7),
         ("a == 5;", Kind::UnusedValue, 1),
         ("a + 5;", Kind::UnusedValue, 1),
@@ -380,6 +474,16 @@ fn verify_block_depth() {
     assert!(parse_statement_text(&build_blocks(60)).is_ok());
     let kind = parse_statement_text(&build_blocks(1000)).unwrap_err().0;
     assert_eq!(kind, MessageKind::DeepNesting);
+    for start in [
+        "if (a) ",
+        "while (a) { ",
+        "do ",
+        "for (;;) ",
+        "switch (a) { case 1: ",
+    ] {
+        let result = parse_statement_text(&start.repeat(1000));
+        assert_eq!(result.unwrap_err().0, MessageKind::DeepNesting, "{start}");
+    }
 }
 
 /// Verify the drawing of statements.
@@ -397,6 +501,40 @@ block
 │  │  └─ a
 │  └─ 2
 └─ return
+";
+    assert_eq!(parse_statements(&tokens).unwrap()[0].draw_tree(), expected);
+}
+
+/// Verify the drawing of statements inside of others.
+#[test]
+fn verify_control_flow_drawing() {
+    let source = b"for (;; i++) { if (a) b(); else if (c) break; else {} \
+        switch (d) { case 1, 2: goto default; default: asm { RET } } }";
+    let (tokens, _) = read_tokens(source);
+    let expected = "\
+for
+├─ start
+├─ condition
+├─ step
+│  └─ x++
+│     └─ i
+└─ repeat
+   ├─ if
+   │  ├─ a
+   │  ├─ then
+   │  │  └─ call b
+   │  ├─ else if
+   │  │  ├─ c
+   │  │  └─ then
+   │  │     └─ break
+   │  └─ else
+   └─ switch
+      ├─ d
+      ├─ case 1, 2
+      │  └─ goto default
+      └─ default
+         └─ asm
+            └─ RET
 ";
     assert_eq!(parse_statements(&tokens).unwrap()[0].draw_tree(), expected);
 }
