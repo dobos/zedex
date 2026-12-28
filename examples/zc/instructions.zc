@@ -29,6 +29,12 @@ u16 round_down(u16 address) {
     return address & 0xFF00;
 }
 
+// Three temporary values, t1 to t3, but only two places in the frame: t3 lies
+// where t1 was, because t1 is not needed any more.
+u16 combine(u16 first, u16 second, u16 third) {
+    return (first + second) ^ (second + third);
+}
+
 // Here the shift is a loop.
 u8 get_mask(u8 column) {
     return 0x80 >> (column & 7);

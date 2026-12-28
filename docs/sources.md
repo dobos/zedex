@@ -26,6 +26,7 @@ Known only from the summary of a web search:
 |---|---|
 | Philipp Klaus Krause, [Optimal register allocation in polynomial time](https://link.springer.com/10.1007/978-3-642-37051-9_1), 2013, and its use in [SDCC](https://grok.dragonflybsd.org/source/xref/dports/lang/sdcc/sdcc-4.0.0/src/z80/ralloc2.cc) | Plan for the registers in `zcc` |
 | Poletto and Sarkar, [Linear scan register allocation](https://www.cse.iitm.ac.in/~krishna/cs3300/linearscan.pdf), 1999; it cites Chaitin and others, 1981 | The same |
+| Steele, Lea and Flood, [Fast splittable pseudorandom number generators](https://doi.org/10.1145/2660193.2660195), OOPSLA 2014 | `SplitMix64`, the random numbers of the tests of `zcc` |
 | Chow and Hennessy, *The priority-based coloring approach to register allocation*, 1990, from [lecture notes](https://pages.cs.wisc.edu/~fischer/cs701.f08/lectures/Lecture07.pdf) | The same |
 | Fraser, Hanson and Proebsting, [Engineering a simple, efficient code-generator generator](https://www.microsoft.com/en-us/research/?p=150874), 1992 | Plan for choosing instructions in `zcc` |
 | Massalin, [Superoptimizer: a look at the smallest program](https://courses.cs.washington.edu/courses/cse501/15sp/papers/massalin.pdf), 1987 | The same |

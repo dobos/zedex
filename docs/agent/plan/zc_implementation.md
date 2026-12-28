@@ -22,6 +22,7 @@ no instruction and no address.
         constants               calculates numbers: for #define and #if; the checker uses its operations
         checker                 names and types, see below
         lowering                tree -> simple steps (intermediate code)
+        liveness                which values are needed at the same time?
         optimizer/              rules for every processor, on the intermediate code
         target                  what a processor has to offer: size of a pointer; later names of registers
         target/z80/generator    simple steps -> Z80 instructions
@@ -326,7 +327,14 @@ that travels as a `u16`.
 - **A comparison as a value:** `LD A,1`, a jump over `LD A,0` if it is true. `LD` does not change the flags.
 - **Blocks** follow each other in the order of the intermediate code, each with a label if something jumps there. A condition is two jumps, `JP C,.then` and `JP .end`. Leaving out a jump to the next line is the optimizer's work.
 - **Missing** is reported as a gap: calls, `*`, `/`, `%`, `asm`, `[register]` (9), copied structs and lists, `switch` (10).
-- **Open:** `(IX+d)` only reaches 128 bytes, and every temporary value has a place of its own. A function with more is reported. Until step 10, find a way: share places between values that are not needed at the same time, or calculate the address.
+- **Places are shared (7d).** `(IX+d)` only reaches 128 bytes, and with a place for each temporary value, 77 of 480 random functions needed more. Now values that are never needed at the same time share a place. All 800 functions of the same kind fit. An access costs the same as before.
+  - *Which are needed at the same time?* `liveness.rs` goes backwards through each block. Reading a value begins its need, writing it ends it. What the next blocks need at their start is needed at the end of this one; because of loops, this is repeated until nothing changes. Whatever is needed while a value is written is in conflict with it. Registers need the same answer (step 11).
+  - *Who gets which place?* In the order of the list, each value takes the highest place without a conflict. This is simple, not always the best.
+  - *Example*, `(first + second) ^ (second + third)`: `t1` is still needed when `t2` is written, so `t2` lies elsewhere. `t3 = t1 ^ t2` reads both for the last time, so `t3` lies where `t1` was. That is safe because a step reads everything before it writes.
+  - Variables of the source and parameters keep places of their own, so that the debugger can show them until the end of the function.
+- **Open:** a function with more than 128 bytes of its own variables is still reported.
+- **Random programs as a test of the project (7d):** `crates/zcc/tests/random` writes each function in ZC and in C++. `verify_emulator` compares the emulator with the interpreter: result, global variables, `SP`, `IX`, `IY`, the stack of the caller, and that the program did not change itself. `verify_interpreter` compares the interpreter with GCC, also `*`, `/`, `%` and `switch`; without `g++` it is skipped. So the first finds mistakes of the generator, the second those before it.
+  `cargo test` runs 160 and 80 functions, always the same ones, with 10 calls each. `ZEDEX_RANDOM_PROGRAMS` and `ZEDEX_RANDOM_SEED` select more or others. Run once with 5000 functions on the emulator and 1200 against GCC (2026-12-28): no difference. `verify_mistakes` changes three instructions and expects to see it; a frame that ignores one conflict of each value was found in the first program. Not in it yet: calls, structs, function pointers. They follow with steps 9 and 10.
 - **Compared with the interpreter** (2026-12-28): 10,240 random functions with 102,400 calls on the emulator, with up to 7 parameters, pointers to variables and arrays in the frame. They also check that `SP`, `IX`, `IY` and other memory stay the same. No
   difference. All five breaks on purpose were found, one of them only by a unit test: the order of two addresses matters for a pointer to a pointer.
   With comparisons and jumps, 4333 more functions with 51,996 calls: no difference, and three breaks on purpose were found (sides not swapped, a wrong flag, a sign that is not moved).
@@ -552,7 +560,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 7c | The writer: text for `zasm`, sections, a tape file. Done | `zcc examples/zc/colours.zc --tap FILE`, then `tape run FILE` in the debugger |
 | 7c+ | Debugging in `zdb`: lines of the source, `variables`, `print`. Done | [debugger](../../debugger.md#zc-programs) |
 | 4j | The same in VS Code: building, breakpoints, variables. Written | `F5` on `colours.zc`, see [vscode](vscode.md) |
-| 7d | Random programs on the emulator | compared with the interpreter and GCC |
+| 7d | Random programs as a test; values share places in the frame. Done | `cargo test -p zcc --test random`; `combine` in `zcc --show instructions examples/zc/instructions.zc` |
 | 8 | Table of effects and verifier | a wrong program that is found |
 | 9 | Functions, `[register]`, ROM routines, `asm` | text on the screen |
 | 10 | Pointers, arrays, structs, `switch`, sections | the samples run |

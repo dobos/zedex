@@ -15,7 +15,8 @@
 //!    code. `interpreter` can run them, for looking and testing.
 //!
 //! 7. `target` turns the steps into instructions of the processor, for now
-//!    only those of functions without calls.
+//!    only those of functions without calls. `liveness` tells it which values
+//!    are needed at the same time.
 //! 8. `results` lets `zasm` assemble them, and writes a tape or other files.
 //!
 //! `settings` reads the command line, and `messages` has the numbers of all
@@ -30,6 +31,7 @@ pub mod directives;
 pub mod intermediate;
 pub mod interpreter;
 pub mod lexer;
+pub mod liveness;
 pub mod lowering;
 pub mod messages;
 pub mod parser;

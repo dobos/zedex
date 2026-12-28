@@ -19,9 +19,15 @@
 //! A function begins with pushing these registers, so they are the first
 //! variables of the frame. `A` can only be pushed together with the flags,
 //! which costs one byte that nobody uses.
+//!
+//! Instructions reach only 128 bytes, and a long calculation has many temporary
+//! values. Most of them are needed only for a moment, so those that are never
+//! needed at the same time share a place. Variables of the source have places
+//! of their own, so that the debugger can show them.
 
 use super::instructions::RegisterName;
 use crate::intermediate::{Function, Parameter};
+use crate::liveness::find_conflicts;
 
 /// Where the first argument on the stack is.
 const FIRST_STACK_ARGUMENT: i64 = 4;
@@ -81,14 +87,15 @@ impl Frame {
             places[variable] = Some(place);
         }
         let end = below;
-        let variables = places.iter().zip(&function.variables);
-        let variables = variables.map(|(place, variable)| {
-            place.unwrap_or_else(|| {
+        for (place, variable) in places.iter_mut().zip(&function.variables) {
+            if place.is_none() && !variable.is_temporary {
                 below -= variable.kind.get_size();
-                below
-            })
-        });
-        let variables: Vec<i64> = variables.collect();
+                *place = Some(below);
+            }
+        }
+        assign_places(function, below, &mut places);
+        let variables: Vec<i64> = places.into_iter().flatten().collect();
+        below = variables.iter().copied().fold(below, i64::min);
         let last = above - 1;
         if !REACH.contains(&below) || !REACH.contains(&last) {
             return None;
@@ -135,6 +142,42 @@ impl Frame {
             place.map(|place| format!("{} in memory at IX{place:+}", item.name))
         });
         variables.chain(items).collect::<Vec<_>>().join(", ")
+    }
+}
+
+/// Give all variables a place that have none yet.
+///
+/// # Arguments
+/// * `function` - The function.
+/// * `top` - The places go downwards from here.
+/// * `places` - The lowest byte of each variable.
+///
+/// # Details
+/// Each variable gets the highest place in which nothing is that is needed at
+/// the same time. This is not always the best possible way, but simple.
+fn assign_places(function: &Function, top: i64, places: &mut [Option<i64>]) {
+    let get_size = |index: usize| function.variables[index].kind.get_size();
+    let conflicts = find_conflicts(function);
+    for index in 0..places.len() {
+        if places[index].is_some() {
+            continue;
+        }
+        let size = get_size(index);
+        let others = conflicts[index].iter();
+        let taken: Vec<_> = others
+            .filter_map(|other| {
+                let place = places[*other]?;
+                Some(place..place + get_size(*other))
+            })
+            .collect();
+        let mut place = top - size;
+        while let Some(other) = taken
+            .iter()
+            .find(|other| other.start < place + size && place < other.end)
+        {
+            place = other.start - size;
+        }
+        places[index] = Some(place);
     }
 }
 

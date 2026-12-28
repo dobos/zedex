@@ -59,6 +59,30 @@ fn verify_variables() {
     }
 }
 
+/// Verify that temporary values share places, and variables do not.
+#[test]
+fn verify_sharing() {
+    for (source, expected) in [
+        // The example in `liveness`.
+        (
+            "u8 f(u16 a, u16 b, u16 c) \
+             { u16 d = (a + b) ^ (b + c) ^ c; return 1; }",
+            "a at IX-2, b at IX-4, c at IX-6, d at IX-8, t1 at IX-10, \
+             t2 at IX-12, t3 at IX-10",
+        ),
+        // A small value takes one half of a large place, or lies behind one.
+        (
+            "void f(u16 a, u8 b) { a = (a + 1) ^ (u16)(b + 1); }",
+            "a at IX-2, b at IX-3, t1 at IX-6, t2 at IX-7, t3 at IX-8",
+        ),
+    ] {
+        assert_eq!(describe_frame(source), expected, "{source}");
+    }
+    // Without sharing, this needs 200 bytes.
+    let source = format!("u16 f(u16 a) {{ return a{}; }}", " + a".repeat(100));
+    assert!(describe_frame(&source).ends_with("t100 at IX-4"));
+}
+
 /// Verify that a frame is not possible if an instruction could not reach all
 /// of it.
 #[test]
