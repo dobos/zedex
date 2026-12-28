@@ -27,6 +27,7 @@ use super::names::SymbolKind;
 use super::types::{KnownKind, KnownType};
 use super::values::is_constant_number;
 use super::{Checker, Position};
+use crate::intermediate;
 use crate::messages::{MessageKind, Place};
 use crate::target::MEMORY_SIZE;
 use crate::tree::{
@@ -340,11 +341,108 @@ impl Checker<'_> {
     /// # Returns
     /// The section behind `use section`, or the default.
     fn find_base_section(&self) -> Option<usize> {
-        let file = &self.program.sources[self.position.source].file;
+        self.find_file_section(self.position.source)
+    }
+
+    /// Find where all goes in a file that has no attribute.
+    ///
+    /// # Arguments
+    /// * `source` - The place of the file in the program.
+    ///
+    /// # Returns
+    /// The section behind `use section`, or the default.
+    fn find_file_section(&self, source: usize) -> Option<usize> {
+        let file = &self.program.sources[source].file;
         match &file.section {
             Some(used) => self.sections.get(&*used.name).copied(),
             None => self.default_section,
         }
+    }
+
+    /// Name the section of a placement, for the next stage.
+    ///
+    /// # Arguments
+    /// * `placement` - The placement.
+    ///
+    /// # Returns
+    /// The same without a symbol, which only the checker knows.
+    pub(super) fn name_placement(
+        &self,
+        placement: Placement,
+    ) -> intermediate::Placement {
+        match placement {
+            Placement::Address(address) => {
+                intermediate::Placement::Address(address)
+            }
+            Placement::Section(section) => {
+                let name = self.symbols[section].name.to_string();
+                intermediate::Placement::Section(name)
+            }
+        }
+    }
+
+    /// Locate a function or a global variable.
+    ///
+    /// # Arguments
+    /// * `index` - The symbol.
+    ///
+    /// # Returns
+    /// Where it is.
+    pub(super) fn locate_contents(
+        &self,
+        index: usize,
+    ) -> intermediate::Location {
+        let symbol = &self.symbols[index];
+        let placement = self.placements.get(&index).copied();
+        intermediate::Location {
+            placement: placement.map(|found| self.name_placement(found)),
+            source: symbol.source,
+            place: symbol.place,
+        }
+    }
+
+    /// Find where the constants without a name go that something needs, such
+    /// as its texts.
+    ///
+    /// # Arguments
+    /// * `index` - The symbol of a function or a global variable.
+    ///
+    /// # Returns
+    /// The section of the function, since both belong together. A variable may
+    /// be where nothing can be stored, so for it, this is the section for the
+    /// functions of its file. Nothing if nobody says where.
+    pub(super) fn place_constants(
+        &self,
+        index: usize,
+    ) -> Option<intermediate::Placement> {
+        let symbol = &self.symbols[index];
+        let own = match self.placements.get(&index) {
+            Some(Placement::Section(section)) => Some(*section),
+            _ => None,
+        };
+        let base = self.find_file_section(symbol.source);
+        let section = match symbol.kind {
+            SymbolKind::Function(_) => own.or(base),
+            _ => base.or(own),
+        };
+        section.map(|found| self.name_placement(Placement::Section(found)))
+    }
+
+    /// List all sections.
+    ///
+    /// # Returns
+    /// The sections, file by file in the order of the source.
+    pub(crate) fn list_sections(&self) -> Vec<intermediate::Section> {
+        let areas = self.areas.iter().filter_map(|(index, area)| {
+            Some(intermediate::Section {
+                name: self.symbols[*index].name.to_string(),
+                start: area.start?,
+                size: area.size?,
+                is_unloaded: area.is_unloaded,
+                file: area.file.clone(),
+            })
+        });
+        areas.collect()
     }
 
     /// Find the place of a `static` variable. It goes with its function.

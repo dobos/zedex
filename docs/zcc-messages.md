@@ -89,6 +89,8 @@ Every message has a number that never changes, even if its text does:
 | `C0810` | A register cannot have the value: it is too small or too large, a struct is copied in memory, or the compiler needs the register itself. `IX`, `IY`, the second set and flags are only possible at `extern` and `[naked]` functions, and `SP` never. |
 | `C0811` | Two values that go in, or two that come out, need the same register or a part of it. The result of a function counts, too: without `[returns]` it is in `A` or `HL`. |
 | `C0812` | A `[naked]` function has something that needs code from the compiler: a statement or variable outside of `asm` blocks, or a parameter without `[register]`. |
+| `C0813` | Something needs a place in memory, but nothing says where it is: there is no section for a function, a variable or a text, or a function or variable that is `extern` has no `[at(0x...)]`. This is only reported when `zcc` writes a program, not when it checks a file. |
+| `C0814` | A tape needs a function `main`, where the program starts. |
 
 ## Files
 

@@ -16,6 +16,7 @@
 //!
 //! 7. `target` turns the steps into instructions of the processor, for now
 //!    only those of functions without calls.
+//! 8. `results` lets `zasm` assemble them, and writes a tape or other files.
 //!
 //! `settings` reads the command line, and `messages` has the numbers of all
 //! errors and warnings.
@@ -33,6 +34,7 @@ pub mod lowering;
 pub mod messages;
 pub mod parser;
 pub mod program;
+pub mod results;
 pub mod settings;
 pub mod target;
 pub mod tree;

@@ -10,6 +10,7 @@ use terminal::options::UsageError;
 
 use crate::directives::{DEFAULT_VALUE, Definitions};
 use crate::lexer::{TokenKind, read_tokens};
+use crate::results::ResultSettings;
 use crate::words::Sign;
 
 /// Settings say what to compile, and how.
@@ -25,6 +26,8 @@ pub struct Settings {
     pub shown_stage: Option<Stage>,
     /// Calls from `--run`, which are tried on this computer.
     pub calls: Vec<String>,
+    /// What is written.
+    pub results: ResultSettings,
 }
 
 /// A task is what the compiler is asked for.
@@ -71,6 +74,7 @@ impl Settings {
         let mut libraries = Vec::new();
         let mut shown_stage = None;
         let mut calls = Vec::new();
+        let mut results = ResultSettings::default();
         let mut words = arguments.iter();
         while let Some(word) = words.next() {
             // The value of a short option can follow without a space.
@@ -81,10 +85,20 @@ impl Settings {
                         UsageError::new(format!("{option} needs a value"))
                     })
             };
+            if let Some(path) = find_result(word, &mut results) {
+                if path.replace(take_value(word)?.into()).is_some() {
+                    let message = format!("{word} is given twice");
+                    return Err(UsageError::new(message));
+                }
+                continue;
+            }
             let new_task = if word == "--value" {
                 Task::Calculate(take_value("--value")?.to_string())
             } else if word == "--show" {
                 shown_stage = Some(parse_stage(take_value("--show")?)?);
+                continue;
+            } else if word == "--sizes" {
+                results.has_sizes = true;
                 continue;
             } else if word == "--run" {
                 calls.push(take_value("--run")?.to_string());
@@ -119,7 +133,30 @@ impl Settings {
             libraries,
             shown_stage,
             calls,
+            results,
         })
+    }
+}
+
+/// Find where the path behind an option goes.
+///
+/// # Arguments
+/// * `option` - The word on the command line.
+/// * `results` - The settings for what is written.
+///
+/// # Returns
+/// The path in the settings, or nothing if this is another option.
+fn find_result<'a>(
+    option: &str,
+    results: &'a mut ResultSettings,
+) -> Option<&'a mut Option<PathBuf>> {
+    match option {
+        "--assembly" => Some(&mut results.assembly),
+        "--output" => Some(&mut results.paths.output),
+        "--tap" => Some(&mut results.paths.tap),
+        "--listing" => Some(&mut results.paths.listing),
+        "--debug-file" => Some(&mut results.paths.debug_file),
+        _ => None,
     }
 }
 

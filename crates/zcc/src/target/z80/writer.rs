@@ -1,0 +1,540 @@
+//! The writer: a whole program becomes a text for the assembler `zasm`.
+//!
+//! The assembler does the rest: it knows how long each instruction is, gives
+//! everything an address, and puts the addresses into the instructions. For
+//! a program with one variable:
+//!
+//! ```text
+//! u8 border = 2;               section PROGRAM, start = 0x8000, size = 0x100
+//!
+//! void main() {                proc main
+//!     border = 4;                  line "/home/me/game.zc", 4
+//! }                                ; border = 4
+//!                                  LD A,4
+//!                                  LD HL,border
+//!                                  LD (HL),A
+//!                                  RET
+//!                              end proc
+//!
+//!                              border:
+//!                                  byte 2
+//! ```
+//!
+//! For each section there are first its functions and then its data. One that
+//! is empty is left out, since it would only make the program longer. With
+//! `line`, the debugger finds the way back to the source.
+//!
+//! # Names
+//!
+//! `zasm` does not allow every name that ZC has: `a` is a register there, and
+//! `f.count` and `text.1` are the names of the compiler for a `static`
+//! variable and a text. In these, `_` takes the place of the point, and more
+//! are put behind it until nobody else has the name (D235). All names that can
+//! stay are given first, so a new name never takes one of them away.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, absolute};
+
+use assembler::is_reserved;
+
+use super::generator::generate_function;
+use super::instructions::{Code, Line, Operand};
+use crate::intermediate::{
+    Data, DataKind, DataPart, Function, Location, Placement, Section,
+};
+use crate::lowering::{Gap, Translation};
+use crate::messages::{MessageKind, Place, Problem};
+
+/// How many bytes one line of data has.
+const LINE_SIZE: usize = 16;
+/// How many characters of a text one line has.
+const TEXT_SIZE: usize = 48;
+
+/// A fault is a reason why a program cannot be written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// Something that the compiler cannot do yet.
+    Gap(Gap),
+    /// A mistake in a file, which is given by its place on the list.
+    Mistake(usize, Problem),
+}
+
+/// A writer has a program and collects what is wrong with it.
+struct Writer<'a> {
+    program: &'a Translation,
+    /// The code of the functions that can be generated.
+    codes: Vec<(&'a Function, Code)>,
+    /// All data that are complete.
+    data: Vec<&'a Data>,
+    /// The name in the text for each function and all data.
+    names: BTreeMap<&'a str, String>,
+    /// The same for sections.
+    sections: BTreeMap<&'a str, String>,
+    faults: Vec<Fault>,
+}
+
+/// Write a program as a text for the assembler.
+///
+/// # Arguments
+/// * `program` - The program.
+///
+/// # Returns
+/// The text.
+///
+/// # Errors
+/// Fails with all that is missing.
+pub fn write_program(program: &Translation) -> Result<String, Vec<Fault>> {
+    let mut writer = Writer {
+        program,
+        codes: vec![],
+        data: vec![],
+        names: BTreeMap::new(),
+        sections: BTreeMap::new(),
+        faults: vec![],
+    };
+    writer.generate_code();
+    writer.name_contents();
+    writer.verify_placements();
+    let externals = writer.write_externals();
+    if !writer.faults.is_empty() {
+        return Err(writer.faults);
+    }
+    let path = program.paths.first();
+    let path = path.map_or(String::new(), |path| path.display().to_string());
+    let mut text = format!("; Written by zcc from {path}\n");
+    if !externals.is_empty() {
+        text += &format!("\n{externals}");
+    }
+    for section in &program.sections {
+        text += &writer.write_section(section);
+    }
+    Ok(text)
+}
+
+impl<'a> Writer<'a> {
+    /// Generate the code of all functions. Gaps become faults.
+    fn generate_code(&mut self) {
+        for data in &self.program.data {
+            match data {
+                Ok(data) => self.data.push(data),
+                Err(gap) => self.faults.push(Fault::Gap(gap.clone())),
+            }
+        }
+        for function in &self.program.functions {
+            let function = match function {
+                Ok(function) => function,
+                Err(gap) => {
+                    self.faults.push(Fault::Gap(gap.clone()));
+                    continue;
+                }
+            };
+            match generate_function(function) {
+                Ok(code) => self.codes.push((function, code)),
+                Err(gap) => self.faults.push(Fault::Gap(gap)),
+            }
+        }
+    }
+
+    /// Give everything its name in the text.
+    fn name_contents(&mut self) {
+        let externals = self.program.external_functions.iter();
+        let names = self.codes.iter().map(|(function, _)| &*function.name);
+        let names = names.chain(self.data.iter().map(|data| &*data.name));
+        let names = names.chain(externals.map(|external| &*external.name));
+        let sections = self.program.sections.iter();
+        let sections = sections.map(|section| &*section.name);
+        // In ZC, a section can have the name of a variable.
+        let wanted: Vec<_> = names
+            .map(|name| (name, false))
+            .chain(sections.map(|name| (name, true)))
+            .collect();
+        let mut used = BTreeSet::new();
+        for can_stay in [true, false] {
+            for (name, is_section) in &wanted {
+                let known = if *is_section {
+                    &mut self.sections
+                } else {
+                    &mut self.names
+                };
+                let is_possible =
+                    is_possible_name(name) && !used.contains(*name);
+                if known.contains_key(name) || (can_stay && !is_possible) {
+                    continue;
+                }
+                let mut new = name.replace('.', "_");
+                while !is_possible_name(&new) || used.contains(&new) {
+                    new.push('_');
+                }
+                used.insert(new.clone());
+                known.insert(name, new);
+            }
+        }
+    }
+
+    /// Verify that everything of the program has a section.
+    fn verify_placements(&mut self) {
+        let functions = self.codes.iter();
+        let mut contents: Vec<(&str, &Location)> = functions
+            .map(|(function, _)| (&*function.name, &function.location))
+            .collect();
+        let data = self.data.iter();
+        let data = data.filter(|data| data.kind != DataKind::External);
+        contents.extend(data.map(|data| (&*data.name, &data.location)));
+        for (name, location) in contents {
+            let section = match &location.placement {
+                Some(Placement::Section(section)) => section,
+                Some(Placement::Address(_)) => {
+                    self.add_gap(name, location, "[at] without extern");
+                    continue;
+                }
+                None => {
+                    let text = format!(
+                        "there is no section for {}; one with default takes \
+                         all that says nothing else, as section PROGRAM {{ \
+                         start = 0x8000; size = 0x7F58; default; }}",
+                        describe_name(name)
+                    );
+                    self.add_mistake(location, text);
+                    continue;
+                }
+            };
+            let mut sections = self.program.sections.iter();
+            if sections.any(|s| s.name == *section && s.is_unloaded) {
+                let text = "something in a section with noload";
+                self.add_gap(name, location, text);
+            }
+        }
+    }
+
+    /// Add something that is not possible yet.
+    ///
+    /// # Arguments
+    /// * `name` - The function or variable with it.
+    /// * `location` - Where this is.
+    /// * `text` - What is missing.
+    fn add_gap(&mut self, name: &str, location: &Location, text: &'static str) {
+        self.faults.push(Fault::Gap(Gap {
+            name: name.to_string(),
+            text,
+            place: location.place,
+        }));
+    }
+
+    /// Add something that has no place in memory.
+    ///
+    /// # Arguments
+    /// * `location` - Where it is in the source.
+    /// * `text` - What is wrong.
+    fn add_mistake(&mut self, location: &Location, text: String) {
+        let kind = MessageKind::MissingPlace;
+        let problem = Problem::new(location.place, kind, text);
+        self.faults.push(Fault::Mistake(location.source, problem));
+    }
+
+    /// Write the addresses of all that is not a part of the program.
+    ///
+    /// # Returns
+    /// One line for each external function or variable that the program uses.
+    fn write_externals(&mut self) -> String {
+        let functions = self.codes.iter();
+        let items = functions.flat_map(|(function, _)| &function.items);
+        let items = items.filter(|item| !item.is_local);
+        let mut used: BTreeSet<&str> = items.map(|item| &*item.name).collect();
+        let parts = self.data.iter().filter_map(|data| data.parts.as_ref());
+        used.extend(parts.flatten().filter_map(|part| match part {
+            DataPart::Address(name, _) => Some(&**name),
+            _ => None,
+        }));
+        let data = self.data.iter();
+        let data = data.filter(|data| data.kind == DataKind::External);
+        let data = data.map(|data| (&*data.name, &data.location));
+        let functions = self.program.external_functions.iter();
+        let functions = functions.map(|f| (&*f.name, &f.location));
+        let externals: Vec<_> = data
+            .chain(functions)
+            .filter(|(name, _)| used.contains(name))
+            .collect();
+        let mut text = String::new();
+        for (name, location) in externals {
+            if let Some(address) = location.get_address() {
+                let name = &self.names[name];
+                text += &format!("extern {name} = 0x{address:04X}\n");
+            } else {
+                let message = format!(
+                    "the program uses {name}, but nobody knows where it is; \
+                     extern needs its address, as [at(0x5C00)]"
+                );
+                self.add_mistake(location, message);
+            }
+        }
+        text
+    }
+
+    /// Write a section with all that is in it.
+    ///
+    /// # Arguments
+    /// * `section` - The section.
+    ///
+    /// # Returns
+    /// Several lines that begin with an empty one. Nothing if the section is
+    /// empty.
+    fn write_section(&self, section: &Section) -> String {
+        let is_inside = |location: &Location| match &location.placement {
+            Some(Placement::Section(name)) => *name == section.name,
+            _ => false,
+        };
+        let functions = self.codes.iter();
+        let functions =
+            functions.filter(|(function, _)| is_inside(&function.location));
+        let functions =
+            functions.map(|(function, code)| self.write_code(function, code));
+        let data = self.data.iter();
+        let data = data.filter(|data| is_inside(&data.location));
+        let data = data.map(|data| self.write_data(data));
+        let contents: String = functions.chain(data).collect();
+        if contents.is_empty() {
+            return contents;
+        }
+        let name = &self.sections[&*section.name];
+        let (start, size) = (section.start, section.size);
+        let mut text = format!(
+            "\nsection {name}, start = 0x{start:04X}, size = 0x{size:X}"
+        );
+        if let Some(file) = &section.file {
+            text += &format!(", file = {}", write_path(file));
+        }
+        text + "\n" + &contents
+    }
+
+    /// Write a function.
+    ///
+    /// # Arguments
+    /// * `function` - The function.
+    /// * `code` - Its instructions.
+    ///
+    /// # Returns
+    /// Several lines that begin with an empty one.
+    fn write_code(&self, function: &Function, code: &Code) -> String {
+        let name = &self.names[&*function.name];
+        let path = &self.program.paths[function.location.source];
+        let path = write_path(&find_whole_path(path));
+        let mut text = format!("\nproc {name}\n");
+        let mut current = None;
+        let mut go_to_line = |line: usize| {
+            // The same line is not repeated.
+            if current.replace(line) == Some(line) {
+                return String::new();
+            }
+            format!("    line {path}, {line}\n")
+        };
+        text += &go_to_line(function.location.place.line);
+        for line in &code.lines {
+            let mut line = line.clone();
+            match &mut line {
+                Line::Note(_, Some(number)) => text += &go_to_line(*number),
+                Line::Instruction(instruction) => {
+                    for operand in &mut instruction.operands {
+                        if let Operand::Address(name, _) = operand {
+                            *name = self.names[&**name].clone();
+                        }
+                    }
+                }
+                _ => {}
+            }
+            text += &format!("{line}\n");
+        }
+        text + "end proc\n"
+    }
+
+    /// Write data with their start value.
+    ///
+    /// # Arguments
+    /// * `data` - The data.
+    ///
+    /// # Returns
+    /// Several lines that begin with an empty one.
+    fn write_data(&self, data: &Data) -> String {
+        let mut text = format!("\n{}:\n", self.names[&*data.name]);
+        // Without a start value, it is 0 (D222).
+        let zeros = vec![DataPart::Zeros(data.size)];
+        let parts = data.parts.as_ref().unwrap_or(&zeros);
+        let mut values = ValueLine::default();
+        for part in parts {
+            match part {
+                DataPart::Number(kind, number) => {
+                    let size = kind.get_size() as usize;
+                    values.add(&mut text, size, &number.to_string());
+                }
+                DataPart::Address(name, distance) => {
+                    let name = self.names[&**name].clone();
+                    let address = Operand::Address(name, *distance);
+                    values.add(&mut text, 2, &address.to_string());
+                }
+                DataPart::Text(bytes) => {
+                    values.finish(&mut text);
+                    text += &write_text(bytes);
+                }
+                DataPart::Zeros(count) => {
+                    values.finish(&mut text);
+                    if *count > 0 {
+                        text += &format!("    space {count}\n");
+                    }
+                }
+            }
+        }
+        values.finish(&mut text);
+        text
+    }
+}
+
+/// A value line collects numbers of the same size.
+#[derive(Default)]
+struct ValueLine {
+    /// How many bytes each has.
+    size: usize,
+    /// The numbers so far.
+    values: Vec<String>,
+}
+
+impl ValueLine {
+    /// Add a number. If it does not fit, the line is finished first.
+    ///
+    /// # Arguments
+    /// * `text` - The text for finished lines.
+    /// * `size` - How many bytes the number has.
+    /// * `value` - The number.
+    fn add(&mut self, text: &mut String, size: usize, value: &str) {
+        if self.size != size || (self.values.len() + 1) * size > LINE_SIZE {
+            self.finish(text);
+        }
+        self.size = size;
+        self.values.push(value.to_string());
+    }
+
+    /// Finish the line and begin a new one.
+    ///
+    /// # Arguments
+    /// * `text` - The line is added here, unless it is empty.
+    fn finish(&mut self, text: &mut String) {
+        if self.values.is_empty() {
+            return;
+        }
+        let word = if self.size == 1 { "byte" } else { "word" };
+        *text += &format!("    {word} {}\n", self.values.join(", "));
+        self.values.clear();
+    }
+}
+
+/// Write the characters of a text.
+///
+/// # Arguments
+/// * `bytes` - The characters.
+///
+/// # Returns
+/// One or more lines. What cannot be printed is there as a number.
+fn write_text(bytes: &[u8]) -> String {
+    let is_plain =
+        |byte: u8| matches!(byte, b' '..=b'~') && byte != b'"' && byte != b'\\';
+    let write_run = |run: &[u8]| {
+        if is_plain(run[0]) {
+            format!("\"{}\"", String::from_utf8_lossy(run))
+        } else {
+            let numbers = run.iter().map(ToString::to_string);
+            numbers.collect::<Vec<_>>().join(", ")
+        }
+    };
+    let write_line = |line: &[u8]| {
+        let runs = line.chunk_by(|a, b| is_plain(*a) == is_plain(*b));
+        let runs = runs.map(write_run).collect::<Vec<_>>();
+        format!("    text {}\n", runs.join(", "))
+    };
+    bytes.chunks(TEXT_SIZE).map(write_line).collect()
+}
+
+/// Check whether the assembler allows a name.
+///
+/// # Arguments
+/// * `name` - The name.
+///
+/// # Returns
+/// False for registers and similar words, for names with a point, and for
+/// `equ`: `proc equ` would be a constant called `proc`.
+fn is_possible_name(name: &str) -> bool {
+    !is_reserved(name)
+        && !name.contains('.')
+        && !name.eq_ignore_ascii_case("equ")
+}
+
+/// Describe something without a place.
+///
+/// # Arguments
+/// * `name` - Its name in the intermediate code.
+///
+/// # Returns
+/// The name, but `this text` for one that the source does not have.
+fn describe_name(name: &str) -> &str {
+    if name.starts_with("text.") {
+        "this text"
+    } else if name.starts_with("value.") {
+        "this value"
+    } else {
+        name
+    }
+}
+
+/// Find the path of a file from the root of the disk. The assembler would look
+/// for any other one beside its own file.
+///
+/// # Arguments
+/// * `path` - The path, seen from the current directory.
+///
+/// # Returns
+/// The whole path. If the system does not know it, the same one.
+fn find_whole_path(path: &Path) -> String {
+    let whole = absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    whole.to_string_lossy().into_owned()
+}
+
+/// Write a path as a text of the assembler.
+///
+/// # Arguments
+/// * `path` - The path.
+///
+/// # Returns
+/// The path in quotes. Whatever has a meaning there, or is no ASCII, is
+/// written as a number.
+fn write_path(path: &str) -> String {
+    let write_byte = |byte: u8| match byte {
+        b'"' | b'\\' => format!("\\{}", char::from(byte)),
+        b' '..=b'~' => char::from(byte).to_string(),
+        _ => format!("\\x{byte:02X}"),
+    };
+    format!("\"{}\"", path.bytes().map(write_byte).collect::<String>())
+}
+
+/// Check whether a tape can start the program.
+///
+/// # Arguments
+/// * `program` - The program.
+///
+/// # Returns
+/// What is wrong, or nothing if there is a function `main`.
+pub fn find_start(program: &Translation) -> Option<Fault> {
+    let mut functions = program.functions.iter();
+    let has_start = functions.any(|function| {
+        let name = match function {
+            Ok(function) => &function.name,
+            Err(gap) => &gap.name,
+        };
+        name == "main"
+    });
+    let place = Place { line: 1, column: 1 };
+    let text = "a tape needs a function main, where the program starts";
+    let kind = MessageKind::MissingStart;
+    (!has_start)
+        .then(|| Fault::Mistake(0, Problem::new(place, kind, text.to_string())))
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/target/z80/test_writer.rs"]
+mod tests;

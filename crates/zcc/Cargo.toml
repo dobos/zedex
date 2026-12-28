@@ -8,12 +8,14 @@ name = "zcc"
 path = "src/main.rs"
 
 [dependencies]
+assembler = { path = "../assembler" }
 terminal = { path = "../terminal" }
 
 # Only the tests run what the compiler writes.
 [dev-dependencies]
-assembler = { path = "../assembler" }
 emulator = { path = "../emulator" }
+machine_driver = { path = "../machine_driver" }
+spectrum = { path = "../spectrum" }
 
 [lints]
 workspace = true

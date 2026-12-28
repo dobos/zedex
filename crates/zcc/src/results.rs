@@ -1,0 +1,114 @@
+//! The files that the compiler writes.
+//!
+//! The writer makes one text of the whole program, and `zasm` makes everything
+//! else of it: machine code, a tape, a listing. It is called as a library, so
+//! the text does not have to become a file (D232):
+//!
+//! ```text
+//! game.zc ─ steps ─ instructions ─ text ─ zasm ─ game.tap
+//!                                   └─ --assembly game.asm
+//! ```
+
+use std::error::Error;
+use std::path::{Path, PathBuf};
+
+use assembler::assembler::assemble;
+use assembler::program::SourceMessage;
+use assembler::results::{
+    ResultFile, ResultPaths, build_results, describe_program, write_results,
+};
+use assembler::sizes::build_size_report;
+
+use crate::lowering::Translation;
+use crate::target::{Fault, find_start, write_program};
+
+/// Result settings say what the compiler writes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ResultSettings {
+    /// The files from the assembler.
+    pub paths: ResultPaths,
+    /// The text for the assembler.
+    pub assembly: Option<PathBuf>,
+    /// Whether the size of each function is shown.
+    pub has_sizes: bool,
+}
+
+/// A failure is a reason why nothing was written.
+#[derive(Debug)]
+pub enum Failure {
+    /// Something in the program is wrong or not possible yet.
+    Faults(Vec<Fault>),
+    /// The assembler does not accept the text. This is a mistake in the
+    /// compiler, unless a section is too small.
+    Assembler(Vec<SourceMessage>),
+    /// A file is wrong or cannot be written.
+    Files(Box<dyn Error>),
+}
+
+impl ResultSettings {
+    /// Check whether the compiler has to write or show anything.
+    ///
+    /// # Returns
+    /// False if it only looks for mistakes.
+    pub fn is_wanted(&self) -> bool {
+        *self != Self::default()
+    }
+}
+
+/// Write all files that are wanted.
+///
+/// # Arguments
+/// * `program` - The program.
+/// * `settings` - What is wanted.
+///
+/// # Returns
+/// What to show: the size and the place of the program, and with
+/// `has_sizes` those of its functions.
+///
+/// # Errors
+/// Fails if the program cannot be written yet or has a mistake, or if a file
+/// cannot be written. Then all files are as before. Only the text for the
+/// assembler is written if that finds a mistake in it, so that it can be read.
+pub fn write_files(
+    program: &Translation,
+    settings: &ResultSettings,
+) -> Result<String, Failure> {
+    let start = settings.paths.tap.as_ref().and(find_start(program));
+    if let Some(fault) = start {
+        return Err(Failure::Faults(vec![fault]));
+    }
+    let text = write_program(program).map_err(Failure::Faults)?;
+    let source = program.paths.first().cloned().unwrap_or_default();
+    // Without --assembly, this path is only a name in messages and in the
+    // debug file.
+    let assembly = settings.assembly.clone();
+    let path = assembly.unwrap_or_else(|| source.with_extension("asm"));
+    let sources = program.paths.iter().cloned().collect();
+    let mut results: Vec<ResultFile> = Vec::new();
+    if settings.assembly.is_some() {
+        results.push(ResultFile {
+            path: path.clone(),
+            contents: text.clone().into_bytes(),
+        });
+    }
+    let read_file = |_: &Path| Ok(text.clone().into_bytes());
+    let code = match assemble(&path, &read_file) {
+        Ok(code) => code,
+        Err(messages) => {
+            write_results(&results, &sources).map_err(Failure::Files)?;
+            return Err(Failure::Assembler(messages));
+        }
+    };
+    let built = build_results(&code, &source, &settings.paths);
+    results.extend(built.map_err(Failure::Files)?);
+    write_results(&results, &sources).map_err(Failure::Files)?;
+    let mut report = describe_program(&code);
+    if settings.has_sizes {
+        report += &build_size_report(&code);
+    }
+    Ok(report)
+}
+
+#[cfg(test)]
+#[path = "../tests/unit/test_results.rs"]
+mod tests;

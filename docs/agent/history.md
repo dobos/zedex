@@ -109,10 +109,11 @@ Four ideas shaped nearly everything:
 | 6e-3 | Function pointers: `function void Handler(u8 key);` | 11,760 random functions against GCC |
 | 7a | Stack frame and calculations as instructions of the Z80 | 10,240 random functions on the emulator against the interpreter |
 | 7b | Comparisons and jumps: `if`, `while`, `for` | 4333 random functions, the same way |
+| 7c | The writer: sections, start values, a tape. The first program runs | 36 random programs on the emulator, and stripes of colours on the Spectrum |
 
 There were pauses for order in between: unit tests moved to directories of their own (D156), and a try to improve the layout of `rustfmt` was given up.
 
 ## Where we are
 
-The compiler understands a program and finds its mistakes. It turns the whole language into simple steps, which a small interpreter can run (D217). Calculations, conditions and loops already become instructions of the Z80. Next: the text for the assembler, and with it the first program. After that come numbers with a
+The compiler understands a program and finds its mistakes. It turns the whole language into simple steps, which a small interpreter can run (D217). Calculations, conditions and loops become instructions of the Z80, and on 28 December the first program ran from a tape: stripes of colours that move over the screen, then `0 OK`. Next: calls and text on the screen. After that come numbers with a
 fraction, the rest of the hardware, and the ROM, which is what all this is for. See the [roadmap](plan/roadmap.md).

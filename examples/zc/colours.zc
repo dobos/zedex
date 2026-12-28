@@ -1,0 +1,40 @@
+// The first program for the Spectrum itself:
+//
+//     zcc examples/zc/colours.zc --tap target/colours.tap
+//
+// It covers the screen with stripes of colours, moves them by one place and
+// begins again. After 32 rounds, which take about 4 seconds, it returns to
+// BASIC. RANDOMIZE USR 32768 starts it once more.
+
+// Beside BASIC, a program can have this part of the memory; see
+// instructions.zc.
+section PROGRAM {
+    start = 0x8000;
+    size = 0x7F58;
+    default;
+}
+
+// The colours of the screen: 24 lines with 32 bytes. The lower 3 bits are the
+// colour of the ink, the next 3 that of the paper.
+[at(0x5800)] extern u8[768] colours;
+
+const u8 COLUMNS = 32;
+const u8 LINES = 24;
+
+// How often the stripes move, and where they begin.
+u8 rounds = 32;
+u8 start;
+
+void main() {
+    for (u8 round = 0; round < rounds; round++) {
+        u8* place = colours;
+        for (u8 line = 0; line < LINES; line++) {
+            for (u8 column = 0; column < COLUMNS; column++) {
+                // The papers 0 to 7 repeat after 8 places.
+                *place = (line + column + start & 7) << 3;
+                place++;
+            }
+        }
+        start++;
+    }
+}

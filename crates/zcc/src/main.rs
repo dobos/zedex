@@ -16,8 +16,9 @@ use zcc::lowering::{Translation, translate_program};
 use zcc::messages::{MessageKind, Problem, has_errors};
 use zcc::parser::{parse_expression, parse_statements};
 use zcc::program::Program;
+use zcc::results::{Failure, write_files};
 use zcc::settings::{Settings, Stage, Task};
-use zcc::target::generate_function;
+use zcc::target::{Fault, generate_function};
 
 const USAGE: &str = "\
 usage: zcc FILE [OPTIONS]
@@ -25,6 +26,14 @@ usage: zcc FILE [OPTIONS]
        zcc --statement TEXT
        zcc [-D NAME[=NUMBER]] --value TEXT
 
+  --tap FILE         write a tape file for the ZX Spectrum, starting at main
+  --output FILE      write the machine code; sections with a file of their own
+                     go to the same directory
+  --listing FILE     write addresses, bytes, T-states and instructions
+  --debug-file FILE  write names and lines for the debugger
+  --assembly FILE    write the program as a source for zasm
+  --sizes            show the size of each function, and the space that is
+                     left
   -D NAME[=NUMBER]   define a name for all files; without a number it is 1
   -L DIRECTORY       search here for import <file.zc>; several are possible
   --show STAGE       show the result of a stage: tokens, tree, names, types,
@@ -36,6 +45,8 @@ usage: zcc FILE [OPTIONS]
                      and as a tree
   --statement TEXT   the same for one or more statements
   --value TEXT       calculate an expression, as #define and #if do
+
+Without an option that writes something, zcc only looks for mistakes.
 
 For files, zcc looks for mistakes in the syntax, in names and in types, also
 in all imported files. import \"file.zc\" is searched beside the file that has
@@ -152,7 +163,8 @@ fn compile_file(path: &Path, settings: &Settings) -> ExitCode {
     let needs_steps = matches!(
         settings.shown_stage,
         Some(Stage::Intermediate | Stage::Instructions)
-    ) || !settings.calls.is_empty();
+    ) || !settings.calls.is_empty()
+        || settings.results.is_wanted();
     if let Some(checker) = &checker
         && needs_steps
         && !has_failed
@@ -182,8 +194,46 @@ fn compile_file(path: &Path, settings: &Settings) -> ExitCode {
         if !settings.calls.is_empty() {
             print!("{}", memory.describe_use());
         }
+        if settings.results.is_wanted() {
+            match write_files(&translation, &settings.results) {
+                Ok(report) => print!("{report}"),
+                Err(failure) => return print_failure(&failure, &translation),
+            }
+        }
     }
     ExitCode::from(u8::from(has_failed))
+}
+
+/// Print why no files were written.
+///
+/// # Arguments
+/// * `failure` - The reason.
+/// * `translation` - The program.
+///
+/// # Returns
+/// 2 for a mistake on the command line, otherwise 1.
+fn print_failure(failure: &Failure, translation: &Translation) -> ExitCode {
+    match failure {
+        Failure::Faults(faults) => {
+            for fault in faults {
+                match fault {
+                    Fault::Gap(gap) => eprintln!("zcc: {gap}"),
+                    Fault::Mistake(source, problem) => {
+                        let path = translation.paths[*source].display();
+                        eprintln!("{path}:{problem}");
+                    }
+                }
+            }
+        }
+        Failure::Assembler(messages) => {
+            eprintln!("zcc: zasm cannot assemble the instructions:");
+            for message in messages {
+                eprintln!("{message}");
+            }
+        }
+        Failure::Files(error) => return report_error("zcc", error.as_ref()),
+    }
+    ExitCode::FAILURE
 }
 
 /// Describe the data and the steps of a program.

@@ -83,7 +83,7 @@ impl Memory {
         let data: Vec<&Data> = data.iter().flatten().collect();
         // Fixed addresses come first, so that the others stay away from them.
         for data in &data {
-            if let Some(start) = data.address {
+            if let Some(start) = data.location.get_address() {
                 memory.add_range(&data.name, start, data.size, false);
             }
         }
@@ -93,7 +93,7 @@ impl Memory {
                 DataKind::Constant => memory.constants += data.size,
                 DataKind::External => {}
             }
-            if data.address.is_some() {
+            if data.location.get_address().is_some() {
                 continue;
             }
             if data.kind == DataKind::External {

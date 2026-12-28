@@ -131,6 +131,10 @@ pub enum MessageKind {
     SharedRegister = 811,
     /// Something in a naked function that needs code from the compiler.
     WrongNaked = 812,
+    /// Something that needs a place in memory, but nobody says where.
+    MissingPlace = 813,
+    /// A program for a tape without a function `main`.
+    MissingStart = 814,
 
     // Files.
     /// A file that cannot be read.

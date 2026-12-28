@@ -1,5 +1,7 @@
 //! Tests of the command line.
 
+use assembler::results::ResultPaths;
+
 use super::*;
 
 /// Parse a command line.
@@ -31,6 +33,7 @@ fn verify_options() {
         libraries: vec!["lib/one".into(), "lib/two".into()],
         shown_stage: Some(Stage::Tokens),
         calls: vec![],
+        results: ResultSettings::default(),
     };
     assert_eq!(parse_line(line).unwrap(), expected);
 }
@@ -66,6 +69,27 @@ fn verify_calls() {
     assert_eq!(settings.shown_stage, Some(Stage::Instructions));
 }
 
+/// Verify the options for what is written.
+#[test]
+fn verify_results() {
+    let line = "a.zc --tap a.tap --output a.bin --listing a.lst \
+                --debug-file a.dbg --assembly a.asm --sizes";
+    let results = parse_line(line).unwrap().results;
+    assert!(results.is_wanted());
+    assert!(results.has_sizes);
+    assert_eq!(results.assembly, Some("a.asm".into()));
+    let expected = ResultPaths {
+        output: Some("a.bin".into()),
+        tap: Some("a.tap".into()),
+        listing: Some("a.lst".into()),
+        header: None,
+        debug_file: Some("a.dbg".into()),
+    };
+    assert_eq!(results.paths, expected);
+    assert!(parse_line("a.zc --sizes").unwrap().results.is_wanted());
+    assert!(!parse_line("a.zc --show types").unwrap().results.is_wanted());
+}
+
 /// Verify that wrong command lines are found.
 #[test]
 fn verify_mistakes() {
@@ -74,6 +98,8 @@ fn verify_mistakes() {
         "game.zc other.zc",
         "game.zc -D",
         "game.zc -L",
+        "game.zc --tap",
+        "game.zc --tap a.tap --tap b.tap",
         "game.zc -D 5",
         "game.zc -D while",
         "game.zc -D A=B",

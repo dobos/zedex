@@ -62,7 +62,7 @@ fn assemble_program(program: &Translation, name: &str) -> (Vec<u8>, u16) {
     }
     for data in &program.data {
         let data = data.as_ref().unwrap();
-        text += &match data.address {
+        text += &match data.location.get_address() {
             Some(address) => format!("{} equ {address}\n", data.name),
             None => format!("{}: space {}\n", data.name, data.size),
         };

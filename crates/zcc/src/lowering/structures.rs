@@ -352,10 +352,11 @@ impl Translator<'_> {
         let count = self.data.iter().flatten();
         let count = count.filter(|data| data.name.starts_with("value."));
         let name = format!("value.{}", count.count() + 1);
+        let location = self.locate_constant();
         self.data.push(Ok(Data {
             name: name.clone(),
             size,
-            address: None,
+            location,
             kind: DataKind::Constant,
             parts: Some(parts),
         }));

@@ -98,12 +98,70 @@ pub struct Data {
     pub name: String,
     /// How many bytes it has. For an `extern u8[]`, nobody knows, and it is 0.
     pub size: i64,
-    /// Its address, if the source says it.
-    pub address: Option<i64>,
+    /// Where it is.
+    pub location: Location,
     /// Who writes it.
     pub kind: DataKind,
     /// What is there before the program starts, or nothing if it is not known.
     pub parts: Option<Vec<DataPart>>,
+}
+
+/// A location says where something is: in memory and in the source.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Location {
+    /// Its place in memory. Nothing if the source does not say it.
+    pub placement: Option<Placement>,
+    /// Its file, by the place on the list of all files.
+    pub source: usize,
+    /// Where it is in this file.
+    pub place: Place,
+}
+
+impl Location {
+    /// Get the address.
+    ///
+    /// # Returns
+    /// The address, or nothing if it is not a fixed one.
+    pub fn get_address(&self) -> Option<i64> {
+        match self.placement {
+            Some(Placement::Address(address)) => Some(address),
+            _ => None,
+        }
+    }
+}
+
+/// A placement is a place in memory.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Placement {
+    /// A fixed address.
+    Address(i64),
+    /// Somewhere in the section with this name.
+    Section(String),
+}
+
+/// A section is a part of the memory.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Section {
+    /// Its name. Something else in the program can have it, too.
+    pub name: String,
+    /// Its first address.
+    pub start: i64,
+    /// How many bytes it has.
+    pub size: i64,
+    /// Whether nothing is loaded there, so that it only gives addresses.
+    pub is_unloaded: bool,
+    /// The file for its bytes, if they do not go to the main one.
+    pub file: Option<String>,
+}
+
+/// An external function is one that the program can call, but that is not a
+/// part of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExternalFunction {
+    /// Its name.
+    pub name: String,
+    /// Where it is.
+    pub location: Location,
 }
 
 /// A data kind says who writes data.
@@ -135,6 +193,8 @@ pub enum DataPart {
 pub struct Function {
     /// Its name.
     pub name: String,
+    /// Where it is.
+    pub location: Location,
     /// Whether it has nothing but `asm` steps. Nothing may be added to it, not
     /// even the way back.
     pub is_naked: bool,
@@ -677,7 +737,7 @@ impl Display for Data {
             self.name,
             count_units(self.size, "byte")
         )?;
-        if let Some(address) = self.address {
+        if let Some(address) = self.location.get_address() {
             write!(formatter, ", at {address}")?;
         }
         let Some(parts) = &self.parts else {

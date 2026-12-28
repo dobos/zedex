@@ -22,7 +22,9 @@ use crate::checker::Checker;
 use crate::checker::checked::{CheckedFunction, CheckedVariable, NewVariable};
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
-use crate::intermediate::{ADDRESS_TYPE, Data, DataKind, DataPart, Value};
+use crate::intermediate::{
+    ADDRESS_TYPE, Data, DataKind, DataPart, Location, Value,
+};
 
 /// What is missing for a start value that is not one address and a distance.
 const SEVERAL_ADDRESSES: &str = "a start value from several addresses";
@@ -47,7 +49,8 @@ pub(super) fn translate_variable(
     // It is translated like something in a function that has nothing else.
     let source = CheckedFunction {
         name: variable.name,
-        place: variable.place,
+        location: variable.location.clone(),
+        constants: variable.constants.clone(),
         parameters: 0,
         result: &KnownKind::Void,
         is_naked: false,
@@ -64,7 +67,7 @@ pub(super) fn translate_variable(
     Ok(Data {
         name: variable.name.to_string(),
         size: checker.get_size(kind),
-        address: variable.address,
+        location: variable.location.clone(),
         kind: if variable.is_external {
             DataKind::External
         } else if variable.known.is_read_only() {
@@ -113,7 +116,11 @@ pub(super) fn translate_static(
     Some(Ok(Data {
         name: name.clone(),
         size: checker.get_size(&known.kind),
-        address: new.address,
+        location: Location {
+            placement: new.placement.clone(),
+            source: source.location.source,
+            place: source.locals[new.local].place,
+        },
         kind: if known.is_read_only() {
             DataKind::Constant
         } else {

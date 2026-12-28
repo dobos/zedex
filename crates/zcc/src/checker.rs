@@ -45,7 +45,9 @@
 //! stays silent. So one mistake gives one message.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
+use crate::intermediate::ExternalFunction;
 use crate::messages::{
     MessageKind, Place, Problem, apply_levels, combine_problems,
 };
@@ -236,7 +238,8 @@ impl<'a> Checker<'a> {
             let signature = self.signatures.get(&index)?.as_ref()?;
             Some(CheckedFunction {
                 name: symbol.name,
-                place: symbol.place,
+                location: self.locate_contents(index),
+                constants: self.place_constants(index),
                 parameters: function.parameters.len(),
                 is_naked: self.has_attribute(index, "naked"),
                 has_convention: has_convention(function),
@@ -247,6 +250,33 @@ impl<'a> Checker<'a> {
             })
         });
         functions.collect()
+    }
+
+    /// List all functions without a body.
+    ///
+    /// # Returns
+    /// The functions, file by file in the order of the source.
+    pub(crate) fn list_external_functions(&self) -> Vec<ExternalFunction> {
+        let symbols = self.symbols.iter().enumerate();
+        let functions = symbols.filter_map(|(index, symbol)| {
+            let SymbolKind::Function(function) = symbol.kind else {
+                return None;
+            };
+            function.body.is_none().then(|| ExternalFunction {
+                name: symbol.name.to_string(),
+                location: self.locate_contents(index),
+            })
+        });
+        functions.collect()
+    }
+
+    /// List the paths of all files.
+    ///
+    /// # Returns
+    /// The paths, seen from the current directory. The main file comes first.
+    pub(crate) fn list_paths(&self) -> Vec<PathBuf> {
+        let sources = self.program.sources.iter();
+        sources.map(|source| source.path.clone()).collect()
     }
 
     /// List all variables outside of functions that have a place in memory.
@@ -267,13 +297,10 @@ impl<'a> Checker<'a> {
             }
             Some(CheckedVariable {
                 name: symbol.name,
-                place: symbol.place,
+                location: self.locate_contents(index),
+                constants: self.place_constants(index),
                 known,
                 is_external,
-                address: match self.placements.get(&index) {
-                    Some(Placement::Address(address)) => Some(*address),
-                    _ => None,
-                },
                 value: self.start_values.get(&index),
             })
         });

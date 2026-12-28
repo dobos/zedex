@@ -16,6 +16,8 @@
 //!    `sizes` write it, with times from `timing` and registers from
 //!    `interface`.
 //!
+//! `results` collects these files and writes them, also for the compiler `zcc`.
+//!
 //! `messages` has the numbers of all errors and warnings.
 
 pub mod assembler;
@@ -32,6 +34,7 @@ pub mod messages;
 pub mod names;
 mod operand;
 pub mod program;
+pub mod results;
 mod sections;
 pub mod sizes;
 mod source;
@@ -39,3 +42,5 @@ mod statement;
 pub mod tape;
 mod text;
 pub mod timing;
+
+pub use operand::is_reserved;

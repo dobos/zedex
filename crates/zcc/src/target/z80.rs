@@ -1,4 +1,5 @@
-//! The Z80: its registers, and in `generator` the way to its instructions.
+//! The Z80: its registers, in `generator` the way to its instructions, and in
+//! `writer` that to a whole program.
 //!
 //! ```text
 //! A F   B C   D E   H L      8 bits each, AF BC DE HL together 16
@@ -14,6 +15,7 @@
 pub mod frame;
 pub mod generator;
 pub mod instructions;
+pub mod writer;
 
 use super::{Register, Usage, Width};
 

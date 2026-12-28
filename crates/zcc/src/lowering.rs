@@ -45,6 +45,7 @@ mod structures;
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
+use std::path::PathBuf;
 
 use crate::checker::Checker;
 use crate::checker::checked::{
@@ -54,8 +55,8 @@ use crate::checker::scopes::Local;
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
-    ADDRESS_TYPE, Calculation, Data, End, Function, Item, NumberType,
-    Parameter, Step, StepKind, Value, Variable,
+    ADDRESS_TYPE, Calculation, Data, End, ExternalFunction, Function, Item,
+    Location, NumberType, Parameter, Section, Step, StepKind, Value, Variable,
 };
 use crate::messages::Place;
 use crate::tree::{BinaryOperation, Direction, StepOperation, UnaryOperation};
@@ -96,6 +97,12 @@ pub struct Translation {
     pub data: Vec<Result<Data, Gap>>,
     /// Each function with a body in the order of the source, or its first gap.
     pub functions: Vec<Result<Function, Gap>>,
+    /// The functions without a body.
+    pub external_functions: Vec<ExternalFunction>,
+    /// All sections.
+    pub sections: Vec<Section>,
+    /// The paths of all files, seen from the current directory.
+    pub paths: Vec<PathBuf>,
 }
 
 /// Translate a program.
@@ -123,7 +130,13 @@ pub fn translate_program(checker: &Checker) -> Translation {
         let translator = Translator::new(checker, &source, &memory, &mut data);
         functions.push(translator.translate_function());
     }
-    Translation { data, functions }
+    Translation {
+        data,
+        functions,
+        external_functions: checker.list_external_functions(),
+        sections: checker.list_sections(),
+        paths: checker.list_paths(),
+    }
 }
 
 /// Name a local so that no other one of the function has this name.
@@ -199,7 +212,7 @@ impl<'a> Translator<'a> {
             temporaries: 0,
             blocks: Blocks::new(),
             targets: vec![],
-            place: source.place,
+            place: source.location.place,
         }
     }
 
@@ -262,6 +275,7 @@ impl<'a> Translator<'a> {
         let blocks = translator.blocks.finish();
         Ok(Function {
             name: source.name.to_string(),
+            location: source.location.clone(),
             is_naked: source.is_naked,
             has_convention: source.has_convention,
             result,
@@ -270,6 +284,18 @@ impl<'a> Translator<'a> {
             items: translator.items,
             blocks,
         })
+    }
+
+    /// Locate a constant without a name in the source.
+    ///
+    /// # Returns
+    /// Where it is, if the current statement needs it.
+    fn locate_constant(&self) -> Location {
+        Location {
+            placement: self.source.constants.clone(),
+            source: self.source.location.source,
+            place: self.place,
+        }
     }
 
     /// Add the parameter for the address of a result that is a struct.

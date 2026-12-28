@@ -169,7 +169,7 @@ there with fewer and fewer directories of their own (`list_source_places` in `te
 - **Core:** `emulator/src/debugger/lines.rs` has the lines, `Symbols` answers questions about them, and
   `Debugger::step_line` steps. The driver gives it the texts when it loads a debug file, so they fit the program even
   if the user goes on with writing.
-- **Origin:** the lines of a compiler (`origin`) are skipped until ZC exists.
+- **Origin:** the lines of a compiler (`origin`) are skipped for now. Since `zcc` writes them (step 7c), stepping through the ZC source is the next thing to add here.
 - **ROM:** `scripts/build_rom_names.py` leaves out the source lines. For our own ROM they are welcome.
 
 - **Completion** (done): on Tab, `zdb` sends the line so far, and the emulator answers with possible words

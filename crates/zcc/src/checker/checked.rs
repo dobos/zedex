@@ -17,14 +17,17 @@
 use super::scopes::Local;
 use super::typed::Typed;
 use super::types::{KnownKind, KnownType};
+use crate::intermediate::{Location, Placement};
 use crate::messages::Place;
 
 /// A checked function is all that the next stage has to know about one.
 pub(crate) struct CheckedFunction<'a> {
     /// Its name.
     pub name: &'a str,
-    /// Where its name is.
-    pub place: Place,
+    /// Where it is.
+    pub location: Location,
+    /// Where its texts and other constants without a name go.
+    pub constants: Option<Placement>,
     /// How many of the locals are parameters. They are the first ones.
     pub parameters: usize,
     /// The type of its result.
@@ -126,14 +129,14 @@ impl CheckedKind {
 pub(crate) struct CheckedVariable<'a> {
     /// Its name.
     pub name: &'a str,
-    /// Where its name is.
-    pub place: Place,
+    /// Where it is.
+    pub location: Location,
+    /// Where the texts in its start value go.
+    pub constants: Option<Placement>,
     /// Its type.
     pub known: &'a KnownType,
     /// Whether it is not from this program.
     pub is_external: bool,
-    /// Its address, if the source says it.
-    pub address: Option<i64>,
     /// Its start value, if it has one.
     pub value: Option<&'a Typed>,
 }
@@ -146,8 +149,8 @@ pub(crate) struct NewVariable {
     /// Whether it is kept when the function has ended. Then its value is
     /// stored with the program and set only once.
     pub is_static: bool,
-    /// Its address, if the source says it.
-    pub address: Option<i64>,
+    /// Its place in memory, if it is static and the source says it.
+    pub placement: Option<Placement>,
     /// Its start value, if it has one.
     pub value: Option<Typed>,
 }

@@ -222,21 +222,26 @@ impl Display for Instruction {
     }
 }
 
+impl Display for Line {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Label(name) => write!(formatter, ".{name}:"),
+            Self::Note(text, None) => write!(formatter, "    ; {text}"),
+            Self::Note(text, Some(line)) => {
+                write!(formatter, "    ; {text:<LINE_COLUMN$} line {line}")
+            }
+            Self::Instruction(instruction) => {
+                write!(formatter, "    {instruction}")
+            }
+        }
+    }
+}
+
 impl Display for Code {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         writeln!(formatter, "{}:", self.name)?;
         for line in &self.lines {
-            match line {
-                Line::Label(name) => writeln!(formatter, ".{name}:")?,
-                Line::Note(text, None) => writeln!(formatter, "    ; {text}")?,
-                Line::Note(text, Some(line)) => writeln!(
-                    formatter,
-                    "    ; {text:<LINE_COLUMN$} line {line}"
-                )?,
-                Line::Instruction(instruction) => {
-                    writeln!(formatter, "    {instruction}")?;
-                }
-            }
+            writeln!(formatter, "{line}")?;
         }
         Ok(())
     }

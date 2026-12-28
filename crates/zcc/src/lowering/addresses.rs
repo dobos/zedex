@@ -823,10 +823,11 @@ impl Translator<'_> {
         let count = count.filter(|data| data.name.starts_with("text."));
         let name = format!("text.{}", count.count() + 1);
         let size = text.len() as i64 + 1;
+        let location = self.locate_constant();
         self.data.push(Ok(Data {
             name: name.clone(),
             size,
-            address: None,
+            location,
             kind: DataKind::Constant,
             parts: Some(vec![
                 DataPart::Text(text.to_vec()),

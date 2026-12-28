@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1 to 5f-4 (attributes, sections, registers) and 6a to 6e-3 (checked statements, simple steps for calculations, conditions, loops, pointers, arrays, structs, calls, `asm` and function pointers) are written. So lowering is complete, and of the generator the frame, calculations and jumps (7a, 7b) (2026-12-28).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1 to 5f-4 (attributes, sections, registers) and 6a to 6e-3 (checked statements, simple steps for calculations, conditions, loops, pointers, arrays, structs, calls, `asm` and function pointers) are written. So lowering is complete, and of the generator the frame, calculations and jumps (7a, 7b), and the writer that makes a program of it (7c) (2026-12-28).
 
 ## Way of working
 
@@ -493,6 +493,20 @@ One list has all rules. After each stage, one loop runs those that read its resu
 
 This is how checkers such as Clippy for Rust are built: many small rules, each with a level.
 
+## Writer
+
+`target/z80/writer`: a whole program becomes one text, and `zasm` makes the machine code, a tape or a listing from it. `results` calls it as a library (D232); the part that writes files is shared with the command line of `zasm`.
+
+- **Order:** what is used from outside as `extern NAME = 0x5800`, then each section with its functions and its data. An empty section is left out, since the output would reach to its start.
+- **Places** come from the checker: each function, variable and text has its section. A text goes with its function. For a text in the start value of a variable, it is the section for the functions of the file, because the variable may be where nothing can be stored.
+- **Names (D235):** first all names that can stay are given, then the others get a `_` until they are free: `a` becomes `a_`, `f.count` becomes `f_count`. Sections are included, because `zasm` has one list for all names. `equ` is also renamed, since `proc equ` would be a constant called `proc`.
+- **Lines:** `line "PATH", N` in front of the code of each source line, with the whole path. The debugger does not use it yet.
+- **Mistakes** that only matter now: no section (D192) and an `extern` without an address (D208), both `C0813`, and a tape without `main`, `C0814`. All are reported at once, also gaps. If `zasm` rejects the text, `--assembly` still writes it. A full section is found by `zasm`, too.
+- **Missing:** `[at]` without `extern`, and anything in a `noload` section (10).
+- **Tested** (2026-12-28): 36 random programs with 28,800 calls, with start values of all kinds, went through writer and assembler to the emulator. No difference to the interpreter; a wrong start value on purpose was found. `crates/zcc/tests/spectrum.rs` loads `colours.zc` from a tape
+  in the emulated Spectrum, compares the colours and waits for the `0 OK` of BASIC.
+- **Measured:** `colours.zc` has 236 bytes and needs 415,000 T-states to draw the 768 places once, so 540 T for each.
+
 ## Placement
 
 See R6 to R8 in [zc_discussion](zc_discussion.md). A static value inside an instruction (`LD A,n`, 7 T instead of 13) is an
@@ -534,7 +548,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 6e-3 | Function pointers. Done | `zcc --show intermediate examples/zc/pointers.zc`, `--run "calculate(1, 9, 5)"`; `zcc examples/zc/function_types.zc` |
 | 7a | Z80 generator: stack frame, parameters, calculations, memory. Done | `zcc --show instructions examples/zc/instructions.zc` |
 | 7b | Comparisons and jumps. Done | the same: `count_bits`, `is_between` |
-| 7c | The writer: text for `zasm`, sections, a tape file | first program runs in the emulator |
+| 7c | The writer: text for `zasm`, sections, a tape file. Done | `zcc examples/zc/colours.zc --tap FILE`, then `tape run FILE` in the debugger |
 | 7d | Random programs on the emulator | compared with the interpreter and GCC |
 | 8 | Table of effects and verifier | a wrong program that is found |
 | 9 | Functions, `[register]`, ROM routines, `asm` | text on the screen |
