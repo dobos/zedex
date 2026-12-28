@@ -2,7 +2,7 @@
 
 ## 0.6.3
 
-- ZC: colours for `#pragma widen on`.
+- ZC: colours for `#pragma wide on`.
 
 ## 0.6.2
 

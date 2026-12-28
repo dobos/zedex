@@ -59,7 +59,7 @@ pub struct Directives {
     is_complete: bool,
     /// All `#pragma warning`, in the order of the source.
     pub levels: Vec<LevelChange>,
-    /// The first `#pragma widen on`.
+    /// The first `#pragma wide on`.
     pub wide_start: Option<Place>,
     /// All mistakes in these lines.
     pub problems: Vec<Problem>,
@@ -543,9 +543,9 @@ impl Reader<'_> {
                 token.kind == TokenKind::Name(word.to_string())
             })
         };
-        if has_word(0, "widen") {
+        if has_word(0, "wide") {
             if rest.len() != 2 || !has_word(1, "on") {
-                let text = "this pragma looks like #pragma widen on";
+                let text = "this pragma looks like #pragma wide on";
                 let kind = MessageKind::UnexpectedToken;
                 return Err(Problem::new(place, kind, text.to_string()));
             }

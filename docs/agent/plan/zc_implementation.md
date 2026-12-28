@@ -121,7 +121,7 @@ type, both sides of an operator have the same one, each conversion is a part of 
 | `functions.rs` | signatures, calls, the functions behind operators of structs |
 | `evaluation.rs` | constant functions, start values that are stored with the program |
 
-- **Common type (D162):** the list `u8, i8, u16, i16` is gone through until one has all values of both sides; behind `#pragma widen on` it is `i16, u16`. A constant only counts with its value.
+- **Common type (D162):** the list `u8, i8, u16, i16` is gone through until one has all values of both sides; behind `#pragma wide on` it is `i16, u16`. A constant only counts with its value.
 - **Lost bits (D163):** each expression has the *range* of its values, as `b & 7` has 0 to 7, and a note whether it was *cut*: whether it can differ from the same
   calculation with 16 bits. `+ - * << & | ^ ~` pass the note on, since their lower 8 bits are right in any case; `& 7` and a cast remove it. A warning comes where the
   upper bits matter: widening, `/ % >>`, comparisons, an index with more than 8 bits. Calculating with ranges is known as *interval arithmetic*; no source was read.
@@ -132,7 +132,7 @@ type, both sides of an operator have the same one, each conversion is a part of 
   At most 64 calls inside of each other and 100000 in all, so that it always ends. A mistake is reported at the first call: `f: g: this divides by 0`.
 - **Compared with GCC** (2026-12-27): random constant functions with 6 parameters, 16 calls for each, against templates in C++ that calculate like C with an `int` of 16 bits.
   5880 functions: 4119 without a warning had the same results as C, 889 with a warning had others, 174 had a warning and the same results, 698 were refused because no type
-  fits. No function differed without a warning. Half of the programs had `#pragma widen on`; there, everything was as in C. One known difference is left
+  fits. No function differed without a warning. Half of the programs had `#pragma wide on`; there, everything was as in C. One known difference is left
   out, see "Open after step 5d" in [zc_discussion](zc_discussion.md). 9000 samples with exchanged words did not make the compiler crash.
 
 **Not yet:** `case` values, what follows after a `case`, places of `break`, `out` parameters without a value, a missing `return` (5e); names in attributes and sections (5f); names in `asm` blocks (step 9);
@@ -325,7 +325,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 5a | Names of the whole program; `char` and the reserved words. Done | `zcc --show names examples/spectrum48/zc/game.zc` |
 | 5b | Types, sizes, constants. Done | the same, and `examples/zc/names.zc` |
 | 5c | Local names. Done | the same |
-| 5d | Types of expressions, conversions, warnings, `#pragma widen`, constant functions; also conditions, arguments and values of `return`. Done | `zcc --show types examples/zc/types.zc` |
+| 5d | Types of expressions, conversions, warnings, `#pragma wide`, constant functions; also conditions, arguments and values of `return`. Done | `zcc --show types examples/zc/types.zc` |
 | 5e | Statements: `switch`, places of `break` and `continue`, `out` without a value, missing `return` | error messages with place |
 | 5f | Attributes and sections | the same |
 | 6 | Lowering | `--show intermediate` |

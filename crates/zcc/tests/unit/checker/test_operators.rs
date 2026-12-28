@@ -121,12 +121,12 @@ fn verify_wide_operands() {
     assert_eq!(list_numbers("w = w + a;"), []);
 }
 
-/// Verify `#pragma widen on`: 16 bits for each calculation behind it.
+/// Verify `#pragma wide on`: 16 bits for each calculation behind it.
 #[test]
 fn verify_widened_files() {
     let check = |body: &str| {
         list_mistakes(&format!(
-            "#pragma widen on\nu8 a, b; i8 s; u16 w; i16 v; bool t; \
+            "#pragma wide on\nu8 a, b; i8 s; u16 w; i16 v; bool t; \
              void f() {{ {body} }}"
         ))
     };
@@ -146,7 +146,7 @@ fn verify_widened_files() {
     }
     assert_eq!(check("a = a + b;"), [(603, 2)]);
     assert_eq!(check("w = w + s;"), [(604, 2)]);
-    let before = "u16 w; u8 a; void f() { w = a + a; }\n#pragma widen on\n\
+    let before = "u16 w; u8 a; void f() { w = a + a; }\n#pragma wide on\n\
                   void g() { i16 v = a + a; }";
     assert_eq!(list_mistakes(before), [(1002, 1)]);
 }

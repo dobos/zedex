@@ -217,8 +217,8 @@ test("lines with # end with their line", async () => {
                 "201=number off=constant.language.level",
         ],
         [
-            "#pragma widen on",
-            "#pragma=directive widen=support.function.pragma " +
+            "#pragma wide on",
+            "#pragma=directive wide=support.function.pragma " +
                 "on=constant.language.level",
         ],
     ]);

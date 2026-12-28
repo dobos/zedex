@@ -8,7 +8,7 @@
 //! A flexible constant only counts with its value: 5 fits into every type, so
 //! the other side decides. With 300, a `u8` becomes `u16`.
 //!
-//! **Behind `#pragma widen on`** the list is only `I16, U16`, as in a C
+//! **Behind `#pragma wide on`** the list is only `I16, U16`, as in a C
 //! compiler whose `int` has 16 bits.
 //!
 //! **Cut results.** With 8 bits, `a + b` loses the upper bits. For `u8 c = a +
@@ -37,7 +37,7 @@ use crate::tree::{BinaryOperation, UnaryOperation};
 pub(super) const TYPES: [KnownKind; 4] =
     [KnownKind::U8, KnownKind::I8, KnownKind::U16, KnownKind::I16];
 
-/// The same behind `#pragma widen on`.
+/// The same behind `#pragma wide on`.
 const WIDE_TYPES: [KnownKind; 2] = [KnownKind::I16, KnownKind::U16];
 
 /// What only types with 16 bits have.
@@ -331,7 +331,7 @@ impl Checker<'_> {
     ///
     /// # Arguments
     /// * `range` - The least and the largest value.
-    /// * `place` - Where the calculation is. Behind `#pragma widen on`, it has
+    /// * `place` - Where the calculation is. Behind `#pragma wide on`, it has
     ///   at least 16 bits.
     ///
     /// # Returns
@@ -355,7 +355,7 @@ impl Checker<'_> {
     /// * `place` - Where it is in the current file.
     ///
     /// # Returns
-    /// True behind `#pragma widen on`.
+    /// True behind `#pragma wide on`.
     fn is_widened(&self, place: Place) -> bool {
         let file = &self.program.sources[self.position.source].file;
         file.wide_start.is_some_and(|start| start.line < place.line)

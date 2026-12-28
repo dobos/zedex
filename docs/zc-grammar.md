@@ -175,7 +175,7 @@ They decide which text is compiled. Each begins and ends with its line, without 
 
 ```ebnf
 define         = "#define" CONSTANT [ constant ] LINE_END ;
-pragma         = "#pragma" ( "warning" "(" WARNING "," LEVEL ")" | "widen" "on" ) LINE_END ;
+pragma         = "#pragma" ( "warning" "(" WARNING "," LEVEL ")" | "wide" "on" ) LINE_END ;
 condition      = ( "#if" constant | "#ifdef" CONSTANT ) LINE_END ITEMS
                  { "#elif" constant LINE_END ITEMS }
                  [ "#else" LINE_END ITEMS ]
@@ -200,7 +200,7 @@ constant_value = { "-" | "~" | "!" } ( NUMBER | CHARACTER | "true" | "false"
 | `#ifdef NAME` | the same if the name is defined |
 | `#else`, `#endif` | the other part, and the end |
 | `#pragma warning(NUMBER, LEVEL)` | from here to the end of the file: `error`, `on`, `off` or `default` |
-| `#pragma widen on` | from here to the end of the file, `u8` and `i8` are calculated with 16 bits, as in C |
+| `#pragma wide on` | from here to the end of the file, `u8` and `i8` are calculated with 16 bits, as in C |
 
 - `#define` is a number, not a text: after `#define SIZE 2 + 3`, `SIZE * 2` is 10. It counts from its line to the end of the file. Nothing else in this file can have the name.
 - A `constant` is calculated with 64 bits and a sign.

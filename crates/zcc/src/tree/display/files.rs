@@ -24,7 +24,7 @@ impl File {
             head += &format!("{change}\n");
         }
         if self.wide_start.is_some() {
-            head += "#pragma widen on\n";
+            head += "#pragma wide on\n";
         }
         for import in &self.imports {
             head += &format!("{import}\n");
@@ -79,7 +79,7 @@ impl Display for File {
             writeln!(formatter, "{change}")?;
         }
         if self.wide_start.is_some() {
-            writeln!(formatter, "#pragma widen on")?;
+            writeln!(formatter, "#pragma wide on")?;
         }
         for import in &self.imports {
             writeln!(formatter, "{import}")?;

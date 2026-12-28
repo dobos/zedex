@@ -38,7 +38,7 @@ pub struct File {
     pub declarations: Vec<Declaration>,
     /// All `#pragma warning`, in the order of the source.
     pub levels: Vec<LevelChange>,
-    /// Where `#pragma widen on` is. Behind it, numbers with 8 bits are
+    /// Where `#pragma wide on` is. Behind it, numbers with 8 bits are
     /// calculated with 16, as in C.
     pub wide_start: Option<Place>,
     /// What is suspicious, but no error. In a program, all problems are kept

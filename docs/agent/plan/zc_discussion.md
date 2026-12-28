@@ -483,7 +483,7 @@ Later the owner chose C, for every block (D110, D142).
 
 ## Round 3: numbers beyond 8 bits
 
-**11. Width of a calculation (D6).** **C (D160)**. Mixed types as in C#, but from 8 bits on (D162). C code can use `#pragma widen on` (D164)
+**11. Width of a calculation (D6).** **C (D160)**. Mixed types as in C#, but from 8 bits on (D162). C code can use `#pragma wide on` (D164)
 - A: everything in 16 bits, as in C. Safe, but slow and large.
 - B*: in the width of the operands, or of the target if it is wider; a warning where bits may be lost.
 - C: always the width of the operands; wider only with a cast.
