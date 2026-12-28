@@ -44,6 +44,32 @@ fn verify_arguments() {
     }
 }
 
+/// Verify arrays as arguments: the types have to be the same, and what can
+/// only be read stays as it is.
+#[test]
+fn verify_array_arguments() {
+    let functions = "void change(u8[4] a) { a[0] = 1; } void read(const \
+        u8[4] a) {} void look(in u8[4] a) {} void set(u8[2][4] a) {} const \
+        u8[4] C = { 1 }; u8[4] v; u8[5] w; u8[2][4] t; u8* p;";
+    for (body, number) in [
+        ("change(v); read(v); look(v); set(t); change(t[1]);", 0),
+        ("read(C); look(C);", 0),
+        ("read(i); look(i);", 0),
+        ("change(C);", 605),
+        ("change(i);", 605),
+        ("change(w);", 601),
+        ("change(t);", 601),
+        ("change(p);", 601),
+        ("change(5);", 601),
+    ] {
+        let source = format!("{functions} void f(in u8[4] i) {{ {body} }}");
+        let found = list_mistakes(&source).into_iter();
+        let found = found.map(|(number, _)| number).collect::<Vec<_>>();
+        let expected = if number == 0 { vec![] } else { vec![number] };
+        assert_eq!(found, expected, "{body}");
+    }
+}
+
 /// Verify the values behind `return`.
 #[test]
 fn verify_results() {

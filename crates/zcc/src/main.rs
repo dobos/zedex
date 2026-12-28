@@ -10,10 +10,9 @@ use terminal::options::report_error;
 use zcc::checker::Checker;
 use zcc::constants::calculate_value;
 use zcc::directives::Definitions;
-use zcc::intermediate::Function;
-use zcc::interpreter::run_call;
+use zcc::interpreter::{Memory, run_call};
 use zcc::lexer::read_tokens;
-use zcc::lowering::{Gap, translate_program};
+use zcc::lowering::{Translation, translate_program};
 use zcc::messages::{MessageKind, Problem, has_errors};
 use zcc::parser::{parse_expression, parse_statements};
 use zcc::program::Program;
@@ -30,7 +29,8 @@ usage: zcc FILE [OPTIONS]
   --show STAGE       show the result of a stage: tokens, tree, names, types
                      or intermediate
   --run CALL         run a function on this computer and show its result, as
-                     --run \"mix(1, 6)\"; several are possible
+                     --run \"mix(1, 6)\"; several are possible. They
+                     run one after the other with the same global variables
   --expression TEXT  show how an expression is understood: with all brackets,
                      and as a tree
   --statement TEXT   the same for one or more statements
@@ -154,12 +154,14 @@ fn compile_file(path: &Path, settings: &Settings) -> ExitCode {
         && needs_steps
         && !has_failed
     {
-        let functions = translate_program(checker);
+        let translation = translate_program(checker);
         if settings.shown_stage == Some(Stage::Intermediate) {
-            print!("{}", describe_functions(&functions));
+            print!("{}", describe_translation(&translation));
         }
+        let mut memory = Memory::new(&translation.data);
+        let definitions = &settings.definitions;
         for call in &settings.calls {
-            match run_call(call, &functions, &settings.definitions) {
+            match run_call(call, &translation, definitions, &mut memory) {
                 Ok(Some(value)) => println!("{value}"),
                 Ok(None) => println!("no result"),
                 Err(text) => {
@@ -168,23 +170,37 @@ fn compile_file(path: &Path, settings: &Settings) -> ExitCode {
                 }
             }
         }
+        if !settings.calls.is_empty() {
+            print!("{}", memory.describe_use());
+        }
     }
     ExitCode::from(u8::from(has_failed))
 }
 
-/// Describe the steps of all functions.
+/// Describe the data and the steps of a program.
 ///
 /// # Arguments
-/// * `functions` - The functions, or what is missing for them.
+/// * `translation` - The program.
 ///
 /// # Returns
-/// Several lines, with an empty one between two functions.
-fn describe_functions(functions: &[Result<Function, Gap>]) -> String {
-    let texts = functions.iter().map(|function| match function {
+/// One line for each variable, constant or text in memory, then several
+/// lines for each function, with an empty one between two of them. A gap has
+/// one line.
+fn describe_translation(translation: &Translation) -> String {
+    let data = translation.data.iter().map(|data| match data {
+        Ok(data) => format!("{data}\n"),
+        Err(gap) => format!("{gap}\n"),
+    });
+    let functions = translation.functions.iter();
+    let functions = functions.map(|function| match function {
         Ok(function) => function.to_string(),
         Err(gap) => format!("{gap}\n"),
     });
-    texts.collect::<Vec<_>>().join("\n")
+    let mut texts: Vec<String> = functions.collect();
+    if !translation.data.is_empty() {
+        texts.insert(0, data.collect());
+    }
+    texts.join("\n")
 }
 
 /// Show how an expression is understood.

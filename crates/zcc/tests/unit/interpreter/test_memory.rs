@@ -1,0 +1,130 @@
+//! Tests of the memory of the interpreter.
+
+use super::*;
+use crate::directives::Definitions;
+use crate::interpreter::run_call;
+use crate::lowering::tests::translate_file;
+
+/// Run calls one after the other.
+///
+/// # Arguments
+/// * `source` - The program.
+/// * `calls` - The calls.
+///
+/// # Returns
+/// Their results or what is wrong, and at the end what memory was used.
+fn run_calls(source: &str, calls: &[&str]) -> Vec<String> {
+    let program = translate_file(source);
+    let mut memory = Memory::new(&program.data);
+    let mut results = Vec::new();
+    for call in calls {
+        let result = run_call(call, &program, &Definitions::new(), &mut memory);
+        results.push(match result {
+            Ok(Some(value)) => value.to_string(),
+            Ok(None) => "nothing".to_string(),
+            Err(text) => text,
+        });
+    }
+    results.push(memory.describe_use());
+    results
+}
+
+/// Verify that variables without a start value are 0, but no others.
+#[test]
+fn verify_zeros() {
+    let source = "section ROM { start = 0; size = 100; default; \
+        variables = RAM; } section RAM { start = 200; size = 100; noload; } \
+        u16 a; u8[20] b; u8 f() { static u8 n; return n++; } \
+        u16 get() { return a + b[19]; }";
+    let results = run_calls(source, &["get()", "f()", "f()"]);
+    assert_eq!(results[..3], ["0", "0", "1"]);
+}
+
+/// Verify that global and static variables keep their values.
+#[test]
+fn verify_kept_values() {
+    let source = "u16 sum = 1000; u8 count() { static u8 n = 5; return ++n; } \
+        u16 add(u8 a) { sum += a; return sum; }";
+    let calls = ["count()", "count()", "add(50)", "add(1)"];
+    let expected = [
+        "6",
+        "7",
+        "1050",
+        "1051",
+        "memory used for variables: 3 bytes\n",
+    ];
+    assert_eq!(run_calls(source, &calls), expected);
+}
+
+/// Verify how much memory is reported: of the locals, only the most that a
+/// function needs at the same time.
+#[test]
+fn verify_use() {
+    let source = "const char[] t = \"ab\"; u8 g; [at(9)] extern u8 e; \
+        void f() { u8[10] a; a[0] = 1; } void h() { u8[4] a; a[0] = 1; } \
+        u8 k(u8 a) { return a; }";
+    let expected = "memory used for variables: 11 bytes\n\
+        memory used for constants and texts: 3 bytes\n";
+    let results = run_calls(source, &["f()", "h()", "f()", "k(1)"]);
+    assert_eq!(results.last().unwrap(), expected);
+    assert_eq!(run_calls("u8 k(u8 a) { return a; }", &["k(1)"]), ["1", ""]);
+}
+
+/// Verify that reading without a value is noticed.
+#[test]
+fn verify_missing_values() {
+    let source = "#pragma unassigned on\n u8[3] a = { 1, 2, 3 };\n\
+        extern u8 e; [at(0x5C08)] extern u8 k; u8* kept;\n\
+        u8 get(u8 i) { return a[i]; }\n\
+        u16 half() { u16[1] b; *(u8*)b = 1; return b[0]; }\n\
+        u8 outside() { return e; } u8 key() { return k; }\n\
+        u8 lost() { u8[2] c; c[1] = 7; kept = c; return c[1]; }\n\
+        u8 again() { return kept[1]; }";
+    let calls = [
+        "get(2)",
+        "get(3)",
+        "half()",
+        "outside()",
+        "key()",
+        "lost()",
+        "again()",
+    ];
+    let expected = [
+        "3",
+        "line 4: nothing was stored at the address 4 yet",
+        "line 5: nothing was stored at b + 1 yet",
+        "line 6: e is extern without [at], so nobody knows its address",
+        "line 6: nothing was stored at k yet",
+        "7",
+        "line 8: nothing was stored at the address 9 yet",
+        "memory used for variables: 7 bytes\n",
+    ];
+    assert_eq!(run_calls(source, &calls), expected);
+}
+
+/// Verify that other variables stay away from fixed addresses, and that
+/// something too large is noticed.
+#[test]
+fn verify_places() {
+    let source = "[at(3)] u8 a = 1; u8[2] b = { 2, 3 }; u8[60000] c; \
+        u8[9000] d; u16 get() { return (u16)&b[0]; } \
+        u8 far() { return d[0]; } \
+        u8 fixed() { return *(u8*)3; }";
+    let calls = ["get()", "far()", "fixed()"];
+    let results = run_calls(source, &calls);
+    let expected = ["5", "line 1: there is no memory left for d", "1"];
+    assert_eq!(results[..3], expected);
+}
+
+/// Verify the order of bytes, and what follows the last address.
+#[test]
+fn verify_bytes() {
+    let mut memory = Memory::new(&[]);
+    memory.store(NumberType::U16, 0xFFFF, 0x1234);
+    assert_eq!(memory.load(NumberType::U8, 0xFFFF), Ok(0x34));
+    assert_eq!(memory.load(NumberType::U8, 0), Ok(0x12));
+    memory.store(NumberType::I16, 10, -2);
+    assert_eq!(memory.load(NumberType::I16, 10), Ok(-2));
+    assert_eq!(memory.load(NumberType::U16, 10), Ok(0xFFFE));
+    assert_eq!(memory.load(NumberType::I8, 11), Ok(-1));
+}

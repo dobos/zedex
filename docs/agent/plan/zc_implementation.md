@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1 to 5f-4 (attributes, sections, registers) and 6a to 6c (checked statements, simple steps for calculations, conditions and loops) are written (2026-12-28).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1 to 5f-4 (attributes, sections, registers) and 6a to 6d-1 (checked statements, simple steps for calculations, conditions, loops, pointers and arrays) are written (2026-12-28).
 
 ## Way of working
 
@@ -193,7 +193,7 @@ the bytes of a constant such as `0.5` for `f5` (phase 5b).
 ## Lowering
 
 `lowering.rs` turns the checked statements into *intermediate code* (`intermediate.rs`): steps with at most one operation, in blocks. Known as three-address code, textbook
-knowledge; no source was read. The output of GCC for one function (`-fdump-tree-gimple`) was looked at. Written so far: calculations, assignments, `return` (6b), conditions, loops, `switch` (6c). Everything else is reported as a gap, never guessed.
+knowledge; no source was read. The output of GCC for one function (`-fdump-tree-gimple`) was looked at. Written so far: calculations, assignments, `return` (6b), conditions, loops, `switch` (6c), global and `static` variables, pointers, arrays (6d-1). Everything else is reported as a gap, never guessed.
 
 - **The left side, the right side, then the operation.** Each side does the same with its own parts, so the order is that of D147.
 - **Saved values:** in `i + i++`, the left side is only the name `i`. If the right side changes a variable that the left side is, the old value is copied first. The same for `x += x--`.
@@ -218,6 +218,26 @@ knowledge; no source was read. The output of GCC for one function (`-fdump-tree-
 - The interpreter stops after 10,000,000 steps, so an endless loop ends with a message.
 - **Compared with GCC** (2026-12-28): 3120 random functions with all kinds of loops, `break`, `continue`, `switch`, `goto case`, `&&`, `||` and `?:`, 12 calls each. No difference. With `continue` led past the
   steps of a `for` on purpose, the comparison found it.
+
+### Addresses
+
+`lowering/addresses.rs`, and `lowering/data.rs` for start values. Textbook knowledge; no source was read.
+
+- **Two steps for memory:** `x = load u8 at p` and `store u8 5 at p`. Arrays and pointers become calculations with addresses, which are `u16`. `&table + 6` is a constant, since the assembler can calculate it.
+- **An index** is multiplied by the size of what it counts: `u16[2][3] table` has rows of 6 bytes, so `table[y][x]` is `&table + y * 6 + x * 2`. A constant index needs no step at a constant address. The
+  multiplication is written as it is (D218).
+- **Small arrays:** up to 256 bytes, the distance is calculated with 8 bits, and only the last sum with 16 (D220). Lost bits on the way do no harm: `t[1][k]` with `k` = -1 is `6 + 254`, cut to 4. But for that reason, a
+  constant can only go to the address (`&t + 6`) if no index has a sign. The address behind the last element is needed for loops with pointers, so `&s[16][0]` in an array of 256 bytes is calculated with 16 bits.
+- **Array parameters** are variables with the address of the array (D221).
+- **In memory** are global and `static` variables, arrays, and local numbers whose address is taken with `&`. A parameter of this kind is stored first. All others can be in registers later.
+- **Read at once:** what is in memory can change through a pointer, so it is loaded when its turn has come. In `a[i++] += 2`, the address is calculated once. In `*p = *(p = a)`, the old `p` is copied first (D147).
+- **The distance of two pointers** is an `i16`, as in C. With more than 32767 bytes between them, it is wrong.
+- **Start values** become a list of numbers, texts and addresses, with 0 for what is missing. For an address, the same functions as in a program are used: with constant indexes, no step is left.
+- **The interpreter** has bytes only where something was stored (D219), so it reports reading what has no value (global variables are 0 at the start, D222), and also behind the end of an array. Its addresses are not those of the real program, except with `[at]`.
+  All calls of one `--run` after the other use the same global variables. At the end stands how many bytes the variables use: the global ones, and the most that one function needs. Those that are not in memory
+  do not count.
+- **Compared with GCC** (2026-12-28): 12,000 random functions with global, `static` and local arrays of one to three dimensions, start values, and pointers that also change inside of expressions, 6 calls each. After
+  each call, all global arrays were compared, too. No difference. Three breaks on purpose were found: the address or the start of an array not saved, and an index not multiplied by 2.
 
 ## Registers
 
@@ -415,7 +435,8 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 6a | The checker keeps the statements with their typed expressions. Done | `zcc --show types examples/spectrum48/zc/game.zc` |
 | 6b | Lowering of assignments, calculations, `return`; the interpreter. Done | `zcc --show intermediate examples/zc/steps.zc`, `--run "mix(1, 6)"` |
 | 6c | Conditions, loops, `switch`. Done | the same, `--run "count_bits(5)"` |
-| 6d | Addresses: pointers, arrays, structs, start values | the same |
+| 6d-1 | Addresses: global and `static` variables, pointers, arrays, start values. Done | `zcc --show intermediate examples/zc/memory.zc`, `--run "find_largest()"` |
+| 6d-2 | Structs, copying them, start values of arrays and structs in functions | the same |
 | 6e | Calls and `asm` | the same |
 | 7 | Z80 generator for `u8`, `u16`, `if`, `while`, and the writer | first program runs in the emulator |
 | 8 | Table of effects and verifier | a wrong program that is found |

@@ -15,6 +15,10 @@
 //!
 //! - A step has at most one operation. What it reads are variables and
 //!   constants, and it writes one variable.
+//! - Two steps are for memory: `x = load u8 at p` reads from an address, and
+//!   `store u8 5 at p` writes to one. Arrays and pointers are only
+//!   calculations with addresses. An address is a `u16`, and `&a + 3` is a
+//!   constant: only the assembler knows its number.
 //! - A *temporary* variable, such as `t1`, is one that the source does not
 //!   have. On each way through the function, it is written before it is read.
 //! - Steps are in *blocks*. A block runs from its first step to its end, and
@@ -30,8 +34,8 @@ use std::fmt::{self, Display, Formatter};
 use crate::messages::Place;
 use crate::tree::{BinaryOperation, UnaryOperation};
 
-/// In which column the line of the source stands.
-const LINE_COLUMN: usize = 40;
+/// How many columns a step has before the line of the source.
+const LINE_COLUMN: usize = 39;
 
 /// A number type says how many bits a value has, and whether it has a sign.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,7 +50,21 @@ pub enum NumberType {
     I16,
 }
 
+/// The type of an address, which has as many bits as the target needs.
+pub const ADDRESS_TYPE: NumberType = NumberType::U16;
+
 impl NumberType {
+    /// Get how many bytes a value has in memory.
+    ///
+    /// # Returns
+    /// 1 or 2.
+    pub fn get_size(self) -> i64 {
+        match self {
+            Self::U8 | Self::I8 => 1,
+            Self::U16 | Self::I16 => 2,
+        }
+    }
+
     /// Convert a value to this type.
     ///
     /// # Arguments
@@ -64,6 +82,47 @@ impl NumberType {
     }
 }
 
+/// Data are something with a place in memory that is always there: a global or
+/// `static` variable, a constant that is no number, or a text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Data {
+    /// Its name. No other data have it. For a `static` variable, that of its
+    /// function is in front, `f.count`, and a text is `text.1`.
+    pub name: String,
+    /// How many bytes it has. For an `extern u8[]`, nobody knows, and it is 0.
+    pub size: i64,
+    /// Its address, if the source says it.
+    pub address: Option<i64>,
+    /// Who writes it.
+    pub kind: DataKind,
+    /// What is there before the program starts, or nothing if it is not known.
+    pub parts: Option<Vec<DataPart>>,
+}
+
+/// A data kind says who writes data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DataKind {
+    /// The program changes it.
+    Variable,
+    /// It never changes.
+    Constant,
+    /// It is not from this program.
+    External,
+}
+
+/// A data part is a piece of a start value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DataPart {
+    /// One number.
+    Number(NumberType, i64),
+    /// The characters of a text.
+    Text(Vec<u8>),
+    /// The address of other data, with a distance in bytes.
+    Address(String, i64),
+    /// So many bytes that are 0.
+    Zeros(i64),
+}
+
 /// A function in simple steps.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Function {
@@ -75,6 +134,8 @@ pub struct Function {
     pub variables: Vec<Variable>,
     /// How many of them are parameters.
     pub parameters: usize,
+    /// All that it uses in memory by name.
+    pub items: Vec<Item>,
     /// Its blocks. It begins with the first one.
     pub blocks: Vec<Block>,
 }
@@ -88,6 +149,17 @@ pub struct Variable {
     pub kind: NumberType,
     /// Whether the source does not have it.
     pub is_temporary: bool,
+}
+
+/// An item is something in memory whose address a function uses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Item {
+    /// Its name. If it is not local, there are data with this name.
+    pub name: String,
+    /// How many bytes it has.
+    pub size: i64,
+    /// Whether it only exists while the function runs.
+    pub is_local: bool,
 }
 
 /// A block is a list of steps that always run together.
@@ -171,26 +243,35 @@ impl End {
     }
 }
 
-/// A step writes one variable.
+/// A step writes one variable, or one place in memory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
-    /// The place of the variable on the list of the function.
-    pub target: usize,
-    /// What it gets.
+    /// What it does.
     pub kind: StepKind,
     /// Where this is in the source.
     pub place: Place,
 }
 
-/// A step kind says how the value of a step comes about.
+/// A step kind says what a step does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StepKind {
+    /// A variable, by its place on the list of the function, gets a new value.
+    Calculate(usize, Calculation),
+    /// Memory gets a value: its type, the address, and the value.
+    Store(NumberType, Value, Value),
+}
+
+/// A calculation says how the new value of a variable comes about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Calculation {
     /// The same value.
     Copy(Value),
     /// The value in the type of the target, longer or shorter than before.
     Convert(Value),
     /// `-x` or `~x`.
     Unary(UnaryOperation, Value),
+    /// What is in memory at an address, with the type of the target.
+    Load(Value),
     /// An operation with two values, calculated with this type. For a
     /// comparison, it is the type of what is compared, and the target is 0 or
     /// 1. There is no `&&` and no `||`.
@@ -204,6 +285,9 @@ pub enum Value {
     Constant(i64),
     /// A variable, by its place on the list of the function.
     Variable(usize),
+    /// The address of an item, by its place on the list of the function, with
+    /// a distance in bytes. It never changes while the function runs.
+    Address(usize, i64),
 }
 
 impl Function {
@@ -218,6 +302,9 @@ impl Function {
         match value {
             Value::Constant(number) => number.to_string(),
             Value::Variable(index) => self.variables[index].name.clone(),
+            Value::Address(index, distance) => {
+                describe_address(&self.items[index].name, distance)
+            }
         }
     }
 
@@ -229,16 +316,29 @@ impl Function {
     /// # Returns
     /// Its text, such as `t1 = a + 5`.
     fn describe_step(&self, step: &Step) -> String {
-        let target = &self.variables[step.target];
-        let value = match step.kind {
-            StepKind::Copy(value) => self.describe_value(value),
-            StepKind::Convert(value) => {
+        let (target, calculation) = match step.kind {
+            StepKind::Calculate(target, calculation) => {
+                (&self.variables[target], calculation)
+            }
+            StepKind::Store(kind, address, value) => {
+                let value = self.describe_value(value);
+                let address = self.describe_value(address);
+                return format!("store {kind} {value} at {address}");
+            }
+        };
+        let value = match calculation {
+            Calculation::Copy(value) => self.describe_value(value),
+            Calculation::Load(address) => {
+                let address = self.describe_value(address);
+                format!("load {} at {address}", target.kind)
+            }
+            Calculation::Convert(value) => {
                 format!("({}){}", target.kind, self.describe_value(value))
             }
-            StepKind::Unary(operation, value) => {
+            Calculation::Unary(operation, value) => {
                 format!("{operation}{}", self.describe_value(value))
             }
-            StepKind::Binary(_, operation, left, right) => {
+            Calculation::Binary(_, operation, left, right) => {
                 let left = self.describe_value(left);
                 format!("{left} {operation} {}", self.describe_value(right))
             }
@@ -282,6 +382,35 @@ impl Function {
     }
 }
 
+/// Describe an address.
+///
+/// # Arguments
+/// * `name` - What is there.
+/// * `distance` - How many bytes behind its beginning.
+///
+/// # Returns
+/// The text, such as `&a + 3`.
+fn describe_address(name: &str, distance: i64) -> String {
+    match distance {
+        0 => format!("&{name}"),
+        1.. => format!("&{name} + {distance}"),
+        _ => format!("&{name} - {}", distance.unsigned_abs()),
+    }
+}
+
+/// Count things in words.
+///
+/// # Arguments
+/// * `count` - How many there are.
+/// * `unit` - What one of them is called.
+///
+/// # Returns
+/// The text, such as `1 byte` or `2 bytes`.
+pub fn count_units(count: i64, unit: &str) -> String {
+    let end = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{end}")
+}
+
 /// Build a list of variables with their types.
 ///
 /// # Arguments
@@ -305,6 +434,12 @@ impl Display for Function {
         if !others.is_empty() {
             writeln!(formatter, "  variables: {}", build_list(others))?;
         }
+        let items = self.items.iter().filter(|item| item.is_local);
+        let items = items.map(|i| format!("{} ({})", i.name, i.size));
+        let items = items.collect::<Vec<_>>().join(", ");
+        if !items.is_empty() {
+            writeln!(formatter, "  bytes in memory: {items}")?;
+        }
         for block in &self.blocks {
             writeln!(formatter, "{}:", block.name)?;
             let steps = block.steps.iter();
@@ -317,12 +452,59 @@ impl Display for Function {
                 if line == last {
                     writeln!(formatter, "  {text}")?;
                 } else {
-                    writeln!(formatter, "  {text:<LINE_COLUMN$}line {line}")?;
+                    writeln!(formatter, "  {text:<LINE_COLUMN$} line {line}")?;
                 }
                 last = line;
             }
         }
         Ok(())
+    }
+}
+
+impl Display for Data {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self.kind {
+            DataKind::Variable => "variable",
+            DataKind::Constant => "constant",
+            DataKind::External => "extern",
+        })?;
+        write!(
+            formatter,
+            " {}, {}",
+            self.name,
+            count_units(self.size, "byte")
+        )?;
+        if let Some(address) = self.address {
+            write!(formatter, ", at {address}")?;
+        }
+        let Some(parts) = &self.parts else {
+            return Ok(());
+        };
+        // The type only stands where a new one begins.
+        let mut last = None;
+        let mut texts = Vec::new();
+        for part in parts {
+            let kind = match part {
+                DataPart::Number(kind, _) => Some(*kind),
+                _ => None,
+            };
+            let text = match part {
+                DataPart::Number(kind, value) if last == Some(*kind) => {
+                    value.to_string()
+                }
+                DataPart::Number(kind, value) => format!("{kind} {value}"),
+                DataPart::Text(text) => {
+                    format!("\"{}\"", text.escape_ascii())
+                }
+                DataPart::Address(name, distance) => {
+                    describe_address(name, *distance)
+                }
+                DataPart::Zeros(count) => count_units(*count, "zero"),
+            };
+            last = kind;
+            texts.push(text);
+        }
+        write!(formatter, ": {}", texts.join(", "))
     }
 }
 

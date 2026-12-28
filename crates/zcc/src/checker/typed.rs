@@ -160,6 +160,33 @@ impl Typed {
         }
     }
 
+    /// List the expressions that it consists of.
+    ///
+    /// # Returns
+    /// The parts directly in it, in the order of the source.
+    pub fn list_parts(&self) -> Vec<&Self> {
+        match &self.kind {
+            TypedKind::Constant(_)
+            | TypedKind::Fraction(_)
+            | TypedKind::Text(_)
+            | TypedKind::Name(..)
+            | TypedKind::IgnoredResult => vec![],
+            TypedKind::Step(_, inner)
+            | TypedKind::Unary(_, inner)
+            | TypedKind::Convert(inner)
+            | TypedKind::Field(inner, _) => vec![inner],
+            TypedKind::Assign(_, first, second)
+            | TypedKind::Binary(_, first, second)
+            | TypedKind::Element(first, second) => vec![first, second],
+            TypedKind::Conditional(condition, yes, no) => {
+                vec![condition, yes, no]
+            }
+            TypedKind::List(values) | TypedKind::Call(_, values) => {
+                values.iter().collect()
+            }
+        }
+    }
+
     /// Check whether it is something in memory.
     ///
     /// # Returns

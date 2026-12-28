@@ -6,7 +6,7 @@ use crate::lexer::read_tokens;
 use crate::parser::parse_partly;
 use crate::program::{Program, Source};
 
-/// Translate a program with one file.
+/// Translate the functions of a program with one file.
 ///
 /// # Arguments
 /// * `text` - Its source, without mistakes.
@@ -14,6 +14,17 @@ use crate::program::{Program, Source};
 /// # Returns
 /// Each function, or its gap.
 pub(crate) fn translate_text(text: &str) -> Vec<Result<Function, Gap>> {
+    translate_file(text).functions
+}
+
+/// Translate a program with one file.
+///
+/// # Arguments
+/// * `text` - Its source, without mistakes.
+///
+/// # Returns
+/// Its data and functions.
+pub(crate) fn translate_file(text: &str) -> Translation {
     let (tokens, problems) = read_tokens(text.as_bytes());
     assert_eq!(problems, [], "{text}");
     let (file, problems) = parse_partly(&tokens, &Definitions::new());
@@ -146,10 +157,9 @@ fn verify_dead_code() {
 #[test]
 fn verify_gaps() {
     for (source, text) in [
-        ("u8 g; void f() {\ng = 1; }", ADDRESSES),
-        ("void f(u8* a) {\n*a = 1; }", ADDRESSES),
-        ("void f() {\nstatic u8 a = 1; }", ADDRESSES),
-        ("void f() {\nu8[4] a; }", ADDRESSES),
+        ("struct p { u8 x; } p g; void f() {\ng.x = 1; }", STRUCTURES),
+        ("struct p { u8 x; } void f(p* a) {\np b = *a; }", STRUCTURES),
+        ("void f() {\nu8[2] a = { 1, 2 }; }", LOCAL_LISTS),
         ("void f() {\nf(); }", CALLS),
         ("void f() {\nasm { NOP } }", CALLS),
         ("void f(out u8 a) {\na = 1; }", CALLS),

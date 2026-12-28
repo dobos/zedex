@@ -28,12 +28,10 @@ use super::types::{KnownKind, KnownType};
 use super::values::is_constant_number;
 use super::{Checker, Position};
 use crate::messages::{MessageKind, Place};
+use crate::target::MEMORY_SIZE;
 use crate::tree::{
     Attribute, Expression, ExpressionKind, NamedValue, Section, Storage,
 };
-
-/// The size of the memory.
-const MEMORY_SIZE: i64 = 0x10000;
 
 /// An area is what is known about a section.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -355,19 +353,22 @@ impl Checker<'_> {
     /// * `variable` - Its name and value.
     /// * `attributes` - Its attributes.
     /// * `known` - Its type, or nothing after a mistake.
+    ///
+    /// # Returns
+    /// Its place, or nothing if nobody says where.
     pub(super) fn place_static_variable(
         &mut self,
         variable: &NamedValue,
         attributes: &[Attribute],
         known: Option<&KnownType>,
-    ) {
+    ) -> Option<Placement> {
         let function = self.position.symbol;
         let base = match function.and_then(|index| self.placements.get(&index))
         {
             Some(Placement::Section(section)) => Some(*section),
             _ => self.find_base_section(),
         };
-        self.place_variable(variable, attributes, known, base, false);
+        self.place_variable(variable, attributes, known, base, false)
     }
 
     /// Find the place of a variable.

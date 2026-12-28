@@ -10,9 +10,38 @@ pub const POINTER_SIZE: i64 = 2;
 /// whole memory.
 pub const MAXIMUM_SIZE: i64 = 0xFFFF;
 
+/// How many addresses there are.
+pub const MEMORY_SIZE: i64 = 1 << (8 * POINTER_SIZE);
+
 mod z80;
 
 pub use z80::{RESULT_REGISTERS, find_register, list_registers};
+
+/// Split a number into bytes, in the order in which they are in memory.
+///
+/// # Arguments
+/// * `value` - The number.
+/// * `size` - How many bytes it has.
+///
+/// # Returns
+/// The bytes. The lowest one is the first.
+pub fn split_number(value: i64, size: i64) -> Vec<u8> {
+    (0..size)
+        .map(|index| (value >> (8 * index)) as u8)
+        .collect()
+}
+
+/// Combine bytes from memory to a number.
+///
+/// # Arguments
+/// * `bytes` - The bytes, as `split_number` gives them.
+///
+/// # Returns
+/// The number, without a sign.
+pub fn combine_bytes(bytes: &[u8]) -> i64 {
+    let bytes = bytes.iter().rev();
+    bytes.fold(0, |value, byte| value << 8 | i64::from(*byte))
+}
 
 /// A register is a place in the processor that can have a value.
 #[derive(Debug, PartialEq, Eq)]

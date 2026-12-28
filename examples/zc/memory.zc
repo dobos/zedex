@@ -1,0 +1,86 @@
+// Arrays, pointers and variables that are always in memory:
+//
+//     zcc --show intermediate examples/zc/memory.zc
+//     zcc --run "find_largest()" examples/zc/memory.zc
+
+u8[4] values = { 3, 9, 4, 7 };
+
+// Two rows with three numbers of 16 bits each. What is missing is 0.
+u16[2][3] table = { { 100, 200, 300 }, { 400 } };
+
+// A text in memory, and a pointer to one of its characters.
+const char[] greeting = "hello";
+const char* place = &greeting[1];
+
+// Each index is added to the address of the array.
+u8 find_largest() {
+    u8 largest = 0;
+
+    for (u8 i = 0; i < sizeof(values); i++) {
+        if (values[i] > largest) { largest = values[i]; }
+    }
+    return largest;
+}
+
+// A row has 6 bytes and an element has 2, so both indexes are multiplied. The
+// table is small, so 8 bits are enough until the address is added.
+u16 get_entry(u8 row, u8 column) {
+    return table[row][column];
+}
+
+// The same without a multiplication: the pointer goes on by one element.
+u16 add_entries() {
+    u16 sum = 0;
+
+    for (u16* entry = &table[0][0]; entry < &table[1][3]; entry++) {
+        sum += *entry;
+    }
+    return sum;
+}
+
+// It keeps its value: --run "count_calls()" --run "count_calls()"
+u8 count_calls() {
+    static u8 count = 0;
+
+    return ++count;
+}
+
+// The address is calculated once, so i only changes once.
+u8 change_once(u8 i) {
+    values[i++] += 10;
+    return i;
+}
+
+// Something changes numbers through their addresses, so they are in memory.
+u8 exchange(u8 first, u8 second) {
+    u8* left = &first;
+    u8* right = &second;
+    u8 old = *left;
+
+    *left = *right;
+    *right = old;
+    return first - second;
+}
+
+// An array that only exists while the function runs.
+u8 mirror(u8 value) {
+    u8[8] bits;
+    u8 result = 0;
+
+    for (u8 i = 0; i < 8; i++) {
+        bits[i] = value & 1;
+        value >>= 1;
+    }
+    for (u8 i = 0; i < 8; i++) {
+        result = result << 1 | bits[i];
+    }
+    return result;
+}
+
+u8 get_length(u8 start) {
+    const char* text = place + start;
+    u8 length = 0;
+
+    while (*text++ != '\x00') { length++; }
+    return length;
+}

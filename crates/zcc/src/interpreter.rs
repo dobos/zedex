@@ -7,18 +7,24 @@
 //! before there is any code for the Z80, and its result compared with what
 //! the Z80 calculates later.
 //!
+//! What has an address is in `memory`.
+//!
 //! It is only a tool for looking and testing (D217). No other stage uses it.
+
+mod memory;
 
 use crate::constants::{calculate_binary, calculate_unary, calculate_value};
 use crate::directives::Definitions;
 use crate::intermediate::{
-    Comparison, End, Function, NumberType, Step, StepKind, Value,
+    ADDRESS_TYPE, Calculation, Comparison, End, Function, NumberType, Step,
+    StepKind, Value,
 };
 use crate::lexer::read_tokens;
-use crate::lowering::Gap;
+use crate::lowering::Translation;
 use crate::messages::Place;
 use crate::parser::parse_expression;
 use crate::tree::{Argument, BinaryOperation, ExpressionKind};
+pub use memory::Memory;
 
 /// From here on, a shift leaves nothing but the sign.
 const MAXIMUM_SHIFT: i64 = 31;
@@ -40,21 +46,51 @@ pub struct Fault {
 /// # Arguments
 /// * `function` - The function.
 /// * `arguments` - The values of its parameters, each with its type already.
+/// * `memory` - The memory. What the function stores in global variables stays
+///   there.
 ///
 /// # Returns
 /// Its result, or nothing if it has none.
 ///
 /// # Errors
-/// Fails if it divides by 0, reads a variable that has no value, ends without
-/// the result that it should have, or does not end.
+/// Fails if it divides by 0, reads a variable or memory without a value, ends
+/// without the result that it should have, or does not end.
 pub fn run_function(
     function: &Function,
     arguments: &[i64],
+    memory: &mut Memory,
 ) -> Result<Option<i64>, Fault> {
-    let mut machine = Machine {
+    let items = function.items.iter().map(|item| {
+        if item.is_local {
+            memory.place_item(&item.name, item.size, true)
+        } else {
+            memory.find_address(&item.name)
+        }
+    });
+    let items = items.collect();
+    let machine = Machine {
         function,
         values: arguments.iter().copied().map(Some).collect(),
+        items,
+        memory: &mut *memory,
     };
+    let result = run_machine(machine);
+    memory.remove_locals();
+    result
+}
+
+/// Run the function of a machine.
+///
+/// # Arguments
+/// * `machine` - The machine with the arguments.
+///
+/// # Returns
+/// The result of the function, or nothing if it has none.
+///
+/// # Errors
+/// Fails as `run_function`.
+fn run_machine(mut machine: Machine) -> Result<Option<i64>, Fault> {
+    let function = machine.function;
     machine.values.resize(function.variables.len(), None);
     let mut block = &function.blocks[0];
     let mut count = 0;
@@ -103,8 +139,10 @@ pub fn run_function(
 ///
 /// # Arguments
 /// * `text` - A call, such as `mix(1, 6)`.
-/// * `functions` - All functions, or what is missing for them.
+/// * `program` - All functions, or what is missing for them.
 /// * `definitions` - The names that the arguments can use.
+/// * `memory` - The memory of the program. Several calls can use it one after
+///   the other.
 ///
 /// # Returns
 /// The result of the function, if it has one.
@@ -114,8 +152,9 @@ pub fn run_function(
 /// wrong arguments, or if something goes wrong while it runs.
 pub fn run_call(
     text: &str,
-    functions: &[Result<Function, Gap>],
+    program: &Translation,
     definitions: &Definitions,
+    memory: &mut Memory,
 ) -> Result<Option<i64>, String> {
     let (tokens, problems) = read_tokens(text.as_bytes());
     if let Some(problem) = problems.first() {
@@ -129,10 +168,11 @@ pub fn run_call(
     let ExpressionKind::Name(name) = &called.kind else {
         return Err(no_call());
     };
-    let mut found = functions.iter().filter(|function| match function {
-        Ok(function) => function.name == *name,
-        Err(gap) => gap.name == *name,
-    });
+    let mut found =
+        program.functions.iter().filter(|function| match function {
+            Ok(function) => function.name == *name,
+            Err(gap) => gap.name == *name,
+        });
     let function = match found.next() {
         Some(Ok(function)) => function,
         Some(Err(gap)) => return Err(gap.to_string()),
@@ -160,7 +200,7 @@ pub fn run_call(
         }
         values.push(value);
     }
-    run_function(function, &values)
+    run_function(function, &values, memory)
         .map_err(|fault| format!("line {}: {}", fault.place.line, fault.text))
 }
 
@@ -169,6 +209,9 @@ struct Machine<'a> {
     function: &'a Function,
     /// The value of each variable, if it has one.
     values: Vec<Option<i64>>,
+    /// The address of each item, or why it has none.
+    items: Vec<Result<i64, String>>,
+    memory: &'a mut Memory,
 }
 
 impl Machine<'_> {
@@ -181,12 +224,26 @@ impl Machine<'_> {
     /// Fails if it has no result.
     fn execute_step(&mut self, step: &Step) -> Result<(), Fault> {
         let place = step.place;
-        let kind = self.function.variables[step.target].kind;
-        let result = match step.kind {
-            StepKind::Copy(value) | StepKind::Convert(value) => {
+        let (target, calculation) = match step.kind {
+            StepKind::Calculate(target, calculation) => (target, calculation),
+            StepKind::Store(kind, address, value) => {
+                let address = self.read_value(address, place)?;
+                let value = self.read_value(value, place)?;
+                self.memory.store(kind, address, value);
+                return Ok(());
+            }
+        };
+        let kind = self.function.variables[target].kind;
+        let result = match calculation {
+            Calculation::Load(address) => {
+                let address = self.read_value(address, place)?;
+                let value = self.memory.load(kind, address);
+                value.map_err(|text| Fault { place, text })?
+            }
+            Calculation::Copy(value) | Calculation::Convert(value) => {
                 self.read_value(value, place)?
             }
-            StepKind::Unary(operation, value) => {
+            Calculation::Unary(operation, value) => {
                 let value = self.read_value(value, place)?;
                 let result = calculate_unary(operation, value);
                 result.ok_or_else(|| Fault {
@@ -194,13 +251,13 @@ impl Machine<'_> {
                     text: format!("{operation} has no result here"),
                 })?
             }
-            StepKind::Binary(shared, operation, left, right) => {
+            Calculation::Binary(shared, operation, left, right) => {
                 let left = self.read_value(left, place)?;
                 let right = self.read_value(right, place)?;
                 calculate_step(shared, operation, left, right, place)?
             }
         };
-        self.values[step.target] = Some(kind.convert_value(result));
+        self.values[target] = Some(kind.convert_value(result));
         Ok(())
     }
 
@@ -214,7 +271,7 @@ impl Machine<'_> {
     /// The number.
     ///
     /// # Errors
-    /// Fails if the variable was never written.
+    /// Fails if the variable was never written, or an item has no address.
     fn read_value(&self, value: Value, place: Place) -> Result<i64, Fault> {
         match value {
             Value::Constant(number) => Ok(number),
@@ -225,6 +282,11 @@ impl Machine<'_> {
                     self.function.variables[index].name
                 ),
             }),
+            Value::Address(item, distance) => {
+                let address = self.items[item].clone();
+                let address = address.map_err(|text| Fault { place, text })?;
+                Ok(ADDRESS_TYPE.convert_value(address + distance))
+            }
         }
     }
 }

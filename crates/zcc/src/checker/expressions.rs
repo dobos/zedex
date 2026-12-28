@@ -646,7 +646,7 @@ impl Checker<'_> {
     ///
     /// # Returns
     /// True for the parameter and its parts.
-    fn is_input(&self, value: &Typed) -> bool {
+    pub(super) fn is_input(&self, value: &Typed) -> bool {
         let local = value
             .find_variable()
             .and_then(|n| self.position.scopes.find(n));

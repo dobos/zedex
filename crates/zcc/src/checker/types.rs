@@ -462,6 +462,36 @@ impl Checker<'_> {
         }
     }
 
+    /// Get how many bytes a type has, in a program without mistakes.
+    ///
+    /// # Arguments
+    /// * `kind` - The type.
+    ///
+    /// # Returns
+    /// The size. 0 if it has none, as an array whose size is open.
+    pub(crate) fn get_size(&self, kind: &KnownKind) -> i64 {
+        match kind {
+            KnownKind::Void
+            | KnownKind::Fraction
+            | KnownKind::Array(_, None) => 0,
+            KnownKind::Bool
+            | KnownKind::Char
+            | KnownKind::U8
+            | KnownKind::I8 => 1,
+            KnownKind::U16 | KnownKind::I16 => 2,
+            KnownKind::Pointer(_) => POINTER_SIZE,
+            KnownKind::Structure(name) => {
+                let symbol = self.find_symbol(name);
+                let layout = symbol.and_then(|(i, _)| self.layouts.get(&i));
+                let layout = layout.and_then(Option::as_ref);
+                layout.map_or(0, |layout| layout.size)
+            }
+            KnownKind::Array(element, Some(count)) => {
+                self.get_size(&element.kind) * count
+            }
+        }
+    }
+
     /// Verify that a size is possible.
     ///
     /// # Arguments

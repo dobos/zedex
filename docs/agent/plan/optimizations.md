@@ -75,6 +75,58 @@ Conditions that the compiler has to check:
 - It is never active twice at once, neither through recursion nor through an interrupt.
 - Setting the value costs time, too (13 T for a byte), so it must be read more often than it is set.
 
+## Access to arrays: the plan
+
+Asked by the owner (2026-12-28). A plan for step 11 of [zc_implementation](zc_implementation.md), nothing is built.
+
+There are two optimizers, and both run before the assembler:
+
+    lowering -> steps -> [general optimizer] -> steps -> Z80 generator -> instructions -> [Z80 optimizer] -> text for zasm
+
+- The **general** one changes steps, and knows no processor. It removes work.
+- The one for the **Z80** changes instructions that still have labels and notes about their registers. It chooses how the work is done.
+
+After the general one, the program is still in steps. So the interpreter can run it before and after, and random functions must give the same results.
+
+Example, with `u8[4][10] table`:
+
+    for (u8 y = 0; y < 4; y++) { sum += table[y][2]; }
+
+    body:   t1 = y * 10                 8 bits, since the array is small (D220)
+            t2 = (u16)t1
+            t3 = &table + 2 + t2
+            t4 = load u8 at t3
+
+| | Rule | What happens here | Who |
+|---|---|---|---|
+| 1 | **Put constants together** | Lowering has done it here. For large arrays, `t = &big + i; u = t + 2` becomes `&big + 2 + i` | general |
+| 2 | **Do nothing twice** | In `if (a[i] > m) { m = a[i]; }`, the second address is the first one. The value is only used again if nothing was stored in between that could have changed it | general |
+| 3 | **Move on instead of multiplying** | If an index grows by a fixed number in each round, its address does, too: `p = &table + 2` before the loop, `p = p + 10` behind the body | general |
+| 4 | **Leave out what nobody uses** | If `y` was only needed for the address, the loop can count down, or compare `p` with the end | general |
+| 5 | **Multiply cheaply** | What is left: `* 10` with shifts and additions, `* 256` by moving a byte | Z80 |
+| 6 | **Good instructions** | `p` in `HL`, `INC HL` for elements of one byte, `DJNZ` for the counter | Z80 |
+
+The loop then only needs this for the address:
+
+    before: p = &table + 2
+    body:   t4 = load u8 at p
+            p = p + 10
+
+T-states to find the address in each round, with the index in `A`, calculated from the times of the instructions:
+
+| How | T | Code |
+|---|---|---|
+| Rule 5 alone, 8 bits | 52 | 20 for `* 10` in `A`, then `LD L,A`, `LD H,0`, `LD DE,table + 2`, `ADD HL,DE` |
+| Rule 5 alone, 16 bits, for large arrays | 84 | `LD L,A`, `LD H,0`, 52 for `* 10` in `HL`, then as above |
+| Rule 3, step of 10 | 11 | `ADD HL,DE`, with 10 in `DE` all the time |
+| Rule 3, step of 1 | 6 | `INC HL` |
+
+- **Order:** 1 and 2 first, since they are simple. 3 needs to know the loops and which variables grow evenly. 5 is needed in any case: an index such as `table[get_random()][2]` has no pattern.
+- **What stops rule 3:** something else changes `y` in the loop, or there are more pointers than registers. Two arrays with the same index can need two pointers, so the cost has to be compared, not only assumed.
+- **The programmer can do rule 3 by hand** with a pointer, today already.
+- Rule 1 is known as constant folding, 2 as common subexpression elimination, 3 as strength reduction, 4 as dead code elimination. All are textbook knowledge; no source was read. Before building them, the
+  literature has to be looked up and noted here.
+
 ## Layout of arrays
 
 A topic for the new language, not for ZC: ZC stores arrays and structs exactly as written, without

@@ -29,11 +29,15 @@
 //! is one step, without a temporary variable.
 //!
 //! `conditions` has what makes blocks: conditions, loops and `switch`.
+//! `addresses` has arrays, pointers and all that is in memory, `data` the
+//! start values of variables that are always there.
 //!
 //! What cannot be translated yet is a *gap*. It is reported and not guessed.
 
+mod addresses;
 mod blocks;
 mod conditions;
+mod data;
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
@@ -42,18 +46,24 @@ use crate::checker::Checker;
 use crate::checker::checked::{
     CheckedFunction, CheckedKind, CheckedStatement, NewVariable,
 };
+use crate::checker::scopes::Local;
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
-    End, Function, NumberType, Step, StepKind, Value, Variable,
+    ADDRESS_TYPE, Calculation, Data, End, Function, Item, NumberType, Step,
+    StepKind, Value, Variable,
 };
 use crate::messages::Place;
 use crate::tree::{BinaryOperation, StepOperation, UnaryOperation};
+use addresses::{Destination, MemoryUse};
 use blocks::Blocks;
 use conditions::Target;
 
-/// What is missing for everything that has an address.
-const ADDRESSES: &str = "global variables, pointers, arrays and structs";
+/// What is missing for structs.
+const STRUCTURES: &str = "structs";
+
+/// What is missing for arrays with a start value that are not always there.
+const LOCAL_LISTS: &str = "start values of arrays in functions";
 
 /// What is missing for calls.
 const CALLS: &str = "calls and asm";
@@ -61,7 +71,7 @@ const CALLS: &str = "calls and asm";
 /// A gap is something that lowering cannot do yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Gap {
-    /// The function with it.
+    /// The function or variable with it.
     pub name: String,
     /// What it is.
     pub text: &'static str,
@@ -80,24 +90,90 @@ impl Display for Gap {
     }
 }
 
-/// Translate all functions of a program.
+/// A translation is a whole program in intermediate code.
+pub struct Translation {
+    /// All data, or what is missing for them. The variables outside of
+    /// functions come first.
+    pub data: Vec<Result<Data, Gap>>,
+    /// Each function with a body in the order of the source, or its first gap.
+    pub functions: Vec<Result<Function, Gap>>,
+}
+
+/// Translate a program.
 ///
 /// # Arguments
 /// * `checker` - The checked program. It has no mistakes.
 ///
 /// # Returns
-/// Each function with a body in the order of the source, or its first gap.
-pub fn translate_program(checker: &Checker) -> Vec<Result<Function, Gap>> {
-    let functions = checker.list_functions().into_iter();
-    functions
-        .map(|function| Translator::translate_function(checker, &function))
-        .collect()
+/// Its data and functions.
+pub fn translate_program(checker: &Checker) -> Translation {
+    let mut data = Vec::new();
+    for variable in checker.list_variables() {
+        let found = data::translate_variable(checker, &variable, &mut data);
+        data.push(found);
+    }
+    let mut functions = Vec::new();
+    for source in checker.list_functions() {
+        let memory = MemoryUse::find(&source);
+        for new in list_statics(source.statements) {
+            let found = data::translate_static(
+                checker, &source, &memory, new, &mut data,
+            );
+            data.extend(found);
+        }
+        let translator = Translator::new(checker, &source, &memory, &mut data);
+        functions.push(translator.translate_function());
+    }
+    Translation { data, functions }
+}
+
+/// List the `static` variables in statements.
+///
+/// # Arguments
+/// * `statements` - The statements.
+///
+/// # Returns
+/// The variables in the order of the source.
+fn list_statics<'a>(
+    statements: impl IntoIterator<Item = &'a CheckedStatement>,
+) -> Vec<&'a NewVariable> {
+    let mut found = Vec::new();
+    for statement in statements {
+        if let CheckedKind::Variables(variables) = &statement.kind {
+            found.extend(variables.iter().filter(|new| new.is_static));
+        }
+        found.extend(list_statics(statement.kind.list_parts().0));
+    }
+    found
+}
+
+/// Name a local so that no other one of the function has this name.
+///
+/// # Arguments
+/// * `locals` - All locals of the function.
+/// * `local` - Which one it is.
+///
+/// # Returns
+/// Its name. For a second one with this name in another block, it is `i.2`.
+fn name_local(locals: &[Local], local: usize) -> String {
+    let name = &locals[local].name;
+    let others = locals[..local].iter().filter(|other| other.name == *name);
+    match others.count() {
+        0 => name.clone(),
+        count => format!("{name}.{}", count + 1),
+    }
 }
 
 /// A translator writes the steps of one function.
 struct Translator<'a> {
     checker: &'a Checker<'a>,
     source: &'a CheckedFunction<'a>,
+    /// Which locals are in memory.
+    memory: &'a MemoryUse,
+    /// The data of the program so far. Texts are added.
+    data: &'a mut Vec<Result<Data, Gap>>,
+    /// All that the function uses in memory so far.
+    items: Vec<Item>,
     /// All variables so far.
     variables: Vec<Variable>,
     /// The variable for each local of the source.
@@ -114,36 +190,64 @@ struct Translator<'a> {
 }
 
 impl<'a> Translator<'a> {
-    /// Translate a function.
+    /// Build a translator that has not begun yet.
     ///
     /// # Arguments
     /// * `checker` - The checked program.
     /// * `source` - The function.
+    /// * `memory` - Which of its locals are in memory.
+    /// * `data` - The data of the program so far.
     ///
     /// # Returns
-    /// Its steps.
-    ///
-    /// # Errors
-    /// Fails at the first gap.
-    fn translate_function(
+    /// The translator.
+    fn new(
         checker: &'a Checker<'a>,
         source: &'a CheckedFunction<'a>,
-    ) -> Result<Function, Gap> {
-        let mut translator = Self {
+        memory: &'a MemoryUse,
+        data: &'a mut Vec<Result<Data, Gap>>,
+    ) -> Self {
+        Self {
             checker,
             source,
+            memory,
+            data,
+            items: vec![],
             variables: vec![],
             locals: BTreeMap::new(),
             temporaries: 0,
             blocks: Blocks::new(),
             targets: vec![],
             place: source.place,
-        };
+        }
+    }
+
+    /// Translate the function.
+    ///
+    /// # Returns
+    /// Its steps.
+    ///
+    /// # Errors
+    /// Fails at the first gap.
+    fn translate_function(self) -> Result<Function, Gap> {
+        let mut translator = self;
+        let source = translator.source;
         for local in 0..source.parameters {
             if source.locals[local].word == "out" {
                 return Err(translator.build_gap(CALLS));
             }
             translator.find_variable(local)?;
+        }
+        // A parameter comes as a value. If something needs its address, it
+        // goes to memory first.
+        for local in 0..source.parameters {
+            if translator.is_in_memory(local)
+                && !translator.is_array_parameter(local)
+            {
+                let address =
+                    Value::Address(translator.find_local_item(local), 0);
+                let kind = translator.variables[local].kind;
+                translator.store_value(kind, address, Value::Variable(local));
+            }
         }
         let result = match source.result {
             KnownKind::Void => None,
@@ -158,6 +262,7 @@ impl<'a> Translator<'a> {
             result,
             variables: translator.variables,
             parameters: source.parameters,
+            items: translator.items,
             blocks,
         })
     }
@@ -241,12 +346,26 @@ impl<'a> Translator<'a> {
         variables: &[NewVariable],
     ) -> Result<(), Gap> {
         for new in variables {
+            // A static variable has its value before the program starts.
             if new.is_static {
-                return Err(self.build_gap(ADDRESSES));
+                continue;
             }
-            let variable = self.find_variable(new.local)?;
-            if let Some(value) = &new.value {
-                self.translate_to(value, Some(variable))?;
+            if !self.is_in_memory(new.local) {
+                let variable = self.find_variable(new.local)?;
+                if let Some(value) = &new.value {
+                    self.translate_to(value, Some(variable))?;
+                }
+            } else if let Some(value) = &new.value {
+                let kind = match value.known.kind {
+                    KnownKind::Array(..) => {
+                        return Err(self.build_gap(LOCAL_LISTS));
+                    }
+                    ref kind => self.find_type(kind)?,
+                };
+                let address =
+                    Value::Address(self.find_local_item(new.local), 0);
+                let value = self.translate_value(value)?;
+                self.store_value(kind, address, value);
             }
         }
         Ok(())
@@ -260,10 +379,9 @@ impl<'a> Translator<'a> {
     /// # Errors
     /// Fails at a gap.
     fn translate_action(&mut self, action: &Typed) -> Result<(), Gap> {
-        if let TypedKind::Step(operation, target) = &action.kind {
+        if let TypedKind::Step(operation, changed) = &action.kind {
             // Without a value, x++ needs no copy of the old one.
-            let target = self.find_target(target)?;
-            self.add_change(*operation, target);
+            self.translate_change(*operation, changed, false)?;
         } else {
             self.translate_value(action)?;
         }
@@ -307,9 +425,19 @@ impl<'a> Translator<'a> {
                 let number = self.find_type(kind)?.convert_value(*number);
                 return Ok(self.place_value(Value::Constant(number), target));
             }
-            TypedKind::Name(..) => {
-                let variable = self.find_target(value)?;
+            TypedKind::Name(_, Some(local)) if !self.is_in_memory(*local) => {
+                let variable = self.find_variable(*local)?;
                 return Ok(self.place_value(Value::Variable(variable), target));
+            }
+            TypedKind::Name(..)
+            | TypedKind::Element(..)
+            | TypedKind::Unary(UnaryOperation::Follow, _) => {
+                self.find_type(kind)?;
+                Calculation::Load(self.translate_address(value, false)?)
+            }
+            TypedKind::Unary(UnaryOperation::Locate, inner) => {
+                let address = self.translate_address(inner, true)?;
+                return Ok(self.place_value(address, target));
             }
             TypedKind::Assign(operation, changed, new) => {
                 let found =
@@ -317,9 +445,15 @@ impl<'a> Translator<'a> {
                 return Ok(self.place_value(found, target));
             }
             TypedKind::Step(operation, changed) => {
-                let changed = self.find_target(changed)?;
-                let found = self.translate_change(*operation, changed);
+                let found = self.translate_change(*operation, changed, true)?;
                 return Ok(self.place_value(found, target));
+            }
+            // An array becomes the address of its first element.
+            TypedKind::Convert(inner)
+                if matches!(inner.known.kind, KnownKind::Array(..)) =>
+            {
+                let address = self.translate_address(inner, true)?;
+                return Ok(self.place_value(address, target));
             }
             TypedKind::Convert(inner) => {
                 let old = self.find_type(&inner.known.kind)?;
@@ -334,7 +468,7 @@ impl<'a> Translator<'a> {
                 if is_condition {
                     // (bool)x is x != 0.
                     let zero = Value::Constant(0);
-                    StepKind::Binary(
+                    Calculation::Binary(
                         old,
                         BinaryOperation::NotEqual,
                         inner,
@@ -344,19 +478,19 @@ impl<'a> Translator<'a> {
                     let number = Value::Constant(new.convert_value(number));
                     return Ok(self.place_value(number, target));
                 } else {
-                    StepKind::Convert(inner)
+                    Calculation::Convert(inner)
                 }
             }
             TypedKind::Unary(UnaryOperation::Not, inner) => {
                 let old = self.find_type(&inner.known.kind)?;
                 let inner = self.translate_value(inner)?;
                 let zero = Value::Constant(0);
-                StepKind::Binary(old, BinaryOperation::Equal, inner, zero)
+                Calculation::Binary(old, BinaryOperation::Equal, inner, zero)
             }
             TypedKind::Unary(
                 operation @ (UnaryOperation::Negate | UnaryOperation::Invert),
                 inner,
-            ) => StepKind::Unary(*operation, self.translate_value(inner)?),
+            ) => Calculation::Unary(*operation, self.translate_value(inner)?),
             TypedKind::Binary(
                 BinaryOperation::LogicalAnd | BinaryOperation::LogicalOr,
                 ..,
@@ -365,20 +499,30 @@ impl<'a> Translator<'a> {
                 let kind = self.find_type(kind)?;
                 return self.translate_choice(condition, yes, no, kind, target);
             }
+            TypedKind::Binary(operation, left, right)
+                if !operation.is_comparison()
+                    && (left.known.is_pointer()
+                        || right.known.is_pointer()) =>
+            {
+                match self.translate_pointer_sum(*operation, left, right)? {
+                    Calculation::Copy(found) => {
+                        return Ok(self.place_value(found, target));
+                    }
+                    sum => sum,
+                }
+            }
             TypedKind::Binary(operation, left, right) => {
                 let (shared, first, second) =
                     self.translate_sides(left, right)?;
-                StepKind::Binary(shared, *operation, first, second)
+                Calculation::Binary(shared, *operation, first, second)
             }
             TypedKind::Call(..) | TypedKind::IgnoredResult => {
                 return Err(self.build_gap(CALLS));
             }
-            TypedKind::Unary(..)
-            | TypedKind::Fraction(_)
+            TypedKind::Fraction(_)
             | TypedKind::Text(_)
             | TypedKind::List(_)
-            | TypedKind::Element(..)
-            | TypedKind::Field(..) => return Err(self.build_gap(ADDRESSES)),
+            | TypedKind::Field(..) => return Err(self.build_gap(STRUCTURES)),
         };
         let result = match target {
             Some(target) => target,
@@ -422,7 +566,7 @@ impl<'a> Translator<'a> {
     /// * `new` - What stands behind it.
     ///
     /// # Returns
-    /// The variable, since this is also the value of the assignment.
+    /// The value of the assignment, which is the one that was stored.
     ///
     /// # Errors
     /// Fails at a gap.
@@ -432,59 +576,122 @@ impl<'a> Translator<'a> {
         changed: &Typed,
         new: &Typed,
     ) -> Result<Value, Gap> {
-        let target = self.find_target(changed)?;
+        let destination = self.find_destination(changed, Some(new))?;
         let Some(operation) = operation else {
-            return self.translate_to(new, Some(target));
+            return match destination {
+                Destination::Variable(target) => {
+                    self.translate_to(new, Some(target))
+                }
+                Destination::Memory(kind, address) => {
+                    let new = self.translate_value(new)?;
+                    self.store_value(kind, address, new);
+                    Ok(new)
+                }
+            };
         };
         // x += y is x = x + y, and the old x is read before y.
-        let old = self.save_value(Value::Variable(target), new);
+        let old = self.load_old_value(destination);
+        let old = self.save_value(old, new);
         let new = self.translate_value(new)?;
-        let kind = self.variables[target].kind;
-        self.add_step(target, StepKind::Binary(kind, operation, old, new));
-        Ok(Value::Variable(target))
+        Ok(self.change_value(destination, operation, old, new, changed))
     }
 
-    /// Translate `x++` and the like, when the value is needed.
+    /// Load the value of something that is changed next.
+    ///
+    /// # Arguments
+    /// * `destination` - Where it is.
+    ///
+    /// # Returns
+    /// The value.
+    fn load_old_value(&mut self, destination: Destination) -> Value {
+        match destination {
+            Destination::Variable(variable) => Value::Variable(variable),
+            Destination::Memory(kind, address) => {
+                self.add_calculation(kind, Calculation::Load(address))
+            }
+        }
+    }
+
+    /// Change something with an operation.
+    ///
+    /// # Arguments
+    /// * `destination` - Where it is.
+    /// * `operation` - The operation.
+    /// * `old` - Its value before.
+    /// * `new` - The second value. For a pointer, a number of elements.
+    /// * `changed` - What is changed, as it stands in the source.
+    ///
+    /// # Returns
+    /// The new value.
+    fn change_value(
+        &mut self,
+        destination: Destination,
+        operation: BinaryOperation,
+        old: Value,
+        new: Value,
+        changed: &Typed,
+    ) -> Value {
+        let kind = match destination {
+            Destination::Variable(target) => self.variables[target].kind,
+            Destination::Memory(kind, _) => kind,
+        };
+        let calculation = match self.get_step_size(changed) {
+            Some(size) => self.build_sum(operation, old, new, size),
+            None => Calculation::Binary(kind, operation, old, new),
+        };
+        match destination {
+            Destination::Variable(target) => {
+                self.add_step(target, calculation);
+                Value::Variable(target)
+            }
+            Destination::Memory(kind, address) => {
+                let result = self.add_calculation(kind, calculation);
+                self.store_value(kind, address, result);
+                result
+            }
+        }
+    }
+
+    /// Translate `x++` and the like.
     ///
     /// # Arguments
     /// * `operation` - Which of them it is.
-    /// * `target` - The variable.
+    /// * `changed` - What is changed.
+    /// * `is_needed` - Whether somebody uses the value.
     ///
     /// # Returns
-    /// The new value, or for `x++` and `x--` a copy of the old one.
+    /// The new value, or for `x++` and `x--` the old one if it is needed.
+    ///
+    /// # Errors
+    /// Fails at a gap.
     fn translate_change(
         &mut self,
         operation: StepOperation,
-        target: usize,
-    ) -> Value {
-        let mut value = Value::Variable(target);
-        if matches!(
-            operation,
-            StepOperation::IncrementAfter | StepOperation::DecrementAfter
-        ) {
-            value = self.add_copy(target);
-        }
-        self.add_change(operation, target);
-        value
-    }
-
-    /// Add the step that changes a variable by 1.
-    ///
-    /// # Arguments
-    /// * `operation` - Up or down.
-    /// * `target` - The variable.
-    fn add_change(&mut self, operation: StepOperation, target: usize) {
-        let sign =
-            match operation {
-                StepOperation::IncrementBefore
-                | StepOperation::IncrementAfter => BinaryOperation::Add,
-                StepOperation::DecrementBefore
-                | StepOperation::DecrementAfter => BinaryOperation::Subtract,
-            };
-        let kind = self.variables[target].kind;
-        let old = Value::Variable(target);
-        let step = StepKind::Binary(kind, sign, old, Value::Constant(1));
-        self.add_step(target, step);
+        changed: &Typed,
+        is_needed: bool,
+    ) -> Result<Value, Gap> {
+        let (sign, is_old_needed) = match operation {
+            StepOperation::IncrementBefore => (BinaryOperation::Add, false),
+            StepOperation::IncrementAfter => (BinaryOperation::Add, is_needed),
+            StepOperation::DecrementBefore => {
+                (BinaryOperation::Subtract, false)
+            }
+            StepOperation::DecrementAfter => {
+                (BinaryOperation::Subtract, is_needed)
+            }
+        };
+        let destination = self.find_destination(changed, None)?;
+        let old = self.load_old_value(destination);
+        // What comes from memory is a copy already.
+        let copy = match destination {
+            Destination::Variable(variable) if is_old_needed => {
+                self.add_copy(variable)
+            }
+            _ => old,
+        };
+        let one = Value::Constant(1);
+        let new = self.change_value(destination, sign, old, one, changed);
+        Ok(if is_old_needed { copy } else { new })
     }
 
     /// Bring a value to where it shall be.
@@ -500,7 +707,7 @@ impl<'a> Translator<'a> {
             return value;
         };
         if value != Value::Variable(target) {
-            self.add_step(target, StepKind::Copy(value));
+            self.add_step(target, Calculation::Copy(value));
         }
         Value::Variable(target)
     }
@@ -540,50 +747,16 @@ impl<'a> Translator<'a> {
             }
             _ => false,
         };
-        let has_part = |part: &Typed| self.has_change(part, variable);
-        match &value.kind {
-            TypedKind::Constant(_)
-            | TypedKind::Fraction(_)
-            | TypedKind::Text(_)
-            | TypedKind::Name(..)
-            | TypedKind::IgnoredResult => false,
-            TypedKind::Assign(_, target, value) => {
-                is_target(target) || has_part(target) || has_part(value)
+        let is_changed = match &value.kind {
+            TypedKind::Assign(_, target, _) | TypedKind::Step(_, target) => {
+                is_target(target)
             }
-            TypedKind::Step(_, target) => is_target(target) || has_part(target),
-            TypedKind::Unary(_, inner)
-            | TypedKind::Convert(inner)
-            | TypedKind::Field(inner, _) => has_part(inner),
-            TypedKind::Binary(_, left, right)
-            | TypedKind::Element(left, right) => {
-                has_part(left) || has_part(right)
-            }
-            TypedKind::Conditional(condition, yes, no) => {
-                has_part(condition) || has_part(yes) || has_part(no)
-            }
-            TypedKind::List(values) => values.iter().any(has_part),
             // An argument can be a result of the function.
-            TypedKind::Call(_, arguments) => arguments
-                .iter()
-                .any(|argument| is_target(argument) || has_part(argument)),
-        }
-    }
-
-    /// Find the variable that an expression names.
-    ///
-    /// # Arguments
-    /// * `target` - The expression.
-    ///
-    /// # Returns
-    /// The variable.
-    ///
-    /// # Errors
-    /// Fails if it is something else in memory, or a global variable.
-    fn find_target(&mut self, target: &Typed) -> Result<usize, Gap> {
-        match target.kind {
-            TypedKind::Name(_, Some(local)) => self.find_variable(local),
-            _ => Err(self.build_gap(ADDRESSES)),
-        }
+            TypedKind::Call(_, arguments) => arguments.iter().any(is_target),
+            _ => false,
+        };
+        let mut parts = value.list_parts().into_iter();
+        is_changed || parts.any(|part| self.has_change(part, variable))
     }
 
     /// Find the variable for a local of the source, or add it.
@@ -602,15 +775,12 @@ impl<'a> Translator<'a> {
         }
         let found = &self.source.locals[local];
         let known = found.known.as_ref().map(|known| &known.kind);
-        let kind = self.find_type(known.unwrap_or(&KnownKind::Void))?;
-        // Another block can have a variable with this name.
-        let others = self.source.locals[..local].iter();
-        let count = others.filter(|other| other.name == found.name).count();
-        let name = if count == 0 {
-            found.name.clone()
+        let kind = if self.is_array_parameter(local) {
+            ADDRESS_TYPE
         } else {
-            format!("{}.{}", found.name, count + 1)
+            self.find_type(known.unwrap_or(&KnownKind::Void))?
         };
+        let name = name_local(self.source.locals, local);
         self.variables.push(Variable {
             name,
             kind,
@@ -639,11 +809,11 @@ impl<'a> Translator<'a> {
             KnownKind::I8 => Ok(NumberType::I8),
             KnownKind::U16 => Ok(NumberType::U16),
             KnownKind::I16 => Ok(NumberType::I16),
+            KnownKind::Pointer(_) => Ok(ADDRESS_TYPE),
             KnownKind::Void
             | KnownKind::Structure(_)
-            | KnownKind::Pointer(_)
             | KnownKind::Array(..)
-            | KnownKind::Fraction => Err(self.build_gap(ADDRESSES)),
+            | KnownKind::Fraction => Err(self.build_gap(STRUCTURES)),
         }
     }
 
@@ -656,7 +826,7 @@ impl<'a> Translator<'a> {
     /// The copy.
     fn add_copy(&mut self, variable: usize) -> Value {
         let copy = self.add_temporary(self.variables[variable].kind);
-        self.add_step(copy, StepKind::Copy(Value::Variable(variable)));
+        self.add_step(copy, Calculation::Copy(Value::Variable(variable)));
         Value::Variable(copy)
     }
 
@@ -691,10 +861,17 @@ impl<'a> Translator<'a> {
     ///
     /// # Arguments
     /// * `target` - The variable that it writes.
-    /// * `kind` - What the variable gets.
-    fn add_step(&mut self, target: usize, kind: StepKind) {
+    /// * `calculation` - What the variable gets.
+    fn add_step(&mut self, target: usize, calculation: Calculation) {
+        self.add_step_kind(StepKind::Calculate(target, calculation));
+    }
+
+    /// Add a step of any kind to the open block.
+    ///
+    /// # Arguments
+    /// * `kind` - What it does.
+    fn add_step_kind(&mut self, kind: StepKind) {
         self.blocks.add_step(Step {
-            target,
             kind,
             place: self.place,
         });

@@ -16,7 +16,7 @@
 
 use super::scopes::Local;
 use super::typed::Typed;
-use super::types::KnownKind;
+use super::types::{KnownKind, KnownType};
 use crate::messages::Place;
 
 /// A checked function is all that the next stage has to know about one.
@@ -73,6 +73,63 @@ pub(crate) enum CheckedKind {
     Assembly(Option<Vec<String>>, Vec<u8>),
 }
 
+impl CheckedKind {
+    /// List what a statement consists of.
+    ///
+    /// # Returns
+    /// The statements and the expressions directly in it.
+    pub fn list_parts(&self) -> (Vec<&CheckedStatement>, Vec<&Typed>) {
+        match self {
+            Self::Block(statements) => (statements.iter().collect(), vec![]),
+            Self::Variables(variables) => {
+                let values = variables.iter();
+                (vec![], values.filter_map(|v| v.value.as_ref()).collect())
+            }
+            Self::Action(value) => (vec![], vec![value]),
+            Self::Return(value) => (vec![], value.iter().collect()),
+            Self::If(branches, otherwise) => {
+                let bodies = branches.iter().map(|branch| &branch.body);
+                let values = branches.iter().map(|branch| &branch.condition);
+                (
+                    bodies.chain(otherwise.as_deref()).collect(),
+                    values.collect(),
+                )
+            }
+            Self::Loop(parts) => {
+                let body = std::iter::once(&*parts.body);
+                (
+                    body.chain(&parts.steps).collect(),
+                    parts.condition.iter().collect(),
+                )
+            }
+            Self::Switch(value, cases) => {
+                let statements = cases.iter().flat_map(|c| &c.statements);
+                (statements.collect(), vec![value])
+            }
+            Self::Break
+            | Self::Continue
+            | Self::Goto(_)
+            | Self::Assembly(..) => (vec![], vec![]),
+        }
+    }
+}
+
+/// A checked variable is one outside of functions that has a place in memory.
+pub(crate) struct CheckedVariable<'a> {
+    /// Its name.
+    pub name: &'a str,
+    /// Where its name is.
+    pub place: Place,
+    /// Its type.
+    pub known: &'a KnownType,
+    /// Whether it is not from this program.
+    pub is_external: bool,
+    /// Its address, if the source says it.
+    pub address: Option<i64>,
+    /// Its start value, if it has one.
+    pub value: Option<&'a Typed>,
+}
+
 /// A new variable is one that begins to exist.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NewVariable {
@@ -81,6 +138,8 @@ pub(crate) struct NewVariable {
     /// Whether it is kept when the function has ended. Then its value is
     /// stored with the program and set only once.
     pub is_static: bool,
+    /// Its address, if the source says it.
+    pub address: Option<i64>,
     /// Its start value, if it has one.
     pub value: Option<Typed>,
 }

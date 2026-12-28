@@ -50,7 +50,7 @@ use crate::messages::{
     MessageKind, Place, Problem, apply_levels, combine_problems,
 };
 use crate::program::Program;
-use crate::tree::AllowanceKind;
+use crate::tree::{AllowanceKind, Storage};
 
 mod attributes;
 pub(crate) mod checked;
@@ -73,7 +73,7 @@ pub(crate) mod typed;
 pub(crate) mod types;
 mod values;
 
-use checked::{CheckedFunction, CheckedStatement};
+use checked::{CheckedFunction, CheckedStatement, CheckedVariable};
 use flow::Flow;
 use functions::Signature;
 use jumps::Target;
@@ -82,6 +82,7 @@ use scopes::{Local, Scopes};
 use sections::{Area, Placement};
 use typed::Typed;
 use types::{KnownType, Layout};
+use values::is_constant_number;
 
 /// How many names can wait for each other. Only constants that are declared in
 /// reverse order need many.
@@ -239,6 +240,37 @@ impl<'a> Checker<'a> {
             })
         });
         functions.collect()
+    }
+
+    /// List all variables outside of functions that have a place in memory.
+    ///
+    /// # Returns
+    /// The variables and constants, file by file in the order of the source.
+    /// Constants that are only numbers are not among them.
+    pub(crate) fn list_variables(&self) -> Vec<CheckedVariable<'_>> {
+        let symbols = self.symbols.iter().enumerate();
+        let variables = symbols.filter_map(|(index, symbol)| {
+            let SymbolKind::Variable(variables, _) = symbol.kind else {
+                return None;
+            };
+            let known = self.types.get(&index)?.as_ref()?;
+            let is_external = variables.storage == Storage::External;
+            if is_constant_number(known) && !is_external {
+                return None;
+            }
+            Some(CheckedVariable {
+                name: symbol.name,
+                place: symbol.place,
+                known,
+                is_external,
+                address: match self.placements.get(&index) {
+                    Some(Placement::Address(address)) => Some(*address),
+                    _ => None,
+                },
+                value: self.start_values.get(&index),
+            })
+        });
+        variables.collect()
     }
 
     /// Check whether the whole program knows a name.

@@ -264,6 +264,17 @@ impl Checker<'_> {
                 let known = KnownType::new(known.as_ref()?.kind.clone());
                 Some(Typed::new(TypedKind::IgnoredResult, known, place))
             }
+            (Argument::Value(value), Some(known))
+                if matches!(known.kind, KnownKind::Array(_, Some(_)))
+                    && !parameter.is_at_return_address
+                    && !matches!(
+                        value.kind,
+                        ExpressionKind::List(_) | ExpressionKind::Text(_)
+                    ) =>
+            {
+                let typed = self.type_expression(value)?;
+                self.locate_array(typed, parameter, known)
+            }
             (Argument::Value(value), Some(known)) => {
                 let typed = self.type_for(value, known)?;
                 if parameter.is_at_return_address {
@@ -287,6 +298,53 @@ impl Checker<'_> {
                 None
             }
         }
+    }
+
+    /// Build the address of an array for a parameter that is an array.
+    ///
+    /// # Arguments
+    /// * `value` - The argument.
+    /// * `parameter` - The parameter.
+    /// * `known` - Its type.
+    ///
+    /// # Returns
+    /// The address, or nothing after a mistake.
+    ///
+    /// # Details
+    /// The function works with the array of the caller. So an array that can
+    /// only be read needs a parameter that is not changed either.
+    fn locate_array(
+        &mut self,
+        value: Typed,
+        parameter: &KnownParameter,
+        known: &KnownType,
+    ) -> Option<Typed> {
+        let name = &parameter.name;
+        if value.known.to_constant() != known.to_constant() {
+            let mut text =
+                format!("{name} is {known}, but this is {}", value.known);
+            if let KnownKind::Array(element, _) = &known.kind {
+                text += &format!(
+                    "; a parameter {element}* takes arrays of any size"
+                );
+            }
+            self.report(value.place, MessageKind::WrongType, text);
+            return None;
+        }
+        let is_kept =
+            parameter.direction == Direction::In || known.is_read_only();
+        if !is_kept && (value.known.is_read_only() || self.is_input(&value)) {
+            let text = format!(
+                "this array can only be read, but the function can change \
+                 {name}, which is not const"
+            );
+            self.report(value.place, MessageKind::ReadOnly, text);
+            return None;
+        }
+        let place = value.place;
+        let pointer = KnownKind::Pointer(Box::new(known.clone()));
+        let kind = TypedKind::Unary(UnaryOperation::Locate, Box::new(value));
+        Some(Typed::new(kind, KnownType::new(pointer), place))
     }
 
     /// Build an operation with a struct on at least one side.

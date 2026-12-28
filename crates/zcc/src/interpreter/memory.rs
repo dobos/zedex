@@ -1,0 +1,322 @@
+//! The memory of the interpreter.
+//!
+//! A byte only exists here if something was stored in it (D219). So reading
+//! one that was never written is noticed, and no size has to be chosen. Only
+//! how many addresses there are comes from the target.
+//!
+//! Each variable gets the first free addresses, as low as possible. One byte
+//! stays free between two of them, and nobody gets the address 0. So reading
+//! behind the end of an array is noticed, too. A program cannot rely on these
+//! addresses: in the real one, all is at another place. Only what has `[at]`
+//! is where the source says.
+//!
+//! Memory is used for global and `static` variables all the time, and for
+//! those of a function while it runs. Afterwards their bytes are gone.
+
+use std::collections::BTreeMap;
+
+use crate::intermediate::{
+    ADDRESS_TYPE, Data, DataKind, DataPart, NumberType, count_units,
+};
+use crate::lowering::Gap;
+use crate::target::{MEMORY_SIZE, combine_bytes, split_number};
+
+/// The lowest address that a variable can get.
+const FIRST_ADDRESS: i64 = 1;
+
+/// A memory has all bytes that were stored.
+pub struct Memory {
+    /// The bytes by their addresses.
+    bytes: BTreeMap<i64, u8>,
+    /// What has a place.
+    ranges: Vec<Range>,
+    /// What went wrong for data without a place.
+    missing: BTreeMap<String, String>,
+    /// How many bytes the variables of the whole program have.
+    variables: i64,
+    /// How many bytes constants and texts have.
+    constants: i64,
+    /// How many bytes the running function has.
+    local: i64,
+    /// The most that a function had.
+    largest_local: i64,
+}
+
+/// A range is the place of a variable.
+struct Range {
+    name: String,
+    start: i64,
+    size: i64,
+    is_local: bool,
+}
+
+impl Memory {
+    /// Build the memory as it is before the program starts.
+    ///
+    /// # Arguments
+    /// * `data` - All data of the program.
+    ///
+    /// # Returns
+    /// The memory with the start values, and 0 for variables without one.
+    /// What has no place is only noted, it matters if a function uses it.
+    pub fn new(data: &[Result<Data, Gap>]) -> Self {
+        let mut memory = Self {
+            bytes: BTreeMap::new(),
+            ranges: vec![],
+            missing: BTreeMap::new(),
+            variables: 0,
+            constants: 0,
+            local: 0,
+            largest_local: 0,
+        };
+        for gap in data.iter().filter_map(|data| data.as_ref().err()) {
+            memory.missing.insert(gap.name.clone(), gap.to_string());
+        }
+        let data: Vec<&Data> = data.iter().flatten().collect();
+        // Fixed addresses come first, so that the others stay away from them.
+        for data in &data {
+            if let Some(start) = data.address {
+                memory.add_range(&data.name, start, data.size, false);
+            }
+        }
+        for data in &data {
+            match data.kind {
+                DataKind::Variable => memory.variables += data.size,
+                DataKind::Constant => memory.constants += data.size,
+                DataKind::External => {}
+            }
+            if data.address.is_some() {
+                continue;
+            }
+            if data.kind == DataKind::External {
+                let text = format!(
+                    "{} is extern without [at], so nobody knows its address",
+                    data.name
+                );
+                memory.missing.insert(data.name.clone(), text);
+            } else if let Err(text) =
+                memory.place_item(&data.name, data.size, false)
+            {
+                memory.missing.insert(data.name.clone(), text);
+            }
+        }
+        // A start value can have the address of any other data.
+        for data in &data {
+            if let Err(text) = memory.store_data(data) {
+                memory.missing.insert(data.name.clone(), text);
+            }
+        }
+        memory
+    }
+
+    /// Store the start value of data.
+    ///
+    /// # Arguments
+    /// * `data` - The data.
+    ///
+    /// # Errors
+    /// Fails if it has the address of something without a place.
+    fn store_data(&mut self, data: &Data) -> Result<(), String> {
+        // Without a start value, a variable is 0 (D222).
+        let zeros = [DataPart::Zeros(data.size)];
+        let parts = match &data.parts {
+            Some(parts) => &parts[..],
+            None if data.kind == DataKind::External => return Ok(()),
+            None => &zeros,
+        };
+        let mut address = self.find_address(&data.name)?;
+        for part in parts {
+            let bytes = match part {
+                DataPart::Number(kind, value) => {
+                    split_number(*value, kind.get_size())
+                }
+                DataPart::Text(text) => text.clone(),
+                DataPart::Address(name, distance) => {
+                    let value = self.find_address(name)? + distance;
+                    split_number(value, ADDRESS_TYPE.get_size())
+                }
+                DataPart::Zeros(count) => vec![0; *count as usize],
+            };
+            self.write_bytes(address, &bytes);
+            address += bytes.len() as i64;
+        }
+        Ok(())
+    }
+
+    /// Find the address of data.
+    ///
+    /// # Arguments
+    /// * `name` - Their name.
+    ///
+    /// # Returns
+    /// The address.
+    ///
+    /// # Errors
+    /// Fails if they have no place.
+    pub fn find_address(&self, name: &str) -> Result<i64, String> {
+        if let Some(text) = self.missing.get(name) {
+            return Err(text.clone());
+        }
+        let mut ranges = self.ranges.iter();
+        let found = ranges.find(|r| !r.is_local && r.name == name);
+        found
+            .map(|range| range.start)
+            .ok_or_else(|| format!("{name} has no address"))
+    }
+
+    /// Find free addresses for something.
+    ///
+    /// # Arguments
+    /// * `name` - What it is.
+    /// * `size` - How many bytes it needs.
+    /// * `is_local` - Whether it is gone when the function ends.
+    ///
+    /// # Returns
+    /// The first address.
+    ///
+    /// # Errors
+    /// Fails if there are not enough.
+    pub fn place_item(
+        &mut self,
+        name: &str,
+        size: i64,
+        is_local: bool,
+    ) -> Result<i64, String> {
+        // The ranges are in the order of their addresses.
+        let mut start = FIRST_ADDRESS;
+        for range in &self.ranges {
+            if start + size < range.start {
+                break;
+            }
+            start = start.max(range.start + range.size + 1);
+        }
+        if start + size > MEMORY_SIZE {
+            return Err(format!("there is no memory left for {name}"));
+        }
+        self.add_range(name, start, size, is_local);
+        if is_local {
+            self.local += size;
+            self.largest_local = self.largest_local.max(self.local);
+        }
+        Ok(start)
+    }
+
+    /// Add a range at its place in the order of addresses.
+    ///
+    /// # Arguments
+    /// * `name` - What is there.
+    /// * `start` - Its first address.
+    /// * `size` - How many bytes it has.
+    /// * `is_local` - Whether it is gone when the function ends.
+    fn add_range(&mut self, name: &str, start: i64, size: i64, is_local: bool) {
+        let index = self.ranges.partition_point(|r| r.start <= start);
+        let name = name.to_string();
+        let range = Range {
+            name,
+            start,
+            size,
+            is_local,
+        };
+        self.ranges.insert(index, range);
+    }
+
+    /// Remove all that belongs to the function that has ended.
+    pub fn remove_locals(&mut self) {
+        for range in self.ranges.iter().filter(|range| range.is_local) {
+            for address in range.start..range.start + range.size {
+                self.bytes.remove(&address);
+            }
+        }
+        self.ranges.retain(|range| !range.is_local);
+        self.local = 0;
+    }
+
+    /// Load a value.
+    ///
+    /// # Arguments
+    /// * `kind` - Its type.
+    /// * `address` - Where it is.
+    ///
+    /// # Returns
+    /// The value.
+    ///
+    /// # Errors
+    /// Fails if one of its bytes was never written.
+    pub fn load(&self, kind: NumberType, address: i64) -> Result<i64, String> {
+        let mut bytes = Vec::new();
+        for index in 0..kind.get_size() {
+            let address = ADDRESS_TYPE.convert_value(address + index);
+            let Some(byte) = self.bytes.get(&address) else {
+                let place = self.describe_address(address);
+                return Err(format!("nothing was stored {place} yet"));
+            };
+            bytes.push(*byte);
+        }
+        Ok(kind.convert_value(combine_bytes(&bytes)))
+    }
+
+    /// Store a value.
+    ///
+    /// # Arguments
+    /// * `kind` - Its type.
+    /// * `address` - Where to store it.
+    /// * `value` - The value.
+    pub fn store(&mut self, kind: NumberType, address: i64, value: i64) {
+        self.write_bytes(address, &split_number(value, kind.get_size()));
+    }
+
+    /// Write bytes. Behind the last address, the first one follows.
+    ///
+    /// # Arguments
+    /// * `address` - Where the first one goes.
+    /// * `bytes` - The bytes.
+    fn write_bytes(&mut self, address: i64, bytes: &[u8]) {
+        for (address, byte) in (address..).zip(bytes) {
+            let address = ADDRESS_TYPE.convert_value(address);
+            self.bytes.insert(address, *byte);
+        }
+    }
+
+    /// Describe an address with the name of what is there.
+    ///
+    /// # Arguments
+    /// * `address` - The address.
+    ///
+    /// # Returns
+    /// The text, such as `at table + 5`, or the number if nothing is there.
+    fn describe_address(&self, address: i64) -> String {
+        let mut ranges = self.ranges.iter();
+        let found = ranges
+            .find(|r| (r.start..r.start + r.size).contains(&address))
+            .map(|range| (&range.name, address - range.start));
+        match found {
+            Some((name, 0)) => format!("at {name}"),
+            Some((name, distance)) => format!("at {name} + {distance}"),
+            None => format!("at the address {address}"),
+        }
+    }
+
+    /// Describe how much memory was used.
+    ///
+    /// # Returns
+    /// One line for each kind of use, none if there was no use. Variables that
+    /// are not in memory do not count.
+    pub fn describe_use(&self) -> String {
+        let variables = self.variables + self.largest_local;
+        let mut text = String::new();
+        for (name, size) in [
+            ("variables", variables),
+            ("constants and texts", self.constants),
+        ] {
+            if size > 0 {
+                let size = count_units(size, "byte");
+                text += &format!("memory used for {name}: {size}\n");
+            }
+        }
+        text
+    }
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/interpreter/test_memory.rs"]
+mod tests;

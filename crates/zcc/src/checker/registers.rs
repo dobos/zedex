@@ -58,7 +58,12 @@ impl Checker<'_> {
                 continue;
             };
             let known = self.resolve_type(&parameter.wanted);
-            let widths = find_widths(known.as_ref(), parameter.direction);
+            // Of an array, only the address travels.
+            let direction = match known.as_ref().map(|known| &known.kind) {
+                Some(KnownKind::Array(..)) => Direction::In,
+                _ => parameter.direction,
+            };
+            let widths = find_widths(known.as_ref(), direction);
             let register =
                 self.check_register(value, &parameter.name, widths, is_foreign);
             let Some(register) = register else {

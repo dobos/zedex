@@ -1,7 +1,7 @@
 //! Tests of the interpreter.
 
 use super::*;
-use crate::lowering::tests::translate_text;
+use crate::lowering::tests::translate_file;
 
 /// Run a call.
 ///
@@ -12,9 +12,10 @@ use crate::lowering::tests::translate_text;
 /// # Returns
 /// The result as text, or what is wrong.
 fn run_text(source: &str, call: &str) -> String {
-    let functions = translate_text(source);
+    let program = translate_file(source);
+    let mut memory = Memory::new(&program.data);
     let definitions = Definitions::from([("FIVE".to_string(), 5)]);
-    match run_call(call, &functions, &definitions) {
+    match run_call(call, &program, &definitions, &mut memory) {
         Ok(Some(value)) => value.to_string(),
         Ok(None) => "nothing".to_string(),
         Err(text) => text,
@@ -66,6 +67,27 @@ fn verify_example() {
         ("get_days(2, 1)", "29"),
         ("get_days(9, 0)", "30"),
         ("get_days(12, 0)", "31"),
+    ] {
+        assert_eq!(run_text(source, call), expected, "{call}");
+    }
+}
+
+/// Verify the functions of the example with arrays and pointers.
+#[test]
+fn verify_memory_example() {
+    let source = include_str!("../../../../examples/zc/memory.zc");
+    for (call, expected) in [
+        ("find_largest()", "9"),
+        ("get_entry(1, 0)", "400"),
+        ("get_entry(0, 2)", "300"),
+        ("get_entry(1, 2)", "0"),
+        ("add_entries()", "1000"),
+        ("change_once(3)", "4"),
+        ("exchange(3, 10)", "7"),
+        ("mirror(1)", "128"),
+        ("mirror(0x35)", "172"),
+        ("get_length(0)", "4"),
+        ("get_length(4)", "0"),
     ] {
         assert_eq!(run_text(source, call), expected, "{call}");
     }

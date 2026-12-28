@@ -33,7 +33,7 @@ use crate::checker::checked::{
 };
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
-use crate::intermediate::{Comparison, End, NumberType, StepKind, Value};
+use crate::intermediate::{Calculation, Comparison, End, NumberType, Value};
 use crate::tree::{BinaryOperation, UnaryOperation};
 
 /// A target is a loop or `switch` around a statement, with the labels that a
@@ -175,10 +175,10 @@ impl Translator<'_> {
             ["true", "false", "end"].map(|n| self.blocks.add_label(n));
         self.translate_condition(value, yes, no)?;
         self.begin_block(yes);
-        self.add_step(target, StepKind::Copy(Value::Constant(1)));
+        self.add_step(target, Calculation::Copy(Value::Constant(1)));
         self.end_block(End::Jump(end));
         self.begin_block(no);
-        self.add_step(target, StepKind::Copy(Value::Constant(0)));
+        self.add_step(target, Calculation::Copy(Value::Constant(0)));
         self.begin_block(end);
         Ok(Value::Variable(target))
     }

@@ -765,7 +765,8 @@ Lowering turns the checked program into *blocks* of simple steps. A step has at 
 | 6a | The checker keeps the statements of each function with their typed expressions. Done |
 | 6b | Assignments, calculations, `return`; `--show intermediate`; the interpreter for these steps. Done |
 | 6c | `if`, loops, `&&`, `||`, `?:`, `switch`, `goto case`. Done |
-| 6d | Addresses: pointers, arrays, structs; `static` and global variables with their start values |
+| 6d-1 | Addresses: pointers, arrays; `static` and global variables with their start values. Done |
+| 6d-2 | Structs; start values of arrays and structs in functions |
 | 6e | Calls: `in`, `out`, results, operators of structs, `[atreturnaddress]`, `asm` |
 
 Questions:
@@ -773,3 +774,6 @@ Questions:
 - **G1. An interpreter for the steps?** Settled: yes, a module of `zcc` with `--run` (D217). Calls of the ROM and `asm` cannot run in it.
 - **G2. Where is the condition of a loop?** Settled: behind the body (D215).
 - **G3. `switch`.** Settled: one step, the target chooses how (D216).
+- **G4. A global variable without a start value.** Settled: 0 (D222).
+- **G5. The routine for variables in `noload` sections.** Settled: it sets them to 0 (D222). Open: does it also copy start values from the ROM, so that `u8 level = 1;` is possible there? Who calls it, and its name; proposal: the
+  program calls `initialize_variables`, once, as soon as there is a stack.

@@ -17,6 +17,7 @@ use super::checked::{
 };
 use super::names::SymbolKind;
 use super::scopes::Local;
+use super::sections::Placement;
 use super::typed::Typed;
 use super::types::KnownKind;
 use super::values::is_constant_number;
@@ -418,6 +419,7 @@ impl Checker<'_> {
                     self.follow_checked(None);
                 }
             }
+            let mut address = None;
             if owner == Owner::Local {
                 self.check_local_register(
                     &variables.attributes,
@@ -426,11 +428,14 @@ impl Checker<'_> {
                 );
             } else {
                 let attributes = &variables.attributes;
-                self.place_static_variable(
+                let placement = self.place_static_variable(
                     variable,
                     attributes,
                     known.as_ref(),
                 );
+                if let Some(Placement::Address(number)) = placement {
+                    address = Some(number);
+                }
             }
             let is_read_only = known.as_ref().is_some_and(|k| k.is_read_only());
             let word = if is_read_only {
@@ -449,6 +454,7 @@ impl Checker<'_> {
                 checked.push(NewVariable {
                     local: self.position.scopes.count_all(),
                     is_static: storage == Storage::Static,
+                    address,
                     value: stored,
                 });
             }
