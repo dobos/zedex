@@ -132,6 +132,16 @@ impl Typed {
         }
     }
 
+    /// Check whether it is a constant that can stand for an address.
+    ///
+    /// # Returns
+    /// True for whole numbers, but not for characters.
+    pub fn is_address_constant(&self) -> bool {
+        self.get_value().is_some()
+            && self.known.is_number()
+            && self.known.kind != KnownKind::Char
+    }
+
     /// Get the values that count when a type is chosen for it.
     ///
     /// # Returns

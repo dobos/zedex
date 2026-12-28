@@ -17,7 +17,9 @@ fn verify_common_types() {
         ("w", "w", "u16"),
         ("v", "v", "i16"),
         ("a", "255", "u8"),
-        ("a", "256", "u16"),
+        ("a", "256", "i16"),
+        ("a", "32767", "i16"),
+        ("a", "32768", "u16"),
         ("a", "-1", "i16"),
         ("s", "127", "i8"),
         ("s", "128", "i16"),
@@ -34,6 +36,7 @@ fn verify_common_types() {
             assert_eq!(known, format!("0 +: {expected}"), "{text}");
         }
     }
+    assert_eq!(list_numbers("v = a - 1000; w = w - 1000;"), []);
     for body in ["w = w + s;", "w = w + v;", "t = w < s;", "w = w + -1;"] {
         assert_eq!(list_numbers(body), [604], "{body}");
     }
@@ -106,12 +109,12 @@ fn verify_lost_bits() {
 fn verify_wide_operands() {
     let check = |body: &str| {
         let source = format!(
-            "#pragma warning(C1003, on)\nu8 a; i8 s; u16 w; void f() {{\n\
-             {body}\n}}"
+            "#pragma warning(C1003, on)\nu8 a; i8 s; u16 w; i16 v; \
+             void f() {{\n{body}\n}}"
         );
         list_mistakes(&source)
     };
-    for body in ["w = w + a;", "w = a + 300;", "s = (i8)(s + a);"] {
+    for body in ["w = w + a;", "v = a + 300;", "s = (i8)(s + a);"] {
         let count = if body.contains("s + a") { 2 } else { 1 };
         assert_eq!(check(body), vec![(1003, 3); count], "{body}");
     }

@@ -207,3 +207,8 @@ Move each item to "Settled", with the date, once agreed.
 | D167 | ZC: names of sections are apart from all others, so a section and a variable can have the same. By convention they have capitals, `section SLOW` | 2026-12-27 |
 | D168 | ZC: a call cannot declare a variable. `out key` needs a `key` that exists. `out u8 key` was only in an example and never decided | 2026-12-27 |
 | D169 | ZC: the pragma of D164 is written `#pragma wide on`, not `widen` (wish of the owner) | 2026-12-28 |
+| D170 | ZC: a calculation is widened to the signed type first, as in C and C#: `u8`, `i8`, `i16`, `u16`. `u16` only if one side is `u16`, or a constant is above 32767. Makes D162 more precise | 2026-12-28 |
+| D171 | ZC: a constant from 0 to 65535 becomes an address without a cast, also 0 and named constants: `u8* screen = 0x4000;`, `p != 0`. Variables need a cast, characters too | 2026-12-28 |
+| D172 | ZC: a `char` can change by a number with `+=` and `-=`, if the number fits into `u8`: `c -= 32`. More than C# allows. `c = 65` and `c = c + 1` still need a cast | 2026-12-28 |
+| D173 | ZC: widening follows C. Whether a conversion needs a cast depends only on the types, never on the known range of a calculation: `u16 offset = b + 300;` needs one, since `b + 300` is `i16` | 2026-12-28 |
+| D174 | ZC: `u16` with `i8` or `i16` stays an error (confirms D162), although C calculates with `u16` silently | 2026-12-28 |

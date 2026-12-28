@@ -8,6 +8,7 @@
 //! | a constant | any number type that has this value |
 //! | `char` | the same as `u8`, but nothing becomes a `char` |
 //! | `u8*` | `const u8*`, `void*` |
+//! | a constant from 0 to 65535 | any address, `u8* screen = 0x4000;` |
 //! | an array, a text | the address of its first element |
 //! | a number | a struct such as `f5`, if there is a function for it |
 //!
@@ -216,6 +217,13 @@ impl Checker<'_> {
             {
                 self.convert_number(value, &wanted.kind)
             }
+            KnownKind::Pointer(_) if value.is_address_constant() => {
+                let place = value.place;
+                let value = self.convert_number(value, &KnownKind::U16)?;
+                let known = KnownType::new(wanted.kind.clone());
+                let kind = TypedKind::Convert(Box::new(value));
+                Some(Typed::new(kind, known, place))
+            }
             _ if self.can_become(&value.known, wanted) => {
                 if value.known.kind == wanted.kind {
                     return Some(store(value));
@@ -240,7 +248,7 @@ impl Checker<'_> {
     ///
     /// # Returns
     /// The number, or nothing if not all its values fit.
-    fn convert_number(
+    pub(super) fn convert_number(
         &mut self,
         value: Typed,
         kind: &KnownKind,

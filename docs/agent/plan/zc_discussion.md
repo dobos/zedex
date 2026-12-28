@@ -697,18 +697,23 @@ the machine, Interface 1, esxDOS, other disk systems, ULAplus, sprites, `printf`
 
 ## Open after step 5d
 
-Chosen while writing the types of expressions, to be confirmed by the owner. All follow C# where it has a rule.
+Settled by the owner on 2026-12-28:
 
-1. **`u8` with a constant from 256 on.** By D162 the next type is `u16`, so `b - 1000` with a `u8` is `u16`: 64595 for `b` = 59. In C it is -941. `/`, `>>` and comparisons
-   then have another result, without a warning.
-   - A: leave it. `offset = x + 300` stays a `u16`, which is what addresses need.
-   - B*: the same type, but the warning C1002 if a subtraction can become less than 0 after an 8-bit value was widened to `u16`.
-   - C: `i16` before `u16`. Then `u16 offset = x + 300` needs a cast.
-2. **Named constants count like numbers.** `const u16 SIZE = 5; b + SIZE` stays `u8`.
-3. **0 is no address without a cast:** `p = (u8*)0`. C# has `null`, which we do not have.
-4. **`bool` and numbers** become each other with a cast. C# does not allow it at all.
-5. **Comparisons warn about lost bits**, `a + 1 > b`. This is why `game.zc` has some casts.
-6. **`sizeof` of a calculation** is an error, as in C#. C allows it.
-7. **`out` needs a variable of exactly the same type,** as in C#. A conversion of the result would be possible.
-8. **`char` changes with `++`, but `c += 1` needs `(char)1`,** as in C#.
-9. **An index that is too large** for its array, `list[9]`, is not reported, even if it is a constant.
+- **Signed or unsigned first?** Signed (D170). With `u16` first, `b - 1000` with a `u8` was 64595 instead of -941, without a warning. C and C# widen to unsigned only if the
+  other side is unsigned and as large as `int`. The price: `b * 1000` does not fit into `i16` from `b` = 33 on, as in C with an `int` of 16 bits.
+- **Addresses from constants?** Yes (D171). For: fixed addresses are common on the Spectrum, the type stands on the left already, and `p != 0` needs no `null`.
+  Against: `p = 5` for `*p = 5` and swapped arguments are not found, and C# forbids it. The owner: this is no serious system programming.
+- **`c += 1` for a `char`?** Yes (D172). For: `c++` is allowed, too, and `c` stays a character. Against: C# forbids it, and `c = c + 1` needs a cast all the same.
+- **A calculation whose values are known to fit,** `u16 offset = b + 300;`? It needs a cast (D173). For accepting it: the checker knows that the value is 300 to 555, and the cast
+  says nothing new. Against: a small change to a calculation could suddenly make a cast necessary. The owner: consistent rules, and if it is a cast, let it be a cast.
+- **`u16` with `i8` or `i16`?** An error (D174), the one place where widening differs from C on purpose, beside the 8 bits of D160. C makes 65535 of -1 silently, which gives
+  wrong comparisons, `/` and `>>`. The price: C code that mixes them needs casts.
+
+Chosen while writing the types of expressions, to be confirmed by the owner:
+
+1. **Named constants count like numbers.** `const u16 SIZE = 5; b + SIZE` stays `u8`.
+2. **`bool` and numbers** become each other with a cast. C# does not allow it at all.
+3. **Comparisons warn about lost bits**, `a + 1 > b`. This is why `game.zc` has some casts.
+4. **`sizeof` of a calculation** is an error, as in C#. C allows it.
+5. **`out` needs a variable of exactly the same type,** as in C#. A conversion of the result would be possible.
+6. **An index that is too large** for its array, `list[9]`, is not reported, even if it is a constant.

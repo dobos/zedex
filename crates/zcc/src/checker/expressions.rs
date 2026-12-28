@@ -351,6 +351,14 @@ impl Checker<'_> {
             (_, yes, no) => (yes?, no?),
         };
         let is_flexible = yes.is_flexible && no.is_flexible;
+        if let Some(choice) = choice
+            && is_flexible
+            && yes.known.is_number()
+            && no.known.is_number()
+        {
+            // Constants are exact, so they need no common type.
+            return Some(if choice == 0 { no } else { yes });
+        }
         let (yes, no, kind) = self.combine_values(yes, no, place)?;
         if let Some(choice) = choice {
             let chosen = if choice == 0 { no } else { yes };
@@ -388,6 +396,7 @@ impl Checker<'_> {
         self.verify_value(&yes)?;
         self.verify_value(&no)?;
         let (yes, no) = (convert_array(yes), convert_array(no));
+        let (yes, no) = self.convert_compared(yes, no)?;
         let is_number = yes.known.is_number() && no.known.is_number();
         let is_flexible = yes.is_flexible || no.is_flexible;
         let kind = match (&yes.known.kind, &no.known.kind) {
@@ -480,6 +489,8 @@ impl Checker<'_> {
     /// a cast. Then it is calculated with this type. No bits are lost that the
     /// target could store, so `x += y` needs no cast where `x = x + y` with 16
     /// bits would.
+    ///
+    /// More than in C#: a `char` can change by a number with `+=` and `-=`.
     fn convert_change(
         &mut self,
         operation: BinaryOperation,
@@ -524,6 +535,17 @@ impl Checker<'_> {
                     BinaryOperation::Divide | BinaryOperation::Remainder
                 ) {
                     self.warn_lost_bits(&value);
+                }
+                let is_sum = matches!(
+                    operation,
+                    BinaryOperation::Add | BinaryOperation::Subtract
+                );
+                if known.kind == KnownKind::Char
+                    && is_sum
+                    && value.known.is_number()
+                {
+                    // As with ++, it stays a character.
+                    return self.convert_number(value, &KnownKind::U8);
                 }
                 let is_zero = value.get_value() == Some(0);
                 let value = self.convert(value, &known)?;

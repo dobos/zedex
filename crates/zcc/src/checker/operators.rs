@@ -2,11 +2,12 @@
 //!
 //! **Two numbers** are calculated with the smallest type that has all values
 //! of both sides. So two `u8` stay a `u8`, and a `u8` with an `i8` becomes
-//! `i16`. The list `U8, I8, U16, I16` is gone through until one fits. For `u16`
-//! with `i16`, none does, which is an error.
+//! `i16`. The list `U8, I8, I16, U16` is gone through until one fits. For `u16`
+//! with `i16`, none does, which is an error. As in C and C#, the signed type
+//! comes first: only a `u16` or a constant above 32767 leads to `u16`.
 //!
 //! A flexible constant only counts with its value: 5 fits into every type, so
-//! the other side decides. With 300, a `u8` becomes `u16`.
+//! the other side decides. With 300, a `u8` becomes `i16`.
 //!
 //! **Behind `#pragma wide on`** the list is only `I16, U16`, as in a C
 //! compiler whose `int` has 16 bits.
@@ -35,7 +36,7 @@ use crate::tree::{BinaryOperation, UnaryOperation};
 
 /// The types for a calculation, from the best to the most expensive one.
 pub(super) const TYPES: [KnownKind; 4] =
-    [KnownKind::U8, KnownKind::I8, KnownKind::U16, KnownKind::I16];
+    [KnownKind::U8, KnownKind::I8, KnownKind::I16, KnownKind::U16];
 
 /// The same behind `#pragma wide on`.
 const WIDE_TYPES: [KnownKind; 2] = [KnownKind::I16, KnownKind::U16];
@@ -523,6 +524,11 @@ impl Checker<'_> {
         place: Place,
     ) -> Option<Typed> {
         use KnownKind::Pointer;
+        let (left, right) = if operation.is_comparison() {
+            self.convert_compared(left, right)?
+        } else {
+            (left, right)
+        };
         let result = match (operation, &left.known.kind, &right.known.kind) {
             (_, Pointer(first), Pointer(second)) => {
                 let is_same = first.kind == second.kind;
@@ -570,6 +576,30 @@ impl Checker<'_> {
         let right = Box::new(widen_index(right)?);
         let kind = TypedKind::Binary(operation, left, right);
         Some(Typed::new(kind, KnownType::new(result), place))
+    }
+
+    /// Turn a constant into an address if it is compared with one.
+    ///
+    /// # Arguments
+    /// * `left` - One side.
+    /// * `right` - The other one.
+    ///
+    /// # Returns
+    /// Both sides, or nothing after a mistake.
+    pub(super) fn convert_compared(
+        &mut self,
+        left: Typed,
+        right: Typed,
+    ) -> Option<(Typed, Typed)> {
+        if left.known.is_pointer() && right.is_address_constant() {
+            let right = self.convert(right, &left.known)?;
+            return Some((left, right));
+        }
+        if right.known.is_pointer() && left.is_address_constant() {
+            let left = self.convert(left, &right.known)?;
+            return Some((left, right));
+        }
+        Some((left, right))
     }
 
     /// Give a number the 16 bits that an address needs.

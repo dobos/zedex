@@ -15,7 +15,7 @@ fn verify_functions() {
          : 0; }";
     for (value, expected) in [
         ("mix(1, 6)", 49),
-        ("mix(1, 6) + 300", 349),
+        ("(u16)mix(1, 6) + 300", 349),
         ("add(200, 100)", 44),
         ("add(add(1, 2), add(3, 4))", 10),
         ("wide(200)", 400),
@@ -91,7 +91,8 @@ fn verify_stored_values() {
         "u8* v = &s.x;",
         "const u8* v = TABLE;",
         "u8* v = rom;",
-        "u8* v = (u8*)0x4000;",
+        "u8* v = 0x4000;",
+        "u8*[2] v = {0x4000, 0};",
         "u16 v = (u16)&a;",
         "S v = {1, &s};",
         "S[2] v = {{1, &v[1]}, {2, v}};",

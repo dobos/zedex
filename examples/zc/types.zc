@@ -45,6 +45,9 @@ void convert() {
     small = letter + 1;                     // a character is a number,
     letter = letter + 1;                    // C0603: but not the other way
     letter = (char)(letter + 1);
+    letter += 1;                            // the same, it stays a character
+    i16 difference = small - 1000;          // -945 for 55, signed as in C
+    large = small + 300;                    // C0603: signed, too
     large = large + step;                   // C0604: no type has -5 and 60000
     large = large + (u16)step;              // the same as - 5
 
@@ -52,6 +55,8 @@ void convert() {
     u8* target = source;                    // C0603: could change a constant
     *source = 1;                            // C0605: a constant for this pointer
     target = line_end - 1;
+    target = 0x4000;                        // constants can be addresses
+    target = large;                         // C0603: variables only with a cast
 }
 
 void calculate() {
