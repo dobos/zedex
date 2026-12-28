@@ -516,7 +516,7 @@ impl Function {
     ///
     /// # Returns
     /// The number, or the name of the variable.
-    fn describe_value(&self, value: Value) -> String {
+    pub(crate) fn describe_value(&self, value: Value) -> String {
         match value {
             Value::Constant(number) => number.to_string(),
             Value::Variable(index) => self.variables[index].name.clone(),

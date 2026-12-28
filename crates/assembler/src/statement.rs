@@ -812,7 +812,9 @@ fn split_list(tokens: &[Token]) -> Vec<&[Token]> {
 ///
 /// # Errors
 /// Fails if an operand is wrong.
-fn parse_operands(tokens: &[Token]) -> Result<Vec<Operand>, Problem> {
+pub(crate) fn parse_operands(
+    tokens: &[Token],
+) -> Result<Vec<Operand>, Problem> {
     split_list(tokens).into_iter().map(Operand::parse).collect()
 }
 

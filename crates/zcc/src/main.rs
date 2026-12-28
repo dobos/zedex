@@ -18,7 +18,7 @@ use zcc::parser::{parse_expression, parse_statements};
 use zcc::program::Program;
 use zcc::results::{Failure, write_files};
 use zcc::settings::{Settings, Stage, Task};
-use zcc::target::{Fault, generate_function};
+use zcc::target::{Fault, describe_contents, generate_function};
 
 const USAGE: &str = "\
 usage: zcc FILE [OPTIONS]
@@ -37,7 +37,8 @@ usage: zcc FILE [OPTIONS]
   -D NAME[=NUMBER]   define a name for all files; without a number it is 1
   -L DIRECTORY       search here for import <file.zc>; several are possible
   --show STAGE       show the result of a stage: tokens, tree, names, types,
-                     intermediate or instructions
+                     intermediate, instructions, or contents: what the
+                     registers hold behind each instruction
   --run CALL         run a function on this computer and show its result, as
                      --run \"mix(1, 6)\"; several are possible. They
                      run one after the other with the same global variables
@@ -162,7 +163,7 @@ fn compile_file(path: &Path, settings: &Settings) -> ExitCode {
     }
     let needs_steps = matches!(
         settings.shown_stage,
-        Some(Stage::Intermediate | Stage::Instructions)
+        Some(Stage::Intermediate | Stage::Instructions | Stage::Contents)
     ) || !settings.calls.is_empty()
         || settings.results.is_wanted();
     if let Some(checker) = &checker
@@ -174,7 +175,10 @@ fn compile_file(path: &Path, settings: &Settings) -> ExitCode {
             print!("{}", describe_translation(&translation));
         }
         if settings.shown_stage == Some(Stage::Instructions) {
-            print!("{}", describe_instructions(&translation));
+            print!("{}", describe_instructions(&translation, false));
+        }
+        if settings.shown_stage == Some(Stage::Contents) {
+            print!("{}", describe_instructions(&translation, true));
         }
         let mut memory = Memory::new(&translation);
         let definitions = &settings.definitions;
@@ -218,6 +222,15 @@ fn print_failure(failure: &Failure, translation: &Translation) -> ExitCode {
             for fault in faults {
                 match fault {
                     Fault::Gap(gap) => eprintln!("zcc: {gap}"),
+                    Fault::Code(mistake) => eprintln!(
+                        "zcc: this is a mistake of the compiler, not of the \
+                         program: {}{}: {}",
+                        mistake.name,
+                        mistake.place.map_or(String::new(), |place| {
+                            format!(", line {}", place.line)
+                        }),
+                        mistake.text
+                    ),
                     Fault::Mistake(source, problem) => {
                         let path = translation.paths[*source].display();
                         eprintln!("{path}:{problem}");
@@ -266,16 +279,25 @@ fn describe_translation(translation: &Translation) -> String {
 ///
 /// # Arguments
 /// * `translation` - The program in simple steps.
+/// * `has_contents` - Whether to say what the registers hold.
 ///
 /// # Returns
 /// Several lines for each function, with an empty one between two of them. A
 /// gap has one line.
-fn describe_instructions(translation: &Translation) -> String {
+fn describe_instructions(
+    translation: &Translation,
+    has_contents: bool,
+) -> String {
     let functions = translation.functions.iter();
     let functions = functions.map(|function| {
         let code = function.as_ref().map_err(Clone::clone);
-        match code.and_then(generate_function) {
-            Ok(code) => code.to_string(),
+        match code.and_then(|function| {
+            generate_function(function).map(|code| (function, code))
+        }) {
+            Ok((function, code)) if has_contents => {
+                describe_contents(function, &code)
+            }
+            Ok((_, code)) => code.to_string(),
             Err(gap) => format!("{gap}\n"),
         }
     });

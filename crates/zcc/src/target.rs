@@ -17,6 +17,7 @@ mod z80;
 
 pub use z80::generator::generate_function;
 pub use z80::instructions::Code;
+pub use z80::verifier::{CodeMistake, describe_contents, verify_code};
 pub use z80::writer::{Fault, find_start, write_program};
 pub use z80::{RESULT_REGISTERS, find_register, list_registers};
 

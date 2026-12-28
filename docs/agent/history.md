@@ -112,6 +112,7 @@ Four ideas shaped nearly everything:
 | 7c | The writer: sections, start values, a tape. The first program runs | 36 random programs on the emulator, and stripes of colours on the Spectrum |
 | 7c+ | The debugger goes through the lines of ZC and shows and changes variables by name, also in VS Code | Steps, places and values in tests, also on the Spectrum |
 | 7d | Random programs as a permanent test; temporary values share places in the frame | 5000 random functions on the emulator, 1200 against GCC |
+| 8 | A table of what each instruction reads and changes, and a verifier that follows the contents of all registers | All 1144 instructions against the emulator; mistakes on purpose |
 
 There were pauses for order in between: unit tests moved to directories of their own (D156), and a try to improve the layout of `rustfmt` was given up.
 

@@ -18,11 +18,15 @@
 //!
 //! `results` collects these files and writes them, also for the compiler `zcc`.
 //!
+//! `effects` says what each instruction reads and changes. `zcc` needs it to
+//! know what is still in a register.
+//!
 //! `messages` has the numbers of all errors and warnings.
 
 pub mod assembler;
 mod blocks;
 pub mod debug_file;
+pub mod effects;
 mod expression;
 pub mod header;
 mod instruction;

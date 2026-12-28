@@ -30,11 +30,15 @@
 //! in registers, and leaving out what is not needed, is the work of the
 //! optimizer later.
 //!
+//! Between the instructions are claims: what a register must hold, and what it
+//! has after a calculation. The `verifier` checks them.
+//!
 //! What cannot be translated yet is a gap, as in lowering.
 
 use super::frame::Frame;
 use super::instructions::{
-    Code, Condition, Instruction, Line, Operand, Operation, RegisterName,
+    Claim, Code, Condition, Content, Instruction, Line, Operand, Operation,
+    RegisterName,
 };
 use crate::intermediate::{
     Calculation, Comparison, End, Function, NumberType, Parameter, Step,
@@ -56,6 +60,17 @@ struct Generator<'a> {
     lines: Vec<Line>,
     /// How many labels it has that no block has.
     labels: usize,
+    /// How many results inside of steps have a number.
+    works: usize,
+}
+
+/// A test is what a comparison leaves in the flags.
+#[derive(Clone, Copy)]
+struct Test {
+    /// It is met if the comparison is true.
+    condition: Condition,
+    /// The number of the result, for claims.
+    work: usize,
 }
 
 /// Generate the instructions of a function.
@@ -100,6 +115,7 @@ pub fn generate_function(function: &Function) -> Result<Code, Gap> {
         frame,
         lines: vec![],
         labels: 0,
+        works: 0,
     };
     generator.open_frame();
     let ends = function.blocks.iter().map(|block| &block.end);
@@ -151,6 +167,47 @@ impl Generator<'_> {
         self.add(Operation::Load, [target.into(), source.into()]);
     }
 
+    /// Claim that a register holds something that is needed now.
+    ///
+    /// # Arguments
+    /// * `target` - The register, or a condition for its flag.
+    /// * `content` - What it holds.
+    fn assert_content(
+        &mut self,
+        target: impl Into<Operand>,
+        content: impl Into<Content>,
+    ) {
+        let claim = Claim::Needs(target.into(), content.into());
+        self.lines.push(Line::Claim(claim));
+    }
+
+    /// Claim that a register has got something new.
+    ///
+    /// # Arguments
+    /// * `target` - The register, or a condition for its flag.
+    /// * `content` - What it holds.
+    fn announce(
+        &mut self,
+        target: impl Into<Operand>,
+        content: impl Into<Content>,
+    ) {
+        let claim = Claim::Has(target.into(), content.into());
+        self.lines.push(Line::Claim(claim));
+    }
+
+    /// Claim that a register has got a result inside of a step.
+    ///
+    /// # Arguments
+    /// * `target` - The register, or a condition for its flag.
+    ///
+    /// # Returns
+    /// The number of the result.
+    fn announce_work(&mut self, target: impl Into<Operand>) -> usize {
+        self.works += 1;
+        self.announce(target, Content::Work(self.works));
+        self.works
+    }
+
     /// Begin the function: `IX` gets the address of the frame, arguments go
     /// there from their registers, and the rest is reserved.
     ///
@@ -193,11 +250,13 @@ impl Generator<'_> {
         self.lines.push(Line::Note(text, Some(place)));
         match end {
             End::Return(values) => self.return_values(values)?,
-            End::Nowhere => {}
+            End::Nowhere => self.lines.push(Line::Claim(Claim::Unreachable)),
             End::Jump(target) => self.jump(None, *target),
             End::Branch(comparison, yes, no) => {
-                let condition = self.test_values(*comparison);
-                self.jump(Some(condition), *yes);
+                let test = self.test_values(*comparison);
+                let condition = Operand::Condition(test.condition);
+                self.assert_content(condition, Content::Work(test.work));
+                self.jump(Some(test.condition), *yes);
                 self.jump(None, *no);
             }
             End::Switch(..) => return Err("switch"),
@@ -228,18 +287,25 @@ impl Generator<'_> {
     /// # Errors
     /// Fails with what is missing.
     fn return_values(&mut self, values: &[Value]) -> Result<(), &'static str> {
-        match (values, self.function.result) {
-            ([], _) => {}
+        let result = match (values, self.function.result) {
+            ([], _) => None,
             ([value], Some(kind)) if kind.get_size() == 1 => {
                 self.load_byte(A, *value);
+                Some((A, *value))
             }
-            ([value], Some(_)) => self.load_word(HL, *value),
+            ([value], Some(_)) => {
+                self.load_word(HL, *value);
+                Some((HL, *value))
+            }
             _ => return Err("several results"),
-        }
+        };
         if !self.frame.is_empty() {
             // All variables are gone at once.
             self.load(SP, IX);
             self.add(Operation::Pop, [IX.into()]);
+        }
+        if let Some((register, value)) = result {
+            self.assert_content(register, value);
         }
         self.add(Operation::Return, []);
         Ok(())
@@ -262,6 +328,8 @@ impl Generator<'_> {
             StepKind::Store(kind, address, value) if kind.get_size() == 1 => {
                 self.load_byte(A, *value);
                 self.load_word(HL, *address);
+                self.assert_content(A, *value);
+                self.assert_content(HL, *address);
                 self.load(Operand::Pointed(HL), A);
             }
             StepKind::Store(_, address, value) => {
@@ -299,11 +367,16 @@ impl Generator<'_> {
                 if is_byte =>
             {
                 self.load_byte(A, value);
+                self.assert_content(A, value);
             }
-            Calculation::Copy(value) => self.load_word(HL, value),
+            Calculation::Copy(value) => {
+                self.load_word(HL, value);
+                self.assert_content(HL, value);
+            }
             Calculation::Convert(value) => self.widen_value(value),
             Calculation::Load(address) => {
                 self.load_word(HL, address);
+                self.assert_content(HL, address);
                 if is_byte {
                     self.load(A, Operand::Pointed(HL));
                 } else {
@@ -395,6 +468,8 @@ impl Generator<'_> {
     fn load_words(&mut self, first: Value, second: Value) {
         self.load_word(DE, second);
         self.load_word(HL, first);
+        self.assert_content(HL, first);
+        self.assert_content(DE, second);
     }
 
     /// Store a result in a variable.
@@ -405,8 +480,10 @@ impl Generator<'_> {
     fn store_result(&mut self, target: usize) {
         let place = self.frame.variables[target];
         if self.function.variables[target].kind.get_size() == 1 {
+            self.announce(A, Value::Variable(target));
             self.load(Operand::Frame(place), A);
         } else {
+            self.announce(HL, Value::Variable(target));
             self.load(Operand::Frame(place), L);
             self.load(Operand::Frame(place + 1), H);
         }
@@ -426,10 +503,15 @@ impl Generator<'_> {
             _ => NumberType::U16,
         };
         match kind {
-            NumberType::U16 | NumberType::I16 => self.load_word(HL, value),
+            NumberType::U16 | NumberType::I16 => {
+                self.load_word(HL, value);
+                self.assert_content(HL, value);
+            }
             NumberType::U8 => {
                 self.load_byte(L, value);
                 self.load(H, Operand::Number(0));
+                self.assert_content(L, value);
+                self.assert_content(H, Value::Constant(0));
             }
             NumberType::I8 => {
                 self.load_byte(A, value);
@@ -437,6 +519,7 @@ impl Generator<'_> {
                 self.add(Operation::Add, [A.into(), A.into()]);
                 self.add(Operation::SubtractWithCarry, [A.into(), A.into()]);
                 self.load(H, A);
+                self.assert_content(L, value);
             }
         }
     }
@@ -459,6 +542,7 @@ impl Generator<'_> {
         match operation {
             UnaryOperation::Negate if is_byte => {
                 self.load_byte(A, value);
+                self.assert_content(A, value);
                 self.add(Operation::Negate, []);
             }
             UnaryOperation::Negate => {
@@ -467,10 +551,12 @@ impl Generator<'_> {
             }
             UnaryOperation::Invert if is_byte => {
                 self.load_byte(A, value);
+                self.assert_content(A, value);
                 self.add(Operation::Complement, []);
             }
             UnaryOperation::Invert => {
                 self.load_word(HL, value);
+                self.assert_content(HL, value);
                 for half in [L, H] {
                     self.load(A, half);
                     self.add(Operation::Complement, []);
@@ -538,6 +624,8 @@ impl Generator<'_> {
         if is_byte {
             self.load_byte(A, left);
             self.load_byte(B, right);
+            self.assert_content(A, left);
+            self.assert_content(B, right);
             if instruction == Operation::Add {
                 self.add(instruction, [A.into(), B.into()]);
             } else {
@@ -554,6 +642,7 @@ impl Generator<'_> {
             // There is no AND HL,DE, so one half after the other.
             _ => {
                 for (half, other) in [(L, E), (H, D)] {
+                    self.assert_content(DE, right);
                     self.load(A, half);
                     self.add(instruction, [other.into()]);
                     self.load(half, A);
@@ -572,12 +661,14 @@ impl Generator<'_> {
     /// `LD` does not change the flags, so `A` can already get the 1 before
     /// they are asked.
     fn calculate_condition(&mut self, comparison: Comparison) {
-        let condition = self.test_values(comparison);
+        let test = self.test_values(comparison);
+        let condition = Operand::Condition(test.condition);
         let known = self.name_label("known");
         self.load(A, Operand::Number(1));
+        self.assert_content(condition.clone(), Content::Work(test.work));
         self.add(
             Operation::JumpNear,
-            [Operand::Condition(condition), Operand::Label(known.clone())],
+            [condition, Operand::Label(known.clone())],
         );
         self.load(A, Operand::Number(0));
         self.lines.push(Line::Label(known));
@@ -589,12 +680,12 @@ impl Generator<'_> {
     /// * `comparison` - The comparison.
     ///
     /// # Returns
-    /// The condition that is met if it is true.
+    /// The condition that is met if it is true, and the number of the result.
     ///
     /// # Details
     /// The flags know whether the first value is smaller, but not whether it
     /// is larger. So `a > b` is `b < a`, and `a <= b` is `b >= a`.
-    fn test_values(&mut self, comparison: Comparison) -> Condition {
+    fn test_values(&mut self, comparison: Comparison) -> Test {
         let Comparison {
             kind,
             operation,
@@ -623,23 +714,32 @@ impl Generator<'_> {
         if kind.get_size() == 2 {
             self.load_words(first, second);
             if has_sign {
-                self.shift_range(H);
-                self.shift_range(D);
+                let high = self.shift_range(H);
+                let other = self.shift_range(D);
+                self.assert_content(H, Content::Work(high));
+                self.assert_content(D, Content::Work(other));
+                self.assert_content(L, first);
+                self.assert_content(E, second);
             }
             self.subtract_words();
-            return condition;
-        }
-        if has_sign {
+        } else if has_sign {
             self.load_byte(B, second);
-            self.shift_range(B);
+            self.assert_content(B, second);
+            let other = self.shift_range(B);
             self.load_byte(A, first);
+            self.assert_content(A, first);
             self.add(Operation::ExclusiveOr, [Operand::Number(SIGN_BIT)]);
+            self.assert_content(B, Content::Work(other));
+            self.add(Operation::Compare, [B.into()]);
         } else {
             self.load_byte(A, first);
             self.load_byte(B, second);
+            self.assert_content(A, first);
+            self.assert_content(B, second);
+            self.add(Operation::Compare, [B.into()]);
         }
-        self.add(Operation::Compare, [B.into()]);
-        condition
+        let work = self.announce_work(Operand::Condition(condition));
+        Test { condition, work }
     }
 
     /// Move a number with a sign to where numbers without one are. `A` changes.
@@ -647,14 +747,18 @@ impl Generator<'_> {
     /// # Arguments
     /// * `register` - The number, or its upper byte.
     ///
+    /// # Returns
+    /// The number of the result, for claims.
+    ///
     /// # Details
     /// The carry only knows numbers without a sign, where -1 is 255 and so
     /// larger than 0. With the upper bit inverted, -128 to 127 become 0 to
     /// 255, and their order is right.
-    fn shift_range(&mut self, register: RegisterName) {
+    fn shift_range(&mut self, register: RegisterName) -> usize {
         self.load(A, register);
         self.add(Operation::ExclusiveOr, [Operand::Number(SIGN_BIT)]);
         self.load(register, A);
+        self.announce_work(register)
     }
 
     /// Subtract `DE` from `HL`.
@@ -664,6 +768,10 @@ impl Generator<'_> {
     /// makes it 0 and changes nothing else.
     fn subtract_words(&mut self) {
         self.add(Operation::Or, [A.into()]);
+        self.assert_content(
+            Operand::Condition(Condition::Carry),
+            Value::Constant(0),
+        );
         self.add(Operation::SubtractWithCarry, [HL.into(), DE.into()]);
     }
 
@@ -687,8 +795,10 @@ impl Generator<'_> {
         if let Value::Constant(count) = count {
             if is_byte {
                 self.load_byte(A, value);
+                self.assert_content(A, value);
             } else {
                 self.load_word(HL, value);
+                self.assert_content(HL, value);
             }
             // With more, nothing but the sign is left either.
             let bits = 8 * kind.get_size();
@@ -698,24 +808,36 @@ impl Generator<'_> {
             }
             return;
         }
-        if is_byte {
-            self.load_count(count);
+        let register = if is_byte { A } else { HL };
+        let number = if is_byte {
+            let number = self.load_count(count);
             self.load_byte(A, value);
+            number
         } else {
             // In DE, it is not in the way.
             self.load_word(DE, value);
-            self.load_count(count);
+            let number = self.load_count(count);
             self.add(Operation::Exchange, [DE.into(), HL.into()]);
-        }
+            number
+        };
+        self.assert_content(register, value);
+        self.assert_content(B, Content::Work(number));
+        // What is between two rounds, the same two at each label.
+        let shifted = Content::Work(self.announce_work(register));
         // DJNZ counts down before it tests. So the loop begins with it, and B
         // has one more.
         let shift = self.name_label("shift");
         let count = self.name_label("count");
         self.add(Operation::Increment, [B.into()]);
+        let rounds = Content::Work(self.announce_work(B));
         self.add(Operation::JumpNear, [Operand::Label(count.clone())]);
         self.lines.push(Line::Label(shift.clone()));
+        self.assert_content(register, shifted);
         self.shift_once(kind, is_left);
+        self.announce(register, shifted);
         self.lines.push(Line::Label(count));
+        self.assert_content(register, shifted);
+        self.assert_content(B, rounds);
         self.add(Operation::CountDown, [Operand::Label(shift)]);
     }
 
@@ -724,7 +846,10 @@ impl Generator<'_> {
     /// # Arguments
     /// * `count` - The number. Of one with 16 bits, everything above 255 is
     ///   255, which leaves nothing of the value either.
-    fn load_count(&mut self, count: Value) {
+    ///
+    /// # Returns
+    /// The number of what is in `B` now, for claims.
+    fn load_count(&mut self, count: Value) -> usize {
         let is_word = match count {
             Value::Variable(index) => {
                 self.function.variables[index].kind.get_size() == 2
@@ -733,10 +858,12 @@ impl Generator<'_> {
         };
         if !is_word {
             self.load_byte(B, count);
-            return;
+            self.assert_content(B, count);
+            return self.announce_work(B);
         }
         let small = self.name_label("small");
         self.load_word(HL, count);
+        self.assert_content(HL, count);
         self.load(A, H);
         self.add(Operation::Or, [A.into()]);
         self.add(
@@ -749,6 +876,7 @@ impl Generator<'_> {
         self.load(L, Operand::Number(0xFF));
         self.lines.push(Line::Label(small));
         self.load(B, L);
+        self.announce_work(B)
     }
 
     /// Shift `A` or `HL` by one bit.

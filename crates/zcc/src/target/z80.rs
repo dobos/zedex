@@ -1,5 +1,6 @@
 //! The Z80: its registers, in `generator` the way to its instructions, and in
-//! `writer` that to a whole program.
+//! `writer` that to a whole program. `verifier` looks for mistakes of the
+//! generator.
 //!
 //! ```text
 //! A F   B C   D E   H L      8 bits each, AF BC DE HL together 16
@@ -15,32 +16,15 @@
 pub mod frame;
 pub mod generator;
 pub mod instructions;
+pub mod verifier;
 pub mod writer;
 
-use super::{Register, Usage, Width};
+use assembler::effects::{
+    A, B, C, CARRY, D, E, F, H, IXH, IXL, IYH, IYL, L, PARITY, SECOND, SIGN,
+    SP, ZERO,
+};
 
-// The parts that exist, one bit for each.
-const A: u64 = 1;
-const B: u64 = 1 << 1;
-const C: u64 = 1 << 2;
-const D: u64 = 1 << 3;
-const E: u64 = 1 << 4;
-const H: u64 = 1 << 5;
-const L: u64 = 1 << 6;
-const CARRY: u64 = 1 << 7;
-const ZERO: u64 = 1 << 8;
-const SIGN: u64 = 1 << 9;
-const PARITY: u64 = 1 << 10;
-/// The flags that no program can test.
-const OTHER_FLAGS: u64 = 1 << 11;
-const F: u64 = CARRY | ZERO | SIGN | PARITY | OTHER_FLAGS;
-const IXH: u64 = 1 << 12;
-const IXL: u64 = 1 << 13;
-const IYH: u64 = 1 << 14;
-const IYL: u64 = 1 << 15;
-const SP: u64 = 1 << 16;
-/// How far the second set is behind the first one.
-const SECOND: u32 = 32;
+use super::{Register, Usage, Width};
 
 /// All registers with their names.
 const REGISTERS: [Register; 39] = [

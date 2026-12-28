@@ -39,6 +39,7 @@ use assembler::is_reserved;
 
 use super::generator::generate_function;
 use super::instructions::{Code, Line, Operand, Operation};
+use super::verifier::{CodeMistake, verify_code};
 use crate::intermediate::{
     Data, DataKind, DataPart, Function, Home, Location, Placement, Section,
     SourceType,
@@ -58,6 +59,8 @@ pub enum Fault {
     Gap(Gap),
     /// A mistake in a file, which is given by its place on the list.
     Mistake(usize, Problem),
+    /// A mistake of the compiler, found by the verifier.
+    Code(CodeMistake),
 }
 
 /// A writer has a program and collects what is wrong with it.
@@ -141,7 +144,11 @@ impl<'a> Writer<'a> {
                 }
             };
             match generate_function(function) {
-                Ok(code) => self.codes.push((function, code)),
+                Ok(code) => {
+                    let verified = verify_code(function, &code);
+                    self.faults.extend(verified.err().map(Fault::Code));
+                    self.codes.push((function, code));
+                }
                 Err(gap) => self.faults.push(Fault::Gap(gap)),
             }
         }
@@ -345,6 +352,8 @@ impl<'a> Writer<'a> {
         for line in &code.lines {
             let mut line = line.clone();
             match &mut line {
+                // These were for the verifier.
+                Line::Claim(_) => continue,
                 Line::Note(_, Some(place)) => {
                     text += &go_to_line(place.line);
                     let new = self.find_homes(function, code, *place);

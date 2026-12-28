@@ -345,15 +345,28 @@ that travels as a `u16`.
 `A`, `HL` or `DE`, calculates, and stores the result. Between two statements nothing is in a register, so nothing can be
 destroyed, and nothing has to be saved around a call or an `asm` block.
 
-**2. One table of effects.** For each instruction: which registers and flags it reads and which it changes. For the
-instructions that `zcc` generates and for those in `asm` blocks, from the same table. It belongs into the
-assembler, next to the encoder, which knows all instructions already. A test can compare the table with the
-emulator: execute each instruction with random registers and see what changed.
+**2. One table of effects.** Done (8a), `crates/assembler/src/effects.rs`. For each instruction: which parts of the processor it reads and which it
+changes. A part is a register with 8 bits or one flag, also memory, ports and the state of the interrupts, so a set of parts is a number. `find_effects("ADD HL,DE")`
+takes a text, so it works for the instructions of `zcc` and for those in `asm` blocks. The encoder of `zasm` decides what exists, and the table has only the effects.
 
-**3. The verifier.** A stage that changes nothing and always runs, at `-O0` too. Each instruction notes what it expects,
-such as "`B` holds `row`". The verifier follows all paths and reports an error in the compiler if something
-else has overwritten it. So an optimization that makes a mistake is found when compiling, not when the
-program crashes.
+- *Reads* means that the result depends on it. `XOR A` reads nothing. *Changes* means that it can be different afterwards. `OR A` does not change `A`.
+- `tests/effects.rs` measures the same with the emulator, for all 1144 instructions: 300 random states each, and then each part gets another value. If the outcome differs, the part was read. The table is exact, and the test
+  found one mistake in it: `SBC A,A` does not change the carry.
+- Without a documented meaning, bits 3 and 5 of `F` are left out. `R` counts all instructions, which is not listed.
+- The parts are the same as in `target/z80.rs`, which takes them from here.
+
+**3. The verifier.** Done (8b), `target/z80/verifier.rs`. It changes nothing and always runs before the text for `zasm` is written. The generator puts *claims* between the
+instructions: "here `HL` must hold `t1`", "now `HL` has the new `t3`". The verifier follows what each register and each byte of the frame holds:
+
+- `LD`, `EX`, `PUSH`, `POP` move contents, and sums of known numbers are calculated, so that addresses in the frame are known. For all others, the table says what is lost.
+- If a variable gets a new value, all copies of the old one are gone.
+- Behind a label, only that is known which is the same on all ways to it. Repeated until nothing changes, as with liveness, but forwards.
+- Without a claim, it also reports: something below the stack, `SP`, `IX`, `IY` or the return address not as they were at `RET`, and code that runs on behind its end.
+- *Example:* with a frame that ignores a conflict, `(a + b) ^ ((a - b) ^ (a & b))` gives "A should hold t1, but it holds t4", without running the program.
+- It does not find wrong calculations, such as `ADD` instead of `SUB`. The random programs do. A claim behind a calculation is believed.
+- It also believes that no pointer leads to a variable: one whose address is taken has a place in memory of its own.
+- `zcc --show contents` writes the contents behind each instruction. It also shows what the optimizer can leave out: values that are loaded although they are still there.
+- **Tested** (2026-12-28): 5000 random functions without a false alarm. Mistakes on purpose: left out loads and stores, wrong places, a changed flag, `SP` and `IX` not restored, a value that is lost only in the second round of a loop.
 
 **4. Which values are still needed?** (liveness analysis) Go through the function backwards. A value is needed from
 its last reading back to the place where it is written. Loops need several rounds until nothing changes. This
@@ -387,7 +400,8 @@ all registers take part.
 | Simpler alternative: go through the function once from start to end | Poletto and Sarkar, *Linear scan register allocation*, 1999. Built for fast compiling, which we do not need |
 | Best possible result for few, irregular registers such as those of the Z80 | Krause, *Optimal register allocation in polynomial time*, 2013, used in SDCC. A later alternative for 5 |
 | Liveness, going backwards | textbook knowledge |
-| One table for `zcc` and `asm` blocks, the verifier with notes, comparison with the emulator | our plan; such checks are not new, but no source was used |
+| One table for `zcc` and `asm` blocks, comparison with the emulator | our plan; such checks are not new, but no source was used |
+| Following contents forwards, and only keeping what all ways agree on | textbook knowledge (data-flow analysis, abstract interpretation) |
 
 Only summaries of web searches were read so far, not the papers. No code is copied from SDCC.
 
@@ -561,7 +575,8 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 7c+ | Debugging in `zdb`: lines of the source, `variables`, `print`. Done | [debugger](../../debugger.md#zc-programs) |
 | 4j | The same in VS Code: building, breakpoints, variables. Written | `F5` on `colours.zc`, see [vscode](vscode.md) |
 | 7d | Random programs as a test; values share places in the frame. Done | `cargo test -p zcc --test random`; `combine` in `zcc --show instructions examples/zc/instructions.zc` |
-| 8 | Table of effects and verifier | a wrong program that is found |
+| 8a | Table of effects, compared with the emulator. Done | `cargo test -p assembler --test effects` |
+| 8b | The verifier. Done | `zcc --show contents examples/zc/instructions.zc` |
 | 9 | Functions, `[register]`, ROM routines, `asm` | text on the screen |
 | 10 | Pointers, arrays, structs, `switch`, sections | the samples run |
 | 11 | Optimizations one by one, registers first | code before and after |

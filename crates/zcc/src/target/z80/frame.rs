@@ -25,7 +25,7 @@
 //! needed at the same time share a place. Variables of the source have places
 //! of their own, so that the debugger can show them.
 
-use super::instructions::RegisterName;
+use super::instructions::{Operand, RegisterName};
 use crate::intermediate::{Function, Parameter};
 use crate::liveness::find_conflicts;
 
@@ -43,6 +43,9 @@ pub struct Frame {
     pub variables: Vec<i64>,
     /// The first byte of each item, or nothing if it is not in the frame.
     pub items: Vec<Option<i64>>,
+    /// Where each argument is when the function begins: in a register, or in
+    /// two bytes on the stack.
+    pub arguments: Vec<(usize, Operand)>,
     /// The registers with arguments, in the order in which they are pushed.
     pub pushed: Vec<RegisterName>,
     /// How many bytes there are below them.
@@ -59,6 +62,7 @@ impl Frame {
     /// The frame. Nothing if a variable would be too far away.
     pub fn build(function: &Function) -> Option<Self> {
         let mut places = vec![None; function.variables.len()];
+        let mut arguments = Vec::new();
         let mut pushed = Vec::new();
         let mut words =
             [RegisterName::HL, RegisterName::DE, RegisterName::BC].into_iter();
@@ -72,15 +76,18 @@ impl Frame {
             let size = function.variables[variable].kind.get_size();
             let place = if size == 1 && is_a_free {
                 is_a_free = false;
+                arguments.push((variable, RegisterName::A.into()));
                 pushed.push(RegisterName::AF);
                 below -= 2;
                 // A is the upper half.
                 below + 1
             } else if let Some(register) = words.next() {
+                arguments.push((variable, register.into()));
                 pushed.push(register);
                 below -= 2;
                 below
             } else {
+                arguments.push((variable, Operand::Frame(above)));
                 above += 2;
                 above - 2
             };
@@ -111,6 +118,7 @@ impl Frame {
         Some(Self {
             variables,
             items,
+            arguments,
             pushed,
             reserved: end - below,
         })

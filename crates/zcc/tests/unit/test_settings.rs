@@ -67,6 +67,8 @@ fn verify_calls() {
     let words = ["a.zc", "--show", "instructions"].map(String::from);
     let settings = Settings::parse(&words).unwrap();
     assert_eq!(settings.shown_stage, Some(Stage::Instructions));
+    let settings = parse_line("a.zc --show contents").unwrap();
+    assert_eq!(settings.shown_stage, Some(Stage::Contents));
 }
 
 /// Verify the options for what is written.

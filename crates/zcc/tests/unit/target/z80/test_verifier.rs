@@ -1,0 +1,246 @@
+//! Tests of the verifier.
+
+use super::*;
+use crate::lowering::tests::translate_file;
+use crate::target::generate_function;
+
+/// Generate the code of a function.
+///
+/// # Arguments
+/// * `source` - The function.
+///
+/// # Returns
+/// The function in steps, and its code.
+fn generate_source(source: &str) -> (Function, Code) {
+    let program = translate_file(source);
+    let function = program.functions[0].clone().unwrap();
+    let code = generate_function(&function).unwrap();
+    (function, code)
+}
+
+/// Replace one instruction.
+///
+/// # Arguments
+/// * `code` - The code.
+/// * `old` - The instruction. Only the first one like this is replaced.
+/// * `new` - The instructions of another function that come instead.
+fn exchange_instruction(code: &mut Code, old: &str, new: &[Instruction]) {
+    let mut lines = code.lines.iter();
+    let place = lines.position(|line| line.to_string().trim() == old);
+    let place = place.unwrap_or_else(|| panic!("{old} is not in\n{code}"));
+    let new = new.iter().cloned().map(Line::Instruction);
+    code.lines.splice(place..=place, new);
+}
+
+/// Find a mistake.
+///
+/// # Arguments
+/// * `function` - The function.
+/// * `code` - Its code.
+///
+/// # Returns
+/// What is wrong, or an empty text.
+fn find_mistake(function: &Function, code: &Code) -> String {
+    let result = verify_code(function, code);
+    result.err().map_or(String::new(), |mistake| mistake.text)
+}
+
+/// Verify mistakes that an optimizer could make.
+#[test]
+fn verify_mistakes() {
+    use Operation as O;
+    use RegisterName as R;
+    let load = |target: Operand, source: Operand| Instruction {
+        operation: O::Load,
+        operands: vec![target, source],
+    };
+    let source = "u8 f(u8 a, u8 b) { return (a + b) ^ (a - b); }";
+    let (function, code) = generate_source(source);
+    assert_eq!(find_mistake(&function, &code), "");
+    for (old, new, expected) in [
+        // The value is left out, though the register has something else.
+        ("LD B,(IX-4)", vec![], "B should hold b, but it holds ?"),
+        // The wrong variable.
+        (
+            "LD A,(IX-1)",
+            vec![load(R::A.into(), Operand::Frame(-4))],
+            "A should hold a, but it holds b",
+        ),
+        // t1 is where t2 is stored.
+        (
+            "LD (IX-6),A",
+            vec![load(Operand::Frame(-5), R::A.into())],
+            "A should hold t1, but it holds t2",
+        ),
+        // Between loading and using, something else changes the register.
+        (
+            "LD B,(IX-4)",
+            vec![
+                load(R::B.into(), Operand::Frame(-4)),
+                Instruction {
+                    operation: O::Increment,
+                    operands: vec![R::B.into()],
+                },
+            ],
+            "B should hold b, but it holds ?",
+        ),
+        // An address below the stack.
+        (
+            "LD (IX-6),A",
+            vec![load(Operand::Frame(-7), R::A.into())],
+            "LD (IX-7),A: this is 1 bytes below the stack",
+        ),
+        (
+            "LD SP,HL",
+            vec![],
+            "LD (IX-5),A: this is 1 bytes below the stack",
+        ),
+        (
+            "LD SP,IX",
+            vec![],
+            "SP is -6 from where it was at the start",
+        ),
+        ("POP IX", vec![], "SP is -2 from where it was at the start"),
+        (
+            "POP IX",
+            vec![Instruction {
+                operation: O::Pop,
+                operands: vec![R::HL.into()],
+            }],
+            "IX is not restored",
+        ),
+        (
+            "LD (IX-6),A",
+            vec![load(Operand::Frame(2), R::A.into())],
+            "B should hold t2, but it holds ?",
+        ),
+        ("RET", vec![], "the code goes on behind its end"),
+    ] {
+        let mut changed = code.clone();
+        exchange_instruction(&mut changed, old, &new);
+        let found = find_mistake(&function, &changed);
+        assert_eq!(found, expected, "{old} in\n{code}");
+    }
+}
+
+/// Verify flags: between a comparison and its jump, nothing may change them.
+#[test]
+fn verify_flags() {
+    let source = "bool f(u16 a, u16 b) { return a < b; }";
+    let (function, code) = generate_source(source);
+    assert_eq!(find_mistake(&function, &code), "");
+    // XOR A is shorter than LD A,0, but it changes the flags. Behind the jump,
+    // nobody needs them any more.
+    let clear = Instruction {
+        operation: Operation::ExclusiveOr,
+        operands: vec![RegisterName::A.into()],
+    };
+    for (old, expected) in [
+        (
+            "LD A,1",
+            "C should hold the result before it, but it holds 0",
+        ),
+        ("LD A,0", ""),
+        // Without OR A, SBC would also subtract an unknown carry.
+        ("OR A", "C should hold 0, but it holds ?"),
+    ] {
+        let mut changed = code.clone();
+        let new = if old == "OR A" {
+            vec![]
+        } else {
+            vec![clear.clone()]
+        };
+        exchange_instruction(&mut changed, old, &new);
+        assert_eq!(find_mistake(&function, &changed), expected, "{old}");
+    }
+}
+
+/// Verify that something is only known in a loop if all rounds agree.
+#[test]
+fn verify_loops() {
+    let source = "u8 f(u8 a) { u8 n = 0; while (a != 0) { a--; n++; } \
+                  return n; }";
+    let (function, code) = generate_source(source);
+    assert_eq!(find_mistake(&function, &code), "");
+    // At the first look, the test needs no new value: A still has the
+    // argument. Only the way from the end of the loop shows the mistake.
+    let mut changed = code.clone();
+    let mut lines = code.lines.iter().enumerate();
+    let test = Line::Label("test".into());
+    let (start, _) = lines.find(|(_, line)| **line == test).unwrap();
+    let (load, _) = lines
+        .find(|(_, line)| matches!(line, Line::Instruction(_)))
+        .unwrap();
+    assert!(start < load);
+    let removed = changed.lines.remove(load);
+    assert_eq!(removed.to_string().trim(), "LD A,(IX-1)");
+    let found = find_mistake(&function, &changed);
+    assert!(found.starts_with("A should hold a"), "{found}");
+}
+
+/// Verify variables without a value, which `#pragma unassigned` allows.
+#[test]
+fn verify_unassigned() {
+    let source = "#pragma unassigned on\n\
+        u8 f(u8 a) { u8 b; if (a > 3) { b = 1; } return b; }";
+    let (function, code) = generate_source(source);
+    assert_eq!(find_mistake(&function, &code), "");
+}
+
+/// Verify how many missing instructions are found. A change that only makes
+/// a calculation wrong is not the work of the verifier.
+#[test]
+fn verify_missing_instructions() {
+    let sources = [
+        "u16 f(u16 a, u8 b, i8 c) { return (a - b) ^ (a >> b) + c; }",
+        "u8 f(i16 a, i16 b) { u8 n = 0; while (a < b) { a++; n++; } \
+         return n; }",
+        "u8 f(u8 i, u8 a) { u8[9] m; m[i] = a; u8* p = &a; *p += 5; \
+         return m[i] + a; }",
+    ];
+    let (mut count, mut missed) = (0, vec![]);
+    for source in sources {
+        let (function, code) = generate_source(source);
+        assert_eq!(find_mistake(&function, &code), "", "{source}");
+        for (index, line) in code.lines.iter().enumerate() {
+            let Line::Instruction(instruction) = line else {
+                continue;
+            };
+            let mut changed = code.clone();
+            changed.lines.remove(index);
+            count += 1;
+            if find_mistake(&function, &changed).is_empty() {
+                missed.push(instruction.to_string());
+            }
+        }
+    }
+    println!("{} of {count} missed: {missed:?}", missed.len());
+    // Moving something is never missed, except for what is there already.
+    let moves = missed.iter().filter(|text| {
+        ["PUSH", "POP", "EX", "LD SP"]
+            .iter()
+            .any(|n| text.starts_with(n))
+    });
+    assert_eq!(moves.count(), 0, "{missed:?}");
+    assert!(missed.len() * 2 < count, "{missed:?}");
+}
+
+/// Verify the text about the contents.
+#[test]
+fn verify_description() {
+    let source = "u16 g; u16 f(u16 a) { return g + a; }";
+    let (function, code) = generate_source(source);
+    let text = describe_contents(&function, &code);
+    for expected in [
+        "    LD HL,g             ; HL = &g\n",
+        "    ADD IX,SP           ; HL = a\n",
+        "    INC HL\n",
+        "    LD E,(IX-2)         ; E = low a, HL = t1\n",
+        "    ADD HL,DE           ; DE = a\n",
+        "    LD (IX-4),L         ; DE = a, HL = t2\n",
+        "    RET\n",
+    ] {
+        assert!(text.contains(expected), "{expected} is not in\n{text}");
+    }
+    assert!(!text.contains("Needs"));
+}

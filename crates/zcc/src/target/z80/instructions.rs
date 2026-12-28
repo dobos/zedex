@@ -6,9 +6,11 @@
 //! does.
 //!
 //! Between them are labels and *notes*. A note is a comment, which says which
-//! step the instructions behind it belong to.
+//! step the instructions behind it belong to. A *claim* says what a register
+//! must hold at this place. Only the `verifier` reads it.
 
 use super::frame::Frame;
+use crate::intermediate::Value;
 use crate::messages::Place;
 use std::fmt::{self, Display, Formatter};
 
@@ -144,6 +146,29 @@ pub enum Line {
     Note(String, Option<Place>),
     /// An instruction.
     Instruction(Instruction),
+    /// What the generator believes here.
+    Claim(Claim),
+}
+
+/// A claim is something that the generator believes, for the `verifier`. The
+/// operand is a register, or a condition for the flag that it asks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Claim {
+    /// What comes now only works if the register holds this.
+    Needs(Operand, Content),
+    /// The instructions before have calculated this.
+    Has(Operand, Content),
+    /// The code never comes here.
+    Unreachable,
+}
+
+/// A content is what a register can hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Content {
+    /// A value of the function. A register with 8 bits holds its lower byte.
+    Value(Value),
+    /// A result inside of a step, which has no name but a number.
+    Work(usize),
 }
 
 /// Code is a function in instructions.
@@ -155,6 +180,12 @@ pub struct Code {
     pub lines: Vec<Line>,
     /// Where its variables are.
     pub frame: Frame,
+}
+
+impl From<Value> for Content {
+    fn from(value: Value) -> Self {
+        Self::Value(value)
+    }
 }
 
 impl From<RegisterName> for Operand {
@@ -238,6 +269,7 @@ impl Display for Line {
             Self::Instruction(instruction) => {
                 write!(formatter, "    {instruction}")
             }
+            Self::Claim(claim) => write!(formatter, "    ; {claim:?}"),
         }
     }
 }
@@ -245,7 +277,8 @@ impl Display for Line {
 impl Display for Code {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         writeln!(formatter, "{}:", self.name)?;
-        for line in &self.lines {
+        let is_claim = |line: &&Line| matches!(line, Line::Claim(_));
+        for line in self.lines.iter().filter(|line| !is_claim(line)) {
             writeln!(formatter, "{line}")?;
         }
         Ok(())
