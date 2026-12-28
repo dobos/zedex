@@ -45,7 +45,7 @@ section BANK {                              // C0805: where does it start?
 
 const u8[4] SQUARES = { 0, 1, 4, 9 };       // in ROM
 u8 lives;                                   // in RAM
-u8 level = 1;                               // C0807: RAM has no bytes for the 1
+u8 level = 1;                               // in RAM, boot() copies the 1 from the ROM
 
 [section(LEVEL_1)]
 const u8[2] FIRST_MAP = { 1, 2 };

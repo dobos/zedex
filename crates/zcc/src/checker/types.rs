@@ -480,16 +480,56 @@ impl Checker<'_> {
             | KnownKind::I8 => 1,
             KnownKind::U16 | KnownKind::I16 => 2,
             KnownKind::Pointer(_) => POINTER_SIZE,
-            KnownKind::Structure(name) => {
-                let symbol = self.find_symbol(name);
-                let layout = symbol.and_then(|(i, _)| self.layouts.get(&i));
-                let layout = layout.and_then(Option::as_ref);
-                layout.map_or(0, |layout| layout.size)
+            KnownKind::Structure(_) => {
+                self.get_layout(kind).map_or(0, |layout| layout.size)
             }
             KnownKind::Array(element, Some(count)) => {
                 self.get_size(&element.kind) * count
             }
         }
+    }
+
+    /// List the types of the fields of a struct.
+    ///
+    /// # Arguments
+    /// * `kind` - The struct.
+    ///
+    /// # Returns
+    /// The types in the order of the fields. None if it is no struct.
+    pub(crate) fn list_fields(&self, kind: &KnownKind) -> Vec<KnownKind> {
+        let fields = self.get_layout(kind).into_iter();
+        let fields = fields.flat_map(|layout| &layout.fields);
+        fields.map(|field| field.known.kind.clone()).collect()
+    }
+
+    /// Get how far a field is from the beginning of its struct.
+    ///
+    /// # Arguments
+    /// * `kind` - The struct.
+    /// * `name` - The field.
+    ///
+    /// # Returns
+    /// How many bytes are in front of it.
+    pub(crate) fn get_offset(&self, kind: &KnownKind, name: &str) -> i64 {
+        let layout = self.get_layout(kind);
+        let mut fields = layout.into_iter().flat_map(|l| &l.fields);
+        let field = fields.find(|field| field.name == name);
+        field.map_or(0, |field| field.offset)
+    }
+
+    /// Get the layout of a struct that was found already.
+    ///
+    /// # Arguments
+    /// * `kind` - The struct.
+    ///
+    /// # Returns
+    /// Its layout, or nothing if it is no struct.
+    fn get_layout(&self, kind: &KnownKind) -> Option<&Layout> {
+        let KnownKind::Structure(name) = kind else {
+            return None;
+        };
+        let (index, _) = self.find_symbol(name)?;
+        self.layouts.get(&index)?.as_ref()
     }
 
     /// Verify that a size is possible.

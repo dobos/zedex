@@ -30,7 +30,8 @@
 //!
 //! `conditions` has what makes blocks: conditions, loops and `switch`.
 //! `addresses` has arrays, pointers and all that is in memory, `data` the
-//! start values of variables that are always there.
+//! start values of variables that are always there, `structures` what is
+//! larger than a number.
 //!
 //! What cannot be translated yet is a *gap*. It is reported and not guessed.
 
@@ -38,6 +39,7 @@ mod addresses;
 mod blocks;
 mod conditions;
 mod data;
+mod structures;
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
@@ -59,11 +61,8 @@ use addresses::{Destination, MemoryUse};
 use blocks::Blocks;
 use conditions::Target;
 
-/// What is missing for structs.
-const STRUCTURES: &str = "structs";
-
-/// What is missing for arrays with a start value that are not always there.
-const LOCAL_LISTS: &str = "start values of arrays in functions";
+/// What is missing for constants such as `1.5`.
+const FRACTIONS: &str = "numbers with a fraction";
 
 /// What is missing for calls.
 const CALLS: &str = "calls and asm";
@@ -115,7 +114,7 @@ pub fn translate_program(checker: &Checker) -> Translation {
     let mut functions = Vec::new();
     for source in checker.list_functions() {
         let memory = MemoryUse::find(&source);
-        for new in list_statics(source.statements) {
+        for new in memory.list_statics(source.statements) {
             let found = data::translate_static(
                 checker, &source, &memory, new, &mut data,
             );
@@ -125,26 +124,6 @@ pub fn translate_program(checker: &Checker) -> Translation {
         functions.push(translator.translate_function());
     }
     Translation { data, functions }
-}
-
-/// List the `static` variables in statements.
-///
-/// # Arguments
-/// * `statements` - The statements.
-///
-/// # Returns
-/// The variables in the order of the source.
-fn list_statics<'a>(
-    statements: impl IntoIterator<Item = &'a CheckedStatement>,
-) -> Vec<&'a NewVariable> {
-    let mut found = Vec::new();
-    for statement in statements {
-        if let CheckedKind::Variables(variables) = &statement.kind {
-            found.extend(variables.iter().filter(|new| new.is_static));
-        }
-        found.extend(list_statics(statement.kind.list_parts().0));
-    }
-    found
 }
 
 /// Name a local so that no other one of the function has this name.
@@ -346,8 +325,8 @@ impl<'a> Translator<'a> {
         variables: &[NewVariable],
     ) -> Result<(), Gap> {
         for new in variables {
-            // A static variable has its value before the program starts.
-            if new.is_static {
+            // These have their value before the program starts.
+            if self.memory.statics.contains_key(&new.local) {
                 continue;
             }
             if !self.is_in_memory(new.local) {
@@ -356,16 +335,11 @@ impl<'a> Translator<'a> {
                     self.translate_to(value, Some(variable))?;
                 }
             } else if let Some(value) = &new.value {
-                let kind = match value.known.kind {
-                    KnownKind::Array(..) => {
-                        return Err(self.build_gap(LOCAL_LISTS));
-                    }
-                    ref kind => self.find_type(kind)?,
-                };
+                let kind = &value.known.kind;
+                let size = self.checker.get_size(kind);
                 let address =
                     Value::Address(self.find_local_item(new.local), 0);
-                let value = self.translate_value(value)?;
-                self.store_value(kind, address, value);
+                self.translate_start(value, kind, address, size)?;
             }
         }
         Ok(())
@@ -431,8 +405,8 @@ impl<'a> Translator<'a> {
             }
             TypedKind::Name(..)
             | TypedKind::Element(..)
+            | TypedKind::Field(..)
             | TypedKind::Unary(UnaryOperation::Follow, _) => {
-                self.find_type(kind)?;
                 Calculation::Load(self.translate_address(value, false)?)
             }
             TypedKind::Unary(UnaryOperation::Locate, inner) => {
@@ -521,8 +495,7 @@ impl<'a> Translator<'a> {
             }
             TypedKind::Fraction(_)
             | TypedKind::Text(_)
-            | TypedKind::List(_)
-            | TypedKind::Field(..) => return Err(self.build_gap(STRUCTURES)),
+            | TypedKind::List(_) => return Err(self.build_gap(FRACTIONS)),
         };
         let result = match target {
             Some(target) => target,
@@ -576,6 +549,9 @@ impl<'a> Translator<'a> {
         changed: &Typed,
         new: &Typed,
     ) -> Result<Value, Gap> {
+        if let KnownKind::Structure(_) = changed.known.kind {
+            return self.translate_copy(changed, new);
+        }
         let destination = self.find_destination(changed, Some(new))?;
         let Some(operation) = operation else {
             return match destination {
@@ -810,10 +786,11 @@ impl<'a> Translator<'a> {
             KnownKind::U16 => Ok(NumberType::U16),
             KnownKind::I16 => Ok(NumberType::I16),
             KnownKind::Pointer(_) => Ok(ADDRESS_TYPE),
-            KnownKind::Void
-            | KnownKind::Structure(_)
-            | KnownKind::Array(..)
-            | KnownKind::Fraction => Err(self.build_gap(STRUCTURES)),
+            KnownKind::Void | KnownKind::Array(..) | KnownKind::Fraction => {
+                Err(self.build_gap(FRACTIONS))
+            }
+            // Only calls have a whole struct as a value.
+            KnownKind::Structure(_) => Err(self.build_gap(CALLS)),
         }
     }
 

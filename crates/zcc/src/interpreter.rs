@@ -232,6 +232,17 @@ impl Machine<'_> {
                 self.memory.store(kind, address, value);
                 return Ok(());
             }
+            StepKind::Copy(size, target, source) => {
+                let target = self.read_value(target, place)?;
+                let source = self.read_value(source, place)?;
+                self.memory.copy_bytes(size, target, source);
+                return Ok(());
+            }
+            StepKind::Clear(size, address) => {
+                let address = self.read_value(address, place)?;
+                self.memory.write_zeros(size, address);
+                return Ok(());
+            }
         };
         let kind = self.function.variables[target].kind;
         let result = match calculation {

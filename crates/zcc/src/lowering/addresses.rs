@@ -43,8 +43,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Gap, STRUCTURES, Translator, name_local};
-use crate::checker::checked::{CheckedFunction, CheckedKind, CheckedStatement};
+use super::structures::is_known;
+use super::{CALLS, FRACTIONS, Gap, Translator, name_local};
+use crate::checker::checked::{
+    CheckedFunction, CheckedKind, CheckedStatement, NewVariable,
+};
+use crate::checker::scopes::Local;
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
@@ -62,7 +66,8 @@ const SMALL_SIZE: i64 = 0x100;
 pub(super) struct MemoryUse {
     /// Those whose address is taken.
     located: BTreeSet<usize>,
-    /// The `static` ones, with the names of their data.
+    /// Those that are always there, with the names of their data. They are
+    /// `static`, or a `const` array or struct with a known start value.
     pub statics: BTreeMap<usize, String>,
 }
 
@@ -92,7 +97,8 @@ impl MemoryUse {
     ) {
         for statement in statements {
             if let CheckedKind::Variables(variables) = &statement.kind {
-                for new in variables.iter().filter(|new| new.is_static) {
+                let variables = variables.iter();
+                for new in variables.filter(|n| is_static(n, source.locals)) {
                     let name = name_local(source.locals, new.local);
                     let name = format!("{}.{name}", source.name);
                     self.statics.insert(new.local, name);
@@ -104,6 +110,30 @@ impl MemoryUse {
                 self.add_located(value);
             }
         }
+    }
+
+    /// List the variables in statements that are always there.
+    ///
+    /// # Arguments
+    /// * `statements` - The statements.
+    ///
+    /// # Returns
+    /// The variables in the order of the source.
+    pub fn list_statics<'a>(
+        &self,
+        statements: impl IntoIterator<Item = &'a CheckedStatement>,
+    ) -> Vec<&'a NewVariable> {
+        let mut found = Vec::new();
+        for statement in statements {
+            if let CheckedKind::Variables(variables) = &statement.kind {
+                let variables = variables.iter();
+                found.extend(
+                    variables.filter(|n| self.statics.contains_key(&n.local)),
+                );
+            }
+            found.extend(self.list_statics(statement.kind.list_parts().0));
+        }
+        found
     }
 
     /// Add the locals whose address an expression takes.
@@ -137,6 +167,52 @@ impl MemoryUse {
                 Some(KnownKind::Array(..) | KnownKind::Structure(_))
             )
     }
+}
+
+/// A distance is one step on the way to a part of an array or struct.
+enum Distance<'a> {
+    /// So many elements, and how many bytes one has.
+    Elements(&'a Typed, i64),
+    /// So many bytes.
+    Bytes(i64),
+}
+
+impl Distance<'_> {
+    /// Check whether it can be negative.
+    ///
+    /// # Returns
+    /// True for an index of a type with a sign, or a constant below 0.
+    fn has_sign(&self) -> bool {
+        let Self::Elements(index, _) = self else {
+            return false;
+        };
+        if let Some(number) = index.get_value() {
+            return number < 0;
+        }
+        let known = match &index.kind {
+            TypedKind::Convert(inner) if inner.known.has_8_bits() => {
+                &inner.known
+            }
+            _ => &index.known,
+        };
+        known.get_range().is_none_or(|(least, _)| least < 0)
+    }
+}
+
+/// Check whether a variable of a function is always there.
+///
+/// # Arguments
+/// * `new` - The variable.
+/// * `locals` - All locals of the function.
+///
+/// # Returns
+/// True if it is `static`, or if it would get the same value each time and
+/// never changes.
+fn is_static(new: &NewVariable, locals: &[Local]) -> bool {
+    let known = locals[new.local].known.as_ref();
+    new.is_static
+        || (known.is_some_and(|known| known.is_read_only())
+            && new.value.as_ref().is_some_and(is_known))
 }
 
 /// A destination is where an assignment stores its value.
@@ -243,7 +319,25 @@ impl Translator<'_> {
                 let sum = self.build_sum(add, base, index, size);
                 Ok(self.add_calculation(ADDRESS_TYPE, sum))
             }
-            _ => Err(self.build_gap(STRUCTURES)),
+            TypedKind::Field(structure, name) => {
+                let found = self.translate_small(value, is_located)?;
+                if let Some(address) = found {
+                    return Ok(address);
+                }
+                let base = self.translate_address(structure, is_located)?;
+                let kind = &structure.known.kind;
+                let offset = self.checker.get_offset(kind, name);
+                Ok(self.add_distance(base, offset))
+            }
+            // A struct is a value, too. Its address stands for it.
+            TypedKind::Assign(None, changed, new) => {
+                self.translate_copy(changed, new)
+            }
+            TypedKind::Conditional(condition, yes, no) => {
+                self.translate_structure_choice(condition, yes, no)
+            }
+            TypedKind::Call(..) => Err(self.build_gap(CALLS)),
+            _ => Err(self.build_gap(FRACTIONS)),
         }
     }
 
@@ -277,40 +371,53 @@ impl Translator<'_> {
         value: &Typed,
         is_located: bool,
     ) -> Result<Option<Value>, Gap> {
-        let (array, indexes) = self.list_indexes(value);
-        let size = self.checker.get_size(&array.known.kind);
         // The distance behind the last element has to fit, too, if needed.
-        let end = size + i64::from(is_located);
-        let variable =
-            |(index, _): &&(&Typed, i64)| index.get_value().is_none();
-        let variables = indexes.iter().filter(variable);
+        let limit = SMALL_SIZE - i64::from(is_located);
+        let Some((whole, parts)) = self.list_distances(value, limit) else {
+            return Ok(None);
+        };
+        let variables = parts.iter().filter_map(|part| match part {
+            Distance::Elements(index, size) => {
+                index.get_value().is_none().then_some(*size)
+            }
+            Distance::Bytes(_) => None,
+        });
         let is_simple = match variables.clone().count() {
             0 => true,
-            1 => variables.clone().all(|(_, size)| *size == 1),
+            1 => variables.clone().all(|size| size == 1),
             _ => false,
         };
-        if size == 0 || end > SMALL_SIZE || is_simple {
+        if is_simple {
             return Ok(None);
         }
-        let mut base = self.translate_address(array, is_located)?;
+        let mut base = self.translate_address(whole, is_located)?;
         // Without signs, no part of the distance is larger than all of it. So
         // the constant ones can go to a constant address.
         let is_folded = !matches!(base, Value::Variable(_))
-            && indexes.iter().all(|(index, _)| !has_sign(index));
+            && parts.iter().all(|part| !part.has_sign());
         let mut distance = Value::Constant(0);
-        for (index, size) in indexes {
-            if let Some(number) = index.get_value()
-                && is_folded
-            {
-                let add = BinaryOperation::Add;
-                let number = Value::Constant(number);
-                let sum = self.build_sum(add, base, number, size);
-                base = self.add_calculation(ADDRESS_TYPE, sum);
-                continue;
-            }
-            base = self.save_value(base, index);
-            distance = self.save_value(distance, index);
-            let index = self.translate_byte(index)?;
+        for part in parts {
+            let (index, size) = match part {
+                Distance::Elements(index, size) => match index.get_value() {
+                    Some(number) => (Err(number), size),
+                    None => (Ok(index), size),
+                },
+                Distance::Bytes(number) => (Err(number), 1),
+            };
+            let index = match index {
+                Err(number) if is_folded => {
+                    base = self.add_distance(base, number * size);
+                    continue;
+                }
+                Err(number) => {
+                    Value::Constant(NumberType::U8.convert_value(number))
+                }
+                Ok(index) => {
+                    base = self.save_value(base, index);
+                    distance = self.save_value(distance, index);
+                    self.translate_byte(index)?
+                }
+            };
             let part = self.build_byte(BinaryOperation::Multiply, index, size);
             distance = match distance {
                 Value::Constant(number) => {
@@ -340,29 +447,60 @@ impl Translator<'_> {
         Ok(Some(self.add_calculation(ADDRESS_TYPE, sum)))
     }
 
-    /// List all indexes in an array.
+    /// List how to get from the beginning of something small to a part of it.
     ///
     /// # Arguments
-    /// * `value` - An element, such as `table[y][x]`.
+    /// * `value` - The part, such as `balls[i].speed[1]`.
+    /// * `limit` - How many bytes the whole can have.
     ///
     /// # Returns
-    /// The array, `table`, and its indexes from left to right. With each, how
-    /// many bytes it counts.
-    fn list_indexes<'b>(
+    /// The largest array or struct around the part that is small enough,
+    /// here `balls` or else `balls[i].speed`, and the distances from there on.
+    /// Nothing if there is none.
+    ///
+    /// # Details
+    /// A row of a larger array is never taken alone: `rows[y][x - 1]` can be in
+    /// the row before.
+    fn list_distances<'b>(
         &self,
         value: &'b Typed,
-    ) -> (&'b Typed, Vec<(&'b Typed, i64)>) {
-        let mut array = value;
-        let mut indexes = Vec::new();
-        while let TypedKind::Element(outer, index) = &array.kind
-            && let KnownKind::Array(..) = outer.known.kind
-        {
-            let size = self.checker.get_size(&array.known.kind);
-            indexes.push((&**index, size));
-            array = outer;
+        limit: i64,
+    ) -> Option<(&'b Typed, Vec<Distance<'b>>)> {
+        let mut whole = value;
+        let mut parts = Vec::new();
+        let mut found = None;
+        loop {
+            let is_row = match &whole.kind {
+                TypedKind::Element(outer, index)
+                    if matches!(outer.known.kind, KnownKind::Array(..)) =>
+                {
+                    let size = self.checker.get_size(&whole.known.kind);
+                    parts.push(Distance::Elements(index, size));
+                    whole = outer;
+                    matches!(&whole.kind, TypedKind::Element(outer, _)
+                        if matches!(outer.known.kind, KnownKind::Array(..)))
+                }
+                TypedKind::Field(outer, name) => {
+                    let kind = &outer.known.kind;
+                    let offset = self.checker.get_offset(kind, name);
+                    parts.push(Distance::Bytes(offset));
+                    whole = outer;
+                    false
+                }
+                _ => break,
+            };
+            let size = self.checker.get_size(&whole.known.kind);
+            if size > limit || size == 0 {
+                break;
+            }
+            if !is_row {
+                found = Some((whole, parts.len()));
+            }
         }
-        indexes.reverse();
-        (array, indexes)
+        let (whole, count) = found?;
+        parts.truncate(count);
+        parts.reverse();
+        Some((whole, parts))
     }
 
     /// Translate the lower 8 bits of an index.
@@ -616,7 +754,12 @@ impl Translator<'_> {
     ///
     /// # Returns
     /// The item.
-    fn find_item(&mut self, name: &str, size: i64, is_local: bool) -> usize {
+    pub(super) fn find_item(
+        &mut self,
+        name: &str,
+        size: i64,
+        is_local: bool,
+    ) -> usize {
         let mut items = self.items.iter();
         let found = items
             .position(|item| item.name == name && item.is_local == is_local);
@@ -656,24 +799,6 @@ impl Translator<'_> {
         }));
         Value::Address(self.find_item(&name, size, false), 0)
     }
-}
-
-/// Check whether an index can be negative.
-///
-/// # Arguments
-/// * `index` - The index with its 16 bits.
-///
-/// # Returns
-/// True for a type with a sign, or a constant below 0.
-fn has_sign(index: &Typed) -> bool {
-    if let Some(number) = index.get_value() {
-        return number < 0;
-    }
-    let known = match &index.kind {
-        TypedKind::Convert(inner) if inner.known.has_8_bits() => &inner.known,
-        _ => &index.known,
-    };
-    known.get_range().is_none_or(|(least, _)| least < 0)
 }
 
 #[cfg(test)]

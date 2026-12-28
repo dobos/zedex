@@ -16,9 +16,11 @@
 //! - A step has at most one operation. What it reads are variables and
 //!   constants, and it writes one variable.
 //! - Two steps are for memory: `x = load u8 at p` reads from an address, and
-//!   `store u8 5 at p` writes to one. Arrays and pointers are only
-//!   calculations with addresses. An address is a `u16`, and `&a + 3` is a
-//!   constant: only the assembler knows its number.
+//!   `store u8 5 at p` writes to one. Two more are for several bytes, as in a
+//!   struct: `copy 6 bytes from &a to &b` and `clear 3 bytes at p`.
+//! - Arrays, fields and pointers are only calculations with addresses. An
+//!   address is a `u16`, and `&a + 3` is a constant: only the assembler knows
+//!   its number.
 //! - A *temporary* variable, such as `t1`, is one that the source does not
 //!   have. On each way through the function, it is written before it is read.
 //! - Steps are in *blocks*. A block runs from its first step to its end, and
@@ -259,6 +261,11 @@ pub enum StepKind {
     Calculate(usize, Calculation),
     /// Memory gets a value: its type, the address, and the value.
     Store(NumberType, Value, Value),
+    /// So many bytes are copied, to the first address from the second one.
+    /// Both can be the same, but the bytes never overlap in part.
+    Copy(i64, Value, Value),
+    /// So many bytes at an address become 0.
+    Clear(i64, Value),
 }
 
 /// A calculation says how the new value of a variable comes about.
@@ -324,6 +331,17 @@ impl Function {
                 let value = self.describe_value(value);
                 let address = self.describe_value(address);
                 return format!("store {kind} {value} at {address}");
+            }
+            StepKind::Copy(size, target, source) => {
+                let size = count_units(size, "byte");
+                let source = self.describe_value(source);
+                let target = self.describe_value(target);
+                return format!("copy {size} from {source} to {target}");
+            }
+            StepKind::Clear(size, address) => {
+                let size = count_units(size, "byte");
+                let address = self.describe_value(address);
+                return format!("clear {size} at {address}");
             }
         };
         let value = match calculation {

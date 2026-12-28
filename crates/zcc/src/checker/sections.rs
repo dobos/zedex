@@ -454,15 +454,12 @@ impl Checker<'_> {
                 "{name} would be in {section_name}, which is readonly; \
                  variables = NAME in this section sends them to another one"
             )
-        } else if contents.has_bytes && area.is_unloaded {
-            let what = if contents.is_changed {
-                "the program has to set its value"
-            } else {
-                "it needs another section"
-            };
+        } else if contents.has_bytes && area.is_unloaded && !contents.is_changed
+        {
+            // The start value of a variable is copied by boot() (D223).
             format!(
                 "{name} would be in {section_name}, which is noload, so there \
-                 are no bytes for it; {what}"
+                 are no bytes for it; it needs another section"
             )
         } else {
             return Some(Placement::Section(section));

@@ -93,6 +93,22 @@ fn verify_memory_example() {
     }
 }
 
+/// Verify the functions of the example with structs.
+#[test]
+fn verify_structure_example() {
+    let source = include_str!("../../../../examples/zc/structures.zc");
+    for (call, expected) in [
+        ("get_column(1)", "30"),
+        ("move_all(3)", "37"),
+        ("exchange()", "500"),
+        ("get_days(2)", "28"),
+        ("count_down(1)", "7"),
+        ("add_corners(5)", "15"),
+    ] {
+        assert_eq!(run_text(source, call), expected, "{call}");
+    }
+}
+
 /// Verify what goes wrong while a function runs.
 #[test]
 fn verify_faults() {

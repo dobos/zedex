@@ -72,7 +72,7 @@ impl Translator<'_> {
     ///
     /// # Errors
     /// Fails at a gap.
-    fn translate_condition(
+    pub(super) fn translate_condition(
         &mut self,
         value: &Typed,
         yes: usize,

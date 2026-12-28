@@ -1,0 +1,78 @@
+// Structs, and start values of arrays and structs in functions:
+//
+//     zcc --show intermediate examples/zc/structures.zc
+//     zcc --run "move_all(3)" examples/zc/structures.zc
+
+struct Point {
+    u8 x;
+    u8 y;
+}
+
+struct Ball {
+    Point place;
+    i8[2] speed;
+    u16 points;
+}
+
+// Fields stand one behind the other without gaps: a Ball has 6 bytes.
+Ball[3] balls = {
+    { { 10, 20 }, { 1, -1 }, 500 },
+    { { 30, 40 }, { -2 } },
+};
+
+// A field is an address and a distance, also behind a pointer.
+void move_ball(Ball* ball) {
+    ball->place.x += (u8)ball->speed[0];
+    ball->place.y += (u8)ball->speed[1];
+}
+
+// An index and a field together: 8 bits are enough for the distance.
+u8 get_column(u8 index) {
+    return balls[index].place.x;
+}
+
+// Each round does what move_ball does, with a pointer that goes on by 6.
+u8 move_all(u8 rounds) {
+    for (; rounds != 0; rounds--) {
+        for (Ball* ball = balls; ball < &balls[3]; ball++) {
+            ball->place.x += (u8)ball->speed[0];
+            ball->place.y += (u8)ball->speed[1];
+        }
+    }
+    return balls[0].place.x + balls[1].place.x;
+}
+
+// A struct is copied in one step.
+u16 exchange() {
+    Ball kept = balls[0];
+
+    balls[0] = balls[1];
+    balls[1] = kept;
+    return balls[1].points;
+}
+
+// This never changes, so it is only in memory once and not copied.
+u8 get_days(u8 month) {
+    const u8[12] DAYS = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+
+    return DAYS[month - 1];
+}
+
+// This one is changed, so each call needs a fresh copy.
+u8 count_down(u8 index) {
+    u8[4] left = { 9, 8, 7, 6 };
+
+    left[index]--;
+    return left[index];
+}
+
+// Something is calculated, so the parts are stored one by one. The rest is 0.
+u8 add_corners(u8 size) {
+    Point[4] corners = { { 0, size }, { size, size } };
+    u8 sum = 0;
+
+    for (u8 i = 0; i < 4; i++) {
+        sum += corners[i].x + corners[i].y;
+    }
+    return sum;
+}

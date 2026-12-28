@@ -103,10 +103,11 @@ Four ideas shaped nearly everything:
 | 6b | Calculations as simple steps, and an interpreter that runs them | 2880 random functions against GCC |
 | 6c | Conditions, loops and `switch` as jumps between blocks | 3120 random functions against GCC |
 | 6d-1 | Arrays and pointers as calculations with addresses | 12,000 random functions against GCC |
+| 6d-2 | Structs, copied in one step | 9000 random functions against GCC |
 
 There were pauses for order in between: unit tests moved to directories of their own (D156), and a try to improve the layout of `rustfmt` was given up.
 
 ## Where we are
 
-The compiler understands a program and finds its mistakes. It has begun to turn it into simple steps, which a small interpreter can run (D217). Conditions, loops, arrays and pointers work too. Next: structs and calls; then Z80 code. After that come numbers with a
+The compiler understands a program and finds its mistakes. It has begun to turn it into simple steps, which a small interpreter can run (D217). Conditions, loops, arrays, pointers and structs work too. Next: calls; then Z80 code. After that come numbers with a
 fraction, the rest of the hardware, and the ROM, which is what all this is for. See the [roadmap](plan/roadmap.md).

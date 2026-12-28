@@ -157,9 +157,6 @@ fn verify_dead_code() {
 #[test]
 fn verify_gaps() {
     for (source, text) in [
-        ("struct p { u8 x; } p g; void f() {\ng.x = 1; }", STRUCTURES),
-        ("struct p { u8 x; } void f(p* a) {\np b = *a; }", STRUCTURES),
-        ("void f() {\nu8[2] a = { 1, 2 }; }", LOCAL_LISTS),
         ("void f() {\nf(); }", CALLS),
         ("void f() {\nasm { NOP } }", CALLS),
         ("void f(out u8 a) {\na = 1; }", CALLS),

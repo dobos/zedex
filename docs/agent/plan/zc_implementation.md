@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1 to 5f-4 (attributes, sections, registers) and 6a to 6d-1 (checked statements, simple steps for calculations, conditions, loops, pointers and arrays) are written (2026-12-28).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1 to 5f-4 (attributes, sections, registers) and 6a to 6d-2 (checked statements, simple steps for calculations, conditions, loops, pointers, arrays and structs) are written (2026-12-28).
 
 ## Way of working
 
@@ -193,7 +193,7 @@ the bytes of a constant such as `0.5` for `f5` (phase 5b).
 ## Lowering
 
 `lowering.rs` turns the checked statements into *intermediate code* (`intermediate.rs`): steps with at most one operation, in blocks. Known as three-address code, textbook
-knowledge; no source was read. The output of GCC for one function (`-fdump-tree-gimple`) was looked at. Written so far: calculations, assignments, `return` (6b), conditions, loops, `switch` (6c), global and `static` variables, pointers, arrays (6d-1). Everything else is reported as a gap, never guessed.
+knowledge; no source was read. The output of GCC for one function (`-fdump-tree-gimple`) was looked at. Written so far: calculations, assignments, `return` (6b), conditions, loops, `switch` (6c), global and `static` variables, pointers, arrays (6d-1), structs (6d-2). Everything else is reported as a gap, never guessed.
 
 - **The left side, the right side, then the operation.** Each side does the same with its own parts, so the order is that of D147.
 - **Saved values:** in `i + i++`, the left side is only the name `i`. If the right side changes a variable that the left side is, the old value is copied first. The same for `x += x--`.
@@ -227,7 +227,7 @@ knowledge; no source was read. The output of GCC for one function (`-fdump-tree-
 - **An index** is multiplied by the size of what it counts: `u16[2][3] table` has rows of 6 bytes, so `table[y][x]` is `&table + y * 6 + x * 2`. A constant index needs no step at a constant address. The
   multiplication is written as it is (D218).
 - **Small arrays:** up to 256 bytes, the distance is calculated with 8 bits, and only the last sum with 16 (D220). Lost bits on the way do no harm: `t[1][k]` with `k` = -1 is `6 + 254`, cut to 4. But for that reason, a
-  constant can only go to the address (`&t + 6`) if no index has a sign. The address behind the last element is needed for loops with pointers, so `&s[16][0]` in an array of 256 bytes is calculated with 16 bits.
+  constant can only go to the address (`&t + 6`) if no index has a sign. For `balls[i].speed[1]`, the largest array or struct around it that is small enough counts; of a larger array, never only one row. The address behind the last element is needed for loops with pointers, so `&s[16][0]` in an array of 256 bytes is calculated with 16 bits.
 - **Array parameters** are variables with the address of the array (D221).
 - **In memory** are global and `static` variables, arrays, and local numbers whose address is taken with `&`. A parameter of this kind is stored first. All others can be in registers later.
 - **Read at once:** what is in memory can change through a pointer, so it is loaded when its turn has come. In `a[i++] += 2`, the address is calculated once. In `*p = *(p = a)`, the old `p` is copied first (D147).
@@ -238,6 +238,19 @@ knowledge; no source was read. The output of GCC for one function (`-fdump-tree-
   do not count.
 - **Compared with GCC** (2026-12-28): 12,000 random functions with global, `static` and local arrays of one to three dimensions, start values, and pointers that also change inside of expressions, 6 calls each. After
   each call, all global arrays were compared, too. No difference. Three breaks on purpose were found: the address or the start of an array not saved, and an index not multiplied by 2.
+
+### Structs
+
+`lowering/structures.rs`. Textbook knowledge; no source was read.
+
+- **A field** is an address and a distance: `ball->points` is `ball + 4`.
+- **A whole struct** never is a value of a variable. It is always in memory, and its address stands for it: `a = b` is `copy 6 bytes from &b to &a`, `c ? a : b` is one of two addresses. Copying is one step, so the
+  target can choose, for example between `LDIR` and single instructions.
+- **Start values of arrays and structs in a function:** if all is known, they are data (`value.1`) and are copied each time the function comes by. If the variable is `const`, even the copy is left out: it is data itself, as if
+  it were `static`. If something has to be calculated, each part is stored on its own. What is missing is cleared, `clear 5 bytes at &a + 3`.
+- Only calls are missing: structs as arguments and results, and the functions behind operators (6e).
+- **Compared with GCC** (2026-12-28): 9000 random functions with nested structs, arrays of them, pointers to them, copies inside of expressions, `? :` between them, and start values with calculated parts, 6 calls each. After each
+  call, all global variables were compared, too. No difference. Four breaks on purpose were found.
 
 ## Registers
 
@@ -436,7 +449,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 6b | Lowering of assignments, calculations, `return`; the interpreter. Done | `zcc --show intermediate examples/zc/steps.zc`, `--run "mix(1, 6)"` |
 | 6c | Conditions, loops, `switch`. Done | the same, `--run "count_bits(5)"` |
 | 6d-1 | Addresses: global and `static` variables, pointers, arrays, start values. Done | `zcc --show intermediate examples/zc/memory.zc`, `--run "find_largest()"` |
-| 6d-2 | Structs, copying them, start values of arrays and structs in functions | the same |
+| 6d-2 | Structs, copying them, start values of arrays and structs in functions. Done | `zcc --show intermediate examples/zc/structures.zc`, `--run "move_all(3)"` |
 | 6e | Calls and `asm` | the same |
 | 7 | Z80 generator for `u8`, `u16`, `if`, `while`, and the writer | first program runs in the emulator |
 | 8 | Table of effects and verifier | a wrong program that is found |

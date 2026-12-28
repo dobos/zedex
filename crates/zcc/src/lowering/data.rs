@@ -17,7 +17,7 @@
 //! could not calculate the value, so this is a gap.
 
 use super::addresses::MemoryUse;
-use super::{Gap, STRUCTURES, Translator};
+use super::{Gap, Translator};
 use crate::checker::Checker;
 use crate::checker::checked::{CheckedFunction, CheckedVariable, NewVariable};
 use crate::checker::typed::{Typed, TypedKind};
@@ -73,7 +73,7 @@ pub(super) fn translate_variable(
     })
 }
 
-/// Translate a `static` variable.
+/// Translate a variable of a function that is always there.
 ///
 /// # Arguments
 /// * `checker` - The checked program.
@@ -132,26 +132,24 @@ impl Translator<'_> {
     ///
     /// # Errors
     /// Fails at a gap.
-    fn list_data(
+    pub(super) fn list_data(
         &mut self,
         value: &Typed,
         kind: &KnownKind,
     ) -> Result<Vec<DataPart>, Gap> {
         let mut parts = Vec::new();
         let missing = match (&value.kind, kind) {
-            (TypedKind::List(values), KnownKind::Array(element, count)) => {
-                for value in values {
-                    parts.extend(self.list_data(value, &element.kind)?);
+            (TypedKind::List(values), _) => {
+                let mut missing = self.checker.get_size(kind);
+                for (value, kind) in values.iter().zip(self.list_parts(kind)) {
+                    parts.extend(self.list_data(value, &kind)?);
+                    missing -= self.checker.get_size(&kind);
                 }
-                let count = count.unwrap_or(0) - values.len() as i64;
-                count * self.checker.get_size(&element.kind)
+                missing
             }
             (TypedKind::Text(text), KnownKind::Array(..)) => {
                 parts.push(DataPart::Text(text.clone()));
                 self.checker.get_size(kind) - text.len() as i64
-            }
-            (_, KnownKind::Structure(_)) => {
-                return Err(self.build_gap(STRUCTURES));
             }
             // (i16)&a has the same two bytes as &a.
             (TypedKind::Convert(inner), _)
@@ -178,7 +176,9 @@ impl Translator<'_> {
                 0
             }
         };
-        if missing > 0 {
+        if let Some(DataPart::Zeros(count)) = parts.last_mut() {
+            *count += missing;
+        } else if missing > 0 {
             parts.push(DataPart::Zeros(missing));
         }
         Ok(parts)

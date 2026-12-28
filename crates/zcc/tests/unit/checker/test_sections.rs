@@ -125,11 +125,9 @@ fn verify_section_pairs() {
 #[test]
 fn verify_wrong_contents() {
     for (text, number) in [
-        ("u8 a = 1;", 807),
         ("[section(ROM)] u8 a;", 807),
         ("[section(RAM)] void f() {}", 807),
         ("[section(RAM)] const u8[1] A = {1};", 807),
-        ("void f() { static u8 a = 1; }", 807),
         ("void f() { [section(ROM)] static u8 a; }", 807),
         ("[section(FAST)] void f() {}", 501),
         ("void f() { [section(FAST)] static u8 a; }", 501),

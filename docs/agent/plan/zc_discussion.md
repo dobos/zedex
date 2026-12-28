@@ -766,7 +766,7 @@ Lowering turns the checked program into *blocks* of simple steps. A step has at 
 | 6b | Assignments, calculations, `return`; `--show intermediate`; the interpreter for these steps. Done |
 | 6c | `if`, loops, `&&`, `||`, `?:`, `switch`, `goto case`. Done |
 | 6d-1 | Addresses: pointers, arrays; `static` and global variables with their start values. Done |
-| 6d-2 | Structs; start values of arrays and structs in functions |
+| 6d-2 | Structs; start values of arrays and structs in functions. Done |
 | 6e | Calls: `in`, `out`, results, operators of structs, `[atreturnaddress]`, `asm` |
 
 Questions:
@@ -775,5 +775,5 @@ Questions:
 - **G2. Where is the condition of a loop?** Settled: behind the body (D215).
 - **G3. `switch`.** Settled: one step, the target chooses how (D216).
 - **G4. A global variable without a start value.** Settled: 0 (D222).
-- **G5. The routine for variables in `noload` sections.** Settled: it sets them to 0 (D222). Open: does it also copy start values from the ROM, so that `u8 level = 1;` is possible there? Who calls it, and its name; proposal: the
-  program calls `initialize_variables`, once, as soon as there is a stack.
+- **G5. The routine for variables in `noload` sections.** Settled: it clears those that are 0 and copies the start values of all others from the ROM (D223). It is `boot()`, and the program calls it (D224). A warning if the call
+  is missing comes with the generator.

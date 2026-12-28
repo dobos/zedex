@@ -265,6 +265,36 @@ impl Memory {
         self.write_bytes(address, &split_number(value, kind.get_size()));
     }
 
+    /// Copy bytes. Those without a value have none afterwards either.
+    ///
+    /// # Arguments
+    /// * `size` - How many there are.
+    /// * `target` - Where the first one goes.
+    /// * `source` - Where it is.
+    pub fn copy_bytes(&mut self, size: i64, target: i64, source: i64) {
+        let get_address =
+            |start: i64, index| ADDRESS_TYPE.convert_value(start + index);
+        let bytes: Vec<Option<u8>> = (0..size)
+            .map(|index| self.bytes.get(&get_address(source, index)).copied())
+            .collect();
+        for (index, byte) in (0..).zip(bytes) {
+            let address = get_address(target, index);
+            match byte {
+                Some(byte) => self.bytes.insert(address, byte),
+                None => self.bytes.remove(&address),
+            };
+        }
+    }
+
+    /// Set bytes to 0.
+    ///
+    /// # Arguments
+    /// * `size` - How many there are.
+    /// * `address` - Where the first one is.
+    pub fn write_zeros(&mut self, size: i64, address: i64) {
+        self.write_bytes(address, &vec![0; size as usize]);
+    }
+
     /// Write bytes. Behind the last address, the first one follows.
     ///
     /// # Arguments

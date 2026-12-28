@@ -116,6 +116,23 @@ fn verify_places() {
     assert_eq!(results[..3], expected);
 }
 
+/// Verify copying and clearing. Bytes without a value stay without one.
+#[test]
+fn verify_copies() {
+    let mut memory = Memory::new(&[]);
+    memory.store(NumberType::U8, 10, 1);
+    memory.store(NumberType::U8, 12, 3);
+    memory.store(NumberType::U8, 21, 9);
+    memory.copy_bytes(3, 20, 10);
+    assert_eq!(memory.load(NumberType::U8, 20), Ok(1));
+    assert!(memory.load(NumberType::U8, 21).is_err());
+    assert_eq!(memory.load(NumberType::U8, 22), Ok(3));
+    memory.copy_bytes(3, 20, 20);
+    assert_eq!(memory.load(NumberType::U8, 22), Ok(3));
+    memory.write_zeros(3, 20);
+    assert_eq!(memory.load(NumberType::U16, 21), Ok(0));
+}
+
 /// Verify the order of bytes, and what follows the last address.
 #[test]
 fn verify_bytes() {
