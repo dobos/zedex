@@ -31,6 +31,7 @@
 //! calculated, too: `(a & 7) + 1` is 1 to 8, which always fits.
 
 use super::Checker;
+use super::function_types::describe_missing_call;
 use super::typed::{Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
 use super::values::calculate_cast;
@@ -95,7 +96,7 @@ impl Checker<'_> {
         right: Typed,
         place: Place,
     ) -> Option<Typed> {
-        use KnownKind::{Bool, Fraction, Pointer, Structure};
+        use KnownKind::{Bool, Fraction, Function, Pointer, Structure};
         self.verify_value(&left)?;
         self.verify_value(&right)?;
         let left = convert_array(left);
@@ -133,6 +134,9 @@ impl Checker<'_> {
             }
             (Pointer(_), _) | (_, Pointer(_)) => {
                 self.build_pointer_operation(operation, left, right, place)
+            }
+            (Function(_), _) | (_, Function(_)) => {
+                self.build_function_comparison(operation, left, right, place)
             }
             _ if !left.known.is_number() || !right.known.is_number() => {
                 self.report_operands(operation, &left, &right, place);
@@ -651,11 +655,11 @@ impl Checker<'_> {
         left: Typed,
         right: Typed,
     ) -> Option<(Typed, Typed)> {
-        if left.known.is_pointer() && right.is_address_constant() {
+        if left.known.is_address() && right.is_address_constant() {
             let right = self.convert(right, &left.known)?;
             return Some((left, right));
         }
-        if right.known.is_pointer() && left.is_address_constant() {
+        if right.known.is_address() && left.is_address_constant() {
             let left = self.convert(left, &right.known)?;
             return Some((left, right));
         }
@@ -772,8 +776,18 @@ impl Checker<'_> {
         right: &Typed,
         place: Place,
     ) {
+        // Beside a pointer, the name of a function is what was wanted.
+        let is_pointer = |value: &Typed| {
+            matches!(value.known.kind, KnownKind::Function(_))
+                && !matches!(value.kind, TypedKind::Function(_))
+        };
+        let hint = match describe_missing_call(left) {
+            _ if is_pointer(left) || is_pointer(right) => "",
+            "" => describe_missing_call(right),
+            hint => hint,
+        };
         let text = format!(
-            "{operation} is not possible with {} and {}",
+            "{operation} is not possible with {} and {}{hint}",
             left.known, right.known
         );
         self.report(place, MessageKind::WrongType, text);

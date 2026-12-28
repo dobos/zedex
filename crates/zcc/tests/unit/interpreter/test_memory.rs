@@ -15,7 +15,7 @@ use crate::lowering::tests::translate_file;
 /// Their results or what is wrong, and at the end what memory was used.
 fn run_calls(source: &str, calls: &[&str]) -> Vec<String> {
     let program = translate_file(source);
-    let mut memory = Memory::new(&program.data);
+    let mut memory = Memory::new(&program);
     let mut results = Vec::new();
     for call in calls {
         let result = run_call(call, &program, &Definitions::new(), &mut memory);
@@ -96,7 +96,7 @@ fn verify_missing_values() {
         "line 6: e is extern without [at], so nobody knows its address",
         "line 6: nothing was stored at k yet",
         "7",
-        "line 8: nothing was stored at the address 9 yet",
+        "line 8: nothing was stored at the address 21 yet",
         "memory used for variables: 7 bytes\n",
     ];
     assert_eq!(run_calls(source, &calls), expected);
@@ -119,7 +119,7 @@ fn verify_places() {
 /// Verify copying and clearing. Bytes without a value stay without one.
 #[test]
 fn verify_copies() {
-    let mut memory = Memory::new(&[]);
+    let mut memory = Memory::new(&translate_file(""));
     memory.store(NumberType::U8, 10, 1);
     memory.store(NumberType::U8, 12, 3);
     memory.store(NumberType::U8, 21, 9);
@@ -136,7 +136,7 @@ fn verify_copies() {
 /// Verify the order of bytes, and what follows the last address.
 #[test]
 fn verify_bytes() {
-    let mut memory = Memory::new(&[]);
+    let mut memory = Memory::new(&translate_file(""));
     memory.store(NumberType::U16, 0xFFFF, 0x1234);
     assert_eq!(memory.load(NumberType::U8, 0xFFFF), Ok(0x34));
     assert_eq!(memory.load(NumberType::U8, 0), Ok(0x12));

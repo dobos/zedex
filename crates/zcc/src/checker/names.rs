@@ -37,6 +37,8 @@ pub(super) struct Symbol<'a> {
 pub(super) enum SymbolKind<'a> {
     /// A function.
     Function(&'a Function),
+    /// The type of a function pointer.
+    FunctionType(&'a Function),
     /// A variable or a `const`. The declaration can have others, too.
     Variable(&'a Variables, &'a NamedValue),
     /// A constant of an `enum`, and the symbol of the one in front of it.
@@ -62,7 +64,9 @@ impl SymbolKind<'_> {
             }
             Self::Variable(..) => "a variable",
             Self::EnumValue(..) => "a constant",
-            Self::Structure(_) | Self::Alias(_) => "a type",
+            Self::Structure(_) | Self::Alias(_) | Self::FunctionType(_) => {
+                "a type"
+            }
             Self::Section(_) => "a section",
         }
     }
@@ -88,6 +92,10 @@ impl<'a> Checker<'a> {
         match &declaration.kind {
             DeclarationKind::Function(function) => {
                 let kind = SymbolKind::Function(function);
+                self.add_symbol(&function.name, function.place, kind);
+            }
+            DeclarationKind::FunctionType(function) => {
+                let kind = SymbolKind::FunctionType(function);
                 self.add_symbol(&function.name, function.place, kind);
             }
             DeclarationKind::Variables(variables) => {

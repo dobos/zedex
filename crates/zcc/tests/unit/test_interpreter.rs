@@ -13,7 +13,7 @@ use crate::lowering::tests::translate_file;
 /// The result as text, or what is wrong.
 fn run_text(source: &str, call: &str) -> String {
     let program = translate_file(source);
-    let mut memory = Memory::new(&program.data);
+    let mut memory = Memory::new(&program);
     let definitions = Definitions::from([("FIVE".to_string(), 5)]);
     match run_call(call, &program, &definitions, &mut memory) {
         Ok(values) if values.is_empty() => "nothing".to_string(),
@@ -215,6 +215,56 @@ fn verify_impossible_calls() {
         ("split(1)", "a is a result, so write out"),
         ("split(out)", "1"),
         ("read()", "line 1: nothing was stored at p yet"),
+    ] {
+        assert_eq!(run_text(source, call), expected, "{call}");
+    }
+}
+
+/// Verify the example for function pointers.
+#[test]
+fn verify_pointer_example() {
+    let source = include_str!("../../../../examples/zc/pointers.zc");
+    for (call, expected) in [
+        ("calculate(0, 9, 5)", "14"),
+        ("calculate(1, 9, 5)", "4"),
+        ("calculate(2, 9, 5)", "9"),
+        ("find_largest()", "9"),
+        ("add_all()", "17"),
+        ("press_twice()", "5"),
+    ] {
+        assert_eq!(run_text(source, call), expected, "{call}");
+    }
+    let message = run_text(source, "start_again()");
+    assert!(message.ends_with(": this calls the address 0"), "{message}");
+}
+
+/// Verify which function a pointer calls, and when it is read.
+#[test]
+fn verify_pointers() {
+    let source = "function void H(u8); function H C(H, H*); struct S { u8 x; \
+            u8 y; } function S M(in S); function u8 F(u8); \
+        S make(in S v) { return { v.y, v.x }; } S s = { 1, 2 }; \
+        void on(u8 key) { s.x = key; } void off(u8 key) { s.y = key; } \
+        u8 add(u8 a) { return a + 10; } u8 same(u8 a) { return a; } \
+        H pick(H a, H* b) { return *b; } H h = on; H[2] hs = { on, off }; \
+        u8 sum() { return s.x * 10 + s.y; } \
+        u8 table() { h(5); h = hs[1]; h(6); return sum(); } \
+        u8 swap() { M m = make; s = m(s); return sum(); } \
+        u8 chain() { C c = pick; c(on, &hs[1])(9); return s.y; } \
+        u8 choose(bool c) { (c ? on : off)(8); return sum(); } \
+        u8 local() { H[2] u = { h, off }; u[1](7); return sum(); } \
+        u8 old(F p) { return p((p = same) == same ? 1 : 2); } \
+        u8 save() { return old(add); } \
+        void lose() { H t = (H)(&s); t(1); }";
+    for (call, expected) in [
+        ("table()", "56"),
+        ("swap()", "21"),
+        ("chain()", "9"),
+        ("choose(true)", "82"),
+        ("choose(false)", "18"),
+        ("local()", "17"),
+        ("save()", "11"),
+        ("lose()", "line 1: there is no function at s"),
     ] {
         assert_eq!(run_text(source, call), expected, "{call}");
     }

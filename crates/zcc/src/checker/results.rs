@@ -28,7 +28,7 @@ use super::Checker;
 use super::checked::{CheckedKind, CheckedStatement};
 use super::functions::KnownParameter;
 use super::scopes::Local;
-use super::typed::{Typed, TypedKind};
+use super::typed::{CallForm, Typed, TypedKind};
 use super::types::KnownKind;
 use crate::messages::{MessageKind, Place, Problem, find_level};
 use crate::tree::{Direction, Level, UnaryOperation};
@@ -238,12 +238,15 @@ impl<'a> Finder<'a> {
     /// * `target` - Where its result goes, or nothing for a `return`.
     fn verify_call(&mut self, value: &'a Typed, target: Option<Spot<'a>>) {
         let checker = self.checker;
-        let (TypedKind::Call(name, values, _), KnownKind::Structure(_)) =
+        let (TypedKind::Call(name, values, form), KnownKind::Structure(_)) =
             (&value.kind, &value.known.kind)
         else {
             return;
         };
-        if !checker.is_foreign(name) || checker.is_careful(name) {
+        // Behind a function pointer can be anything, so the result goes to
+        // another place first.
+        let is_pointer = matches!(form, CallForm::Pointer(_));
+        if is_pointer || !checker.is_foreign(name) || checker.is_careful(name) {
             return;
         }
         let parameters = checker.list_parameters(name);

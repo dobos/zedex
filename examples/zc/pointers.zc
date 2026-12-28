@@ -1,0 +1,111 @@
+// Function pointers.
+//
+//     zcc --show intermediate examples/zc/pointers.zc
+//     zcc --run "calculate(1, 9, 5)" examples/zc/pointers.zc
+
+// The type says how such a function is called. Names of parameters are
+// possible, but not needed: function u8 Operation(u8 left, u8 right);
+function u8 Operation(u8, u8);
+
+u8 add(u8 left, u8 right) {
+    return left + right;
+}
+
+u8 subtract(u8 left, u8 right) {
+    return left - right;
+}
+
+u8 get_larger(u8 left, u8 right) {
+    return left > right ? left : right;
+}
+
+// A table is in the ROM, and has 2 bytes for each function.
+const Operation[3] OPERATIONS = { add, subtract, get_larger };
+
+u8 calculate(u8 number, u8 left, u8 right) {
+    return OPERATIONS[number](left, right);
+}
+
+// A function as an argument.
+u8 combine(const u8* values, u8 count, Operation operation) {
+    u8 result = values[0];
+    for (u8 i = 1; i < count; i++) {
+        result = operation(result, values[i]);
+    }
+    return result;
+}
+
+const u8[4] VALUES = { 3, 9, 4, 1 };
+
+u8 find_largest() {
+    return combine(VALUES, 4, get_larger);
+}
+
+u8 add_all() {
+    return combine(VALUES, 4, add);
+}
+
+// A pointer without a value is 0, as every global variable.
+function void Handler(u8 key);
+
+struct Menu {
+    u8 lines;
+    Handler handler;
+}
+
+Menu menu;
+u8 last_key;
+
+void note_key(u8 key) {
+    last_key = key;
+}
+
+void press(u8 key) {
+    if (menu.handler != 0) {
+        menu.handler(key);
+    }
+}
+
+u8 press_twice() {
+    press(7);                                  // nothing happens
+    menu = { 3, note_key };
+    press(5);
+    return last_key;
+}
+
+// The type of a pointer can have attributes, too. A function has to have the
+// same ones, so that both sides use the same registers.
+function void Printer([register(A)] char);
+
+[at(0x0010)]
+extern void print_character([register(A)] char letter);
+
+[at(0x09F4)]
+extern void print_on_screen([register(A)] char letter);
+
+void print_text(const char* text, bool is_direct) {
+    Printer printer = is_direct ? print_on_screen : print_character;
+
+    while (*text != 0) {
+        printer(*text++);
+    }
+}
+
+// Arguments behind the call work as well.
+function void Calculator([atreturnaddress] u8[] commands);
+
+[at(0x0028)]
+extern void run_calculator([atreturnaddress] u8[] commands);
+
+Calculator calculator = run_calculator;
+
+void add_numbers() {
+    calculator({ 0x0F, 0x38 });
+}
+
+// Any address is possible with a number or a cast.
+void start_again() {
+    Handler reset = 0;
+
+    reset(1);                                  // the nice screen
+}

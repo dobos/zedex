@@ -1,5 +1,9 @@
 # Changes
 
+## 0.6.6
+
+- ZC: colours for the types of function pointers, `function void Handler(u8 key);`.
+
 ## 0.6.5
 
 - Assembly: `noload` replaces `reserve` in the first line of a section.

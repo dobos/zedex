@@ -8,6 +8,7 @@
 //! | `parse_enumeration` | `enum { RED, GREEN = 4 }` |
 //! | `parse_alias` | `typedef f5 float;` |
 //! | `parse_structure` | `struct Ball { u8 x, y; }` |
+//! | `parse_function_type` | `function void Handler(u8 key);` |
 //!
 //! None of them creates code. An imported file is not opened here: the
 //! parser sees one file only, and just notes which others it needs.
@@ -16,8 +17,8 @@ use super::Parser;
 use crate::lexer::TokenKind;
 use crate::messages::Problem;
 use crate::tree::{
-    Alias, Attribute, DeclarationKind, Field, File, Import, NamedValue,
-    Section, Structure, UsedSection,
+    Alias, Attribute, DeclarationKind, Field, File, Function, Import,
+    NamedValue, Section, Structure, UsedSection,
 };
 use crate::words::{Keyword, Sign};
 
@@ -103,7 +104,8 @@ impl Parser<'_> {
     /// Parse a declaration that begins with a keyword of its own.
     ///
     /// # Arguments
-    /// * `attributes` - What was read in front. Only a struct can have some.
+    /// * `attributes` - What was read in front. Only a struct and the type of a
+    ///   function pointer can have some.
     ///
     /// # Returns
     /// The declaration, or nothing if it is a function or variable.
@@ -118,7 +120,7 @@ impl Parser<'_> {
             return Ok(None);
         };
         match word {
-            Keyword::Struct => {}
+            Keyword::Struct | Keyword::Function => {}
             Keyword::Section | Keyword::Enum | Keyword::Typedef => {
                 if !attributes.is_empty() {
                     let text = format!("{word} cannot have attributes");
@@ -139,13 +141,19 @@ impl Parser<'_> {
                 DeclarationKind::Enumeration(self.parse_enumeration()?)
             }
             Keyword::Typedef => DeclarationKind::Alias(self.parse_alias()?),
+            Keyword::Function => {
+                let mut function = self.parse_function_type()?;
+                function.attributes = attributes.to_vec();
+                DeclarationKind::FunctionType(function)
+            }
             _ => {
                 let mut structure = self.parse_structure()?;
                 structure.attributes = attributes.to_vec();
                 DeclarationKind::Structure(structure)
             }
         };
-        if *word != Keyword::Typedef && self.has_sign(0, Sign::Semicolon) {
+        let has_end = matches!(word, Keyword::Typedef | Keyword::Function);
+        if !has_end && self.has_sign(0, Sign::Semicolon) {
             let text = format!("{word} ends with its }}, without a ;");
             return Err(self.report_text(&text));
         }
@@ -248,6 +256,37 @@ impl Parser<'_> {
         Ok(Alias {
             wanted,
             name,
+            place,
+        })
+    }
+
+    /// Parse what stands behind `function`, with its `;`.
+    ///
+    /// # Returns
+    /// The type of a function pointer, without attributes.
+    ///
+    /// # Errors
+    /// Fails at the first mistake.
+    fn parse_function_type(&mut self) -> Result<Function, Problem> {
+        let result = self.parse_type()?;
+        let place = self.find_place();
+        let name = self.take_free_name()?;
+        let parameters = self.parse_parameters(true)?;
+        if self.has_sign(0, Sign::OpenBrace) {
+            let text = format!(
+                "function declares the type of a function pointer, which has \
+                 no block; without the word, {name} is a function"
+            );
+            return Err(self.report_text(&text));
+        }
+        self.take_end()?;
+        Ok(Function {
+            attributes: vec![],
+            is_inline: false,
+            result,
+            name,
+            parameters,
+            body: None,
             place,
         })
     }

@@ -10,6 +10,7 @@
 //! message.
 
 use super::Checker;
+use super::function_types::describe_missing_call;
 use super::names::SymbolKind;
 use super::operators::{build_number, convert_array, has_values};
 use super::typed::{Typed, TypedKind};
@@ -280,12 +281,15 @@ impl Checker<'_> {
                         (known, None)
                     }
                 }
+                SymbolKind::Function(_) => {
+                    let known = KnownKind::Function(name.to_string());
+                    let kind = TypedKind::Function(name.to_string());
+                    let known = KnownType::new(known);
+                    return Some(Typed::new(kind, known, place));
+                }
                 kind => {
-                    let mut text =
+                    let text =
                         format!("{name} is {}, not a value", kind.describe());
-                    if let SymbolKind::Function(_) = kind {
-                        text += "; a call has brackets, even if they are empty";
-                    }
                     self.report(place, MessageKind::WrongName, text);
                     return None;
                 }
@@ -415,6 +419,11 @@ impl Checker<'_> {
         self.verify_value(&no)?;
         let (yes, no) = (convert_array(yes), convert_array(no));
         let (yes, no) = self.convert_compared(yes, no)?;
+        if let (KnownKind::Function(_), KnownKind::Function(_)) =
+            (&yes.known.kind, &no.known.kind)
+        {
+            return self.combine_functions(yes, no, place);
+        }
         // Beside a character, a value of an enum is one, too.
         let is_character = |typed: &Typed| typed.known.kind == KnownKind::Char;
         let has_character = is_character(&yes) || is_character(&no);
@@ -697,8 +706,12 @@ impl Checker<'_> {
     fn build_follow(&mut self, value: Typed, place: Place) -> Option<Typed> {
         let value = convert_array(value);
         let KnownKind::Pointer(target) = &value.known.kind else {
-            let text =
+            let mut text =
                 format!("an address is needed here, not {}", value.known);
+            if let KnownKind::Function(_) = value.known.kind {
+                text += "; a function pointer is called without *, as in \
+                         handler(5)";
+            }
             self.report(place, MessageKind::WrongType, text);
             return None;
         };
@@ -739,8 +752,12 @@ impl Checker<'_> {
     /// The address, or nothing after a mistake.
     fn build_locate(&mut self, value: Typed, place: Place) -> Option<Typed> {
         if !value.is_in_memory() {
-            let text = "only something in memory has an address, not a number \
-                        or a calculation";
+            let text = if let TypedKind::Function(_) = value.kind {
+                "the name of a function is its address already, without &"
+            } else {
+                "only something in memory has an address, not a number or a \
+                 calculation"
+            };
             self.report(place, MessageKind::WrongType, text.to_string());
             return None;
         }
@@ -920,6 +937,7 @@ impl Checker<'_> {
         if value.known.is_number() {
             text += "; for a number write x != 0";
         }
+        text += describe_missing_call(value);
         self.report(value.place, MessageKind::WrongType, text);
     }
 
@@ -981,6 +999,10 @@ impl Checker<'_> {
         let text = match symbol.kind {
             SymbolKind::Structure(_) => {
                 let kind = KnownKind::Structure(name.to_string());
+                return Some(KnownType::new(kind));
+            }
+            SymbolKind::FunctionType(_) => {
+                let kind = KnownKind::Function(name.to_string());
                 return Some(KnownType::new(kind));
             }
             SymbolKind::Alias(_) | SymbolKind::Variable(..) => {

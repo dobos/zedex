@@ -9,7 +9,7 @@ use std::fmt::Write;
 use super::Checker;
 use super::checked::{CheckedKind, CheckedStatement};
 use super::scopes::Local;
-use super::typed::{Typed, TypedKind};
+use super::typed::{CallForm, Typed, TypedKind};
 use super::types::KnownKind;
 use crate::lexer::write_escaped;
 use crate::tree::display::Node;
@@ -192,7 +192,7 @@ pub(super) fn build_node(value: &Typed) -> Node {
             // Its type would only say what one sees.
             return Node::from_label(text.clone(), vec![]);
         }
-        Kind::Name(text, _) => (text.clone(), vec![]),
+        Kind::Name(text, _) | Kind::Function(text) => (text.clone(), vec![]),
         Kind::Text(text) => (format!("\"{}\"", write_escaped(text)), vec![]),
         Kind::List(values) => ("{ }".to_string(), values.iter().collect()),
         Kind::Unary(operation, inner) => {
@@ -215,6 +215,9 @@ pub(super) fn build_node(value: &Typed) -> Node {
         Kind::Convert(inner) => ("convert".to_string(), vec![inner]),
         Kind::Element(array, index) => ("[ ]".to_string(), vec![array, index]),
         Kind::Field(inner, name) => (format!(".{name}"), vec![inner]),
+        Kind::Call(name, _, CallForm::Pointer(_)) => {
+            (format!("call *{name}"), value.list_parts())
+        }
         Kind::Call(name, arguments, _) => {
             (format!("call {name}"), arguments.iter().collect())
         }

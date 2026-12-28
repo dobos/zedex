@@ -45,12 +45,17 @@ use crate::tree::BinaryOperation;
 /// * `value` - The value.
 ///
 /// # Returns
-/// True for numbers, texts, addresses of texts, and lists of them. Addresses
+/// True for numbers, texts, addresses of texts and functions, and lists of
+/// them. Addresses
 /// of variables do not count here, they only cost one step.
 pub(super) fn is_known(value: &Typed) -> bool {
     match &value.kind {
-        TypedKind::Constant(_) | TypedKind::Text(_) => true,
-        TypedKind::Convert(inner) => matches!(inner.kind, TypedKind::Text(_)),
+        TypedKind::Constant(_)
+        | TypedKind::Text(_)
+        | TypedKind::Function(_) => true,
+        TypedKind::Convert(inner) => {
+            matches!(inner.kind, TypedKind::Text(_) | TypedKind::Function(_))
+        }
         TypedKind::List(values) => values.iter().all(is_known),
         _ => false,
     }
@@ -203,8 +208,8 @@ impl Translator<'_> {
                 }
                 true
             }
-            TypedKind::Call(name, values, _) => {
-                self.is_place_needed(name, values)
+            TypedKind::Call(name, values, form) => {
+                self.is_place_needed(name, values, form)
             }
             _ => false,
         };

@@ -19,8 +19,8 @@ use std::thread;
 use crate::constants::{calculate_binary, calculate_unary, calculate_value};
 use crate::directives::Definitions;
 use crate::intermediate::{
-    ADDRESS_TYPE, Calculation, Call, CallArgument, Comparison, End, Function,
-    NumberType, Parameter, Step, StepKind, Value, Variable,
+    ADDRESS_TYPE, Calculation, Call, CallArgument, Called, Comparison, End,
+    Function, NumberType, Parameter, Step, StepKind, Value, Variable,
 };
 use crate::lexer::read_tokens;
 use crate::lowering::{Gap, Translation};
@@ -332,7 +332,14 @@ impl Machine<'_, '_> {
     /// # Errors
     /// Fails if the function cannot run, or if something goes wrong in it.
     fn execute_call(&mut self, call: &Call, place: Place) -> Result<(), Fault> {
-        let function = self.runner.find_function(&call.function);
+        let name = match &call.function {
+            Called::Function(name) => Ok(name.clone()),
+            Called::Pointer(address) => {
+                let address = self.read_value(*address, place)?;
+                self.runner.memory.find_function(address)
+            }
+        };
+        let function = name.and_then(|name| self.runner.find_function(&name));
         let function = function.map_err(|text| Fault { place, text })?;
         if self.runner.depth >= MAXIMUM_DEPTH {
             let text =

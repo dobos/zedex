@@ -124,7 +124,7 @@ pub enum DataPart {
     Number(NumberType, i64),
     /// The characters of a text.
     Text(Vec<u8>),
-    /// The address of other data, with a distance in bytes.
+    /// The address of other data or of a function, with a distance in bytes.
     Address(String, i64),
     /// So many bytes that are 0.
     Zeros(i64),
@@ -180,9 +180,10 @@ pub struct Variable {
 /// An item is something in memory whose address a function uses.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
-    /// Its name. If it is not local, there are data with this name.
+    /// Its name. If it is not local, there are data or a function with this
+    /// name.
     pub name: String,
-    /// How many bytes it has.
+    /// How many bytes it has. For a function, nobody knows, and it is 0.
     pub size: i64,
     /// Whether it only exists while the function runs.
     pub is_local: bool,
@@ -304,8 +305,8 @@ pub enum StepKind {
 /// A call says which function runs, and with what.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Call {
-    /// The name of the function.
-    pub function: String,
+    /// What runs.
+    pub function: Called,
     /// What it gets, in the order of the source. The address for a result that
     /// is a struct comes first.
     pub arguments: Vec<CallArgument>,
@@ -315,6 +316,15 @@ pub struct Call {
     /// What stands in the program directly behind the call, where the return
     /// address points. Nothing can come between them.
     pub trailing: Vec<DataPart>,
+}
+
+/// A called says which function a call runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Called {
+    /// The one with this name.
+    Function(String),
+    /// The one at this address, which only the running program knows.
+    Pointer(Value),
 }
 
 /// A call argument is something that a function gets.
@@ -436,7 +446,8 @@ impl Function {
     ///
     /// # Returns
     /// Its text, such as `t1, - = call divide(a, 10)`. The `-` is a result
-    /// that is not needed.
+    /// that is not needed. In `call *handler(5)`, the variable `handler` has
+    /// the address of the function.
     fn describe_call(&self, call: &Call) -> String {
         let arguments = call.arguments.iter().map(|argument| match argument {
             CallArgument::Value(value) => self.describe_value(*value),
@@ -446,7 +457,13 @@ impl Function {
             }
         });
         let arguments = arguments.collect::<Vec<_>>().join(", ");
-        let mut text = format!("call {}({arguments})", call.function);
+        let function = match &call.function {
+            Called::Function(name) => name.clone(),
+            Called::Pointer(value) => {
+                format!("*{}", self.describe_value(*value))
+            }
+        };
+        let mut text = format!("call {function}({arguments})");
         if !call.trailing.is_empty() {
             text += &format!(", then {}", describe_parts(&call.trailing));
         }

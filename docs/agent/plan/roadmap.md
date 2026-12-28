@@ -34,7 +34,7 @@ by running it, so the emulator has to exist before the compiler does.
 | 3a+ | `!command` in `zdb` and the console; files on the computer of `zdb`, or with `remote:` on that of the emulator | **Done** |
 | 3b | Debugger with source lines, T-states between two stops, stepping by line and through macros | **Done**, being tested by the owner |
 | 4 | VS Code extension: colours, screen viewer, building, debugger; needs 3b. See [vscode](vscode.md) | 4a to 4d **done**; 4e (commands in the debug console) and 4g (screen in a tab) are written, a test by the owner is not noted yet. 4f (memory, disassembly) and 4i (contents of tapes) come later, 4h (help while writing) was put off |
-| 5 | ZC compiler; needs 3 and 3b. ZC source then also appears in VS Code | **In progress**: language designed, steps 1 to 4 of 11 done (lexer, parser, lines with `#`, `import`), colours for `.zc`, and of step 5 the names, types, constants, expressions and statements (5a to 5e). Also attributes, sections and registers (5f), so the checker is finished. Of lowering (step 6), 6a to 6e-2 are done: calculations, conditions, loops, pointers, arrays, structs, calls and `asm` become simple steps, and an interpreter runs them. Next: 6e-3, function pointers. See [zc_implementation](zc_implementation.md) |
+| 5 | ZC compiler; needs 3 and 3b. ZC source then also appears in VS Code | **In progress**: language designed, steps 1 to 6 of 11 done (lexer, parser, lines with `#`, `import`), colours for `.zc`, and of step 5 the names, types, constants, expressions and statements (5a to 5e). Also attributes, sections and registers (5f), so the checker is finished. Lowering (step 6) is finished, too: calculations, conditions, loops, pointers, arrays, structs, calls, `asm` and function pointers become simple steps, and an interpreter runs them. Next: step 7, the first Z80 code. See [zc_implementation](zc_implementation.md) |
 | 5a | **Language server for ZC** in VS Code: going to definitions, types and values under the mouse, mistakes while writing. The parser has to give a tree for source that is partly wrong, too. See 4h in [vscode](vscode.md) | After step 5 of the ZC compiler (names and types), at a time that the owner chooses |
 | 5b | Floating-point numbers: a discussion with the owner, then a plan for assembler, ZC and ROM | After 4 and 5 work with the original 48K ROM |
 | 6 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA, keyboard, web display and its keyboard **done**, games load through the ROM (3a). Contention, sound and the tape signal are left; needed for phase 7. See [display](display.md) |
@@ -151,6 +151,13 @@ A discussion first; nothing is decided. No code and no notation in the assembler
   Fetching a command takes only 211 T; the time goes into the 32 bits of the mantissa. A first multiplication for 4 bytes (mantissa of 24
   bits, written for speed, 170 bytes) needs 1560 T with loading and storing. It cuts off instead of rounding, and does not yet treat 0 and overflow.
 - **Exit:** the owner has chosen, and the plans of assembler, ZC and ROM are updated.
+
+**To do with the calculator of the original ROM.** Put off by the owner (2026-12-28) until a compiled program runs; then it is tested with the actual ROM.
+
+- Run `examples/spectrum48/zc/f5.zc` compiled, and compare all its functions with the expected numbers. Also with the same variable as argument and result, `x = x * y`. From reading the ROM, this is safe without `[careful]`: the calculator works on copies.
+- Is it worth it to skip the command loop? A `[naked]` function could push both numbers and call the routine itself: addition `0x3014`, subtraction `0x300F`, multiplication `0x30CA`, division `0x31AF`, with `HL` and `DE` at the two copies, and
+  correct `STKEND` afterwards. By the measurement above, this saves little: a command is fetched in 211 T, an addition takes 2026 T.
+- These routines must never get the addresses of variables: they change both operands (`PREP-ADD`, `0x2F9B`) and write the result over the first. `[careful]` does not help, it only protects the place of the result.
 
 ### 6. Spectrum hardware
 - ULA port, frame interrupt, border and keyboard (done); beeper.

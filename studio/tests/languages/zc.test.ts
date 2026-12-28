@@ -109,6 +109,12 @@ test("types are found by their place", async () => {
             "typedef=storage.type.typedef f5=type float=type",
         ],
         ["struct Ball {", "struct=storage.type.struct Ball=type"],
+        [
+            "function void Handler(u8 key);",
+            "function=storage.type.function void=type Handler=type " +
+                "u8=type key=name",
+        ],
+        ["Handler h = on_key;", "Handler=type h=name on_key=name"],
         ["x = a * b;", "x=name a=name b=name"],
         ["x = a*b;", "x=name a=name b=name"],
         [
@@ -300,9 +306,11 @@ test("everything in the examples has a colour", async () => {
     for (const name of names) {
         const text = readFileSync(new URL(name, PROJECT_DIRECTORY), "utf8");
         const types = new Set(
-            [...text.matchAll(/^struct (\w+)|^typedef .* (\w+);/gm)].map(
-                (match) => match[1] ?? match[2],
-            ),
+            [
+                ...text.matchAll(
+                    /^struct (\w+)|^typedef .* (\w+);|^function .* (\w+)\(/gm,
+                ),
+            ].map((match) => match[1] ?? match[2] ?? match[3]),
         );
         for (const type of ["f5", "float", "Sprite"]) {
             types.add(type);

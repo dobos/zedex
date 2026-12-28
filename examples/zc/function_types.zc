@@ -1,0 +1,100 @@
+// Which functions fit the type of a function pointer. Behind each mistake is
+// its number.
+//
+//     zcc examples/zc/function_types.zc
+
+function void Handler(u8 key);
+function u8 Reader();
+
+// These types ask for more than parameters and a result. A function can
+// promise more than its type, but not less.
+[changes(AF, BC)]
+function void Quick();
+[noreturn]
+function void End();
+function void Printer([register(A)] char);
+
+[naked]                                     // C0802: a type has no code
+function void Wrong();
+
+void on_key(u8 key) {}
+void on_word(u16 word) {}
+void do_nothing() {}
+
+u8 read_number() {
+    return 1;
+}
+
+bool is_ready() {
+    return true;
+}
+
+[naked, changes(A)]
+void do_little() {
+    asm { RET }
+}
+
+[naked, changes(HL)]
+void do_much() {
+    asm { RET }
+}
+
+[noreturn]
+void stop() {
+    while (true) {}
+}
+
+void print_letter(char letter) {}
+
+Handler handler = on_key;
+Quick quick;
+End end;
+Reader reader;
+
+void assign() {
+    handler = on_word;                      // C0601: u16 instead of u8
+    handler = do_nothing;                   // C0601: no parameter
+    quick = do_little;
+    quick = do_much;                        // C0601: it also changes HL
+    quick = do_nothing;                     // C0601: nobody knows
+    end = stop;
+    end = do_nothing;                       // C0601: it comes back
+    Printer printer = print_letter;         // C0601: which register?
+}
+
+void convert(u16 address) {
+    handler = 0;
+    handler = 0x0D6B;
+    handler = address;                      // C0603: only with a cast
+    handler = (Handler)address;
+    handler = (Handler)read_number;         // no check at all
+}
+
+void compare() {
+    bool is_set = handler != 0;
+    is_set = handler == on_key;
+    is_set = handler < on_key;              // C0601: only == and !=
+    is_set = handler == read_number;        // C0601: never the same
+}
+
+void call() {
+    handler(5);
+    handler();                              // C0606: the key is missing
+    handler(300);                           // C0408: too large
+    Handler empty;
+    empty(5);                               // C0706: no value yet
+}
+
+// The name alone is the address of a function. Only brackets call it.
+u8 forget_brackets() {
+    if (is_ready) {                         // C0601: is_ready()
+        return read_number;                 // C0601: read_number()
+    }
+    return reader();
+}
+
+// C allows both, here there is only one way to write it.
+void write_as_in_C() {
+    handler = &on_key;                      // C0601: without &
+    (*handler)(5);                          // C0601: without *
+}

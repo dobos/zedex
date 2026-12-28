@@ -35,6 +35,8 @@ pub enum Keyword {
     False,
     /// `for`
     For,
+    /// `function`
+    Function,
     /// `goto`
     Goto,
     /// `i16`
@@ -84,7 +86,7 @@ pub enum Keyword {
 }
 
 /// All keywords as they are written.
-const KEYWORDS: [(&str, Keyword); 38] = [
+const KEYWORDS: [(&str, Keyword); 39] = [
     ("asm", Keyword::Asm),
     ("bool", Keyword::Bool),
     ("break", Keyword::Break),
@@ -100,6 +102,7 @@ const KEYWORDS: [(&str, Keyword); 38] = [
     ("f4", Keyword::F4),
     ("false", Keyword::False),
     ("for", Keyword::For),
+    ("function", Keyword::Function),
     ("goto", Keyword::Goto),
     ("i16", Keyword::I16),
     ("i32", Keyword::I32),

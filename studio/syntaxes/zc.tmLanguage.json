@@ -283,6 +283,33 @@
           }
         },
         {
+          "begin": "\\bfunction\\b",
+          "beginCaptures": {
+            "0": {
+              "name": "storage.type.function.zedex-zc"
+            }
+          },
+          "end": "(?=[(;])",
+          "patterns": [
+            {
+              "match": "\\b[A-Za-z_]\\w*(?=\\s*\\()",
+              "name": "entity.name.type.zedex-zc"
+            },
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#words"
+            },
+            {
+              "include": "#types"
+            },
+            {
+              "include": "#expressions"
+            }
+          ]
+        },
+        {
           "begin": "\\btypedef\\b",
           "beginCaptures": {
             "0": {
@@ -413,7 +440,7 @@
           "name": "storage.modifier.zedex-zc"
         },
         {
-          "match": "\\b(?:struct|enum|typedef|section)\\b",
+          "match": "\\b(?:struct|enum|typedef|section|function)\\b",
           "name": "storage.type.zedex-zc"
         },
         {

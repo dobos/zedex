@@ -307,3 +307,48 @@ fn verify_operators() {
         ),
     ]);
 }
+
+/// Verify calls through pointers. The pointer is read before the arguments are
+/// calculated, so it is saved if one of them changes it.
+#[test]
+fn verify_pointers() {
+    let types = "function u8 F(u8, u8); function P M(in P); \
+        function void T([atreturnaddress] u8[] b); F g; F[2] l = { get }; \
+        F pick(u8 i) { return l[i]; }";
+    for (source, expected) in [
+        (
+            "u8 f(F p) { return p(1, 2); }",
+            "u8 f(u16 p); t1 = call *p(1, 2); return t1",
+        ),
+        (
+            "u8 f(F p) { return p(1, (p = get) == get ? 1 : 2); }",
+            "u8 f(u16 p); t1 = p; p = &get; if p == &get go to then, \
+             else else; then:; t2 = 1; go to end; else:; t2 = 2; go to end; \
+             end:; t3 = call *t1(1, t2); return t3",
+        ),
+        (
+            "u8 f() { return g(1, 2); }",
+            "u8 f(); t1 = load u16 at &g; t2 = call *t1(1, 2); return t2",
+        ),
+        (
+            "u8 f() { return pick(1)(2, 3); }",
+            "u8 f(); t1 = call pick(1); t2 = call *t1(2, 3); return t2",
+        ),
+        // Nobody knows what the function reads, so the result is copied.
+        (
+            "void f(M m) { s = m(s); }",
+            "void f(u16 m); call *m(&t1, &s); copy 2 bytes from &t1 to &s; \
+             return",
+        ),
+        (
+            "void f(T p) { p({ 1, 2 }); }",
+            "void f(u16 p); call *p(), then u8 1, 2; return",
+        ),
+        (
+            "bool f(F p) { return p != 0; }",
+            "u8 f(u16 p); t1 = p != 0; return t1",
+        ),
+    ] {
+        assert_eq!(list_lines(&format!("{types} {source}")), expected);
+    }
+}

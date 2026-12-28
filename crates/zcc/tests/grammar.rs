@@ -430,7 +430,9 @@ fn verify_sentences(
         if text.contains('#') {
             text.insert_str(0, "#define SIZE 4\n");
         }
-        if has_ambiguous_brackets(&text) {
+        // The manual says that this is an error.
+        let has_void = text.contains("( void )");
+        if has_ambiguous_brackets(&text) || has_void {
             continue;
         }
         let (tokens, problems) = read_tokens(text.as_bytes());

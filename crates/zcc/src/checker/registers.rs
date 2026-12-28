@@ -293,7 +293,7 @@ impl Checker<'_> {
 ///
 /// # Returns
 /// The value, or nothing if the attribute or its value is not there.
-fn find_name<'a>(
+pub(super) fn find_name<'a>(
     attributes: &'a [Attribute],
     name: &str,
 ) -> Option<&'a Expression> {
@@ -317,9 +317,10 @@ fn find_widths(
     Some(match known?.kind {
         KnownKind::Bool => &[Width::Byte, Width::Flag],
         KnownKind::Char | KnownKind::U8 | KnownKind::I8 => &[Width::Byte],
-        KnownKind::U16 | KnownKind::I16 | KnownKind::Pointer(_) => {
-            &[Width::Word]
-        }
+        KnownKind::U16
+        | KnownKind::I16
+        | KnownKind::Pointer(_)
+        | KnownKind::Function(_) => &[Width::Word],
         KnownKind::Structure(_) | KnownKind::Array(..)
             if direction == Direction::In =>
         {

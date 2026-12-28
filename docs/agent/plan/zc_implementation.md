@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1 to 5f-4 (attributes, sections, registers) and 6a to 6e-2 (checked statements, simple steps for calculations, conditions, loops, pointers, arrays, structs, calls and `asm`) are written (2026-12-28).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1 to 5f-4 (attributes, sections, registers) and 6a to 6e-3 (checked statements, simple steps for calculations, conditions, loops, pointers, arrays, structs, calls, `asm` and function pointers) are written. So lowering is complete (2026-12-28).
 
 ## Way of working
 
@@ -297,6 +297,20 @@ knowledge; no source was read. The output of GCC for one function (`-fdump-tree-
 Two addresses only meet if one type contains the other. This is a small part of what books call alias analysis: nothing is followed through the program. Two cases have no warning: a function that reads a global variable by its name, and an address
 that travels as a `u16`.
 
+### Function pointers
+
+`checker/function_types.rs`, `lowering/calls.rs`. Textbook knowledge; no source was read.
+
+- **The type** `function u8 Operation(u8, u8);` is kept like a function without code. A variable of this type is an address with 2 bytes. The name of a function is a constant address, so a `const` table of functions is data: `constant OPERATIONS, 6 bytes: &add, &subtract, ...`.
+- **Does a function fit?** The content is compared, not the name: result, number of parameters, and for each its type, `in` or `out`, and its place. Two types with the same content fit each other.
+- **Promises** can only get stronger. `[changes(AF, BC)]` in the type: the function may change less, not more. A function without `[changes]` does not fit, since nobody promised anything. The same with `[noreturn]`: a type that has it needs a function that has it.
+- **The call** is `t5 = call *t4(left, right)`: `call` as before, with a value instead of a name.
+- **Order:** the pointer is calculated before the arguments, as in C#. In `p(1, (p = same) == same ? 1 : 2)`, the old `p` is called, so it is saved: `t1 = p`, and later `call *t1(1, t2)`.
+- **Structs that come back** always go to a place of their own and are copied. Nobody knows whether the function behind the pointer is `[careful]`. So there is no warning C1009 either.
+- **The interpreter** gives each function an address. A call of 0 stops with `this calls the address 0`; at any other address without a function, it says so.
+- **Compared with GCC** (2026-12-28): the random functions for calls also got tables, arguments, fields and variables with pointers. No difference in 11,760 functions. A break on purpose, the pointer that is not saved, was not found at first: all pointers that
+  changed were global, and those are loaded before the arguments anyway. With a local pointer, it is found in every run.
+
 ## Registers
 
 **1. Basic path (`-O0`), always correct.** Every variable has its place in memory. A step loads its values into
@@ -497,7 +511,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 6d-2 | Structs, copying them, start values of arrays and structs in functions. Done | `zcc --show intermediate examples/zc/structures.zc`, `--run "move_all(3)"` |
 | 6e-1 | Calls: arguments, results, structs. Done | `zcc --show intermediate examples/zc/calls.zc`, `--run "add_digits(1234)"` |
 | 6e-2 | Operators of structs, `[atreturnaddress]`, `asm`, `[careful]`. Done | `zcc --show intermediate examples/zc/foreign.zc`, `--run "is_in_front()"` |
-| 6e-3 | Function pointers | the same |
+| 6e-3 | Function pointers. Done | `zcc --show intermediate examples/zc/pointers.zc`, `--run "calculate(1, 9, 5)"`; `zcc examples/zc/function_types.zc` |
 | 7 | Z80 generator for `u8`, `u16`, `if`, `while`, and the writer | first program runs in the emulator |
 | 8 | Table of effects and verifier | a wrong program that is found |
 | 9 | Functions, `[register]`, ROM routines, `asm` | text on the screen |
@@ -506,4 +520,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 
 Steps 1 to 6 do not know the Z80. Before each step with an algorithm, it is explained with an example (wish of the owner).
 
-Needed for step 1: nothing more. For step 2: nothing. For step 3: nothing; function pointers (R33 of [zc_discussion](zc_discussion.md)) can follow later.
+Needed for step 1: nothing more. For step 2: nothing. For step 3: nothing.
+
+For step 9: a call through a pointer does not know which function it reaches. So the registers for parameters without `[register]` have to follow a fixed rule in every function whose address is taken, and such a call changes all registers unless
+its type has `[changes]`.

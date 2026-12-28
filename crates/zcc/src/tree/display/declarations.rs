@@ -22,7 +22,11 @@ impl Declaration {
     pub fn draw_tree(&self) -> String {
         let node = match &self.kind {
             DeclarationKind::Function(function) => {
-                build_function_node(function)
+                let word = get_function_word(function);
+                build_function_node(function, &format!("{word}function"))
+            }
+            DeclarationKind::FunctionType(function) => {
+                build_function_node(function, "type of a function pointer")
             }
             DeclarationKind::Variables(variables) => {
                 build_variables_node(variables)
@@ -52,28 +56,44 @@ impl Declaration {
 /// Build the drawing of a function.
 ///
 /// # Arguments
-/// * `function` - The function.
+/// * `function` - The function, or the type of one.
+/// * `word` - What it is.
 ///
 /// # Returns
 /// Its node, with all parts below it.
-fn build_function_node(function: &Function) -> Node {
+fn build_function_node(function: &Function, word: &str) -> Node {
     let mut children = build_attribute_nodes(&function.attributes);
     children.push(Node::new(format!("result {}", function.result), &[]));
     children.extend(function.parameters.iter().map(|parameter| Node {
         label: format!(
-            "parameter {}{} {}",
-            parameter.direction, parameter.wanted, parameter.name
+            "parameter {}{}{}",
+            parameter.direction,
+            parameter.wanted,
+            describe_name(parameter)
         ),
         children: build_attribute_nodes(&parameter.attributes),
     }));
     if let Some(statements) = &function.body {
         children.push(build_group("body", statements));
     }
-    let word = get_function_word(function);
     Node {
-        label: format!("{word}function {}", function.name),
+        label: format!("{word} {}", function.name),
         children,
     }
+}
+
+/// Describe the name of a parameter.
+///
+/// # Arguments
+/// * `parameter` - The parameter.
+///
+/// # Returns
+/// The name with a space in front, or an empty text if it has none.
+fn describe_name(parameter: &Parameter) -> String {
+    if parameter.name.is_empty() {
+        return String::new();
+    }
+    format!(" {}", parameter.name)
 }
 
 /// Build the drawings of attributes.
@@ -135,6 +155,13 @@ impl Display for Declaration {
             DeclarationKind::Function(function) => {
                 write!(formatter, "{function}")
             }
+            DeclarationKind::FunctionType(function) => {
+                write_attributes(formatter, &function.attributes)?;
+                let Function { result, name, .. } = function;
+                write!(formatter, "function {result} {name}(")?;
+                write_list(formatter, &function.parameters)?;
+                formatter.write_str(");")
+            }
             DeclarationKind::Variables(variables) => {
                 write!(formatter, "{variables};")
             }
@@ -172,7 +199,8 @@ impl Display for Function {
 impl Display for Parameter {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         write_attributes(formatter, &self.attributes)?;
-        write!(formatter, "{}{} {}", self.direction, self.wanted, self.name)
+        let name = describe_name(self);
+        write!(formatter, "{}{}{name}", self.direction, self.wanted)
     }
 }
 

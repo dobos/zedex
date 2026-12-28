@@ -228,6 +228,7 @@ impl Checker<'_> {
             TypedKind::Constant(_)
             | TypedKind::Fraction(_)
             | TypedKind::Text(_)
+            | TypedKind::Function(_)
             | TypedKind::IgnoredResult => {}
             TypedKind::Name(name, _) => self.verify_assigned(name, value.place),
             TypedKind::List(values) => {
@@ -275,7 +276,7 @@ impl Checker<'_> {
                 self.combine_flow(first);
             }
             TypedKind::Call(name, values, form) => {
-                self.follow_call(name, values, *form);
+                self.follow_call(name, values, form);
             }
         }
     }
@@ -286,7 +287,7 @@ impl Checker<'_> {
     /// * `name` - The function.
     /// * `values` - The arguments.
     /// * `form` - How the call is written.
-    fn follow_call(&mut self, name: &str, values: &[Typed], form: CallForm) {
+    fn follow_call(&mut self, name: &str, values: &[Typed], form: &CallForm) {
         let index = self.find_symbol(name).map(|(index, _)| index);
         let signature = index.and_then(|index| self.find_signature(index));
         let parameters =
@@ -296,8 +297,10 @@ impl Checker<'_> {
             parameter.is_some_and(|p| p.direction == Direction::Out)
         };
         let mut order: Vec<_> = values.iter().enumerate().collect();
-        if form == CallForm::SwappedOperator {
-            order.reverse();
+        match form {
+            CallForm::Pointer(pointer) => self.follow_expression(pointer),
+            CallForm::SwappedOperator => order.reverse(),
+            CallForm::Named | CallForm::Operator => {}
         }
         for (index, value) in order {
             if is_result(index) {
@@ -483,7 +486,7 @@ impl Checker<'_> {
 /// # Returns
 /// False for arrays and structs.
 fn is_single_value(known: &KnownType) -> bool {
-    known.is_number() || known.is_condition() || known.is_pointer()
+    known.is_number() || known.is_condition() || known.is_address()
 }
 
 #[cfg(test)]

@@ -121,7 +121,7 @@ fn verify_wrong_statements() {
         ("ball = still + ball;", 601),
         ("return 1;", 601),
         ("a = 1.5;", 601),
-        ("a = run;", 503),
+        ("a = run;", 601),
         ("a = Ball;", 503),
         ("SIZE = 1;", 605),
         ("ONE++;", 605),

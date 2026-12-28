@@ -158,7 +158,7 @@ fn compile_file(path: &Path, settings: &Settings) -> ExitCode {
         if settings.shown_stage == Some(Stage::Intermediate) {
             print!("{}", describe_translation(&translation));
         }
-        let mut memory = Memory::new(&translation.data);
+        let mut memory = Memory::new(&translation);
         let definitions = &settings.definitions;
         for call in &settings.calls {
             match run_call(call, &translation, definitions, &mut memory) {

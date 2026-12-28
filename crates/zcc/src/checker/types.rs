@@ -51,6 +51,10 @@ pub(crate) enum KnownKind {
     Structure(String),
     /// The address of something.
     Pointer(Box<KnownType>),
+    /// The address of a function. The name is that of the type,
+    /// `function void Handler(u8 key);`. For `on_key` as a value, it is that of
+    /// the function, which says the same about a call.
+    Function(String),
     /// Several of the same type, and how many. Nothing if that is open.
     Array(Box<KnownType>, Option<i64>),
     /// A number with a fraction, as `1.5`. It is no type of the language: only
@@ -142,6 +146,14 @@ impl KnownType {
         matches!(self.kind, KnownKind::Pointer(_))
     }
 
+    /// Check whether this is an address of any kind.
+    ///
+    /// # Returns
+    /// True for a pointer, also for one to a function.
+    pub fn is_address(&self) -> bool {
+        self.is_pointer() || matches!(self.kind, KnownKind::Function(_))
+    }
+
     /// Check whether a value fits into one byte.
     ///
     /// # Returns
@@ -181,7 +193,10 @@ impl Checker<'_> {
             ..Position::default()
         };
         match symbol.kind {
-            SymbolKind::Function(function) => self.resolve_function(function),
+            SymbolKind::Function(function)
+            | SymbolKind::FunctionType(function) => {
+                self.resolve_function(function);
+            }
             SymbolKind::Variable(variables, variable) => {
                 let known = self.find_type(index);
                 self.verify_start_value(
@@ -394,6 +409,10 @@ impl Checker<'_> {
                 let kind = KnownKind::Structure(name.to_string());
                 Some(KnownType::new(kind))
             }
+            SymbolKind::FunctionType(_) => {
+                let kind = KnownKind::Function(name.to_string());
+                Some(KnownType::new(kind))
+            }
             SymbolKind::Alias(_) => self.find_type(index),
             kind => {
                 let text = format!("{name} is {}, not a type", kind.describe());
@@ -445,7 +464,9 @@ impl Checker<'_> {
             | KnownKind::U8
             | KnownKind::I8 => Some(1),
             KnownKind::U16 | KnownKind::I16 => Some(2),
-            KnownKind::Pointer(_) => Some(POINTER_SIZE),
+            KnownKind::Pointer(_) | KnownKind::Function(_) => {
+                Some(POINTER_SIZE)
+            }
             KnownKind::Structure(name) => {
                 let (index, _) = self.find_symbol(name)?;
                 Some(self.find_layout(index)?.size)
@@ -479,7 +500,7 @@ impl Checker<'_> {
             | KnownKind::U8
             | KnownKind::I8 => 1,
             KnownKind::U16 | KnownKind::I16 => 2,
-            KnownKind::Pointer(_) => POINTER_SIZE,
+            KnownKind::Pointer(_) | KnownKind::Function(_) => POINTER_SIZE,
             KnownKind::Structure(_) => {
                 self.get_layout(kind).map_or(0, |layout| layout.size)
             }
@@ -667,7 +688,7 @@ impl Display for KnownType {
             KnownKind::I8 => "i8",
             KnownKind::U16 => "u16",
             KnownKind::I16 => "i16",
-            KnownKind::Structure(name) => name,
+            KnownKind::Structure(name) | KnownKind::Function(name) => name,
             KnownKind::Fraction => "a number with a fraction",
             KnownKind::Pointer(_) | KnownKind::Array(..) => "",
         };

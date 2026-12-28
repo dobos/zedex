@@ -39,7 +39,7 @@ pub(crate) struct Signature {
 /// A known parameter is a parameter with its type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct KnownParameter {
-    /// Its name.
+    /// Its name. If it has none, `argument 1` and so on, for messages.
     pub name: String,
     /// What it means.
     pub direction: Direction,
@@ -56,20 +56,23 @@ impl Checker<'_> {
     /// * `index` - Its symbol.
     ///
     /// # Returns
-    /// The signature. Nothing if it is no function, or needs itself.
+    /// The signature. Nothing if it is no function and no type of one, or if
+    /// it needs itself.
     pub(super) fn find_signature(&mut self, index: usize) -> Option<Signature> {
         if let Some(answer) = self.signatures.get(&index) {
             return answer.clone();
         }
-        let SymbolKind::Function(function) = self.symbols[index].kind else {
-            return None;
-        };
+        let function = self.get_function(index)?;
         if !self.begin_step(Question::Signature, index) {
             return None;
         }
-        let parameters = function.parameters.iter();
-        let parameters = parameters.map(|parameter| KnownParameter {
-            name: parameter.name.clone(),
+        let parameters = (1..).zip(&function.parameters);
+        let parameters = parameters.map(|(number, parameter)| KnownParameter {
+            name: if parameter.name.is_empty() {
+                format!("argument {number}")
+            } else {
+                parameter.name.clone()
+            },
             direction: parameter.direction,
             is_at_return_address: find_attribute(
                 &parameter.attributes,
@@ -189,8 +192,9 @@ impl Checker<'_> {
         let called = self.find_called(function);
         let signature = called
             .as_ref()
-            .and_then(|(index, _)| self.find_signature(*index));
-        let (Some((index, name)), Some(signature)) = (called, signature) else {
+            .and_then(|(index, ..)| self.find_signature(*index));
+        let (Some((index, name, form)), Some(signature)) = (called, signature)
+        else {
             self.type_lost_arguments(arguments);
             return None;
         };
@@ -217,7 +221,7 @@ impl Checker<'_> {
             values.push(self.type_argument(argument, parameter, place));
         }
         let values: Option<Vec<_>> = values.into_iter().collect();
-        let kind = TypedKind::Call(name, values?, CallForm::Named);
+        let kind = TypedKind::Call(name, values?, form);
         let result = KnownType::new(signature.result?.kind);
         Some(Typed::new(kind, result, place))
     }
@@ -228,35 +232,41 @@ impl Checker<'_> {
     /// * `function` - What stands in front of the brackets.
     ///
     /// # Returns
-    /// Its symbol and name, or nothing after a mistake.
+    /// Its symbol and name, and how it is called. If a pointer leads to it,
+    /// they are those of the type. Nothing after a mistake.
     fn find_called(
         &mut self,
         function: &Expression,
-    ) -> Option<(usize, String)> {
+    ) -> Option<(usize, String, CallForm)> {
         let place = function.place;
-        let ExpressionKind::Name(name) = &function.kind else {
-            self.type_expression(function);
-            let text = "only the name of a function can be called".to_string();
+        if let ExpressionKind::Name(name) = &function.kind
+            && self.position.scopes.find(name).is_none()
+            && let Some((_, symbol)) = self.find_symbol(name)
+            && !matches!(
+                symbol.kind,
+                SymbolKind::Function(_) | SymbolKind::Variable(..)
+            )
+        {
+            let found = symbol.kind.describe();
+            let text = format!("{name} is {found}, not a function");
             self.report(place, MessageKind::WrongName, text);
             return None;
-        };
-        let found = if self.position.scopes.find(name).is_some() {
-            "a variable"
-        } else {
-            match self.find_symbol(name) {
-                None => {
-                    self.position.unknown.push((name.clone(), place));
-                    return None;
-                }
-                Some((index, symbol)) => match symbol.kind {
-                    SymbolKind::Function(_) => {
-                        return Some((index, name.clone()));
-                    }
-                    kind => kind.describe(),
-                },
-            }
-        };
-        let text = format!("{name} is {found}, not a function");
+        }
+        let pointer = self.type_expression(function)?;
+        if let KnownKind::Function(name) = &pointer.known.kind {
+            let name = name.clone();
+            let (index, _) = self.find_symbol(&name)?;
+            let form = match pointer.kind {
+                TypedKind::Function(_) => CallForm::Named,
+                _ => CallForm::Pointer(Box::new(pointer)),
+            };
+            return Some((index, name, form));
+        }
+        let text = format!(
+            "only a function or a function pointer can be called, but this \
+             is {}",
+            pointer.known
+        );
         self.report(place, MessageKind::WrongName, text);
         None
     }

@@ -156,6 +156,7 @@ fn verify_messages() {
         "sections",
         "registers",
         "combinations",
+        "function_types",
     ] {
         let path = format!("{EXAMPLES}/{name}.zc");
         let source = fs::read_to_string(&path).unwrap();

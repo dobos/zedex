@@ -23,14 +23,12 @@ use crate::tree::{Direction, Function, Parameter, Statement, StatementKind};
 const PLACES: [&str; 3] = ["register", "stack", "atreturnaddress"];
 
 impl Checker<'_> {
-    /// Check whether the attributes of a function fit together.
+    /// Check whether the attributes of a function fit together, except for
+    /// those of its parameters.
     ///
     /// # Arguments
     /// * `function` - The function.
     pub(super) fn check_combinations(&mut self, function: &Function) {
-        for parameter in &function.parameters {
-            self.check_parameter_place(function, parameter);
-        }
         let attributes = &function.attributes;
         let naked = find_attribute(attributes, "naked");
         if let Some(careful) = find_attribute(attributes, "careful")
@@ -76,7 +74,7 @@ impl Checker<'_> {
     /// # Arguments
     /// * `function` - The function.
     /// * `parameter` - Its parameter.
-    fn check_parameter_place(
+    pub(super) fn check_parameter_place(
         &mut self,
         function: &Function,
         parameter: &Parameter,

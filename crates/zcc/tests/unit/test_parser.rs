@@ -616,6 +616,10 @@ fn verify_declarations() {
         "typedef const u8*[4] Lines;",
         "struct Ball { u8 x; u8[SIZE] line; Ball* next; }",
         "[packed] struct Ball { u8 x; }",
+        "function void Handler(u8 key);",
+        "function u8* Find(const u8*, u8, out u8 rest);",
+        "[changes(A)] function void Printer([register(A)] in char);",
+        "function Handler[4]* Next();",
     ] {
         assert_eq!(parse_file_text(source).as_deref(), Ok(source));
     }
@@ -681,6 +685,14 @@ fn verify_declaration_mistakes() {
         ("struct A { u8 x = 1; }", 17),
         ("struct A { u8 x[4]; }", 16),
         ("struct A { u8 x; };", 19),
+        ("function void A() {}", 19),
+        ("function A();", 11),
+        ("function void (u8);", 15),
+        ("function void A(u8,);", 20),
+        ("function void A(u8 a b);", 22),
+        ("function void A(void);", 17),
+        ("extern function void A();", 8),
+        ("u8 function;", 4),
     ] {
         let result = parse_file_text(source);
         let expected = Err((MessageKind::UnexpectedToken, column));
@@ -714,7 +726,8 @@ function f
     assert_eq!(declarations[1].draw_tree(), "new extern u8\n└─ c\n");
     let source =
         b"import <a.zc>; use section ROM; [packed] struct A { u8 x, y; } \
-        enum { RED, GREEN = 4 } typedef f5 float; section ROM { default; }";
+        enum { RED, GREEN = 4 } typedef f5 float; section ROM { default; } \
+        function u8 F(u8, out u8 b);";
     let (tokens, _) = read_tokens(source);
     let expected = [
         "import <a.zc>;",
@@ -734,6 +747,11 @@ function f
         "",
         "section ROM",
         "└─ default",
+        "",
+        "type of a function pointer F",
+        "├─ result u8",
+        "├─ parameter u8",
+        "└─ parameter out u8 b",
     ];
     let tree = parse_file(&tokens, &Definitions::new())
         .unwrap()

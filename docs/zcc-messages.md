@@ -48,16 +48,16 @@ Every message has a number that never changes, even if its text does:
 |---|---|
 | `C0501` | A name is unknown: nothing in the program has it, it is used in front of its declaration, or the block of a local variable has ended. A `#define` only counts in its own file. In a function, each unknown name is reported once. |
 | `C0502` | A new name is taken: by something else in the program, also in another file, by a variable around it, or by a `#define` or `-D`. |
-| `C0503` | A name stands for something else than needed here, such as a function where a type is expected. |
+| `C0503` | A name stands for something else than needed here, such as a function where a type is expected, or something is called that is neither a function nor a function pointer. |
 | `C0504` | Things need each other in a circle, so none can be worked out: `const u8 A = B;` with `const u8 B = A;`, or a struct that contains itself. |
 
 ## Types
 
 | Number | Meaning |
 |---|---|
-| `C0601` | A type is not possible here, such as a variable of type `void`, a number as a condition, or `*` in front of a number. |
+| `C0601` | A type is not possible here, such as a variable of type `void`, a number as a condition, or `*` in front of a number. Also a function that does not fit the type of a function pointer; the message says why. The name of a function without brackets is its address, not a call, and needs no `&`. |
 | `C0602` | The size of an array is missing or impossible, a struct has no fields, something is larger than the memory, or a list has more values than there is room for. |
-| `C0603` | A value would only fit with a cast: `u8 a = b;` with a `u16`, a number where a `char` or `bool` is needed (a value of an `enum` can be a `char`), `const u8*` as `u8*`. |
+| `C0603` | A value would only fit with a cast: `u8 a = b;` with a `u16`, a number where a `char` or `bool` is needed (a value of an `enum` can be a `char`), `const u8*` as `u8*`, a `u16` as a function pointer. |
 | `C0604` | No type has all values of both sides, because a constant needs more than 16 bits, as in `a + 0x10000`, or for constants such as `-1` and `40000` in `? :`. A `u16` with a signed number is no error: it is calculated with `u16`, as in C. |
 | `C0605` | Something is changed that can only be read: a constant, what is behind a `const u8*`, or an `in` parameter. |
 | `C0606` | The arguments of a call do not fit: too many or too few, or `out` is missing, too much, or at a variable of another type. |
@@ -78,7 +78,7 @@ Every message has a number that never changes, even if its text does:
 | Number | Meaning |
 |---|---|
 | `C0801` | There is no attribute with this name. The message lists all of them. |
-| `C0802` | An attribute stands at something that cannot have it, such as `[naked]` at a variable. `[atreturnaddress]` is only possible at `extern` functions, `[naked]` never there. `[changes]` needs an `extern` or `[naked]` function, or one with an `asm` block: for all others, the compiler knows itself what changes. `[careful]` is only possible at `extern` and `[naked]` functions: in all others, the compiler takes care itself. |
+| `C0802` | An attribute stands at something that cannot have it, such as `[naked]` at a variable. `[atreturnaddress]` is only possible at `extern` functions, `[naked]` never there. `[changes]` needs an `extern` or `[naked]` function, or one with an `asm` block: for all others, the compiler knows itself what changes. `[careful]` is only possible at `extern` and `[naked]` functions: in all others, the compiler takes care itself. The type of a function pointer can only have `[changes]`, `[noreturn]`, `[returns]` and `[banana]`, and the places of its parameters. |
 | `C0803` | The same attribute stands twice at one declaration. |
 | `C0804` | What an attribute needs in its brackets is missing or wrong, or `[at(...)]` stands at several variables. A `[noreturn]` function cannot have a result, an `[interrupt]` function neither result nor parameters. A parameter has only one of `[register]`, `[stack]` and `[atreturnaddress]`, and with `[atreturnaddress]` it cannot be `out`. |
 | `C0805` | An entry of a section does not exist, is there twice, or is written in another way. `start` and `size` are always needed. |

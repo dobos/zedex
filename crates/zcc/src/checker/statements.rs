@@ -15,7 +15,6 @@ use super::attributes::{Owner, find_attribute};
 use super::checked::{
     CheckedBranch, CheckedKind, CheckedLoop, CheckedStatement, NewVariable,
 };
-use super::names::SymbolKind;
 use super::scopes::Local;
 use super::sections::Placement;
 use super::typed::Typed;
@@ -32,10 +31,11 @@ impl Checker<'_> {
     /// Check a function with everything in it.
     ///
     /// # Arguments
-    /// * `index` - Its symbol. If it is no function, nothing happens.
+    /// * `index` - Its symbol. For the type of a function pointer, only the
+    ///   names of the parameters are checked, for all else nothing happens.
     pub(super) fn check_function(&mut self, index: usize) {
         let symbol = self.symbols[index];
-        let SymbolKind::Function(function) = symbol.kind else {
+        let Some(function) = self.get_function(index) else {
             return;
         };
         self.position = Position {
@@ -64,6 +64,10 @@ impl Checker<'_> {
     /// * `function` - The function.
     pub(super) fn add_parameters(&mut self, function: &Function) {
         for parameter in &function.parameters {
+            if parameter.name.is_empty() {
+                // Only a type can do without it, and it has no code.
+                continue;
+            }
             let known = self.resolve_type(&parameter.wanted);
             let local = Local {
                 name: parameter.name.clone(),

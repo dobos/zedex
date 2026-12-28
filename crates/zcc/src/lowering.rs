@@ -487,6 +487,10 @@ impl<'a> Translator<'a> {
                 let number = self.find_type(kind)?.convert_value(*number);
                 return Ok(self.place_value(Value::Constant(number), target));
             }
+            TypedKind::Function(name) => {
+                let address = Value::Address(self.find_item(name, 0, false), 0);
+                return Ok(self.place_value(address, target));
+            }
             TypedKind::Name(_, Some(local)) if !self.is_in_memory(*local) => {
                 let variable = self.find_variable(*local)?;
                 return Ok(self.place_value(Value::Variable(variable), target));
@@ -876,7 +880,7 @@ impl<'a> Translator<'a> {
             KnownKind::I8 => Ok(NumberType::I8),
             KnownKind::U16 => Ok(NumberType::U16),
             KnownKind::I16 => Ok(NumberType::I16),
-            KnownKind::Pointer(_) => Ok(ADDRESS_TYPE),
+            KnownKind::Pointer(_) | KnownKind::Function(_) => Ok(ADDRESS_TYPE),
             // Structs and arrays are never values, only their addresses.
             KnownKind::Void
             | KnownKind::Array(..)

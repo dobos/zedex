@@ -11,6 +11,7 @@
 //! | `u8*` | `const u8*`, `void*` |
 //! | a constant from 0 to 65535 | any address, `u8* screen = 0x4000;` |
 //! | an array, a text | the address of its first element |
+//! | a function, a function pointer | a pointer type with the same signature |
 //! | a number | a struct such as `f5`, if there is a function for it |
 //!
 //! **Casts** can also lose something: numbers keep their lower bits, any
@@ -23,6 +24,7 @@
 //! one for a `Ball`, and each number for a field.
 
 use super::Checker;
+use super::function_types::describe_missing_call;
 use super::operators::{TYPES, convert_array, has_values};
 use super::typed::{Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
@@ -221,7 +223,14 @@ impl Checker<'_> {
             {
                 self.convert_number(value, &wanted.kind)
             }
-            KnownKind::Pointer(_) if value.is_address_constant() => {
+            KnownKind::Function(name)
+                if matches!(value.known.kind, KnownKind::Function(_)) =>
+            {
+                self.convert_function(value, name)
+            }
+            KnownKind::Pointer(_) | KnownKind::Function(_)
+                if value.is_address_constant() =>
+            {
                 let place = value.place;
                 let value = self.convert_number(value, &KnownKind::U16)?;
                 let known = KnownType::new(wanted.kind.clone());
@@ -306,9 +315,9 @@ impl Checker<'_> {
             );
             (MessageKind::MissingCast, text)
         } else if (is_simple(known) && is_simple(wanted))
-            || (known.is_pointer() && wanted.is_pointer())
-            || (known.is_number() && wanted.is_pointer())
-            || (known.is_pointer() && has_address(&wanted.kind))
+            || (known.is_address() && wanted.is_address())
+            || (known.is_number() && wanted.is_address())
+            || (known.is_address() && has_address(&wanted.kind))
         {
             let text = format!("{known} only becomes {name} with a cast");
             (MessageKind::MissingCast, text)
@@ -322,7 +331,8 @@ impl Checker<'_> {
             );
             (MessageKind::MissingCast, text)
         } else {
-            let text = format!("{name} is needed here, not {known}");
+            let hint = describe_missing_call(value);
+            let text = format!("{name} is needed here, not {known}{hint}");
             (MessageKind::WrongType, text)
         };
         self.report(value.place, kind, text);
@@ -362,9 +372,9 @@ impl Checker<'_> {
             return Some(self.cast_number(value, known, place));
         }
         let is_possible = match (&value.known.kind, &known.kind) {
-            (KnownKind::Pointer(_), KnownKind::Pointer(_)) => true,
-            (KnownKind::Pointer(_), kind) if has_address(kind) => true,
-            (_, KnownKind::Pointer(_)) if value.known.is_number() => {
+            _ if value.known.is_address() && known.is_address() => true,
+            (_, kind) if value.known.is_address() && has_address(kind) => true,
+            _ if known.is_address() && value.known.is_number() => {
                 value = self.widen_index(value)?;
                 true
             }

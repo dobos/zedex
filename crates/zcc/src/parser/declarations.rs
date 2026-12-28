@@ -12,8 +12,8 @@
 //! stands in front, so nothing in between has to be guessed, as it would be
 //! with `u8 *f(void)` and `u8 (*f)(void)` of C.
 //!
-//! `struct`, `enum`, `typedef` and `section` have keywords of their own and are
-//! in `files`.
+//! `struct`, `enum`, `typedef`, `section` and `function` have keywords of their
+//! own and are in `files`.
 
 use super::Parser;
 use crate::lexer::TokenKind;
@@ -99,7 +99,7 @@ impl Parser<'_> {
     ) -> Result<Function, Problem> {
         let place = self.find_place();
         let name = self.take_free_name()?;
-        let parameters = self.parse_parameters()?;
+        let parameters = self.parse_parameters(false)?;
         let has_block = self.has_sign(0, Sign::OpenBrace);
         let body = if is_external {
             if has_block {
@@ -130,12 +130,19 @@ impl Parser<'_> {
 
     /// Parse the parameters of a function with their brackets.
     ///
+    /// # Arguments
+    /// * `is_type` - Whether this is only a type, so that a name can be
+    ///   missing.
+    ///
     /// # Returns
     /// The parameters.
     ///
     /// # Errors
     /// Fails at the first mistake.
-    fn parse_parameters(&mut self) -> Result<Vec<Parameter>, Problem> {
+    pub(super) fn parse_parameters(
+        &mut self,
+        is_type: bool,
+    ) -> Result<Vec<Parameter>, Problem> {
         self.take_required_sign(Sign::OpenBracket)?;
         let mut parameters = Vec::new();
         if self.take_sign(Sign::CloseBracket) {
@@ -148,7 +155,7 @@ impl Parser<'_> {
             return Err(self.report_text(text));
         }
         loop {
-            parameters.push(self.parse_parameter()?);
+            parameters.push(self.parse_parameter(is_type)?);
             if !self.take_sign(Sign::Comma) {
                 self.take_required_sign(Sign::CloseBracket)?;
                 return Ok(parameters);
@@ -158,12 +165,15 @@ impl Parser<'_> {
 
     /// Parse one parameter.
     ///
+    /// # Arguments
+    /// * `is_type` - Whether its name can be missing.
+    ///
     /// # Returns
     /// The parameter.
     ///
     /// # Errors
     /// Fails at the first mistake.
-    fn parse_parameter(&mut self) -> Result<Parameter, Problem> {
+    fn parse_parameter(&mut self, is_type: bool) -> Result<Parameter, Problem> {
         let attributes = self.parse_attributes()?;
         let direction = if self.take_keyword(Keyword::In) {
             Direction::In
@@ -174,7 +184,13 @@ impl Parser<'_> {
         };
         let wanted = self.parse_type()?;
         let place = self.find_place();
-        let name = self.take_new_name()?;
+        let is_ended = self.has_sign(0, Sign::Comma)
+            || self.has_sign(0, Sign::CloseBracket);
+        let name = if is_type && is_ended {
+            String::new()
+        } else {
+            self.take_new_name()?
+        };
         Ok(Parameter {
             attributes,
             direction,

@@ -234,6 +234,8 @@ where this does not work, there is `#elif`.
 **R33. Type of a function pointer.** **B with the word `function` (D226).** In C it is `void (*handler)(u8 key)`, with the name in the middle.
 The owner (2026-12-28): B or C, as A looks strange. B is preferred, but not with the word `delegate`: in C#, a delegate can have variables of its surroundings with it
 (a closure), and ours never will. So `function void Handler(u8 key);`, then `Handler handler = on_key;` and `handler(5);`. The names of the parameters are optional there (D227).
+A pointer can be empty (D229), and its type can have the attributes of a function (D230). Written in step 6e-3.
+Open: should `handler = &on_key;` and `(*handler)(5);` be allowed, too? C has both, and they would make its code easier to convert. Now they are errors, and the message says how to write it.
 With the whole type in front:
 - A: `void(u8)* handler;`, the declaration of the function without its name, and `*`. An array of them: `void(u8)*[8] handlers;`.
 - B*: `delegate void Handler(u8 key);` as in C#: a type with a name, then `Handler handler;`. Its parameters can have attributes such as
@@ -431,7 +433,7 @@ of C without `default` gets an empty one when it is converted.
 | 2, expressions | none |
 | 6, lowering | none |
 | 7 to 9, Z80 | 19 (`inline`), 22 (full section), 23 (stack on tape), 25 and 26 (`asm`) |
-| any step | 12 (32 bits), R33 (function pointers), 33 (command line) |
+| any step | 12 (32 bits), 33 (command line) |
 | later | 13, R42 and phase 5b (floating point), R12 (relocation), R27 (banks), 27 to 34 (library, streams, command line) |
 
 Put off on purpose, without a step:
@@ -771,7 +773,7 @@ Lowering turns the checked program into *blocks* of simple steps. A step has at 
 | 6d-2 | Structs; start values of arrays and structs in functions. Done |
 | 6e-1 | Calls: `in`, `out`, results, structs as arguments and results. Done |
 | 6e-2 | Operators of structs, `[atreturnaddress]`, `asm`, `[careful]`. Done |
-| 6e-3 | Function pointers (R33) |
+| 6e-3 | Function pointers (R33). Done |
 
 Questions:
 

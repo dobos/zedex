@@ -38,6 +38,12 @@
 //! not go in, but stands behind the call, as in
 //! `call calculate(), then u8 4, 56`.
 //!
+//! **A function pointer** is a value, and the name of a function is one, too:
+//! `handler = on_key` is `handler = &on_key`, and `handler(5)` becomes
+//! `call *handler(5)`. The pointer is calculated before the arguments. Nobody
+//! knows which function it is, so a struct as result is always copied, as with
+//! `[careful]`.
+//!
 //! **Operators between structs** are calls, too. Only their order is special:
 //! `a > b` is `is_less(b, a)`, but `a` is calculated first (D147).
 
@@ -48,7 +54,7 @@ use crate::checker::functions::KnownParameter;
 use crate::checker::typed::{CallForm, Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
-    Calculation, Call, CallArgument, End, StepKind, Value,
+    Calculation, Call, CallArgument, Called, End, StepKind, Value,
 };
 use crate::tree::Direction;
 
@@ -143,6 +149,15 @@ impl Translator<'_> {
             return Err(self.build_gap(FRACTIONS));
         };
         let parameters = checker.list_parameters(name);
+        let mut called = Called::Function(name.clone());
+        if let CallForm::Pointer(pointer) = form {
+            // The pointer comes first, so the arguments must not change it.
+            let mut address = self.translate_value(pointer)?;
+            for value in values {
+                address = self.save_value(address, value);
+            }
+            called = Called::Pointer(address);
+        }
         let mut arguments = Vec::new();
         if let Wanted::Bytes(address) = wanted {
             arguments.push(CallArgument::Value(address));
@@ -161,7 +176,10 @@ impl Translator<'_> {
             } else if parameter.direction != Direction::Out {
                 let later: Vec<_> =
                     order[index + 1..].iter().map(|(v, _)| *v).collect();
-                let is_operator = *form != CallForm::Named;
+                let is_operator = matches!(
+                    form,
+                    CallForm::Operator | CallForm::SwappedOperator
+                );
                 let found = self.translate_argument(
                     value,
                     parameter,
@@ -224,7 +242,7 @@ impl Translator<'_> {
             results.push(result);
         }
         self.add_step_kind(StepKind::Call(Call {
-            function: name.clone(),
+            function: called,
             arguments,
             results,
             trailing,
@@ -251,18 +269,26 @@ impl Translator<'_> {
     /// # Arguments
     /// * `name` - The function.
     /// * `values` - The arguments.
+    /// * `form` - How the call is written.
     ///
     /// # Returns
-    /// True if the function asks for it, or if something else is stored in
-    /// memory behind the call.
-    pub(super) fn is_place_needed(&self, name: &str, values: &[Typed]) -> bool {
+    /// True if the function asks for it, if a pointer leads to it, so that
+    /// nobody knows which one it is, or if something else is stored in memory
+    /// behind the call.
+    pub(super) fn is_place_needed(
+        &self,
+        name: &str,
+        values: &[Typed],
+        form: &CallForm,
+    ) -> bool {
         let parameters = self.checker.list_parameters(name).iter();
         let is_stored = |value: &Typed| match value.kind {
             TypedKind::IgnoredResult => false,
             TypedKind::Name(_, Some(local)) => self.is_in_memory(local),
             _ => true,
         };
-        self.checker.is_careful(name)
+        matches!(form, CallForm::Pointer(_))
+            || self.checker.is_careful(name)
             || parameters.zip(values).any(|(parameter, value)| {
                 parameter.direction == Direction::Out && is_stored(value)
             })

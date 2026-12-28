@@ -106,10 +106,11 @@ Four ideas shaped nearly everything:
 | 6d-2 | Structs, copied in one step | 9000 random functions against GCC |
 | 6e-1 | Calls with several results, structs as arguments and results | 11,000 random functions against GCC |
 | 6e-2 | Operators between structs, bytes behind a call, `asm`, a warning if a result is written over an argument | 5760 random functions against GCC |
+| 6e-3 | Function pointers: `function void Handler(u8 key);` | 11,760 random functions against GCC |
 
 There were pauses for order in between: unit tests moved to directories of their own (D156), and a try to improve the layout of `rustfmt` was given up.
 
 ## Where we are
 
-The compiler understands a program and finds its mistakes. It has begun to turn it into simple steps, which a small interpreter can run (D217). Conditions, loops, arrays, pointers, structs, calls and `asm` blocks work too. Next: function pointers; then Z80 code. After that come numbers with a
+The compiler understands a program and finds its mistakes. It turns the whole language into simple steps, which a small interpreter can run (D217). Next: Z80 code. After that come numbers with a
 fraction, the rest of the hardware, and the ROM, which is what all this is for. See the [roadmap](plan/roadmap.md).

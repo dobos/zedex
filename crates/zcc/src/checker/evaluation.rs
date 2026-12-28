@@ -24,7 +24,7 @@ use super::Checker;
 use super::functions::get_returned_value;
 use super::names::SymbolKind;
 use super::operators::calculate_typed;
-use super::typed::{Typed, TypedKind};
+use super::typed::{CallForm, Typed, TypedKind};
 use super::types::KnownKind;
 use super::values::calculate_cast;
 use crate::constants::calculate_unary;
@@ -158,7 +158,9 @@ impl Checker<'_> {
                 let number = self.evaluate_part(inner, frame)?;
                 Ok(calculate_cast(number, kind))
             }
-            TypedKind::Call(name, arguments, _) if is_simple => {
+            TypedKind::Call(name, arguments, form)
+                if is_simple && !matches!(form, CallForm::Pointer(_)) =>
+            {
                 let mut values = Vec::new();
                 for argument in arguments {
                     values.push(self.evaluate_part(argument, frame)?);
@@ -287,7 +289,7 @@ impl Checker<'_> {
         let kind = match value.kind {
             // An address as a number.
             TypedKind::Convert(inner)
-                if !is_simple || inner.known.is_pointer() =>
+                if !is_simple || inner.known.is_address() =>
             {
                 let is_place = matches!(inner.known.kind, KnownKind::Array(..))
                     && !matches!(inner.kind, TypedKind::Text(_));
@@ -301,7 +303,9 @@ impl Checker<'_> {
                 let number = self.evaluate_silently(&value)?;
                 TypedKind::Constant(number)
             }
-            TypedKind::Fraction(_) | TypedKind::Text(_) => value.kind,
+            TypedKind::Fraction(_)
+            | TypedKind::Text(_)
+            | TypedKind::Function(_) => value.kind,
             TypedKind::List(values) => {
                 let values = values.into_iter();
                 let values: Result<_, _> =
@@ -386,9 +390,12 @@ fn report_no_constant(value: &Typed) -> Problem {
     let found = match &value.kind {
         TypedKind::Assign(None, ..) => "= (== compares)",
         TypedKind::Assign(..) | TypedKind::Step(..) => "changing a value",
+        TypedKind::Call(_, _, CallForm::Pointer(_)) => {
+            "a call through a pointer"
+        }
         TypedKind::Call(..) => "a call without a number as its result",
         TypedKind::Unary(UnaryOperation::Locate, _) => "an address",
-        TypedKind::Convert(inner) if inner.known.is_pointer() => "an address",
+        TypedKind::Convert(inner) if inner.known.is_address() => "an address",
         TypedKind::Binary(..) | TypedKind::Conditional(..) => {
             "a calculation with addresses"
         }

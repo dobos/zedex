@@ -13,13 +13,17 @@
 //! Memory is used for global and `static` variables all the time, and for
 //! those of a function while it runs. Afterwards their bytes are gone.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::intermediate::{
     ADDRESS_TYPE, Data, DataKind, DataPart, NumberType, count_units,
 };
-use crate::lowering::Gap;
+use crate::lowering::Translation;
 use crate::target::{MEMORY_SIZE, combine_bytes, split_number};
+
+/// How many bytes a function gets. They are never written, only the address
+/// counts.
+const FUNCTION_SIZE: i64 = 1;
 
 /// The lowest address that a variable can get.
 const FIRST_ADDRESS: i64 = 1;
@@ -32,6 +36,8 @@ pub struct Memory {
     ranges: Vec<Range>,
     /// What went wrong for data without a place.
     missing: BTreeMap<String, String>,
+    /// The addresses of functions, with their names.
+    functions: BTreeMap<i64, String>,
     /// How many bytes the variables of the whole program have.
     variables: i64,
     /// How many bytes constants and texts have.
@@ -54,16 +60,18 @@ impl Memory {
     /// Build the memory as it is before the program starts.
     ///
     /// # Arguments
-    /// * `data` - All data of the program.
+    /// * `program` - The program with its data.
     ///
     /// # Returns
     /// The memory with the start values, and 0 for variables without one.
     /// What has no place is only noted, it matters if a function uses it.
-    pub fn new(data: &[Result<Data, Gap>]) -> Self {
+    pub fn new(program: &Translation) -> Self {
+        let data = &program.data;
         let mut memory = Self {
             bytes: BTreeMap::new(),
             ranges: vec![],
             missing: BTreeMap::new(),
+            functions: BTreeMap::new(),
             variables: 0,
             constants: 0,
             local: 0,
@@ -98,6 +106,11 @@ impl Memory {
                 memory.place_item(&data.name, data.size, false)
             {
                 memory.missing.insert(data.name.clone(), text);
+            }
+        }
+        for name in list_function_names(program) {
+            if let Ok(start) = memory.place_item(&name, FUNCTION_SIZE, false) {
+                memory.functions.insert(start, name);
             }
         }
         // A start value can have the address of any other data.
@@ -143,7 +156,28 @@ impl Memory {
         Ok(())
     }
 
-    /// Find the address of data.
+    /// Find the function at an address.
+    ///
+    /// # Arguments
+    /// * `address` - The address.
+    ///
+    /// # Returns
+    /// Its name.
+    ///
+    /// # Errors
+    /// Fails if no function begins there.
+    pub fn find_function(&self, address: i64) -> Result<String, String> {
+        let found = self.functions.get(&address).cloned();
+        found.ok_or_else(|| match address {
+            0 => "this calls the address 0".to_string(),
+            _ => {
+                let place = self.describe_address(address);
+                format!("there is no function {place}")
+            }
+        })
+    }
+
+    /// Find the address of data or of a function.
     ///
     /// # Arguments
     /// * `name` - Their name.
@@ -351,6 +385,45 @@ impl Memory {
         }
         text
     }
+}
+
+/// List all functions whose address something can need.
+///
+/// # Arguments
+/// * `program` - The program.
+///
+/// # Returns
+/// The names of those with code, and of all that are only used by their
+/// address, because they are `extern`. No name is there twice.
+fn list_function_names(program: &Translation) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for function in &program.functions {
+        names.insert(match function {
+            Ok(function) => function.name.clone(),
+            Err(gap) => gap.name.clone(),
+        });
+    }
+    let functions = program.functions.iter().flatten();
+    let items = functions.flat_map(|function| &function.items);
+    let items = items.filter(|item| !item.is_local);
+    names.extend(items.map(|item| item.name.clone()));
+    let parts = program
+        .data
+        .iter()
+        .flatten()
+        .filter_map(|d| d.parts.as_ref());
+    names.extend(parts.flatten().filter_map(|part| match part {
+        DataPart::Address(name, _) => Some(name.clone()),
+        _ => None,
+    }));
+    // The others are data.
+    for data in &program.data {
+        names.remove(match data {
+            Ok(data) => &data.name,
+            Err(gap) => &gap.name,
+        });
+    }
+    names
 }
 
 #[cfg(test)]

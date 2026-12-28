@@ -50,6 +50,9 @@ impl Checker<'_> {
                 let word = get_word(function);
                 (word, format!("{} {name}", function.result))
             }
+            SymbolKind::FunctionType(function) => {
+                ("pointer", format!("{} {name}", function.result))
+            }
             SymbolKind::Variable(variables, _) => {
                 let is_read_only = known.is_some_and(KnownType::is_read_only);
                 let word = match variables.storage {

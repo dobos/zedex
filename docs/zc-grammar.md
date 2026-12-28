@@ -106,7 +106,7 @@ type_name      = "void" | "bool" | "char" | "u8" | "i8" | "u16" | "i16" | NAME ;
 file           = {# import } [ "use" "section" NAME ";" ] {# declaration } ;
 import         = "import" ( TEXT | LIBRARY_PATH ) ";" ;
 declaration    = section | enumeration | alias
-               | { attributes } ( structure | function | variable ) ;
+               | { attributes } ( structure | function_type | function | variable ) ;
 
 section        = "section" NAME "{" {# section_entry } "}" ;
 section_entry  = ( NAME | "default" ) [ "=" expression ] ";" ;
@@ -121,6 +121,10 @@ function       = "extern" function_head ";" | [ "inline" ] function_head block ;
 function_head  = type NAME "(" [ parameter { "," parameter } ] ")" ;
 parameter      = { attributes } [ "in" | "out" ] type NAME ;
 
+function_type  = "function" type NAME
+                 "(" [ type_parameter { "," type_parameter } ] ")" ";" ;
+type_parameter = { attributes } [ "in" | "out" ] type [ NAME ] ;
+
 attributes     = "[" attribute { "," attribute } "]" ;
 attribute      = ( NAME | "section" ) [ "(" expression { "," expression } ")" ] ;
 ```
@@ -128,6 +132,8 @@ attribute      = ( NAME | "section" ) [ "(" expression { "," expression } ")" ] 
 - No `;` stands behind the `}` of `struct`, `enum` and `section`.
 - Attributes are words, not keywords: `[at(0x1601), register(HL)]`. Which ones exist, and where, is checked later.
 - An `extern` function has no block, because it exists already. No other function can be declared without one: the order of declarations does not matter.
+- A `function_type` is the type of a function pointer: `function void Handler(u8 key);`, then `Handler handler = on_key;` and `handler(5);`. Its parameters need no names (D227).
+- Without parameters, the brackets are empty: `void f()`. `(void)`, as in C, is an error, also in a `function_type`.
 - `[naked] [at(0)]` and `[naked, at(0)]` mean the same. The same attribute twice is an error, which is checked later.
 - The type belongs to all names behind it: in `u8* a, b;`, both are pointers, as in C#. In C, `b` would be a `u8`.
 
@@ -222,5 +228,4 @@ constant_value = { "-" | "~" | "!" } ( NUMBER | CHARACTER | "true" | "false"
 
 ## Not agreed yet
 
-- The type of a function pointer (R33 in [zc_discussion](agent/plan/zc_discussion.md)).
 - How a type like `f5` describes its format (R41, R42).

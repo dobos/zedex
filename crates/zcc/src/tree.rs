@@ -169,6 +169,9 @@ pub enum DeclarationKind {
     Function(Function),
     /// `u8 a = 1, b;`
     Variables(Variables),
+    /// `function void Handler(u8 key);`, the type of a function pointer. It is
+    /// written like an `extern` function, but a parameter can have no name.
+    FunctionType(Function),
     /// `struct Ball { u8 x, y; }`
     Structure(Structure),
     /// `enum { RED, GREEN = 4 }`. It has no name, only its constants have.
@@ -253,7 +256,7 @@ pub struct Parameter {
     pub direction: Direction,
     /// Its type.
     pub wanted: Type,
-    /// Its name.
+    /// Its name. In the type of a function pointer, it can be empty.
     pub name: String,
     /// Where its name is.
     pub place: Place,

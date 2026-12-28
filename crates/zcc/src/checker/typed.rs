@@ -62,6 +62,8 @@ pub(crate) enum TypedKind {
     /// A variable or parameter. If it is a local one, with its place among the
     /// locals of the function: two blocks can have variables with one name.
     Name(String, Option<usize>),
+    /// The address of a function.
+    Function(String),
     /// The values of an array or struct. If there are too few, 0 follows.
     List(Vec<Typed>),
     /// An operation with one value.
@@ -81,14 +83,15 @@ pub(crate) enum TypedKind {
     Element(Box<Typed>, Box<Typed>),
     /// A field of a struct.
     Field(Box<Typed>, String),
-    /// A call of a function of the program.
+    /// A call of a function of the program. If a pointer leads to it, the name
+    /// is that of its type.
     Call(String, Vec<Typed>, CallForm),
     /// `out` alone, a result that is not needed.
     IgnoredResult,
 }
 
 /// A call form says how a call is written.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CallForm {
     /// With the name of the function, or as a conversion.
     Named,
@@ -97,6 +100,8 @@ pub(crate) enum CallForm {
     /// The same, but the second argument stands first: `a > b` is
     /// `is_less(b, a)`, and `a` is calculated first.
     SwappedOperator,
+    /// With this function pointer. It is calculated before the arguments.
+    Pointer(Box<Typed>),
 }
 
 impl Typed {
@@ -182,6 +187,7 @@ impl Typed {
             | TypedKind::Fraction(_)
             | TypedKind::Text(_)
             | TypedKind::Name(..)
+            | TypedKind::Function(_)
             | TypedKind::IgnoredResult => vec![],
             TypedKind::Step(_, inner)
             | TypedKind::Unary(_, inner)
@@ -195,6 +201,9 @@ impl Typed {
             }
             TypedKind::Call(_, values, CallForm::SwappedOperator) => {
                 values.iter().rev().collect()
+            }
+            TypedKind::Call(_, values, CallForm::Pointer(pointer)) => {
+                std::iter::once(&**pointer).chain(values).collect()
             }
             TypedKind::List(values) | TypedKind::Call(_, values, _) => {
                 values.iter().collect()

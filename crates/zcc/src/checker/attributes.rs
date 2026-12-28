@@ -9,7 +9,6 @@
 //! means. Names of registers and sections are only checked for their form;
 //! whether they exist is a question for others.
 
-use super::names::SymbolKind;
 use super::types::{KnownKind, KnownType};
 use super::{Checker, Position};
 use crate::messages::MessageKind;
@@ -21,6 +20,8 @@ use crate::tree::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Owner {
     Function,
+    /// The type of a function pointer.
+    FunctionType,
     Parameter,
     /// A variable outside of functions, or a `static` one.
     Variable,
@@ -38,6 +39,7 @@ impl Owner {
     fn describe(self) -> &'static str {
         match self {
             Self::Function => "a function",
+            Self::FunctionType => "the type of a function pointer",
             Self::Parameter => "a parameter",
             Self::Variable => "a global or static variable",
             Self::Local => "a local variable",
@@ -92,6 +94,7 @@ const RULES: [Rule; 12] = [
         name: BANANA,
         owners: &[
             Owner::Function,
+            Owner::FunctionType,
             Owner::Parameter,
             Owner::Variable,
             Owner::Local,
@@ -109,7 +112,7 @@ const RULES: [Rule; 12] = [
     },
     Rule {
         name: "changes",
-        owners: &[Owner::Function, Owner::Assembly],
+        owners: &[Owner::Function, Owner::FunctionType, Owner::Assembly],
         demand: Demand::Names,
         example: "[changes(AF, BC)]",
     },
@@ -127,7 +130,7 @@ const RULES: [Rule; 12] = [
     },
     Rule {
         name: "noreturn",
-        owners: &[Owner::Function],
+        owners: &[Owner::Function, Owner::FunctionType],
         demand: Demand::Nothing,
         example: "[noreturn]",
     },
@@ -139,7 +142,7 @@ const RULES: [Rule; 12] = [
     },
     Rule {
         name: "returns",
-        owners: &[Owner::Function],
+        owners: &[Owner::Function, Owner::FunctionType],
         demand: Demand::Name,
         example: "[returns(DE)]",
     },
@@ -170,7 +173,12 @@ impl Checker<'_> {
             for declaration in &file.file.declarations {
                 match &declaration.kind {
                     DeclarationKind::Function(function) => {
-                        self.check_function_attributes(function);
+                        let owner = Owner::Function;
+                        self.check_function_attributes(function, owner);
+                    }
+                    DeclarationKind::FunctionType(function) => {
+                        let owner = Owner::FunctionType;
+                        self.check_function_attributes(function, owner);
                     }
                     DeclarationKind::Variables(variables) => {
                         let count = variables.variables.len();
@@ -197,13 +205,19 @@ impl Checker<'_> {
     ///
     /// # Arguments
     /// * `function` - The function.
-    fn check_function_attributes(&mut self, function: &Function) {
-        self.check_attributes(&function.attributes, Owner::Function, 1);
+    /// * `owner` - Whether it is one, or only the type of one.
+    fn check_function_attributes(&mut self, function: &Function, owner: Owner) {
+        self.check_attributes(&function.attributes, owner, 1);
         for parameter in &function.parameters {
             self.check_attributes(&parameter.attributes, Owner::Parameter, 1);
         }
         self.check_function_registers(function);
-        self.check_combinations(function);
+        for parameter in &function.parameters {
+            self.check_parameter_place(function, parameter);
+        }
+        if owner == Owner::Function {
+            self.check_combinations(function);
+        }
         let result = self.resolve_type(&function.result);
         let has_result = result.is_some_and(|r| r.kind != KnownKind::Void);
         let attributes = &function.attributes;
@@ -216,7 +230,8 @@ impl Checker<'_> {
             );
             self.report(attribute.place, MessageKind::WrongAttribute, text);
         }
-        if let Some(attribute) = find_attribute(attributes, "interrupt")
+        if owner == Owner::Function
+            && let Some(attribute) = find_attribute(attributes, "interrupt")
             && (has_result || !function.parameters.is_empty())
         {
             let text = format!(
@@ -228,7 +243,7 @@ impl Checker<'_> {
         }
     }
 
-    /// Check whether a function of the program has an attribute.
+    /// Check whether a function, or the type of one, has an attribute.
     ///
     /// # Arguments
     /// * `index` - Its symbol.
@@ -237,12 +252,10 @@ impl Checker<'_> {
     /// # Returns
     /// True if it has.
     pub(super) fn has_attribute(&self, index: usize, name: &str) -> bool {
-        match self.symbols[index].kind {
-            SymbolKind::Function(function) => {
-                find_attribute(&function.attributes, name).is_some()
-            }
-            _ => false,
-        }
+        let function = self.get_function(index);
+        function.is_some_and(|function| {
+            find_attribute(&function.attributes, name).is_some()
+        })
     }
 
     /// Check the attributes of one declaration or `asm` block.
