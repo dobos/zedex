@@ -36,6 +36,7 @@ Known only from the summary of a web search:
 | [`PROC` in MASM](https://learn.microsoft.com/en-ie/cpp/assembler/masm/local-masm?view=msvc-170) and [`.proc` in Intel's assembler](https://bh0.physics.ubc.ca/Doc/intel50/ref/proc_dir.htm) | The word `proc` in our assembler |
 | [xterm.js from a CDN](https://www.cssscript.com/terminal-emulator-xterm/) | Later machines with a terminal |
 | [Amstrad's permission for the ROMs](https://www.github.com/maziac/DeZog/blob/main/documentation/amstrad-rom-permissions.txt) | Use of the original ROM |
+| [Zest by Jamie Brandon](https://github.com/jamii/zest), [Zest of ZAP](https://github.com/zaproxy/zest) | Whether the name of our language is taken |
 
 **No other books were read.** Instruction set, timing of the ULA and our description of the original ROM apart
 from the names come from the general knowledge of Claude, the AI model that writes the code, and not from a document that could be

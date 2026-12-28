@@ -73,7 +73,7 @@ Run from the project root, in the conda environment, before handing over code:
 - `docs/agent/plan/session-1.md`: scope of the first coding session.
 - `docs/agent/plan/decisions.md`: open and settled questions. Recommendations there
   are proposals until the owner agrees.
-- `docs/agent/plan/{emulator,display,debugger,hardware-tricks,assembler,toolchain,optimizations,rom,vscode}.md`: component designs.
+- `docs/agent/plan/{emulator,display,debugger,hardware-tricks,assembler,toolchain,optimizations,rom,rom_zest,vscode}.md`: component designs.
 - `docs/agent/coding-style-{rust,typescript,zcc,zx}.md`: coding styles. Read before writing code;
   ask the owner if the one you need is empty.
 

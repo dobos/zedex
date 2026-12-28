@@ -3,6 +3,8 @@
 Status: draft for discussion. The language itself is mostly undecided; see
 [decisions](decisions.md).
 
+The first ROM is described in [rom_zest](rom_zest.md). It is newer than the budget, font and language proposal below.
+
 ## Fixed points in the hardware
 
 - `0000` reset; `0008-0030` `RST` entry points; `0038` frame interrupt (IM 1);
