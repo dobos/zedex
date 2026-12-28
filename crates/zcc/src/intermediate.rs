@@ -211,6 +211,86 @@ pub struct Function {
     pub items: Vec<Item>,
     /// Its blocks. It begins with the first one.
     pub blocks: Vec<Block>,
+    /// Its parameters and variables as in the source, for the debugger.
+    pub locals: Vec<SourceVariable>,
+}
+
+/// A source variable is a variable as the source knows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourceVariable {
+    /// Its name. In another block, there can be one with the same name.
+    pub name: String,
+    /// Its type, by the place on the list of all types.
+    pub kind: usize,
+    /// Where it is.
+    pub home: Home,
+    /// In which lines it is known. Nothing for all of them.
+    pub scope: Option<Scope>,
+}
+
+/// A home is where a variable of the source is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Home {
+    /// The variable at this place on the list has its value.
+    Variable(usize),
+    /// The variable at this place on the list has its address.
+    Address(usize),
+    /// It is the item at this place on the list.
+    Item(usize),
+    /// It is the data with this name.
+    Data(String),
+}
+
+/// A scope is the part of a function that knows a variable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Scope {
+    /// The first statement.
+    pub first: Place,
+    /// The last statement.
+    pub last: Place,
+    /// The statement that gives it its start value. In a `for`, it is behind
+    /// the first one.
+    pub declaration: Place,
+}
+
+impl Scope {
+    /// Check whether a statement knows the variable.
+    ///
+    /// # Arguments
+    /// * `place` - Where the statement is.
+    ///
+    /// # Returns
+    /// True if the variable has its start value there.
+    pub fn has_place(&self, place: Place) -> bool {
+        let get_position = |place: Place| (place.line, place.column);
+        let range = get_position(self.first)..=get_position(self.last);
+        range.contains(&get_position(place)) && place != self.declaration
+    }
+}
+
+/// A source type is a type as the debugger has to know it. Other types are
+/// given by their place on the list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SourceType {
+    /// One without parts, such as `u8`.
+    Plain(&'static str),
+    /// The address of something.
+    Pointer(usize),
+    /// So many of the same type. 0 if nobody knows how many.
+    Array(usize, i64),
+    /// A struct with its name, its size and its fields.
+    Structure(String, i64, Vec<SourceField>),
+}
+
+/// A source field is a field of a struct.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourceField {
+    /// Its name.
+    pub name: String,
+    /// Its type, by the place on the list of all types.
+    pub kind: usize,
+    /// How many bytes are in front of it.
+    pub offset: i64,
 }
 
 /// A parameter is what a function gets from its caller or gives back.

@@ -49,6 +49,8 @@ pub struct ResultFile {
 /// * `program` - The program.
 /// * `source` - The main source file. The tape gets its name.
 /// * `paths` - Which files are wanted.
+/// * `has_text` - Whether the source of the assembler is a file. That of a
+///   compiler may only exist in memory.
 ///
 /// # Returns
 /// The files.
@@ -59,6 +61,7 @@ pub fn build_results(
     program: &Program,
     source: &Path,
     paths: &ResultPaths,
+    has_text: bool,
 ) -> Result<Vec<ResultFile>, Box<dyn Error>> {
     let mut results = Vec::new();
     let mut add = |path: &Path, contents| {
@@ -87,7 +90,7 @@ pub fn build_results(
         add(header, build_header(program, source)?.into_bytes());
     }
     if let Some(debug_file) = &paths.debug_file {
-        add(debug_file, build_debug_file(program).into_bytes());
+        add(debug_file, build_debug_file(program, has_text).into_bytes());
     }
     Ok(results)
 }

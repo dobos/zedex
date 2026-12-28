@@ -523,6 +523,19 @@ impl Checker<'_> {
         fields.map(|field| field.known.kind.clone()).collect()
     }
 
+    /// List the names of the fields of a struct.
+    ///
+    /// # Arguments
+    /// * `kind` - The struct.
+    ///
+    /// # Returns
+    /// The names in their order. None if it is no struct.
+    pub(crate) fn list_field_names(&self, kind: &KnownKind) -> Vec<String> {
+        let fields = self.get_layout(kind).into_iter();
+        let fields = fields.flat_map(|layout| &layout.fields);
+        fields.map(|field| field.name.clone()).collect()
+    }
+
     /// Get how far a field is from the beginning of its struct.
     ///
     /// # Arguments

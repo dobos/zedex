@@ -377,3 +377,5 @@ you ask for: `jump` and `optional`.
 | Control | `if`, `else`, `repeat`, `macro`, `assert`, `jump` |
 | Other programs | `extern`, `export` |
 | Written by the ZC compiler | `line "FILE", NUMBER`: the source line of the code that follows, for the debug file |
+| Written by the ZC compiler | `debug_type NUMBER, "TEXT"`: a type of the source, for the debug file |
+| Written by the ZC compiler | `debug_variable "NAME", TYPE, address, VALUE`: where a variable is from here on; also `frame` and `reference`, for a distance from `IX`, and `nowhere` |

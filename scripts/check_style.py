@@ -54,7 +54,7 @@ TEST_CODE = re.compile(
     re.MULTILINE,
 )
 TYPE = re.compile(
-    r"^ *(?:pub(?:\([^)]*\))? )?(?:struct|enum|trait|type) (?P<name>\w+)",
+    r"^ *(?:pub(?:\([^)]*\))? )?(?:struct|enum|trait|type) (?P<name>[A-Z]\w*)",
     re.MULTILINE,
 )
 VARIABLE = re.compile(

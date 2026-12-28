@@ -9,7 +9,8 @@ use crate::instruction::{Part, ValueKind};
 use crate::messages::{MessageKind, Problem};
 use crate::names::{NameTable, ScopedNames};
 use crate::program::{
-    Area, Image, Program, ProgramLine, ProgramPart, SourceMessage, Symbol,
+    Area, DebugFact, DebugVariable, Image, Program, ProgramLine, ProgramPart,
+    SourceMessage, Symbol,
 };
 use crate::sections::MEMORY_SIZE;
 use crate::timing::measure_time;
@@ -311,6 +312,7 @@ impl PlacedLine {
             is_inserted: self.is_inserted,
             macro_use: self.macro_use.clone(),
             origin: self.origin.clone(),
+            debug_fact: None,
         };
         match &self.content {
             Content::Empty | Content::Reserved(_) => {}
@@ -334,6 +336,21 @@ impl PlacedLine {
                 line.value = Some(table.find_full_name(name)?);
             }
             Content::Binary(bytes) => line.bytes.clone_from(bytes),
+            Content::DebugType(number, text) => {
+                let fact = DebugFact::Type(*number, text.clone());
+                line.debug_fact = Some(fact);
+            }
+            Content::DebugVariable(name, kind, home, value, routine) => {
+                let value = value.calculate(&names, self.address)?;
+                line.debug_fact = Some(DebugFact::Variable(DebugVariable {
+                    name: name.clone(),
+                    kind: *kind,
+                    home: *home,
+                    value,
+                    start: self.address,
+                    routine: routine.clone(),
+                }));
+            }
             Content::Assertion(condition) => {
                 if condition.calculate(&names, self.address)? == 0 {
                     let values =

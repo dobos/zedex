@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use assembler::assembler::assemble;
+use assembler::debug_file::build_debug_file;
 use assembler::program::Program;
 
 use super::*;
@@ -21,7 +22,8 @@ const SECTION: &str =
 /// The text for the assembler.
 fn write_source(source: &str) -> String {
     let program = translate_file(&format!("{SECTION}{source}"));
-    let text = write_program(&program).unwrap_or_else(|f| panic!("{f:?}"));
+    let text =
+        write_program(&program, true).unwrap_or_else(|f| panic!("{f:?}"));
     text.split_once('\n').unwrap().1.to_string()
 }
 
@@ -46,7 +48,7 @@ fn assemble_text(text: &str) -> Program {
 /// # Returns
 /// The number of the line and the text for each mistake, and for each gap.
 fn list_faults(source: &str) -> Vec<(usize, String)> {
-    let faults = write_program(&translate_file(source)).unwrap_err();
+    let faults = write_program(&translate_file(source), true).unwrap_err();
     let faults = faults.into_iter().map(|fault| match fault {
         Fault::Gap(gap) => (gap.place.line, gap.text.to_string()),
         Fault::Mistake(source, problem) => {
@@ -63,7 +65,7 @@ fn verify_program() {
     let source = "u8 border = 2;\nvoid main() {\n    border = 4;\n}\n";
     let program = translate_file(&format!("{SECTION}{source}"));
     let path = find_whole_path(&program.paths[0]);
-    let text = write_program(&program).unwrap();
+    let text = write_program(&program, true).unwrap();
     let expected = format!(
         "\
 section PROGRAM, start = 0x8000, size = 0x1000
@@ -81,6 +83,10 @@ end proc
 
 border:
     byte 2
+
+; For the debugger
+debug_type 0, \"u8\"
+debug_variable \"border\", 0, address, border
 ",
         write_path(&path)
     );
@@ -92,6 +98,39 @@ border:
         program.lines.iter().filter_map(|line| line.origin.as_ref());
     let last = origins.next_back().unwrap();
     assert_eq!(last, &(PathBuf::from(path), 4));
+}
+
+/// Verify that the debug file says where variables are, and from where on.
+#[test]
+fn verify_variables() {
+    let source = "u16 total = 1;\nvoid main() {\n    u8 first = 5;\n    \
+                  for (u8 round = 0; round < 3; round++) {\n        \
+                  total += first;\n    }\n    total++;\n}\n";
+    let program = translate_file(&format!("{SECTION}{source}"));
+    let text = write_program(&program, true).unwrap();
+    let debug_file = build_debug_file(&assemble_text(&text), false);
+    let variables: Vec<Vec<&str>> = debug_file
+        .lines()
+        .filter(|line| line.starts_with("variable "))
+        .map(|line| line.split(' ').collect())
+        .collect();
+    let read_number = |word| u32::from_str_radix(word, 16).unwrap();
+    let find_range = |name| {
+        let mut found = variables.iter().filter(|words| words[6] == name);
+        let words = found.next().unwrap();
+        assert_eq!(found.next(), None, "{debug_file}");
+        let start = read_number(words[1]);
+        (words[4], start, start + read_number(words[2]))
+    };
+    let (home, first, end) = find_range("first");
+    assert_eq!(home, "frame");
+    let (home, round, round_end) = find_range("round");
+    assert_eq!(home, "frame");
+    assert!(first < round && round_end < end, "{debug_file}");
+    assert_eq!(find_range("total"), ("address", 0, 0x10000));
+    // Who does not ask for it, does not get it.
+    let text = write_program(&program, false).unwrap();
+    assert!(!text.contains("debug_"), "{text}");
 }
 
 /// Verify the start values of all kinds: they have to be the bytes that the

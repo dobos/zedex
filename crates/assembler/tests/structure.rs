@@ -370,7 +370,7 @@ code 8003 1 1 11
 code C000 1 1 17
 code C002 1 1 20
 ";
-    let text = build_debug_file(&assemble_text(LARGE_SOURCE));
+    let text = build_debug_file(&assemble_text(LARGE_SOURCE), true);
     assert_eq!(text, expected);
     let table = SymbolTable::from_text(&text).unwrap();
     assert_eq!(table.count_names(), 8);

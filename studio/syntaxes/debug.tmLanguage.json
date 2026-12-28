@@ -52,6 +52,26 @@
       }
     },
     {
+      "match": "^(type) (\\d+) (.+)$",
+      "captures": {
+        "1": { "name": "keyword.other.zedex-debug" },
+        "2": { "name": "constant.numeric.decimal.zedex-debug" },
+        "3": { "name": "storage.type.zedex-debug" }
+      }
+    },
+    {
+      "match": "^(variable) ([0-9A-F]+) ([0-9A-F]+) (\\d+) (address|frame|reference) (-?[0-9A-F]+) (.+)$",
+      "captures": {
+        "1": { "name": "keyword.other.zedex-debug" },
+        "2": { "name": "constant.numeric.hex.zedex-debug" },
+        "3": { "name": "constant.numeric.hex.zedex-debug" },
+        "4": { "name": "constant.numeric.decimal.zedex-debug" },
+        "5": { "name": "keyword.other.zedex-debug" },
+        "6": { "name": "constant.numeric.zedex-debug" },
+        "7": { "name": "variable.other.zedex-debug" }
+      }
+    },
+    {
       "match": "^(code|origin|used) ([0-9A-F]+) ([0-9A-F]+) (\\d+) (\\d+)$",
       "captures": {
         "1": { "name": "keyword.other.zedex-debug" },

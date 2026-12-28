@@ -16,10 +16,32 @@
 //! code 8000 2 1 5              address, size, file, line
 //! origin 8000 2 2 12           the same for the source of a compiler
 //! used 8010 C 1 77             all code of one use of a macro, and its line
+//! type 1 u8                    number, description
+//! type 2 pointer 1             the numbers in it are those of other types
+//! variable 8010 C 1 frame -3 count
+//!                              address, size, type, place, name
 //! ```
 //!
 //! `code` gives the line inside of the macro. A `used` for a macro in a macro
 //! follows that of the outer one. Older files have no `used`.
+//!
+//! The last two are from a compiler. The descriptions of types are:
+//!
+//! ```text
+//! u8, i8, u16, i16, bool, char, void, function
+//! pointer 1                    to type 1
+//! array 1 20                   20 of type 1, or 0 if nobody knows how many
+//! struct 3 Ball 0:1:x 1:4:y    size, name, then offset, type and name of
+//!                              each field
+//! ```
+//!
+//! A variable is at its place while the code in the range runs. The place is
+//! `address 8010`, `frame -3` for a distance from `IX`, or `reference -3` if
+//! only the address of the variable is there. A variable can have several
+//! ranges. For one that the whole program knows, it is all memory.
+//!
+//! The text that a compiler wrote may not exist as a file. Then its code only
+//! has the `origin`.
 
 use std::iter;
 use std::ops::Range;
@@ -27,7 +49,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use crate::names::NameKind;
-use crate::program::{MacroUse, Program};
+use crate::program::{DebugFact, MacroUse, Program, VariableHome};
 
 /// A file list gives each source file a number.
 #[derive(Default)]
@@ -68,10 +90,12 @@ struct MacroRange<'a> {
 ///
 /// # Arguments
 /// * `program` - The program.
+/// * `has_text` - Whether the source of the assembler can be read. If not,
+///   only the lines of the compiler are useful.
 ///
 /// # Returns
 /// Contents of the file.
-pub fn build_debug_file(program: &Program) -> String {
+pub fn build_debug_file(program: &Program, has_text: bool) -> String {
     let mut text = String::from("zasm-debug 1\n");
     for area in &program.areas {
         let size = area.end - area.start;
@@ -104,17 +128,18 @@ pub fn build_debug_file(program: &Program) -> String {
             NameKind::Struct | NameKind::Section => String::new(),
         };
     }
-    text + &build_source_lines(program)
+    text + &build_source_lines(program, has_text) + &build_facts(program)
 }
 
 /// Build the part of a debug file that connects code with the source.
 ///
 /// # Arguments
 /// * `program` - The program.
+/// * `has_text` - Whether the source of the assembler can be read.
 ///
 /// # Returns
 /// The files, the line of each instruction and the uses of macros.
-fn build_source_lines(program: &Program) -> String {
+fn build_source_lines(program: &Program, has_text: bool) -> String {
     let mut text = String::new();
     let mut files = FileList::default();
     for line in &program.lines {
@@ -124,7 +149,8 @@ fn build_source_lines(program: &Program) -> String {
         let own_place = ("code", &line.path, line.number);
         let origin = line.origin.as_ref();
         let origin = origin.map(|(path, number)| ("origin", path, *number));
-        for (kind, path, number) in [Some(own_place), origin].iter().flatten() {
+        let own_place = (has_text || origin.is_none()).then_some(own_place);
+        for (kind, path, number) in [own_place, origin].iter().flatten() {
             let file = files.find_number(path, &mut text);
             let size = line.bytes.len();
             text += &format!("{kind} {address:04X} {size:X} {file} {number}\n");
@@ -138,6 +164,64 @@ fn build_source_lines(program: &Program) -> String {
         let Range { start, end } = range.addresses;
         let line = range.macro_use.line;
         text += &format!("used {start:04X} {:X} {file} {line}\n", end - start);
+    }
+    text
+}
+
+/// Build the part of a debug file about the variables of a compiler.
+///
+/// # Arguments
+/// * `program` - The program.
+///
+/// # Returns
+/// The types and the variables.
+fn build_facts(program: &Program) -> String {
+    let facts = program.lines.iter();
+    let facts: Vec<_> = facts.filter_map(|l| l.debug_fact.as_ref()).collect();
+    let mut text = String::new();
+    for (index, fact) in facts.iter().enumerate() {
+        let variable = match fact {
+            DebugFact::Type(number, description) => {
+                text += &format!("type {number} {description}\n");
+                continue;
+            }
+            DebugFact::Variable(variable) => variable,
+        };
+        let value = variable.value;
+        let place = match variable.home {
+            VariableHome::Address => format!("address {value:04X}"),
+            VariableHome::Frame => format!("frame {value}"),
+            VariableHome::Reference => format!("reference {value}"),
+            VariableHome::Nowhere => continue,
+        };
+        let (start, end) = match &variable.routine {
+            None => (0, 0x10000),
+            Some(routine) => {
+                let mut later = facts[index + 1..].iter();
+                let next = later.find_map(|fact| match fact {
+                    DebugFact::Variable(next)
+                        if next.name == variable.name
+                            && next.routine == variable.routine =>
+                    {
+                        Some(next.start)
+                    }
+                    _ => None,
+                });
+                let get_end = || {
+                    let symbol = program.names.get(routine)?;
+                    Some(symbol.value + symbol.size?)
+                };
+                let end = next.or_else(get_end).unwrap_or(variable.start);
+                (variable.start, end)
+            }
+        };
+        if start < end {
+            let size = end - start;
+            let (kind, name) = (variable.kind, &variable.name);
+            text += &format!(
+                "variable {start:04X} {size:X} {kind} {place} {name}\n"
+            );
+        }
     }
     text
 }

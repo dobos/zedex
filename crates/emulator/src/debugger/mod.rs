@@ -9,6 +9,7 @@ mod lines;
 pub mod register_access;
 pub mod symbols;
 mod tool;
+pub mod variables;
 
 pub use calls::{CallFrame, StackFrame};
 pub use history::{HistoryEntry, HistoryEvent};
@@ -446,8 +447,9 @@ impl Debugger {
                 let is_new_line = match (&start_macro, line) {
                     (_, None) => false,
                     (Some(code), _) => !code.contains(&position),
-                    (None, Some(code)) => {
-                        code.start == position || Some(code) != start_line
+                    (None, Some(line)) => {
+                        let start = start_line.as_ref();
+                        start.is_none_or(|start| start.is_left_for(&line, pc))
                     }
                 };
                 if is_new_line {

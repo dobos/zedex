@@ -32,7 +32,7 @@ use crate::messages::{MessageKind, Problem};
 use crate::names::{
     NameEntry, NameKind, NameTable, ScopedNames, get_full_name,
 };
-use crate::program::{MacroUse, Program, SourceMessage};
+use crate::program::{MacroUse, Program, SourceMessage, VariableHome};
 use crate::sections::{MEMORY_SIZE, Section};
 use crate::source::split_lines;
 use crate::statement::{
@@ -155,6 +155,11 @@ enum Content {
     Binary(Vec<u8>),
     /// A condition that has to be true.
     Assertion(Expression),
+    /// A type of a compiler.
+    DebugType(i32, String),
+    /// A variable of a compiler: its name, the number of its type, where it
+    /// is, and the routine that alone knows it.
+    DebugVariable(String, i32, VariableHome, Expression, Option<String>),
 }
 
 impl Content {
@@ -164,7 +169,11 @@ impl Content {
     /// The number of bytes.
     fn get_size(&self) -> usize {
         match self {
-            Self::Empty | Self::Constant(_) | Self::Assertion(_) => 0,
+            Self::Empty
+            | Self::Constant(_)
+            | Self::Assertion(_)
+            | Self::DebugType(..)
+            | Self::DebugVariable(..) => 0,
             Self::Code(instructions) => {
                 instructions.iter().flatten().map(Part::get_size).sum()
             }
@@ -663,6 +672,18 @@ impl<'a> Assembler<'a> {
                 let path = placed.path.with_file_name("").join(file);
                 self.origin = Some((path, line));
                 Content::Empty
+            }
+            Statement::DebugType(number, text) => {
+                Content::DebugType(self.calculate_now(&number)?, text)
+            }
+            Statement::DebugVariable(name, kind, home, value) => {
+                let kind = self.calculate_now(&kind)?;
+                let block = self.blocks.find_routine();
+                let routine = block.and_then(|block| match &block.kind {
+                    BlockKind::Routine { name, .. } => Some(name.clone()),
+                    _ => None,
+                });
+                Content::DebugVariable(name, kind, home, value, routine)
             }
             Statement::Unknown(word, values) => {
                 if !self.macros.contains_key(&word) {

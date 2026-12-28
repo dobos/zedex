@@ -7,7 +7,8 @@ use std::ops::Range;
 use std::path::Path;
 
 use super::lines::LineTable;
-pub use super::lines::SourceFile;
+pub use super::lines::{LineCode, LineLevel, SourceFile};
+use super::variables::VariableTable;
 use crate::disassembler::{AddressUse, Disassembly};
 
 /// The first line of a debug file, with the version of its format.
@@ -44,6 +45,7 @@ pub struct SymbolTable {
     /// Memory where several parts are loaded in turn.
     shared: Vec<Range<u32>>,
     lines: LineTable,
+    variables: VariableTable,
 }
 
 impl SymbolTable {
@@ -122,17 +124,29 @@ impl SymbolTable {
                 let value = words.next()?.parse().ok()?;
                 self.values.insert(words.next()?.to_string(), value);
             }
+            "type" => self.variables.add_type(line.split_once(' ')?.1)?,
+            "variable" => {
+                let range = parse_range(words.next(), words.next())?;
+                let text = line.splitn(4, ' ').nth(3)?;
+                self.variables.add_variable(range, text)?;
+            }
             "file" => {
                 let number = words.next()?.parse().ok()?;
                 // A path can have spaces.
                 self.lines.add_file(number, line.splitn(3, ' ').nth(2)?);
             }
-            "code" | "used" => {
+            "code" | "origin" | "used" => {
                 let range = parse_range(words.next(), words.next())?;
                 let file = words.next()?.parse().ok()?;
                 let line = words.next()?.parse().ok()?;
                 match kind {
                     "code" => self.lines.add_code(range, file, line)?,
+                    "origin" => {
+                        // The routines come first in the file.
+                        let routine = self.find_routine(range.start);
+                        let start = routine.map(|(range, _)| range.start);
+                        self.lines.add_origin(range, file, line, start)?;
+                    }
                     _ => self.lines.add_use(range, file, line)?,
                 }
             }
@@ -199,6 +213,18 @@ impl SymbolTable {
         self.shared.iter().any(|range| range.contains(&address))
     }
 
+    /// Find the routine to which an address belongs.
+    ///
+    /// # Arguments
+    /// * `address` - The address.
+    ///
+    /// # Returns
+    /// Its addresses and its name.
+    fn find_routine(&self, address: u32) -> Option<&(Range<u32>, String)> {
+        let mut routines = self.routines.iter();
+        routines.find(|(range, _)| range.contains(&address))
+    }
+
     /// Find the name of exactly this address.
     ///
     /// # Arguments
@@ -230,11 +256,7 @@ impl SymbolTable {
             return None;
         }
         let position = u32::from(address);
-        let routine = self
-            .routines
-            .iter()
-            .find(|(range, _)| range.contains(&position));
-        let (start, name) = match routine {
+        let (start, name) = match self.find_routine(position) {
             Some((range, name)) => (range.start, name),
             None => {
                 let area =
@@ -257,6 +279,8 @@ impl SymbolTable {
 pub struct Symbols {
     /// Each table with the file from which it comes, the latest first.
     tables: Vec<(String, SymbolTable)>,
+    /// Which lines are shown for code from a compiler.
+    pub level: LineLevel,
 }
 
 impl Symbols {
@@ -265,7 +289,10 @@ impl Symbols {
     /// # Returns
     /// The empty symbols.
     pub const fn new() -> Self {
-        Self { tables: Vec::new() }
+        Self {
+            tables: Vec::new(),
+            level: LineLevel::Source,
+        }
     }
 
     /// Add the names of a program.
@@ -313,6 +340,22 @@ impl Symbols {
             }
         }
         names
+    }
+
+    /// Get the types and variables of the programs, for code from a compiler.
+    ///
+    /// # Arguments
+    /// * `address` - An address in the code that runs.
+    ///
+    /// # Returns
+    /// Those of each program. The one with this address comes first.
+    pub fn list_variable_tables(&self, address: u16) -> Vec<&VariableTable> {
+        let mut tables: Vec<_> =
+            self.tables.iter().map(|(_, table)| table).collect();
+        tables.sort_by_key(|table| {
+            !table.has_address(address) || table.is_shared(address)
+        });
+        tables.into_iter().map(|table| &table.variables).collect()
     }
 
     /// Find the value of a name.
@@ -416,9 +459,9 @@ impl Symbols {
     /// # Returns
     /// The line, or nothing if there is none or it is not certain.
     pub fn find_place(&self, address: u16) -> Option<SourcePlace<'_>> {
-        let (table, address) = self.find_line_table(address)?;
-        let (file, line, _) = table.find_line(address)?;
-        Some(self.build_place(file, line))
+        let (_, table, address) = self.find_line_table(address)?;
+        let (file, range, _) = table.find_line(address, self.level)?;
+        Some(self.build_place(file, range.line))
     }
 
     /// List the lines with the uses of macros that led to an address.
@@ -429,7 +472,7 @@ impl Symbols {
     /// # Returns
     /// The lines, the innermost use first.
     pub fn list_macro_uses(&self, address: u16) -> Vec<SourcePlace<'_>> {
-        let Some((table, address)) = self.find_line_table(address) else {
+        let Some((_, table, address)) = self.find_line_table(address) else {
             return Vec::new();
         };
         let uses = table.list_uses(address).into_iter();
@@ -443,11 +486,14 @@ impl Symbols {
     /// * `address` - The address.
     ///
     /// # Returns
-    /// The addresses, or nothing if the text of the line is not known.
-    pub fn find_line_code(&self, address: u16) -> Option<Range<u32>> {
-        let (table, address) = self.find_line_table(address)?;
-        let (file, _, code) = table.find_line(address)?;
-        file.lines.as_ref().map(|_| code.clone())
+    /// The code, or nothing if the text of the line is not known.
+    pub fn find_line_code(&self, address: u16) -> Option<LineCode> {
+        let (number, table, address) = self.find_line_table(address)?;
+        let (file, range, is_origin) = table.find_line(address, self.level)?;
+        file.lines.as_ref().map(|_| LineCode {
+            code: range.code.clone(),
+            statement: is_origin.then_some([number, range.file, range.line]),
+        })
     }
 
     /// Count the macros that begin at an address.
@@ -459,7 +505,7 @@ impl Symbols {
     /// Their number. There can be several if macros use others. They are the
     /// first ones in the list of `list_macro_uses`.
     pub fn count_macro_starts(&self, address: u16) -> usize {
-        let Some((table, address)) = self.find_line_table(address) else {
+        let Some((_, table, address)) = self.find_line_table(address) else {
             return 0;
         };
         let uses = table.list_uses(address).into_iter();
@@ -480,7 +526,7 @@ impl Symbols {
         address: u16,
         skipped: usize,
     ) -> Option<Range<u32>> {
-        let (table, address) = self.find_line_table(address)?;
+        let (_, table, address) = self.find_line_table(address)?;
         let uses = table.list_uses(address).into_iter();
         uses.map(|(_, _, code)| code.clone())
             .rev()
@@ -589,16 +635,19 @@ impl Symbols {
     /// * `address` - The address.
     ///
     /// # Returns
-    /// The lines, and the address as they use it. Nothing if no line belongs
-    /// to it or it is not certain.
-    fn find_line_table(&self, address: u16) -> Option<(&LineTable, u32)> {
+    /// The place of the program on the list, its lines, and the address as
+    /// they use it. Nothing if no line belongs to it or it is not certain.
+    fn find_line_table(
+        &self,
+        address: u16,
+    ) -> Option<(usize, &LineTable, u32)> {
         let position = u32::from(address);
-        let mut tables = self.tables.iter().map(|(_, table)| table);
-        let table = tables.find(|table| {
-            table.lines.find_line(position).is_some()
+        let mut tables = self.tables.iter().map(|(_, table)| table).enumerate();
+        let (number, table) = tables.find(|(_, table)| {
+            table.lines.find_line(position, self.level).is_some()
                 && !table.is_shared(address)
         })?;
-        Some((&table.lines, position))
+        Some((number, &table.lines, position))
     }
 
     /// Build a source place.

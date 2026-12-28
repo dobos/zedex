@@ -2,7 +2,7 @@
   "name": "zedex",
   "displayName": "Zedex Studio",
   "description": "Z80 assembly and ZC for the ZX Spectrum with the tools of the zedex project",
-  "version": "0.6.6",
+  "version": "0.6.7",
   "publisher": "dobos",
   "license": "MIT",
   "repository": {

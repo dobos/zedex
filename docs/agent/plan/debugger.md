@@ -169,7 +169,13 @@ there with fewer and fewer directories of their own (`list_source_places` in `te
 - **Core:** `emulator/src/debugger/lines.rs` has the lines, `Symbols` answers questions about them, and
   `Debugger::step_line` steps. The driver gives it the texts when it loads a debug file, so they fit the program even
   if the user goes on with writing.
-- **Origin:** the lines of a compiler (`origin`) are skipped for now. Since `zcc` writes them (step 7c), stepping through the ZC source is the next thing to add here.
+- **Origin** (done, 2026-12-28): `origin` gives the line of the ZC source for each instruction. The table has two layers, and
+  `Symbols::level` says which one comes first. Code without an origin falls back to the assembly.
+  - Neighbouring instructions of the same line and routine become one range, so that a breakpoint is set once.
+  - A `for` has its start, its step and its test at different places. For ZC, a line is therefore only new if its *number*
+    changes. For assembly it is new if its *address* does, so that `DJNZ $` still stops each time.
+  - `break` takes the first address of a line in each routine. Otherwise it would stop three times at each `for`.
+- **Without `--assembly`,** the debug file has no lines of the assembly, so nobody misses a file that was never written.
 - **ROM:** `scripts/build_rom_names.py` leaves out the source lines. For our own ROM they are welcome.
 
 - **Completion** (done): on Tab, `zdb` sends the line so far, and the emulator answers with possible words
@@ -194,8 +200,19 @@ and the call that began it; VS Code needs the same for its call stack. The comma
 
 ## Local variables of ZC
 
-Notes for phase 5, nothing is built yet. The statements for `zasm` are sketched in "Debug information of ZC" in
-[assembler](assembler.md).
+**Built 2026-12-28, for variables in the frame and at fixed addresses.** Since 7a, every variable has its place in the frame
+(`IX+n`), so an outer frame needs only its `IX`, which the call frame has. The records are described in "Debug
+information of ZC" in [assembler](assembler.md).
+
+1. `zcc/src/lowering/variables.rs` gives each type a number and finds the scope of each variable: from the statement
+   behind its declaration to the end of its block.
+2. `writer.rs` compares, before each instruction, which variables are known with those that the debugger knows, and writes a
+   `debug_variable` for each difference.
+3. `emulator/src/debugger/variables.rs` reads types and variables. It knows no memory, so it can be tested alone.
+4. `machine_driver/src/debugging/variables.rs` reads `balls[2].x` from left to right. Each part goes from an address with a type to
+   another one. The type at the end says how to show the bytes. The views of VS Code can use the same `ObjectReader`.
+
+The notes below are for step 11, when variables move into registers.
 
 **Variables that survive a call are on the stack** (note of the owner). In the convention of ZC, a routine may change every
 register except `IX`, `IY` and `SP`. So the caller has to push each variable that it still needs before the `CALL`,
@@ -267,7 +284,7 @@ on a real machine.
 
 ## Later
 
-- ZC source lines, variables and types.
+- Changing ZC variables by name; calculations in `print`.
 - VS Code integration (phase 4): breakpoints in the editor, stepping by source line.
 - Execution profile and coverage by function.
 

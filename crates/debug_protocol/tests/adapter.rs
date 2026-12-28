@@ -407,7 +407,7 @@ fn build_program(name: &str) -> Program {
     let tape = source.with_extension("tap");
     fs::write(&tape, build_tape("test", &program).unwrap()).unwrap();
     let debug_file = source.with_extension("dbg");
-    fs::write(debug_file, build_debug_file(&program)).unwrap();
+    fs::write(debug_file, build_debug_file(&program, true)).unwrap();
     Program { source, tape }
 }
 

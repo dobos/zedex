@@ -11,6 +11,7 @@ mod session;
 mod stack;
 mod symbol_files;
 mod text;
+mod variables;
 mod views;
 
 use crate::client_link::{Greeting, receive_greeting};

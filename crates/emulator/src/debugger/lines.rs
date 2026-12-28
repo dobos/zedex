@@ -43,13 +43,88 @@ impl SourceFile {
     }
 }
 
+/// A line level says which lines are shown for code that a compiler wrote.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LineLevel {
+    /// Those of the source that was compiled.
+    #[default]
+    Source,
+    /// Those of the text that the compiler wrote for the assembler.
+    Assembly,
+}
+
+/// Line code is the code of a line, with what is needed for stepping.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LineCode {
+    /// Its addresses. If the line has several parts, only one of them.
+    pub code: Range<u32>,
+    /// Which line of which file it is, for code from a compiler. Nothing for
+    /// a line of assembly.
+    pub(super) statement: Option<[usize; 3]>,
+}
+
+impl LineCode {
+    /// Check whether the machine has gone from this line to a new one.
+    ///
+    /// # Arguments
+    /// * `other` - The line where it is now.
+    /// * `address` - The address where it is now.
+    ///
+    /// # Returns
+    /// True for another line. A line of assembly is also new if it begins
+    /// again. In the source of a compiler, a line such as that of a `for` has
+    /// code at several places, and between them it stays the same line.
+    pub fn is_left_for(&self, other: &Self, address: u16) -> bool {
+        if self.statement.is_some() && other.statement.is_some() {
+            return self.statement != other.statement;
+        }
+        other.code.start == u32::from(address) || self.code != other.code
+    }
+}
+
 /// A line range is the code that belongs to one line of the source.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct LineRange {
-    code: Range<u32>,
+pub(super) struct LineRange {
+    pub code: Range<u32>,
     /// Number of the file in the debug file.
-    file: usize,
-    line: usize,
+    pub file: usize,
+    pub line: usize,
+    /// The first address of the routine, for code from a compiler.
+    routine: Option<u32>,
+}
+
+/// A line layer has the lines of one level.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct LineLayer {
+    /// The lines with instructions.
+    ranges: Vec<LineRange>,
+    /// Index of the range that begins at an address.
+    starts: BTreeMap<u32, usize>,
+}
+
+impl LineLayer {
+    /// Add the code of a line.
+    ///
+    /// # Arguments
+    /// * `range` - The line.
+    fn add(&mut self, range: LineRange) {
+        let start = range.code.start;
+        self.starts.entry(start).or_insert(self.ranges.len());
+        self.ranges.push(range);
+    }
+
+    /// Find the line to which an address belongs.
+    ///
+    /// # Arguments
+    /// * `address` - The address.
+    ///
+    /// # Returns
+    /// The line, or nothing if there is none.
+    fn find(&self, address: u32) -> Option<&LineRange> {
+        let (_, index) = self.starts.range(..=address).next_back()?;
+        let range = &self.ranges[*index];
+        range.code.contains(&address).then_some(range)
+    }
 }
 
 /// A line table connects the code of one program with its source.
@@ -57,10 +132,10 @@ struct LineRange {
 pub(super) struct LineTable {
     /// The files with their numbers in the debug file.
     files: BTreeMap<usize, SourceFile>,
-    /// The lines with instructions.
-    ranges: Vec<LineRange>,
-    /// Index of the range that begins at an address.
-    starts: BTreeMap<u32, usize>,
+    /// The lines that the assembler has read.
+    code: LineLayer,
+    /// The lines of the compiler that wrote them.
+    origins: LineLayer,
     /// The code that each use of a macro has inserted. For macros in macros,
     /// the outer one comes first.
     uses: Vec<LineRange>,
@@ -97,8 +172,50 @@ impl LineTable {
         line: usize,
     ) -> Option<()> {
         self.files.get(&file)?;
-        self.starts.entry(code.start).or_insert(self.ranges.len());
-        self.ranges.push(LineRange { code, file, line });
+        self.code.add(LineRange {
+            code,
+            file,
+            line,
+            routine: None,
+        });
+        Some(())
+    }
+
+    /// Add an instruction that belongs to a line of a compiler.
+    ///
+    /// # Arguments
+    /// * `code` - Its addresses.
+    /// * `file` - Number of the file.
+    /// * `line` - The line, counted from 1.
+    /// * `routine` - First address of the routine.
+    ///
+    /// # Returns
+    /// Nothing if there is no such file.
+    ///
+    /// # Details
+    /// Instructions of the same line that follow each other become one range.
+    pub(super) fn add_origin(
+        &mut self,
+        code: Range<u32>,
+        file: usize,
+        line: usize,
+        routine: Option<u32>,
+    ) -> Option<()> {
+        self.files.get(&file)?;
+        let last = self.origins.ranges.last_mut().filter(|last| {
+            last.code.end == code.start
+                && (last.file, last.line) == (file, line)
+                && last.routine == routine
+        });
+        match last {
+            Some(last) => last.code.end = code.end,
+            None => self.origins.add(LineRange {
+                code,
+                file,
+                line,
+                routine,
+            }),
+        }
         Some(())
     }
 
@@ -118,7 +235,12 @@ impl LineTable {
         line: usize,
     ) -> Option<()> {
         self.files.get(&file)?;
-        self.uses.push(LineRange { code, file, line });
+        self.uses.push(LineRange {
+            code,
+            file,
+            line,
+            routine: None,
+        });
         Some(())
     }
 
@@ -136,7 +258,8 @@ impl LineTable {
     /// Their paths as in the debug file.
     pub(super) fn list_paths(&self) -> Vec<&str> {
         let is_used = |number: &usize| {
-            let mut ranges = self.ranges.iter().chain(&self.uses);
+            let lines = self.code.ranges.iter().chain(&self.origins.ranges);
+            let mut ranges = lines.chain(&self.uses);
             ranges.any(|range| range.file == *number)
         };
         self.files
@@ -172,18 +295,23 @@ impl LineTable {
     ///
     /// # Arguments
     /// * `address` - The address.
+    /// * `level` - Which lines are wanted. If there are none for this
+    ///   address, the others are taken.
     ///
     /// # Returns
-    /// File and line, and the code of the line.
+    /// The file, the line, and whether it is one of a compiler.
     pub(super) fn find_line(
         &self,
         address: u32,
-    ) -> Option<(&SourceFile, usize, &Range<u32>)> {
-        let (_, index) = self.starts.range(..=address).next_back()?;
-        let range = &self.ranges[*index];
-        let file = self.files.get(&range.file)?;
-        let is_inside = range.code.contains(&address);
-        is_inside.then_some((file, range.line, &range.code))
+        level: LineLevel,
+    ) -> Option<(&SourceFile, &LineRange, bool)> {
+        let origin = || self.origins.find(address).map(|range| (range, true));
+        let code = || self.code.find(address).map(|range| (range, false));
+        let (range, is_origin) = match level {
+            LineLevel::Source => origin().or_else(code),
+            LineLevel::Assembly => code().or_else(origin),
+        }?;
+        Some((self.files.get(&range.file)?, range, is_origin))
     }
 
     /// List the uses of macros that led to an address.
@@ -218,7 +346,8 @@ impl LineTable {
     /// # Returns
     /// The line that was found and where its code begins. There are several
     /// addresses if a macro or a repetition has inserted the line more than
-    /// once.
+    /// once. A line of a compiler has only the first one in each routine: a
+    /// `for` is reached once, and not in each round again.
     pub(super) fn find_code(
         &self,
         path: &str,
@@ -228,12 +357,22 @@ impl LineTable {
             let file = self.files.get(&range.file);
             range.line >= line && file.is_some_and(|file| file.path == path)
         };
-        let ranges = || self.ranges.iter().chain(&self.uses).filter(is_wanted);
+        let lines = || self.code.ranges.iter().chain(&self.origins.ranges);
+        let ranges = || lines().chain(&self.uses).filter(is_wanted);
         let found = ranges().map(|range| range.line).min()?;
-        let starts = ranges()
-            .filter(|range| range.line == found)
-            .map(|range| range.code.start)
-            .collect();
+        let mut starts = Vec::new();
+        let mut routines = BTreeMap::new();
+        for range in ranges().filter(|range| range.line == found) {
+            let start = range.code.start;
+            match range.routine {
+                Some(routine) => {
+                    let first = routines.entry(routine).or_insert(start);
+                    *first = start.min(*first);
+                }
+                None => starts.push(start),
+            }
+        }
+        starts.extend(routines.into_values());
         Some((found, starts))
     }
 }

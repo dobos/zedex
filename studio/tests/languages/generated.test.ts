@@ -17,7 +17,10 @@ constant -24 LIMIT
 file 1 my file.asm
 code 8000 2 1 5
 origin 8000 2 2 12
-used 8010 C 1 77`;
+used 8010 C 1 77
+type 0 struct 3 Ball 0:1:x 1:2:next
+variable 8003 1A 0 frame -4 ball
+variable 0000 10000 0 address 9000 balls`;
 
 const LISTING = `; test.asm
 ; address, bytes, T-states, line, source

@@ -335,7 +335,7 @@
           }
         },
         {
-          "match": "(?i)(?:^|\\G|(?<=:))\\s*(align|assert|else|export|if|include|include_binary|incbin|line|optional|org|pad_to|relocate|repeat|strings)(?![\\w.])",
+          "match": "(?i)(?:^|\\G|(?<=:))\\s*(align|assert|debug_type|debug_variable|else|export|if|include|include_binary|incbin|line|optional|org|pad_to|relocate|repeat|strings)(?![\\w.])",
           "captures": {
             "1": {
               "name": "keyword.control.zedex-asm"

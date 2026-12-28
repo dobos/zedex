@@ -56,7 +56,10 @@ fn complete(line: &str) -> (usize, String, bool) {
     let names = "zasm-debug 1\nlabel 8000 main\nlabel 8003 main.next\n\
                  label 8010 make\nexternal 0D6B CLS\nconstant 7 WHITE\n\
                  constant 22528 ATTRIBUTES\nfile 1 src/zoo.asm\n\
-                 code 8000 1 1 3\n";
+                 code 8000 1 1 3\ntype 0 u8\n\
+                 variable 0000 5 0 frame -1 round\n\
+                 variable 0005 5 0 frame -1 row\n\
+                 variable 0000 10000 0 address 9000 rounds\n";
     let table = SymbolTable::from_text(names).unwrap();
     debugger.symbols.add_table("test", table);
     let completion = complete_command(&debugger, &[Box::new(TestTool)], line);
@@ -94,6 +97,7 @@ fn verify_words() {
         ("disk insert --o", 12, "--old"),
         ("disk eject ", 11, ""),
         ("type ma", 5, ""),
+        ("print ro", 6, "round rounds"),
     ] {
         let (actual_start, actual_words, has_files) = complete(line);
         assert_eq!(actual_words, words, "{line}");

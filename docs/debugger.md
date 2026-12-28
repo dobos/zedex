@@ -308,6 +308,47 @@ Every stop then shows the line of the source above the instruction:
   at a line that uses the macro stops only there.
 - If two files have the same name, their directories are shown, too, and you have to enter them.
 
+### ZC programs
+
+Compile with a debug file. `--assembly` is only needed if you want to see the assembly, too:
+
+    target/release/zcc examples/zc/colours.zc --tap target/colours.tap --debug-file target/colours.dbg
+    tape run --stop target/colours.tap
+
+All commands above then use the lines of the ZC source:
+
+    > break colours.zc:35
+    > run
+    colours.zc:35                  place++;
+    8065  11 01 00     LD DE,0x0001
+    > variables
+    u8 round = 0 (0x00)
+    u8* place = 0x5800 colours
+    u8 line = 0 (0x00)
+    u8 column = 0 (0x00)
+    > print *place
+    0 (0x00)
+
+| Command | Purpose |
+|---|---|
+| `variables`, short `v` | show the variables that the current line knows |
+| `variables global` | show those that the whole program knows |
+| `print ball->speed`, short `p` | show a variable or a part of it |
+| `level assembly`, `level source` | go through the lines of the assembly or of ZC; `level` shows which |
+
+- `print` takes a variable with `*`, `[...]`, `.`, `->` and round brackets as in ZC, such as `*place`,
+  `balls[round].x` or `(*ball).x`. It cannot calculate.
+- **Numbers in `print` are those of ZC:** `row[10]` is decimal, `row[0x10]` hexadecimal. Everywhere else in the
+  debugger, addresses are hexadecimal.
+- A variable is known from the line behind its declaration to the end of its block. At the first line of a function,
+  its frame does not exist yet, so `variables` shows nothing.
+- `variables` and `print` belong to the routine that you have chosen with `up` or `frame`.
+- An array shows its first 16 elements, a text its first 32 characters. `char*` shows the text at its address.
+- A `for` has code at several places, but it stays one line: `break` stops only when the loop begins. To stop
+  in each round, use a line inside of it.
+- `level assembly` needs the file of `--assembly`. Without it, there are only the lines of ZC.
+- Variables cannot be changed by name yet; `poke` changes memory by its address.
+
 ### Where the sources are looked for
 
 The debug file has the paths that `zasm` was given. The debugger reads the sources together with the names, first from

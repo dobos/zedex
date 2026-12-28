@@ -1,6 +1,6 @@
 //! Checks source lines, stepping by line and the time that code takes.
 
-use emulator::debugger::symbols::SymbolTable;
+use emulator::debugger::symbols::{LineLevel, SymbolTable};
 use emulator::debugger::{Debugger, LineMode, RunTime, StopReason};
 use emulator::device::{Device, Effect};
 use emulator::devices::MemoryBlock;
@@ -257,4 +257,43 @@ fn verify_line_with_block() {
         interrupts: 27,
     };
     assert_eq!(debugger.get_run_time(), expected);
+}
+
+/// Verify steps through lines of a compiler, whose code is not in one piece.
+#[test]
+fn verify_compiled_lines() {
+    // LD B,2 and a jump to the test; INC A; DJNZ back to INC A; HALT. The
+    // first and the third part belong to line 1, as those of a `for`.
+    let mut debugger = build_debugger(&[
+        (0x0100, &[0x06, 0x03, 0x18, 0x01]),
+        (0x0104, &[0x3C, 0x10, 0xFD, 0x76]),
+    ]);
+    let text = "zasm-debug 1\nproc 0100 8 main\n\
+                file 1 a.asm\nfile 2 a.zc\n\
+                code 0100 2 1 1\norigin 0100 2 2 1\n\
+                code 0102 2 1 2\norigin 0102 2 2 1\n\
+                code 0104 1 1 3\norigin 0104 1 2 2\n\
+                code 0105 2 1 4\norigin 0105 2 2 1\n\
+                code 0107 1 1 5\norigin 0107 1 2 3\n";
+    let mut table = SymbolTable::from_text(text).unwrap();
+    table.set_source_text("a.asm", "the text");
+    table.set_source_text("a.zc", "the text");
+    debugger.symbols.add_table("test", table);
+    debugger.get_machine_mut().cpu.registers.pc = 0x0100;
+    let mode = LineMode::Over { entered_macros: 0 };
+    // The first jump goes from line 1 to line 1.
+    let steps = [
+        (0x0104, 7 + 12 + 13),
+        (0x0105, 4),
+        (0x0104, 13),
+        (0x0105, 4),
+        (0x0107, 8),
+    ];
+    verify_steps(&mut debugger, mode, &steps);
+
+    // The lines of the assembly are still there.
+    debugger.symbols.level = LineLevel::Assembly;
+    debugger.get_machine_mut().cpu.registers.pc = 0x0100;
+    debugger.get_machine_mut().cpu.registers.b = 0;
+    verify_steps(&mut debugger, mode, &[(0x0102, 7), (0x0105, 12)]);
 }

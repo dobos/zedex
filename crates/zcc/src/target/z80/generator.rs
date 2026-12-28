@@ -121,6 +121,7 @@ pub fn generate_function(function: &Function) -> Result<Code, Gap> {
     Ok(Code {
         name: function.name.clone(),
         lines: generator.lines,
+        frame: generator.frame,
     })
 }
 
@@ -189,7 +190,7 @@ impl Generator<'_> {
         place: Place,
     ) -> Result<(), &'static str> {
         let text = self.function.describe_end(end).join(" ");
-        self.lines.push(Line::Note(text, Some(place.line)));
+        self.lines.push(Line::Note(text, Some(place)));
         match end {
             End::Return(values) => self.return_values(values)?,
             End::Nowhere => {}
@@ -253,7 +254,7 @@ impl Generator<'_> {
     /// Fails with what is missing.
     fn generate_step(&mut self, step: &Step) -> Result<(), &'static str> {
         let text = self.function.describe_step(step);
-        self.lines.push(Line::Note(text, Some(step.place.line)));
+        self.lines.push(Line::Note(text, Some(step.place)));
         match &step.kind {
             StepKind::Calculate(target, calculation) => {
                 self.generate_calculation(*target, *calculation)?;

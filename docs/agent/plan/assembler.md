@@ -247,11 +247,22 @@ Done (D63). Each error and warning has a fixed number: `demo.asm:12: error Z0203
 Settled together with the ZC compiler (D62). `line` is enough for the source line of an address, but not to
 show variables: these need a name, a type, a place, and the code where the place is valid.
 
-Sketch: `debug_type` and `debug_variable`, which create no bytes and only go to the debug file. A place is an
-address, an offset from `IX`, a register or `none`, and is valid until the next line for the same variable or
-the end of the `proc`.
+**Built 2026-12-28:** two statements create no bytes and only go to the debug file. Types name each other by numbers, so
+a struct can have a pointer to itself.
 
-The sketch is not enough for variables that are pushed before a call or exchanged with the second register set. They
+| Statement | Meaning |
+|---|---|
+| `debug_type 4, "struct 3 Ball 0:1:x 1:4:next"` | size, name, and for each field its offset, type and name |
+| `debug_type 2, "pointer 1"`, `"array 1 768"`, `"u8"` | an address of type 1; 768 of type 1 (0: unknown); a plain type |
+| `debug_variable "a", 1, frame, -3` | from here on, `a` with type 1 is at `IX-3` |
+| `debug_variable "a", 1, reference, 4` | the address of `a` is at `IX+4` |
+| `debug_variable "a", 1, address, table` | it is at this address; outside of a `proc`, the whole program knows it |
+| `debug_variable "a", 1, nowhere` | from here on, it is not known |
+
+A place is valid until the next line for the same variable or the end of the `proc`. In the debug file, this becomes
+`variable START SIZE TYPE PLACE VALUE NAME`, with `0000 10000` for the whole program.
+
+This is not enough yet for variables that are pushed before a call or exchanged with the second register set. They
 need places relative to the return address, two places at once, and names such as `bc'`. See "Local variables of ZC"
 in [debugger](debugger.md).
 

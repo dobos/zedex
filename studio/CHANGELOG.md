@@ -1,5 +1,10 @@
 # Changes
 
+## 0.6.7
+
+- Assembly: `debug_type` and `debug_variable`, which the ZC compiler writes, have the colour of a statement.
+- Debug files: colours for the lines `type` and `variable`.
+
 ## 0.6.6
 
 - ZC: colours for the types of function pointers, `function void Handler(u8 key);`.

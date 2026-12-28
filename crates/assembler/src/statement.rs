@@ -6,6 +6,7 @@ use crate::interface::{Interface, is_interface_start};
 use crate::lexer::Token;
 use crate::messages::{MessageKind, Problem};
 use crate::operand::{Operand, is_reserved};
+use crate::program::VariableHome;
 use crate::text::TextForm;
 
 /// A statement is what a line asks the assembler to do.
@@ -64,6 +65,11 @@ pub enum Statement {
     Repeat(Expression, Option<String>),
     /// The place in the source of a compiler: file and line.
     SourcePlace(String, Expression),
+    /// A type of a compiler, with its number and its description.
+    DebugType(Expression, String),
+    /// A variable of a compiler: its name, the number of its type, and where
+    /// it is.
+    DebugVariable(String, Expression, VariableHome, Expression),
     /// A word that is no statement, with its operands. It can be a macro.
     Unknown(String, Vec<Vec<Token>>),
     /// A file whose contents become data.
@@ -372,6 +378,15 @@ fn parse_statement(tokens: &[Token]) -> Result<Statement, Problem> {
             _ => Err(MessageKind::IncompleteStatement
                 .describe("line needs a file name and a number")),
         },
+        "DEBUG_TYPE" => match split_list(rest)[..] {
+            [number, [Token::Text(None, text)]] => Ok(Statement::DebugType(
+                Expression::parse(number)?,
+                String::from_utf8_lossy(text).into_owned(),
+            )),
+            _ => Err(MessageKind::IncompleteStatement
+                .describe("debug_type needs a number and a text")),
+        },
+        "DEBUG_VARIABLE" => parse_debug_variable(rest),
         "INCLUDE" => parse_file_name(word, rest).map(Statement::Include),
         "INCLUDE_BINARY" | "INCBIN" => {
             parse_file_name(word, rest).map(Statement::IncludeBinary)
@@ -545,6 +560,56 @@ fn parse_struct(tokens: &[Token]) -> Result<Statement, Problem> {
         }
     };
     Ok(Statement::Struct(name, start))
+}
+
+/// Parse `debug_variable`.
+///
+/// # Arguments
+/// * `tokens` - Tokens behind the word: the name as a text, the number of the
+///   type, a word for the kind of place, and the address or distance.
+///
+/// # Returns
+/// The statement.
+///
+/// # Errors
+/// Fails if a part is missing or wrong.
+fn parse_debug_variable(tokens: &[Token]) -> Result<Statement, Problem> {
+    let parts = split_list(tokens);
+    let problem = || {
+        MessageKind::IncompleteStatement.describe(
+            "debug_variable needs a name in double quotes, the number of a \
+             type, and one of address, frame and reference with a value \
+             behind it, or nowhere",
+        )
+    };
+    let [
+        [Token::Text(None, name)],
+        kind,
+        [Token::Name(word)],
+        value @ ..,
+    ] = &parts[..]
+    else {
+        return Err(problem());
+    };
+    let home = match word.to_ascii_lowercase().as_str() {
+        "address" => VariableHome::Address,
+        "frame" => VariableHome::Frame,
+        "reference" => VariableHome::Reference,
+        "nowhere" => VariableHome::Nowhere,
+        _ => return Err(problem()),
+    };
+    let value = match (home, value) {
+        (VariableHome::Nowhere, []) => Expression::Number(0),
+        (VariableHome::Nowhere, _) => return Err(problem()),
+        (_, [value]) => Expression::parse(value)?,
+        _ => return Err(problem()),
+    };
+    Ok(Statement::DebugVariable(
+        String::from_utf8_lossy(name).into_owned(),
+        Expression::parse(kind)?,
+        home,
+        value,
+    ))
 }
 
 /// Parse `extern`.

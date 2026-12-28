@@ -319,7 +319,7 @@ fn verify_macro_uses() {
         "macro m1\nNOP\nend\nmacro m2\nm1\nRST 8\nbyte 1\nRET\nend\n\
          macro m3\nbyte 2\nend\nm2\nrepeat 2\nm1\nend\nm3\nNOP",
     );
-    let text = build_debug_file(&program);
+    let text = build_debug_file(&program, true);
     let uses: Vec<_> = text
         .lines()
         .filter(|line| line.starts_with("used"))
@@ -340,7 +340,7 @@ fn verify_origin() {
     let program = assemble_text(
         "proc f1\nline \"x.zc\", 7\nNOP\nline \"x.zc\", 8\nRET\nend\nNOP",
     );
-    let text = build_debug_file(&program);
+    let text = build_debug_file(&program, true);
     let places: Vec<_> = text
         .lines()
         .filter(|line| line.starts_with("file") || line.starts_with("origin"))
@@ -380,4 +380,54 @@ fn verify_sizes() {
     assert!(text.contains(" bytes  proc\n"), "{text}");
     let text = String::from_utf8(output.stderr).unwrap();
     assert!(text.contains("sizes.asm:10: warning Z1001: "), "{text}");
+}
+
+/// Verify that lines of a text that nobody can read are left out.
+#[test]
+fn verify_missing_text() {
+    let program =
+        assemble_text("proc f1\nNOP\nline \"x.zc\", 7\nNOP\nend\nNOP");
+    let text = build_debug_file(&program, false);
+    let lines: Vec<_> = text.lines().skip(3).collect();
+    let expected = [
+        "code 0000 1 1 2",
+        "file 2 x.zc",
+        "origin 0001 1 2 7",
+        "code 0002 1 1 6",
+    ];
+    assert_eq!(lines[lines.len() - 4..], expected);
+}
+
+/// Verify the variables of a compiler, and where each is known.
+#[test]
+fn verify_variables() {
+    let program = assemble_text(
+        "debug_type 1, \"u8\"\n\
+         debug_type 1 + 1, \"array 1 5\"\n\
+         org 0x8000\n\
+         debug_variable \"total\", 1, address, total_+1\n\
+         proc f1\nNOP\n\
+         debug_variable \"i\", 1, frame, -3\n\
+         debug_variable \"a b\", 2, reference, 4\n\
+         NOP\n\
+         debug_variable \"i\", 1, frame, -4\nNOP\n\
+         debug_variable \"i\", 1, nowhere\nRET\n\
+         debug_variable \"last\", 1, frame, -5\nend\n\
+         proc f2\nNOP\ndebug_variable \"i\", 1, frame, -9\nRET\nend\n\
+         total_: byte 1, 2",
+    );
+    let text = build_debug_file(&program, true);
+    let is_fact =
+        |line: &&str| line.starts_with("type") || line.starts_with("variable");
+    let facts: Vec<_> = text.lines().filter(is_fact).collect();
+    let expected = [
+        "type 1 u8",
+        "type 2 array 1 5",
+        "variable 0000 10000 1 address 8007 total",
+        "variable 8001 1 1 frame -3 i",
+        "variable 8001 3 2 reference 4 a b",
+        "variable 8002 1 1 frame -4 i",
+        "variable 8005 1 1 frame -9 i",
+    ];
+    assert_eq!(facts, expected);
 }

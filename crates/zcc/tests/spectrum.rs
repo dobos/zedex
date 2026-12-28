@@ -6,7 +6,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-use emulator::debugger::{Debugger, Goal, Tool};
+use emulator::debugger::symbols::SymbolTable;
+use emulator::debugger::variables::VariablePlace;
+use emulator::debugger::{Debugger, Goal, LineMode, Tool};
 use emulator::machine::Machine;
 use machine_driver::files::FileAccess;
 use spectrum::spectrum_48k::build_machine;
@@ -67,6 +69,74 @@ fn verify_colours() {
         let expected = ((line + column + 31) % 8) << 3;
         let colour = machine.peek_memory(COLOURS + index);
         assert_eq!(u16::from(colour), expected, "line {line}, {column}");
+    }
+}
+
+/// Verify that the debugger goes through the lines of the source and shows
+/// its variables, with and without the assembly between them.
+#[test]
+fn verify_debugger() {
+    let source = format!("{PROJECT}/examples/zc/colours.zc");
+    let rom = format!("{PROJECT}/third_party/spectrum-roms/48.rom");
+    for with_assembly in [false, true] {
+        let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+        let name = format!("debugged_{with_assembly}");
+        let [tape, debug_file, assembly] = ["tap", "dbg", "asm"].map(|end| {
+            let path = directory.join(format!("{name}.{end}"));
+            path.to_str().unwrap().to_string()
+        });
+        let mut arguments =
+            vec![&*source, "--tap", &tape, "--debug-file", &debug_file];
+        if with_assembly {
+            arguments.extend(["--assembly", &assembly]);
+        }
+        let (status, text) = run_zcc(&arguments);
+        assert_eq!(status, Some(0), "{text}");
+
+        let mut debugger =
+            Debugger::new(build_machine(fs::read(&rom).unwrap()).unwrap());
+        let drive = TapeDrive::connect(
+            debugger.get_machine_mut(),
+            &FileAccess::default(),
+        );
+        let text = fs::read_to_string(&debug_file).unwrap();
+        let mut table = SymbolTable::from_text(&text).unwrap();
+        let paths: Vec<_> = table
+            .list_source_paths()
+            .iter()
+            .map(|p| p.to_string())
+            .collect();
+        for path in paths {
+            let text = fs::read_to_string(&path).unwrap();
+            table.set_source_text(&path, &text);
+        }
+        TapeTool::new(drive)
+            .run(&mut debugger, &[&format!("run --stop {tape}")], &mut || {
+                false
+            })
+            .unwrap();
+        debugger.symbols.add_table("colours", table);
+
+        let mode = LineMode::Over { entered_macros: 0 };
+        let mut lines = Vec::new();
+        for _ in 0..8 {
+            let place = debugger.symbols.find_place(debugger.get_pc());
+            let place = place.unwrap();
+            assert_eq!(place.name, "colours.zc");
+            lines.push(place.line);
+            debugger.step_line(mode, &mut || false);
+        }
+        assert_eq!(lines, [28, 29, 30, 31, 32, 34, 35, 32]);
+        let tables = debugger.symbols.list_variable_tables(debugger.get_pc());
+        let locals = tables[0].list_locals(debugger.get_pc());
+        let names: Vec<_> = locals.iter().map(|v| &*v.name).collect();
+        assert_eq!(names, ["round", "place", "line", "column"]);
+        let frame = debugger.get_machine().cpu.registers.ix;
+        let VariablePlace::Frame(distance) = locals[3].place else {
+            panic!("{:?}", locals[3]);
+        };
+        let address = frame.wrapping_add_signed(distance);
+        assert_eq!(debugger.get_machine().peek_memory(address), 1);
     }
 }
 

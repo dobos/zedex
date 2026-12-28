@@ -1,6 +1,7 @@
 //! Checks names of addresses from debug files.
 
-use emulator::debugger::symbols::{SymbolTable, Symbols};
+use emulator::debugger::symbols::{LineLevel, SymbolTable, Symbols};
+use emulator::debugger::variables::{VariablePlace, VariableTable};
 use emulator::disassembler::Disassembly;
 
 const DEBUG_FILE: &str = "\
@@ -141,7 +142,7 @@ fn load_lines() -> Symbols {
     let text = "zasm-debug 1\nshared 9000 10\nfile 1 src/my main.asm\n\
                 file 2 src/a/part.asm\nfile 3 src/unused.asm\n\
                 code 8000 3 1 10\ncode 8003 1 2 5\ncode 8004 2 2 6\n\
-                code 8006 1 2 5\ncode 9000 1 1 30\norigin 8000 3 3 1\n\
+                code 8006 1 2 5\ncode 9000 1 1 30\n\
                 used 8003 3 1 12\nused 8003 1 2 20\nused 8006 1 1 14\n";
     let mut table = SymbolTable::from_text(text).unwrap();
     let paths = table.list_source_paths();
@@ -212,6 +213,124 @@ fn verify_code_of_lines() {
     }
 }
 
+/// Load lines of a compiled program: `loop.zc` became `loop.asm`.
+///
+/// The first line of the source has the start of `main`, its test at the end
+/// of the loop, and something in `other`.
+///
+/// # Returns
+/// The symbols.
+fn load_origins() -> Symbols {
+    let text = "zasm-debug 1\nproc 8000 10 main\nproc 8010 4 other\n\
+                file 1 loop.asm\nfile 2 loop.zc\n\
+                code 8000 2 1 10\norigin 8000 2 2 1\n\
+                code 8002 2 1 11\norigin 8002 2 2 1\n\
+                code 8004 2 1 12\norigin 8004 2 2 2\n\
+                code 8006 2 1 13\norigin 8006 2 2 1\n\
+                code 8008 1 1 14\n\
+                code 8010 1 1 20\norigin 8010 1 2 1\n";
+    let mut symbols = Symbols::default();
+    symbols.add_table("a.dbg", SymbolTable::from_text(text).unwrap());
+    symbols
+}
+
+/// Verify that lines of the source come before those of the assembly.
+#[test]
+fn verify_levels() {
+    let mut symbols = load_origins();
+    let find_places = |symbols: &Symbols| {
+        let places = [0x8000, 0x8003, 0x8004, 0x8006, 0x8008].map(|address| {
+            let place = symbols.find_place(address).unwrap();
+            format!("{}:{}", place.name, place.line)
+        });
+        places.join(" ")
+    };
+    let expected = "loop.zc:1 loop.zc:1 loop.zc:2 loop.zc:1 loop.asm:14";
+    assert_eq!(find_places(&symbols), expected);
+    symbols.level = LineLevel::Assembly;
+    let expected = "loop.asm:10 loop.asm:11 loop.asm:12 loop.asm:13 \
+                    loop.asm:14";
+    assert_eq!(find_places(&symbols), expected);
+
+    // One place in each routine is enough for a breakpoint. Both files work
+    // with both levels.
+    let (_, addresses) = symbols.find_code("loop.zc", 1).unwrap();
+    assert_eq!(addresses, [0x8000, 0x8010]);
+    let (_, addresses) = symbols.find_code("loop.asm", 11).unwrap();
+    assert_eq!(addresses, [0x8002]);
+}
+
+/// Load a program with one variable.
+///
+/// # Arguments
+/// * `text` - Its types and variables.
+///
+/// # Returns
+/// The symbols.
+fn load_variables(text: &str) -> Symbols {
+    let text = format!("zasm-debug 1\narea 8000 20 code\n{text}");
+    let mut symbols = Symbols::default();
+    symbols.add_table("a.dbg", SymbolTable::from_text(&text).unwrap());
+    symbols
+}
+
+/// Verify sizes and names of types.
+#[test]
+fn verify_types() {
+    let symbols = load_variables(
+        "type 0 u8\ntype 1 array 0 3\ntype 2 array 1 2\ntype 3 pointer 1\n\
+         type 4 array 3 5\ntype 5 struct 7 Ball 0:0:x 1:6:next 3:3:row\n\
+         type 6 pointer 5\ntype 7 array 7 2\ntype 8 pointer 8\n\
+         type 9 future 1 2\nvariable 0000 10000 5 address 8000 ball\n",
+    );
+    let tables = symbols.list_variable_tables(0x8000);
+    let table: &VariableTable = tables[0];
+    for (number, size, name) in [
+        (0, 1, "u8"),
+        (1, 3, "u8[3]"),
+        (2, 6, "u8[2][3]"),
+        (3, 2, "u8[3]*"),
+        (4, 10, "u8[3]*[5]"),
+        (5, 7, "Ball"),
+        (6, 2, "Ball*"),
+        // Damaged files with circles must not hang.
+        (7, 0, "?"),
+        (8, 2, "?"),
+        (9, 0, "?"),
+    ] {
+        assert_eq!(table.get_size(number), size, "{number}");
+        assert_eq!(table.describe_type(number), name, "{number}");
+    }
+}
+
+/// Verify where variables are and which code knows them.
+#[test]
+fn verify_variables() {
+    let symbols = load_variables(
+        "type 0 u8\nvariable 8002 4 0 frame -3 a\n\
+         variable 8006 2 0 reference 4 a\n\
+         variable 0000 10000 0 address 9000 a\n\
+         variable 8002 4 0 future 1 b\n",
+    );
+    let tables = symbols.list_variable_tables(0x8000);
+    let table = tables[0];
+    for (address, expected) in [
+        (0x8001, None),
+        (0x8002, Some(VariablePlace::Frame(-3))),
+        (0x8005, Some(VariablePlace::Frame(-3))),
+        (0x8006, Some(VariablePlace::Reference(4))),
+        (0x8008, None),
+    ] {
+        let locals = table.list_locals(address);
+        assert!(locals.len() < 2, "{address:04X}");
+        let place = locals.first().map(|variable| variable.place);
+        assert_eq!(place, expected, "{address:04X}");
+    }
+    let globals = table.list_globals();
+    assert_eq!(globals.len(), 1);
+    assert_eq!(globals[0].place, VariablePlace::Address(0x9000));
+}
+
 /// Verify that damaged files are refused.
 #[test]
 fn verify_wrong_files() {
@@ -227,6 +346,11 @@ fn verify_wrong_files() {
         "zasm-debug 1\nfile x y",
         "zasm-debug 1\nfile 1 y\ncode 8000 1 2 5",
         "zasm-debug 1\nfile 1 y\nused 8000 1 1",
+        "zasm-debug 1\ntype x u8",
+        "zasm-debug 1\ntype 1 array 2",
+        "zasm-debug 1\ntype 1 struct 2 A 0:x",
+        "zasm-debug 1\nvariable 8000 1 0 frame x a",
+        "zasm-debug 1\nvariable 8000 1 0 frame 1",
     ] {
         assert!(SymbolTable::from_text(text).is_err(), "{text}");
     }

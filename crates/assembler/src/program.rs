@@ -87,6 +87,49 @@ pub struct ProgramLine {
     pub macro_use: Option<Rc<MacroUse>>,
     /// File and line in the source of a compiler that belong to it.
     pub origin: Option<(PathBuf, usize)>,
+    /// What a compiler says here about its types and variables.
+    pub debug_fact: Option<DebugFact>,
+}
+
+/// A debug fact is something that a compiler tells the debugger. The assembler
+/// only knows the addresses in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DebugFact {
+    /// A type with its number and its description.
+    Type(i32, String),
+    /// A variable.
+    Variable(DebugVariable),
+}
+
+/// A debug variable says where a variable of a compiler is from here on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DebugVariable {
+    /// Its name in the source of the compiler.
+    pub name: String,
+    /// The number of its type.
+    pub kind: i32,
+    /// Where it is.
+    pub home: VariableHome,
+    /// The address or the distance.
+    pub value: i32,
+    /// The first address where this is right.
+    pub start: i32,
+    /// The routine that alone knows it. Nothing for a variable that the whole
+    /// program knows.
+    pub routine: Option<String>,
+}
+
+/// A variable home is the kind of place where a variable is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VariableHome {
+    /// At an address.
+    Address,
+    /// At a distance from `IX`.
+    Frame,
+    /// Somewhere else, and its address is at a distance from `IX`.
+    Reference,
+    /// Nowhere any more.
+    Nowhere,
 }
 
 /// A symbol is a name with its meaning.

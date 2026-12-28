@@ -2,7 +2,7 @@
 
 use emulator::debugger::HistoryEvent;
 use emulator::debugger::register_access::{REGISTER_NAMES, write_register};
-use emulator::debugger::symbols::{SourcePlace, Symbols};
+use emulator::debugger::symbols::{LineLevel, SourcePlace, Symbols};
 use emulator::debugger::{Goal, LineMode, StopReason, ToolError};
 
 use super::frames::{
@@ -17,6 +17,7 @@ use super::text::{
     format_source_lines, format_source_places, parse_address, parse_byte,
     parse_number, parse_places, parse_source_line, parse_value,
 };
+use super::variables::{print_value, show_variables};
 use crate::pictures::encode_screenshot;
 
 /// Entries shown by commands such as `history` if no number is given.
@@ -113,6 +114,14 @@ pub const COMMANDS: &[Command] = &[
         set_register),
     build_command("list", "", "[ADDRESS|FILE:LINE] [COUNT]",
         "show the source around a place", list_source),
+    build_command("variables", "v", "[global]",
+        "show the variables of a compiled function", show_variables),
+    build_command("print", "p", "VARIABLE",
+        "show a variable or a part of it, such as balls[2].x or *place",
+        print_value),
+    build_command("level", "", "[source|assembly]",
+        "for compiled code, show the lines of its source or its assembly",
+        select_level),
     build_command("disassemble", "d", "[ADDRESS] [COUNT] [--raw]",
         "show instructions", show_instructions),
     build_command("dump", "m", "ADDRESS|DEVICE.AREA [SIZE]",
@@ -653,6 +662,38 @@ fn list_source(session: &mut Session, arguments: &[&str]) -> CommandResult {
     }
     place.line = place.line.saturating_sub(LINES_BEFORE).max(1);
     Ok(format_source(symbols, &place, count as usize, pc))
+}
+
+/// Carry out `level`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - `source` or `assembly`, or nothing to show which it is.
+///
+/// # Returns
+/// Text to show, with the current line.
+///
+/// # Errors
+/// Fails if the arguments are wrong.
+fn select_level(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 0, 1)?;
+    let address = session.get_frame_address();
+    let symbols = &mut session.debugger.symbols;
+    match arguments.first() {
+        None => {}
+        Some(&"source") => symbols.level = LineLevel::Source,
+        Some(&"assembly") => symbols.level = LineLevel::Assembly,
+        Some(text) => {
+            let message = format!("{text} is neither source nor assembly");
+            return Err(message.into());
+        }
+    }
+    let name = match symbols.level {
+        LineLevel::Source => "source",
+        LineLevel::Assembly => "assembly",
+    };
+    let lines = format_source_lines(symbols, address);
+    Ok(format!("lines of the {name}\n{lines}"))
 }
 
 /// Carry out `disassemble`.

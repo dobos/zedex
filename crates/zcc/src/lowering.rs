@@ -32,7 +32,7 @@
 //! `addresses` has arrays, pointers and all that is in memory, `data` the
 //! start values of variables that are always there, `structures` what is
 //! larger than a number, `calls` how functions get their arguments and give
-//! back their results.
+//! back their results. `variables` tells the debugger what the source knows.
 //!
 //! What cannot be translated yet is a *gap*. It is reported and not guessed.
 
@@ -42,6 +42,7 @@ mod calls;
 mod conditions;
 mod data;
 mod structures;
+mod variables;
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
@@ -56,7 +57,8 @@ use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
     ADDRESS_TYPE, Calculation, Data, End, ExternalFunction, Function, Item,
-    Location, NumberType, Parameter, Section, Step, StepKind, Value, Variable,
+    Location, NumberType, Parameter, Section, SourceType, SourceVariable, Step,
+    StepKind, Value, Variable,
 };
 use crate::messages::Place;
 use crate::tree::{BinaryOperation, Direction, StepOperation, UnaryOperation};
@@ -64,6 +66,7 @@ use addresses::{Destination, MemoryUse};
 use blocks::Blocks;
 use calls::Wanted;
 use conditions::Target;
+use variables::Describer;
 
 /// What is missing for constants such as `1.5`.
 const FRACTIONS: &str = "numbers with a fraction";
@@ -103,6 +106,10 @@ pub struct Translation {
     pub sections: Vec<Section>,
     /// The paths of all files, seen from the current directory.
     pub paths: Vec<PathBuf>,
+    /// The variables outside of functions, for the debugger.
+    pub variables: Vec<SourceVariable>,
+    /// The types of all variables, for the debugger.
+    pub types: Vec<SourceType>,
 }
 
 /// Translate a program.
@@ -114,7 +121,10 @@ pub struct Translation {
 /// Its data and functions.
 pub fn translate_program(checker: &Checker) -> Translation {
     let mut data = Vec::new();
+    let mut describer = Describer::new(checker);
+    let mut variables = Vec::new();
     for variable in checker.list_variables() {
+        variables.push(describer.describe_global(&variable));
         let found = data::translate_variable(checker, &variable, &mut data);
         data.push(found);
     }
@@ -128,7 +138,12 @@ pub fn translate_program(checker: &Checker) -> Translation {
             data.extend(found);
         }
         let translator = Translator::new(checker, &source, &memory, &mut data);
-        functions.push(translator.translate_function());
+        let mut function = translator.translate_function();
+        if let Ok(function) = &mut function {
+            function.locals =
+                describer.describe_locals(&source, &memory, function);
+        }
+        functions.push(function);
     }
     Translation {
         data,
@@ -136,6 +151,8 @@ pub fn translate_program(checker: &Checker) -> Translation {
         external_functions: checker.list_external_functions(),
         sections: checker.list_sections(),
         paths: checker.list_paths(),
+        variables,
+        types: describer.types,
     }
 }
 
@@ -283,6 +300,8 @@ impl<'a> Translator<'a> {
             variables: translator.variables,
             items: translator.items,
             blocks,
+            // They are described when all is translated.
+            locals: vec![],
         })
     }
 

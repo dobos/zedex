@@ -94,7 +94,7 @@ fn run_assembler(
     for warning in &program.warnings {
         eprintln!("{warning}");
     }
-    let results = build_results(&program, path, &paths)?;
+    let results = build_results(&program, path, &paths, true)?;
     write_results(&results, &program.files)?;
     print!("{}", describe_program(&program));
     if sizes.is_some() {

@@ -40,6 +40,6 @@ test("the settings offer all results of zasm", () => {
         "utf8",
     );
     for (const { option } of Object.values(tool.results)) {
-        assert.ok(source.includes(`take_value("${option}")`), option);
+        assert.ok(source.includes(`take_path("${option}")`), option);
     }
 });

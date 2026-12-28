@@ -77,7 +77,9 @@ pub fn write_files(
     if let Some(fault) = start {
         return Err(Failure::Faults(vec![fault]));
     }
-    let text = write_program(program).map_err(Failure::Faults)?;
+    let has_variables = settings.paths.debug_file.is_some();
+    let text =
+        write_program(program, has_variables).map_err(Failure::Faults)?;
     let source = program.paths.first().cloned().unwrap_or_default();
     // Without --assembly, this path is only a name in messages and in the
     // debug file.
@@ -99,7 +101,12 @@ pub fn write_files(
             return Err(Failure::Assembler(messages));
         }
     };
-    let built = build_results(&code, &source, &settings.paths);
+    let built = build_results(
+        &code,
+        &source,
+        &settings.paths,
+        settings.assembly.is_some(),
+    );
     results.extend(built.map_err(Failure::Files)?);
     write_results(&results, &sources).map_err(Failure::Files)?;
     let mut report = describe_program(&code);

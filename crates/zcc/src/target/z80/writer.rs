@@ -38,9 +38,10 @@ use std::path::{Path, absolute};
 use assembler::is_reserved;
 
 use super::generator::generate_function;
-use super::instructions::{Code, Line, Operand};
+use super::instructions::{Code, Line, Operand, Operation};
 use crate::intermediate::{
-    Data, DataKind, DataPart, Function, Location, Placement, Section,
+    Data, DataKind, DataPart, Function, Home, Location, Placement, Section,
+    SourceType,
 };
 use crate::lowering::{Gap, Translation};
 use crate::messages::{MessageKind, Place, Problem};
@@ -71,19 +72,26 @@ struct Writer<'a> {
     /// The same for sections.
     sections: BTreeMap<&'a str, String>,
     faults: Vec<Fault>,
+    /// Whether the debugger is told about variables.
+    has_variables: bool,
 }
 
 /// Write a program as a text for the assembler.
 ///
 /// # Arguments
 /// * `program` - The program.
+/// * `has_variables` - Whether the text tells the debugger about types and
+///   variables. The instructions are the same without.
 ///
 /// # Returns
 /// The text.
 ///
 /// # Errors
 /// Fails with all that is missing.
-pub fn write_program(program: &Translation) -> Result<String, Vec<Fault>> {
+pub fn write_program(
+    program: &Translation,
+    has_variables: bool,
+) -> Result<String, Vec<Fault>> {
     let mut writer = Writer {
         program,
         codes: vec![],
@@ -91,6 +99,7 @@ pub fn write_program(program: &Translation) -> Result<String, Vec<Fault>> {
         names: BTreeMap::new(),
         sections: BTreeMap::new(),
         faults: vec![],
+        has_variables,
     };
     writer.generate_code();
     writer.name_contents();
@@ -107,6 +116,9 @@ pub fn write_program(program: &Translation) -> Result<String, Vec<Fault>> {
     }
     for section in &program.sections {
         text += &writer.write_section(section);
+    }
+    if has_variables {
+        text += &writer.write_facts(&externals);
     }
     Ok(text)
 }
@@ -328,11 +340,21 @@ impl<'a> Writer<'a> {
             format!("    line {path}, {line}\n")
         };
         text += &go_to_line(function.location.place.line);
+        // The homes that the debugger knows at the moment, by the names.
+        let mut homes = BTreeMap::new();
         for line in &code.lines {
             let mut line = line.clone();
             match &mut line {
-                Line::Note(_, Some(number)) => text += &go_to_line(*number),
+                Line::Note(_, Some(place)) => {
+                    text += &go_to_line(place.line);
+                    let new = self.find_homes(function, code, *place);
+                    text += &change_homes(&mut homes, new);
+                }
                 Line::Instruction(instruction) => {
+                    if instruction.operation == Operation::Return {
+                        // IX has the frame of the caller again.
+                        text += &change_homes(&mut homes, BTreeMap::new());
+                    }
                     for operand in &mut instruction.operands {
                         if let Operand::Address(name, _) = operand {
                             *name = self.names[&**name].clone();
@@ -344,6 +366,85 @@ impl<'a> Writer<'a> {
             text += &format!("{line}\n");
         }
         text + "end proc\n"
+    }
+
+    /// Find where the variables are that a statement knows.
+    ///
+    /// # Arguments
+    /// * `function` - The function.
+    /// * `code` - Its instructions.
+    /// * `place` - Where the statement is.
+    ///
+    /// # Returns
+    /// The number of the type and the place for each name. Of two variables
+    /// with the same name, the inner one is known.
+    fn find_homes(
+        &self,
+        function: &'a Function,
+        code: &Code,
+        place: Place,
+    ) -> BTreeMap<&'a str, String> {
+        let mut homes = BTreeMap::new();
+        if !self.has_variables {
+            return homes;
+        }
+        // An inner variable is always behind the outer one.
+        for local in &function.locals {
+            if local.scope.is_some_and(|scope| !scope.has_place(place)) {
+                continue;
+            }
+            let home = match &local.home {
+                Home::Variable(variable) => {
+                    format!("frame, {}", code.frame.variables[*variable])
+                }
+                Home::Address(variable) => {
+                    format!("reference, {}", code.frame.variables[*variable])
+                }
+                Home::Item(item) => match code.frame.items[*item] {
+                    Some(distance) => format!("frame, {distance}"),
+                    None => continue,
+                },
+                Home::Data(name) => {
+                    format!("address, {}", self.names[&**name])
+                }
+            };
+            homes.insert(&*local.name, format!("{}, {home}", local.kind));
+        }
+        homes
+    }
+
+    /// Write what the debugger has to know about the whole program.
+    ///
+    /// # Arguments
+    /// * `externals` - The text with what is used from outside. All other
+    ///   external variables are left out.
+    ///
+    /// # Returns
+    /// Several lines that begin with an empty one: the types, and the
+    /// variables outside of functions.
+    fn write_facts(&self, externals: &str) -> String {
+        let mut text = "\n; For the debugger\n".to_string();
+        for (number, kind) in self.program.types.iter().enumerate() {
+            let description = describe_type(kind);
+            text += &format!("debug_type {number}, \"{description}\"\n");
+        }
+        for variable in &self.program.variables {
+            let name = &variable.name;
+            let new = &self.names[&**name];
+            let mut data = self.data.iter();
+            let is_external = data.any(|data| {
+                data.name == *name && data.kind == DataKind::External
+            });
+            let start = format!("extern {new} = ");
+            if is_external && !externals.lines().any(|l| l.starts_with(&start))
+            {
+                continue;
+            }
+            let kind = variable.kind;
+            text +=
+                &format!("debug_variable \"{name}\", {kind}, address, {new}\n");
+        }
+        text
     }
 
     /// Write data with their start value.
@@ -384,6 +485,52 @@ impl<'a> Writer<'a> {
         }
         values.finish(&mut text);
         text
+    }
+}
+
+/// Tell the debugger what has changed about the variables.
+///
+/// # Arguments
+/// * `old` - The homes that it knows. They become the new ones.
+/// * `new` - The homes from here on.
+///
+/// # Returns
+/// One line for each variable that has another home, or none any more.
+fn change_homes<'a>(
+    old: &mut BTreeMap<&'a str, String>,
+    new: BTreeMap<&'a str, String>,
+) -> String {
+    let mut text = String::new();
+    for name in old.keys().filter(|name| !new.contains_key(*name)) {
+        text += &format!("    debug_variable \"{name}\", 0, nowhere\n");
+    }
+    for (name, home) in &new {
+        if old.get(name) != Some(home) {
+            text += &format!("    debug_variable \"{name}\", {home}\n");
+        }
+    }
+    *old = new;
+    text
+}
+
+/// Describe a type for the debugger.
+///
+/// # Arguments
+/// * `kind` - The type.
+///
+/// # Returns
+/// The text; `assembler::debug_file` lists all of them.
+fn describe_type(kind: &SourceType) -> String {
+    match kind {
+        SourceType::Plain(name) => (*name).to_string(),
+        SourceType::Pointer(target) => format!("pointer {target}"),
+        SourceType::Array(element, count) => format!("array {element} {count}"),
+        SourceType::Structure(name, size, fields) => {
+            let fields = fields.iter().map(|field| {
+                format!(" {}:{}:{}", field.offset, field.kind, field.name)
+            });
+            format!("struct {size} {name}{}", fields.collect::<String>())
+        }
     }
 }
 

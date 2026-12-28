@@ -8,6 +8,8 @@
 //! Between them are labels and *notes*. A note is a comment, which says which
 //! step the instructions behind it belong to.
 
+use super::frame::Frame;
+use crate::messages::Place;
 use std::fmt::{self, Display, Formatter};
 
 /// How many columns a note has before the line of the source.
@@ -138,8 +140,8 @@ pub struct Instruction {
 pub enum Line {
     /// A place that jumps lead to.
     Label(String),
-    /// A comment, with the line of the source if it belongs to one.
-    Note(String, Option<usize>),
+    /// A comment, with its place in the source if it belongs to one.
+    Note(String, Option<Place>),
     /// An instruction.
     Instruction(Instruction),
 }
@@ -151,6 +153,8 @@ pub struct Code {
     pub name: String,
     /// Its lines.
     pub lines: Vec<Line>,
+    /// Where its variables are.
+    pub frame: Frame,
 }
 
 impl From<RegisterName> for Operand {
@@ -227,7 +231,8 @@ impl Display for Line {
         match self {
             Self::Label(name) => write!(formatter, ".{name}:"),
             Self::Note(text, None) => write!(formatter, "    ; {text}"),
-            Self::Note(text, Some(line)) => {
+            Self::Note(text, Some(place)) => {
+                let line = place.line;
                 write!(formatter, "    ; {text:<LINE_COLUMN$} line {line}")
             }
             Self::Instruction(instruction) => {

@@ -240,6 +240,16 @@ fn list_values(
                 tables.flat_map(|(_, names)| names).map(|(name, _)| name);
             collect_words(names.filter(is_wanted))
         }
+        "VARIABLE" => {
+            let address = debugger.get_pc();
+            let tables = symbols.list_variable_tables(address).into_iter();
+            let variables = tables.flat_map(|table| {
+                let mut variables = table.list_locals(address);
+                variables.extend(table.list_globals());
+                variables
+            });
+            collect_words(variables.map(|variable| variable.name.as_str()))
+        }
         "FILE:LINE" => {
             let names = symbols.list_source_names().into_iter();
             collect_words(names.map(|name| format!("{name}:")))

@@ -13,7 +13,7 @@ use std::rc::Rc;
 use debug_protocol::{
     Action, Breakpoint, Event, ProtocolLink, Reply, StopCause,
 };
-use emulator::debugger::symbols::SourcePlace;
+use emulator::debugger::symbols::{LineCode, SourcePlace};
 use emulator::debugger::{Debugger, Goal, LineMode, RunTime, StopReason, Tool};
 use emulator::drive::{DriveAction, Request};
 
@@ -38,7 +38,7 @@ pub(super) enum Run {
         /// Number of calls when the step began.
         depth: usize,
         /// Code of the line where it began.
-        line: Option<Range<u32>>,
+        line: Option<LineCode>,
         /// Code of the macro that is passed over, if there is one.
         macro_code: Option<Range<u32>>,
     },
@@ -291,8 +291,8 @@ impl<'a> Adapter<'a> {
                     let pc = debugger.get_pc();
                     let code = debugger.symbols.find_line_code(pc);
                     let is_new_line = code.as_ref().is_some_and(|code| {
-                        code.start == u32::from(pc)
-                            || Some(code) != line.as_ref()
+                        let line = line.as_ref();
+                        line.is_none_or(|line| line.is_left_for(code, pc))
                     });
                     let is_done = !has_sources || is_new_line && !is_passed(pc);
                     if reason != StopReason::Goal || is_done {

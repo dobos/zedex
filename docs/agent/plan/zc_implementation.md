@@ -500,7 +500,8 @@ This is how checkers such as Clippy for Rust are built: many small rules, each w
 - **Order:** what is used from outside as `extern NAME = 0x5800`, then each section with its functions and its data. An empty section is left out, since the output would reach to its start.
 - **Places** come from the checker: each function, variable and text has its section. A text goes with its function. For a text in the start value of a variable, it is the section for the functions of the file, because the variable may be where nothing can be stored.
 - **Names (D235):** first all names that can stay are given, then the others get a `_` until they are free: `a` becomes `a_`, `f.count` becomes `f_count`. Sections are included, because `zasm` has one list for all names. `equ` is also renamed, since `proc equ` would be a constant called `proc`.
-- **Lines:** `line "PATH", N` in front of the code of each source line, with the whole path. The debugger does not use it yet.
+- **Lines:** `line "PATH", N` in front of the code of each source line, with the whole path. The debugger goes through these lines.
+- **Variables:** with `--debug-file`, `debug_type` and `debug_variable` tell the debugger types and places, see "Local variables of ZC" in [debugger](debugger.md).
 - **Mistakes** that only matter now: no section (D192) and an `extern` without an address (D208), both `C0813`, and a tape without `main`, `C0814`. All are reported at once, also gaps. If `zasm` rejects the text, `--assembly` still writes it. A full section is found by `zasm`, too.
 - **Missing:** `[at]` without `extern`, and anything in a `noload` section (10).
 - **Tested** (2026-12-28): 36 random programs with 28,800 calls, with start values of all kinds, went through writer and assembler to the emulator. No difference to the interpreter; a wrong start value on purpose was found. `crates/zcc/tests/spectrum.rs` loads `colours.zc` from a tape
@@ -549,6 +550,8 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 7a | Z80 generator: stack frame, parameters, calculations, memory. Done | `zcc --show instructions examples/zc/instructions.zc` |
 | 7b | Comparisons and jumps. Done | the same: `count_bits`, `is_between` |
 | 7c | The writer: text for `zasm`, sections, a tape file. Done | `zcc examples/zc/colours.zc --tap FILE`, then `tape run FILE` in the debugger |
+| 7c+ | Debugging in `zdb`: lines of the source, `variables`, `print`. Done | [debugger](../../debugger.md#zc-programs) |
+| 4j | The same in VS Code: building, breakpoints, variables | plan in [vscode](vscode.md) |
 | 7d | Random programs on the emulator | compared with the interpreter and GCC |
 | 8 | Table of effects and verifier | a wrong program that is found |
 | 9 | Functions, `[register]`, ROM routines, `asm` | text on the screen |
