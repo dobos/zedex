@@ -7,6 +7,9 @@ use crate::checker::tests::{list_mistakes, list_numbers};
 fn verify_right_switches() {
     for body in [
         "switch (a) { default: break; }",
+        "switch (t) { case true: break; default: break; }",
+        "switch (t) { case true: break; case false: break; }",
+        "switch (a > 5) { case true, false: break; }",
         "switch (a) { case 1, 2: break; case 3: case 4: break; default: \
          break; }",
         "switch (a) { case SIZE + 1: return; case ONE: break; default: \
@@ -44,7 +47,17 @@ fn verify_wrong_switches() {
         ("switch (a) { case -1: break; default: break; }", 408),
         ("switch (c) { case 65: break; default: break; }", 603),
         ("switch (a) { case b: break; default: break; }", 406),
-        ("switch (t) { default: break; }", 601),
+        ("switch (t) { case true: break; }", 702),
+        ("switch (t) { case 1: break; default: break; }", 603),
+        (
+            "switch (t) { case true, true: break; default: break; }",
+            701,
+        ),
+        (
+            "switch (t) { case true: goto default; case false: break; }",
+            702,
+        ),
+        ("switch (t) { default: goto case true; }", 702),
         ("switch (p) { default: break; }", 601),
         ("switch (a) { default: goto case 9; }", 702),
         ("switch (a) { default: goto case b; }", 406),

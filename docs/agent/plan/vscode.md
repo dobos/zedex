@@ -248,6 +248,8 @@ The owner may want a full editor for screens later. The code has room for it:
 - **Wish of the owner, 2026-12-26: a language server** that runs behind VS Code and lets the user navigate in the code. It has to be
   kept in mind from the beginning of ZC, and may come for the assembly files, too.
 - For ZC this means: the parser goes on after errors, keeps the place of every name, and is a library that `zcc` and the server share.
+- On the roadmap since 2026-12-28 (D193), once names and types of ZC are complete. The hard part: today there is no tree after a syntax error. A damaged statement has to become a
+  part of the tree that the checker skips, so that everything around it keeps its names and types.
 - To discuss: one server for both languages, since ZC contains inline assembly; the protocol in Rust, with the framing of
   `debug_protocol`, which is the same; whether assembly comes first as a small trial.
 

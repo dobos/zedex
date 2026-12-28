@@ -1,5 +1,9 @@
 # Changes
 
+## 0.6.5
+
+- Assembly: `noload` replaces `reserve` in the first line of a section.
+
 ## 0.6.4
 
 - ZC: colours for `#pragma fallthrough on`, `unreturned on` and `unassigned on`.

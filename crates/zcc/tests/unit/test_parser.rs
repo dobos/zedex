@@ -610,7 +610,7 @@ fn verify_declarations() {
         "import \"a.zc\"; import <rom/b.zc>; u8 a;",
         "import \"a.zc\"; use section SLOW; u8 a;",
         "use section SLOW;",
-        "section ROM { start = 0; size = (2 * 8); read_only; default; }",
+        "section ROM { start = 0; size = (2 * 8); readonly; default; }",
         "section empty { }",
         "enum { RED, GREEN = (1 << 2), BLUE }",
         "typedef const u8*[4] Lines;",

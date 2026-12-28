@@ -1,0 +1,86 @@
+// Sections: which memory there is, and what goes where. To see the place of
+// everything:
+//
+//     zcc --show names examples/zc/sections.zc
+//
+// Behind each mistake is its number.
+
+section ROM {
+    start = 0x0000;
+    size = 0x4000;
+    readonly;                               // the program cannot change it
+    default;                                // for all that says nothing else
+    variables = RAM;                        // so they go there
+}
+
+section RAM {
+    start = 0x5C00;
+    size = 0x0100;
+    noload;                                 // addresses, but no bytes
+}
+
+// Two levels at the same place: only one is loaded at a time.
+section LEVEL_1 {
+    start = 0xC000;
+    size = 0x1000;
+    file = "level1.bin";
+}
+
+section LEVEL_2 {
+    start = 0xC000;
+    size = 0x1000;
+    file = "level2.bin";
+}
+
+section SCREEN {                            // C0806: into the RAM at 0x5C00
+    start = 0x4000;
+    size = 0x2000;
+    noload;
+}
+
+section BANK {                              // C0805: where does it start?
+    size = 0x4000;
+    apples = 4;                             // C0805: not in memory
+}
+
+const u8[4] SQUARES = { 0, 1, 4, 9 };       // in ROM
+u8 lives;                                   // in RAM
+u8 level = 1;                               // C0807: RAM has no bytes for the 1
+
+[section(LEVEL_1)]
+const u8[2] FIRST_MAP = { 1, 2 };
+
+[section(LEVEL_2)]
+const u8[2] SECOND_MAP = { 3, 4 };
+
+[section(LEVEL_3)]                          // C0501: there is no such section
+const u8[2] THIRD_MAP = { 5, 6 };
+
+[section(ROM)]
+u8 score;                                   // C0807: nobody could change it
+
+// The address is stronger than each section.
+[at(0x0038), interrupt]
+void count_frame() {
+    lives--;
+}
+
+// It never comes back, so nothing is needed behind a call.
+[noreturn]
+void stop() {
+    while (true) {}
+}
+
+u8 divide(u8 a, u8 b) {
+    if (b == 0) {
+        stop();
+    } else {
+        return a / b;
+    }
+}
+
+void main() {
+    count_frame();                          // C0808: the hardware does that
+    stop();
+    lives = 3;                              // C1005: never
+}

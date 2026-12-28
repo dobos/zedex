@@ -147,7 +147,14 @@ fn verify_indentation() {
 /// others. Their numbers are in its comments.
 #[test]
 fn verify_messages() {
-    for name in ["messages", "names", "types", "statements"] {
+    for name in [
+        "messages",
+        "names",
+        "types",
+        "statements",
+        "attributes",
+        "sections",
+    ] {
         let path = format!("{EXAMPLES}/{name}.zc");
         let source = fs::read_to_string(&path).unwrap();
         let expected: Vec<_> = (1..)

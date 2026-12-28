@@ -106,6 +106,24 @@ pub enum MessageKind {
     /// A variable that is read, or a result, without a value.
     UnassignedVariable = 706,
 
+    // Attributes and sections.
+    /// An attribute that does not exist.
+    UnknownAttribute = 801,
+    /// An attribute at something that cannot have it.
+    MisplacedAttribute = 802,
+    /// An attribute that is there twice.
+    RepeatedAttribute = 803,
+    /// An attribute with missing or wrong values.
+    WrongAttribute = 804,
+    /// An entry of a section that does not exist, is missing or wrong.
+    WrongEntry = 805,
+    /// A section that is not possible, alone or beside the others.
+    WrongSection = 806,
+    /// Something in a section that cannot have it.
+    WrongContents = 807,
+    /// A call of a function that only the hardware calls.
+    WrongCall = 808,
+
     // Files.
     /// A file that cannot be read.
     UnreadableFile = 901,
@@ -127,10 +145,12 @@ pub enum MessageKind {
     LostComparison = 1006,
     /// A constant index that is not in its array.
     WrongIndex = 1007,
+    /// A banana.
+    Banana = 1008,
 }
 
 /// All warnings, for those who only have the number.
-const WARNINGS: [MessageKind; 7] = [
+const WARNINGS: [MessageKind; 8] = [
     MessageKind::UnknownPragma,
     MessageKind::LostBits,
     MessageKind::WideOperand,
@@ -138,6 +158,7 @@ const WARNINGS: [MessageKind; 7] = [
     MessageKind::DeadCode,
     MessageKind::LostComparison,
     MessageKind::WrongIndex,
+    MessageKind::Banana,
 ];
 
 impl MessageKind {

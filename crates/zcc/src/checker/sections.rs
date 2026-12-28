@@ -1,0 +1,494 @@
+//! Sections: which memory there is, and what goes where.
+//!
+//! ```text
+//! section ROM {
+//!     start = 0; size = 0x4000; readonly; default; variables = RAM;
+//! }
+//! section RAM { start = 0x5C00; size = 0x0100; noload; }
+//! ```
+//!
+//! First the entries of each section are checked, then whether two sections
+//! need the same memory. After that, each function and each global variable
+//! gets its place. The strongest wins:
+//!
+//! 1. `[at(0x4000)]`: this address, whatever the sections say.
+//! 2. `[section(SLOW)]` in front of it.
+//! 3. `use section SLOW;` at the top of its file.
+//! 4. The section that is `default`.
+//!
+//! A variable that is found by 3 or 4 goes on to the section behind
+//! `variables =`, if there is one. Constants stay with the functions.
+//!
+//! What has none of these has no place. That is only a mistake when code is
+//! generated, so that a file of a library can be checked alone.
+
+use super::attributes::find_attribute;
+use super::names::SymbolKind;
+use super::types::{KnownKind, KnownType};
+use super::values::is_constant_number;
+use super::{Checker, Position};
+use crate::messages::{MessageKind, Place};
+use crate::tree::{
+    Attribute, Expression, ExpressionKind, NamedValue, Section, Storage,
+};
+
+/// The size of the memory.
+const MEMORY_SIZE: i64 = 0x10000;
+
+/// An area is what is known about a section.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Area {
+    /// Its first address, or nothing after a mistake.
+    pub start: Option<i64>,
+    /// How many bytes it has, or nothing after a mistake.
+    pub size: Option<i64>,
+    /// Whether all goes here that says nothing else.
+    is_default: bool,
+    /// Whether the program cannot change it.
+    is_read_only: bool,
+    /// Whether it only gives addresses, without bytes in the output.
+    is_unloaded: bool,
+    /// Where its variables go instead, as a symbol.
+    variables: Option<usize>,
+    /// The output file of its own.
+    file: Option<String>,
+}
+
+/// A placement says where something is in memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Placement {
+    /// At a fixed address.
+    Address(i64),
+    /// Somewhere in a section, which is given by its symbol.
+    Section(usize),
+}
+
+/// Contents are something that needs a place in a section.
+struct Contents<'a> {
+    name: &'a str,
+    place: Place,
+    attributes: &'a [Attribute],
+    /// Whether the running program changes it.
+    is_changed: bool,
+    /// Whether there are bytes for it in the output.
+    has_bytes: bool,
+}
+
+impl Checker<'_> {
+    /// Check all sections, and give everything outside of functions its place.
+    pub(super) fn check_sections(&mut self) {
+        let program = self.program;
+        for index in 0..self.symbols.len() {
+            if let SymbolKind::Section(section) = self.symbols[index].kind {
+                self.enter_symbol_file(index);
+                let area = self.check_entries(section);
+                // A second one with this name was reported with the names.
+                if self.sections.get(&*section.name) == Some(&index) {
+                    self.areas.insert(index, area);
+                }
+            }
+        }
+        self.verify_areas();
+        for (source, file) in program.sources.iter().enumerate() {
+            self.position = Position {
+                source,
+                ..Position::default()
+            };
+            if let Some(used) = &file.file.section {
+                self.find_section(&used.name, used.place);
+            }
+        }
+        for index in 0..self.symbols.len() {
+            self.enter_symbol_file(index);
+            if let Some(placement) = self.find_placement(index) {
+                self.placements.insert(index, placement);
+            }
+        }
+    }
+
+    /// Go to the file of a symbol.
+    ///
+    /// # Arguments
+    /// * `index` - The symbol.
+    fn enter_symbol_file(&mut self, index: usize) {
+        self.position = Position {
+            source: self.symbols[index].source,
+            ..Position::default()
+        };
+    }
+
+    /// Check the entries of a section.
+    ///
+    /// # Arguments
+    /// * `section` - The section.
+    ///
+    /// # Returns
+    /// What they say.
+    fn check_entries(&mut self, section: &Section) -> Area {
+        let mut area = Area::default();
+        let mut found: Vec<&str> = Vec::new();
+        for entry in &section.entries {
+            if found.contains(&&*entry.name) {
+                let text = format!("{} is here already", entry.name);
+                self.report(entry.place, MessageKind::WrongEntry, text);
+                continue;
+            }
+            found.push(&entry.name);
+            self.check_entry(entry, &mut area);
+        }
+        for name in ["start", "size"] {
+            if !found.contains(&name) {
+                let text = format!("{} needs a {name}", section.name);
+                self.report(section.place, MessageKind::WrongEntry, text);
+            }
+        }
+        if area.is_unloaded && area.file.is_some() {
+            let text = format!(
+                "{} has noload, so there are no bytes for a file",
+                section.name
+            );
+            self.report(section.place, MessageKind::WrongSection, text);
+        }
+        if let (Some(start), Some(size)) = (area.start, area.size)
+            && start + size > MEMORY_SIZE
+        {
+            let text = format!(
+                "{} would end behind the memory: there are only {} bytes \
+                 from its start on",
+                section.name,
+                MEMORY_SIZE - start
+            );
+            self.report(section.place, MessageKind::WrongSection, text);
+            area.size = None;
+        }
+        area
+    }
+
+    /// Check one entry of a section.
+    ///
+    /// # Arguments
+    /// * `entry` - The entry.
+    /// * `area` - What it says is written there.
+    fn check_entry(&mut self, entry: &NamedValue, area: &mut Area) {
+        let value = entry.value.as_ref();
+        let example = match (&*entry.name, value) {
+            ("start", Some(value)) => {
+                area.start = self.find_size(value, 0, MEMORY_SIZE - 1);
+                return;
+            }
+            ("size", Some(value)) => {
+                area.size = self.find_size(value, 1, MEMORY_SIZE);
+                return;
+            }
+            ("variables", Some(value)) => match &value.kind {
+                ExpressionKind::Name(name) => {
+                    area.variables = self.find_section(name, value.place);
+                    return;
+                }
+                _ => "variables = RAM",
+            },
+            ("file", Some(value)) => match &value.kind {
+                ExpressionKind::Text(name) if !name.is_empty() => {
+                    area.file = Some(String::from_utf8_lossy(name).into());
+                    return;
+                }
+                _ => "file = \"level.bin\"",
+            },
+            ("default", None) => return area.is_default = true,
+            ("readonly", None) => return area.is_read_only = true,
+            ("noload", None) => return area.is_unloaded = true,
+            ("start", None) => "start = 0x8000",
+            ("size", None) => "size = 0x1000",
+            ("variables", None) => "variables = RAM",
+            ("file", None) => "file = \"level.bin\"",
+            ("default", _) => "default",
+            ("readonly", _) => "readonly",
+            ("noload", _) => "noload",
+            _ => {
+                let text = format!(
+                    "a section has no {}; possible are start, size, default, \
+                     readonly, noload, variables and file",
+                    entry.name
+                );
+                self.report(entry.place, MessageKind::WrongEntry, text);
+                return;
+            }
+        };
+        let text = format!("this is written as {example};");
+        self.report(entry.place, MessageKind::WrongEntry, text);
+    }
+
+    /// Calculate an address or a number of bytes.
+    ///
+    /// # Arguments
+    /// * `value` - The expression.
+    /// * `least` - The least value that is possible.
+    /// * `largest` - The largest one.
+    ///
+    /// # Returns
+    /// The number, or nothing after a mistake.
+    fn find_size(
+        &mut self,
+        value: &Expression,
+        least: i64,
+        largest: i64,
+    ) -> Option<i64> {
+        let number = self.calculate_constant(value)?;
+        if (least..=largest).contains(&number) {
+            return Some(number);
+        }
+        let text =
+            format!("{number} is not possible, only {least} to {largest}");
+        self.report(value.place, MessageKind::ValueTooLarge, text);
+        None
+    }
+
+    /// Verify that sections go together: a single default, nothing in the same
+    /// memory, and variables where they can be changed.
+    fn verify_areas(&mut self) {
+        let indexes: Vec<_> = self.areas.keys().copied().collect();
+        let mut default: Option<usize> = None;
+        for (count, index) in indexes.iter().copied().enumerate() {
+            self.enter_symbol_file(index);
+            let symbol = self.symbols[index];
+            let area = self.areas[&index].clone();
+            if area.is_default {
+                if let Some(first) = default {
+                    let text = format!(
+                        "{} is the default already, declared {}",
+                        self.symbols[first].name,
+                        self.locate_symbol(first)
+                    );
+                    self.report(symbol.place, MessageKind::WrongSection, text);
+                } else {
+                    default = Some(index);
+                }
+            }
+            for other in indexes[..count].iter().copied() {
+                let Some((start, end)) =
+                    find_common_part(&self.areas[&other], &area)
+                else {
+                    continue;
+                };
+                let text = format!(
+                    "{} and {}, declared {}, need the same memory: \
+                     0x{start:04X} to 0x{end:04X}",
+                    symbol.name,
+                    self.symbols[other].name,
+                    self.locate_symbol(other)
+                );
+                self.report(symbol.place, MessageKind::WrongSection, text);
+            }
+        }
+        self.default_section = default;
+    }
+
+    /// Find a section by its name.
+    ///
+    /// # Arguments
+    /// * `name` - The name.
+    /// * `place` - Where it is used.
+    ///
+    /// # Returns
+    /// Its symbol. Nothing if there is none, which is reported.
+    fn find_section(&mut self, name: &str, place: Place) -> Option<usize> {
+        let found = self.sections.get(name).copied();
+        if found.is_none() {
+            let text = format!("there is no section {name}");
+            self.report(place, MessageKind::UnknownName, text);
+        }
+        found
+    }
+
+    /// Find the place of a function or a global variable.
+    ///
+    /// # Arguments
+    /// * `index` - The symbol, in the current file.
+    ///
+    /// # Returns
+    /// Its place, or nothing if it needs none or nobody says where.
+    fn find_placement(&mut self, index: usize) -> Option<Placement> {
+        let symbol = self.symbols[index];
+        let base = self.find_base_section();
+        match symbol.kind {
+            SymbolKind::Function(function) => {
+                let contents = Contents {
+                    name: symbol.name,
+                    place: symbol.place,
+                    attributes: &function.attributes,
+                    is_changed: false,
+                    has_bytes: true,
+                };
+                let is_external = function.body.is_none();
+                self.place_contents(&contents, base, is_external)
+            }
+            SymbolKind::Variable(variables, variable) => {
+                let known = self.find_type(index);
+                let is_external = variables.storage == Storage::External;
+                self.place_variable(
+                    variable,
+                    &variables.attributes,
+                    known.as_ref(),
+                    base,
+                    is_external,
+                )
+            }
+            _ => None,
+        }
+    }
+
+    /// Find where all goes in the current file that has no attribute.
+    ///
+    /// # Returns
+    /// The section behind `use section`, or the default.
+    fn find_base_section(&self) -> Option<usize> {
+        let file = &self.program.sources[self.position.source].file;
+        match &file.section {
+            Some(used) => self.sections.get(&*used.name).copied(),
+            None => self.default_section,
+        }
+    }
+
+    /// Find the place of a `static` variable. It goes with its function.
+    ///
+    /// # Arguments
+    /// * `variable` - Its name and value.
+    /// * `attributes` - Its attributes.
+    /// * `known` - Its type, or nothing after a mistake.
+    pub(super) fn place_static_variable(
+        &mut self,
+        variable: &NamedValue,
+        attributes: &[Attribute],
+        known: Option<&KnownType>,
+    ) {
+        let function = self.position.symbol;
+        let base = match function.and_then(|index| self.placements.get(&index))
+        {
+            Some(Placement::Section(section)) => Some(*section),
+            _ => self.find_base_section(),
+        };
+        self.place_variable(variable, attributes, known, base, false);
+    }
+
+    /// Find the place of a variable.
+    ///
+    /// # Arguments
+    /// * `variable` - Its name and value.
+    /// * `attributes` - Its attributes.
+    /// * `known` - Its type, or nothing after a mistake.
+    /// * `base` - Where all goes that has no attribute.
+    /// * `is_external` - Whether it exists already.
+    ///
+    /// # Returns
+    /// Its place, or nothing if it needs none or nobody says where.
+    fn place_variable(
+        &mut self,
+        variable: &NamedValue,
+        attributes: &[Attribute],
+        known: Option<&KnownType>,
+        base: Option<usize>,
+        is_external: bool,
+    ) -> Option<Placement> {
+        let known = known?;
+        if is_constant_number(known) && !is_external {
+            // Only a number, it is written into the instructions.
+            return None;
+        }
+        let is_changed = !known.is_read_only();
+        let mut base = base;
+        if is_changed && let Some(area) = base.and_then(|b| self.areas.get(&b))
+        {
+            base = area.variables.or(base);
+        }
+        let contents = Contents {
+            name: &variable.name,
+            place: variable.place,
+            attributes,
+            is_changed,
+            has_bytes: variable.value.is_some(),
+        };
+        self.place_contents(&contents, base, is_external)
+    }
+
+    /// Find the place of something, and verify that it is possible there.
+    ///
+    /// # Arguments
+    /// * `contents` - What it is.
+    /// * `base` - Where it goes without an attribute.
+    /// * `is_external` - Whether it exists already. Then only its address
+    ///   matters.
+    ///
+    /// # Returns
+    /// Its place, or nothing.
+    fn place_contents(
+        &mut self,
+        contents: &Contents,
+        base: Option<usize>,
+        is_external: bool,
+    ) -> Option<Placement> {
+        if let Some(attribute) = find_attribute(contents.attributes, "at") {
+            // A mistake in it was reported with the attributes.
+            let value = attribute.values.first()?;
+            let known = KnownType::new(KnownKind::U16);
+            return self.calculate_for(value, &known).map(Placement::Address);
+        }
+        if is_external {
+            return None;
+        }
+        let section = match find_attribute(contents.attributes, "section") {
+            Some(attribute) => {
+                let value = attribute.values.first()?;
+                let ExpressionKind::Name(name) = &value.kind else {
+                    return None;
+                };
+                self.find_section(name, value.place)?
+            }
+            None => base?,
+        };
+        let area = self.areas.get(&section)?;
+        let name = contents.name;
+        let section_name = self.symbols[section].name;
+        let text = if contents.is_changed && area.is_read_only {
+            format!(
+                "{name} would be in {section_name}, which is readonly; \
+                 variables = NAME in this section sends them to another one"
+            )
+        } else if contents.has_bytes && area.is_unloaded {
+            let what = if contents.is_changed {
+                "the program has to set its value"
+            } else {
+                "it needs another section"
+            };
+            format!(
+                "{name} would be in {section_name}, which is noload, so there \
+                 are no bytes for it; {what}"
+            )
+        } else {
+            return Some(Placement::Section(section));
+        };
+        self.report(contents.place, MessageKind::WrongContents, text);
+        None
+    }
+}
+
+/// Find the memory that two sections both need.
+///
+/// # Arguments
+/// * `first` - One section.
+/// * `second` - The other one.
+///
+/// # Returns
+/// The first and the last common address. Nothing if there is none, or if the
+/// sections are in different files: then they are not loaded together.
+fn find_common_part(first: &Area, second: &Area) -> Option<(i64, i64)> {
+    if first.file != second.file {
+        return None;
+    }
+    let start = first.start?.max(second.start?);
+    let end = (first.start? + first.size?).min(second.start? + second.size?);
+    (start < end).then_some((start, end - 1))
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/checker/test_sections.rs"]
+mod tests;

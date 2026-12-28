@@ -13,7 +13,8 @@
 //! }                               { a b } and { a } meet: { a }
 //! ```
 //!
-//! `return`, `break`, `continue` and `goto` leave. What stands behind them
+//! `return`, `break`, `continue`, `goto` and calls of `[noreturn]` functions
+//! leave. What stands behind them
 //! cannot be reached, and a way that cannot be reached does not count where it
 //! meets another one. So after `if (x > 1) { return 1; } else { a = 6; }`, `a`
 //! has a value.
@@ -303,6 +304,9 @@ impl Checker<'_> {
                 self.assign_place(value);
             }
         }
+        if index.is_some_and(|index| self.has_attribute(index, "noreturn")) {
+            self.leave_flow();
+        }
     }
 
     /// Follow what is calculated to find a place in memory. The value there is
@@ -422,6 +426,15 @@ impl Checker<'_> {
         }
     }
 
+    /// Check whether the current function never comes back.
+    ///
+    /// # Returns
+    /// True for `[noreturn]`.
+    pub(super) fn is_without_end(&self) -> bool {
+        let index = self.position.symbol;
+        index.is_some_and(|index| self.has_attribute(index, "noreturn"))
+    }
+
     /// Verify what is needed at the `}` of a function.
     ///
     /// # Arguments
@@ -430,6 +443,14 @@ impl Checker<'_> {
     pub(super) fn verify_end(&mut self, name: &str, place: Place) {
         let flow = &self.position.flow;
         if flow.is_dead || flow.has_assembly {
+            return;
+        }
+        if self.is_without_end() {
+            let text = format!(
+                "{name} is noreturn, but it can come to its end and would \
+                 return there"
+            );
+            self.report(place, MessageKind::MissingReturn, text);
             return;
         }
         self.verify_results(None);

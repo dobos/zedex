@@ -7,7 +7,7 @@ import "keyboard.zc";
 section ROM {
     start = 0x0000;
     size = 0x4000;
-    read_only;
+    readonly;
     default;
     variables = RAM;                        // of all files, they cannot be here
 }
@@ -15,7 +15,7 @@ section ROM {
 section RAM {
     start = 0x5C00;
     size = 0x0100;
-    reserve;                                // only addresses, nothing is stored
+    noload;                                 // only addresses, nothing is stored
 }
 
 const u8 LINE_SIZE = 31;                    // leaves a place for the cursor

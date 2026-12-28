@@ -15,8 +15,8 @@ use super::Checker;
 use crate::messages::{MessageKind, Place};
 use crate::program::Program;
 use crate::tree::{
-    Alias, Declaration, DeclarationKind, Function, NamedValue, Structure,
-    Variables,
+    Alias, Declaration, DeclarationKind, Function, NamedValue, Section,
+    Structure, Variables,
 };
 
 /// A symbol is something with a name that the whole program knows.
@@ -46,7 +46,7 @@ pub(super) enum SymbolKind<'a> {
     /// A `typedef`.
     Alias(&'a Alias),
     /// A section.
-    Section,
+    Section(&'a Section),
 }
 
 impl SymbolKind<'_> {
@@ -63,7 +63,7 @@ impl SymbolKind<'_> {
             Self::Variable(..) => "a variable",
             Self::EnumValue(..) => "a constant",
             Self::Structure(_) | Self::Alias(_) => "a type",
-            Self::Section => "a section",
+            Self::Section(_) => "a section",
         }
     }
 }
@@ -113,7 +113,7 @@ impl<'a> Checker<'a> {
                 self.add_symbol(&alias.name, alias.place, kind);
             }
             DeclarationKind::Section(section) => {
-                let kind = SymbolKind::Section;
+                let kind = SymbolKind::Section(section);
                 self.add_symbol(&section.name, section.place, kind);
             }
         }
@@ -138,7 +138,7 @@ impl<'a> Checker<'a> {
             place,
             kind,
         });
-        let table = if matches!(kind, SymbolKind::Section) {
+        let table = if matches!(kind, SymbolKind::Section(_)) {
             &mut self.sections
         } else {
             &mut self.names

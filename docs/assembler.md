@@ -170,7 +170,7 @@ The Z80 needs no alignment for words. `align` is for fast tables and the interru
 A section is an area of memory with a limit. Use sections to keep code and variables apart:
 
     section code, start = 0x0000, size = 0x4000
-    section variables, start = 0x8000, size = 0x0200, reserve
+    section variables, start = 0x8000, size = 0x0200, noload
 
     section variables           ; switch to it
     score:  space 2
@@ -182,7 +182,7 @@ A section is an area of memory with a limit. Use sections to keep code and varia
   it, and the code continues where the section was left.
 - `org` must stay inside the current section. Without any section, the whole memory is available.
 - It is an error if a section becomes too full.
-- `reserve` is for variables: the names get addresses, but nothing is written to the file. Only `space`
+- `noload` is for variables: the names get addresses, but nothing is written to the file. Only `space`
   without a value is possible there. **The memory
   has no defined contents at the start**, so the program must set it.
 - In the file, gaps between sections are filled with 0.

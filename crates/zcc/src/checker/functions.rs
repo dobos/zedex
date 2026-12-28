@@ -127,10 +127,16 @@ impl Checker<'_> {
         let signature = called
             .as_ref()
             .and_then(|(index, _)| self.find_signature(*index));
-        let (Some((_, name)), Some(signature)) = (called, signature) else {
+        let (Some((index, name)), Some(signature)) = (called, signature) else {
             self.type_lost_arguments(arguments);
             return None;
         };
+        if self.has_attribute(index, "interrupt") {
+            let text = format!(
+                "{name} is an interrupt function, only the hardware calls it"
+            );
+            self.report(place, MessageKind::WrongCall, text);
+        }
         let expected = signature.parameters.len();
         if arguments.len() != expected {
             let unit = if expected == 1 { "" } else { "s" };

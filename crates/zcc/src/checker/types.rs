@@ -205,8 +205,8 @@ impl Checker<'_> {
             SymbolKind::Alias(_) => {
                 self.find_type(index);
             }
-            // Their entries are checked together with the attributes.
-            SymbolKind::Section => {}
+            // Their entries are checked in `sections`.
+            SymbolKind::Section(_) => {}
         }
     }
 

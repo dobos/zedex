@@ -1,0 +1,50 @@
+// Attributes: remarks for the compiler in front of a declaration. They say how
+// something is translated, but never change what the program means. Behind
+// each mistake is its number.
+
+const u16 SCREEN = 0x4000;
+
+// Where something is, and what a routine of the ROM does with the registers.
+[at(SCREEN + 0x1800)]
+extern u8[768] colours;
+
+[at(0x1F1A), returns(BC), changes(AF, DE, HL)]
+extern u16 find_free_memory();
+
+[at(0x0010), changes(AF)]
+extern void print_character(
+    [register(A)]
+    char character
+);
+
+[adress(0x4000)]                            // C0801: there is no such one
+extern u8 first;
+
+[naked]                                     // C0802: only for functions
+u8 lives;
+
+[at(0x5C00), at(0x5C01)]                    // C0803: which one?
+u8 level;
+
+[at(0x5C00)]                                // C0804: both at one address?
+u8 left, right;
+
+[at(0x12345)]                               // C0408: no such address
+u8 speed;
+
+[changes(3)]                                // C0804: names of registers
+void count(
+    [register]                              // C0804: which one?
+    u8 start
+) {
+    [register(B)]
+    u8 round;
+
+    for (round = start; round > 0; round--) {
+        [changes(A)]
+        asm {
+            XOR A
+            OUT (0xFE),A
+        }
+    }
+}

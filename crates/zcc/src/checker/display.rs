@@ -5,6 +5,7 @@ use std::fmt::Write;
 use super::Checker;
 use super::names::{Symbol, SymbolKind};
 use super::scopes::Local;
+use super::sections::Placement;
 use super::types::{KnownKind, KnownType};
 use super::values::is_constant_number;
 use crate::lexer::write_escaped;
@@ -73,9 +74,27 @@ impl Checker<'_> {
             SymbolKind::Alias(_) => {
                 ("typedef", describe_variable("typedef", name, known, None))
             }
-            SymbolKind::Section => ("section", name.to_string()),
+            SymbolKind::Section(_) => {
+                let area = self.areas.get(&index);
+                let range = area.and_then(|a| a.start.zip(a.size));
+                let range = range.map(|(start, size)| {
+                    format!("0x{start:04X} to 0x{:04X}", start + size - 1)
+                });
+                let range = range.unwrap_or("?".to_string());
+                ("section", format!("{name}: {range}"))
+            }
         };
-        writeln!(text, "{word:<10}{description}").unwrap_or_default();
+        let placement = match self.placements.get(&index) {
+            Some(Placement::Address(address)) => {
+                format!("  at 0x{address:04X}")
+            }
+            Some(Placement::Section(section)) => {
+                format!("  in {}", self.symbols[*section].name)
+            }
+            None => String::new(),
+        };
+        writeln!(text, "{word:<10}{description}{placement}")
+            .unwrap_or_default();
         if let Some(Some(layout)) = self.layouts.get(&index) {
             for field in &layout.fields {
                 let known = &field.known;

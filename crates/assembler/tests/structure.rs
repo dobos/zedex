@@ -108,7 +108,7 @@ fn verify_bytes() {
             &[0, 0, 1, 4],
         ),
         (
-            "section s4, reserve, start = 9, size = 9\nx: space 2\ny: space 1\n\
+            "section s4, noload, start = 9, size = 9\nx: space 2\ny: space 1\n\
           align 4\nw:\nsection s3, start = 0, size = 9\nbyte x, y, w",
             &[9, 11, 12],
         ),
@@ -183,7 +183,7 @@ fn verify_errors() {
             "1: error Z0608",
         ),
         (
-            "section s1, start=0, size=1, file=\"x\", reserve",
+            "section s1, start=0, size=1, file=\"x\", noload",
             "1: error Z0608",
         ),
         ("extern foo = 1 (Q x)", "1: error Z0508"),
@@ -223,11 +223,11 @@ fn verify_errors() {
             "7: error Z0607: this needs the same memory as test.asm:5",
         ),
         (
-            "section s4, start = 9, size = 9, reserve\nbyte 1",
+            "section s4, start = 9, size = 9, noload\nbyte 1",
             "4: error Z0609",
         ),
         (
-            "section s4, start = 9, size = 9, reserve\nspace 1, 2",
+            "section s4, start = 9, size = 9, noload\nspace 1, 2",
             "4: error Z0609",
         ),
         (
@@ -279,7 +279,7 @@ const LARGE_SOURCE: &str = "\
 section code, start = 0x8000, size = 0x100
 section level1, start = 0xC000, size = 0x100, file = \"level1.bin\"
 section level2, start = 0xC002, size = 0x100, file = \"level2.bin\"
-section variables, start = 0x9000, size = 0x10, reserve
+section variables, start = 0x9000, size = 0x10, noload
 score: space 2
 section code
 extern rom_print = 0x10 (A character) changes AF

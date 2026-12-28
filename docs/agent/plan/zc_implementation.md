@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) are written (2026-12-28).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1, 5f-2 (attributes, sections) are written (2026-12-28).
 
 ## Way of working
 
@@ -154,7 +154,20 @@ type, both sides of an operator have the same one, each conversion is a part of 
 - **Compared with a second method** (2026-12-28): 8000 random functions, each also as a graph of single steps, solved by repeating until nothing changes. About 9600 open cases,
   4300 missing returns, 21900 variables and 34000 unreachable places. No difference. With a deliberate mistake in the graph, the comparison found it.
 
-**Not yet:** names in attributes and sections (5f); names in `asm` blocks (step 9);
+### Attributes
+
+`checker/attributes.rs` has one table: name, what the attribute can stand at, which values it needs. One loop compares every attribute with it, so a new one is a new
+entry (R46). The parser takes any name. Names of registers and sections are only checked for their form there.
+
+### Sections
+
+`checker/sections.rs` first checks the entries of each section, then every pair for common memory. Two that have different `file` may overlap. Then each function and global variable
+gets a *placement*: an address or a section. The strongest wins: `[at]`, `[section]`, `use section`, `default`. For the last two, variables go on to `variables = NAME`. Without a placement,
+nothing is reported yet (D192). `--show names` writes it behind each name.
+
+A call of a `[noreturn]` function ends the flow like a `return`. For `[interrupt]`, only the general part is checked; saving registers and the last instruction belong to the target (D200).
+
+**Not yet:** whether registers exist (5f-3), rules between attributes (5f-4); names in `asm` blocks (step 9);
 the bytes of a constant such as `0.5` for `f5` (phase 5b).
 
 ## Registers
@@ -346,7 +359,10 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 5c | Local names. Done | the same |
 | 5d | Types of expressions, conversions, warnings, `#pragma wide`, constant functions; also conditions, arguments and values of `return`. Done | `zcc --show types examples/zc/types.zc` |
 | 5e | Statements: `switch`, places of jumps, code that is never reached, missing `return`, variables without a value; three pragmas. Done | `zcc examples/zc/statements.zc` |
-| 5f | Attributes and sections | the same |
+| 5f-1 | A list of all attributes. Done | `zcc examples/zc/attributes.zc` |
+| 5f-2 | Sections, `[noreturn]`, general rules of `[interrupt]`. Done | `zcc --show names examples/zc/sections.zc` |
+| 5f-3 | Registers of the target | the same |
+| 5f-4 | Rules between attributes | the same |
 | 6 | Lowering | `--show intermediate` |
 | 7 | Z80 generator for `u8`, `u16`, `if`, `while`, and the writer | first program runs in the emulator |
 | 8 | Table of effects and verifier | a wrong program that is found |

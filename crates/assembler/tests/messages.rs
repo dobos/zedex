@@ -74,7 +74,7 @@ const SOURCE_CASES: [(&str, usize, &str); 72] = [
     ("byte 1\norg 0\nbyte 2", 3, "error Z0607"),
     ("section s1", 1, "error Z0608"),
     (
-        "section s1, start = 0, size = 1, reserve\nNOP",
+        "section s1, start = 0, size = 1, noload\nNOP",
         2,
         "error Z0609",
     ),

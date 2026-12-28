@@ -149,10 +149,10 @@ test("lines are split like in zasm", async () => {
                 `F=${register}`,
         ],
         [
-            "section code, start = 0, reserve",
+            "section code, start = 0, noload",
             `section=${control} code=entity.name.namespace.section ` +
                 "start=storage.modifier 0=constant.numeric.decimal " +
-                "reserve=storage.modifier",
+                "noload=storage.modifier",
         ],
         [
             "macro m1 a, count",

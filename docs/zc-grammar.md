@@ -167,7 +167,7 @@ case           = ( "case" expression { "," expression } | "default" ) ":"
 - `a * b;` declares a pointer `b`, as in C. As a multiplication it would do nothing.
 - `else if` is no word of its own: the `body` behind `else` is another `if`. An `else` belongs to the nearest `if`.
 - A `local` cannot be the `body` of an `if` or a loop, as in C#. It would end at once.
-- Every `case` with statements ends with `break`, `continue`, `return` or `goto`. An empty one shares those of the next. A `default` is required. `#pragma fallthrough on` allows both.
+- Every `case` with statements ends with `break`, `continue`, `return` or `goto`. An empty one shares those of the next. A `default` is required, unless there is a case for each value, as with a `bool`. `#pragma fallthrough on` allows both.
 
 ## Lines with `#`
 

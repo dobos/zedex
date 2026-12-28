@@ -227,3 +227,18 @@ Move each item to "Settled", with the date, once agreed.
 | D187 | ZC: lost bits in comparisons have a warning of their own, C1006, off by default, because they are very common | 2026-12-28 |
 | D188 | ZC: `sizeof` of a calculation is an error. An `out` argument needs exactly the type of the parameter | 2026-12-28 |
 | D189 | ZC: a constant index outside of its array gets the warning C1007, no error: nobody should think that the program checks indexes | 2026-12-28 |
+| D190 | ZC: only warnings can be switched on and off within a file. Pragmas that change what is accepted or calculated (`wide`, `fallthrough`, `unreturned`, `unassigned`) have no `off` | 2026-12-28 |
+| D191 | ZC: `[banana]` is a valid attribute at every place, with any values. It has no effect except for the warning C1008 | 2026-12-28 |
+| D192 | ZC: a program without a section for its functions is an error only when code is generated, not when a file is checked. Makes D98 more precise | 2026-12-28 |
+| D193 | A language server for ZC is on the roadmap, once parsing, names and types are complete. It has to work with source that is partly wrong | 2026-12-28 |
+| D194 | ZC: `[at(...)]` overrides every section, also one in `[section]` or `use section`. If explicit places overlap, `zasm` reports it, except for `extern` | 2026-12-28 |
+| D195 | ZC: the entry of a section is `readonly`, in one word, not `read_only`. `bank` and `same_as` are put off until it is clear how banks are switched; the 48K comes first | 2026-12-28 |
+| D196 | ZC: `IX` and `IY` for parameters only at `extern` and `[naked]` functions. Our own code needs the stack far more than assembly written by hand, and `IX` leads to it | 2026-12-28 |
+| D197 | ZC: a `[naked]` function contains only `asm` blocks, and each of its parameters has a `[register]` | 2026-12-28 |
+| D198 | ZC: a section can have `file = "level2.bin"`, as in `zasm`: it gets an output file of its own | 2026-12-28 |
+| D199 | ZC: `[noreturn]` marks a function that never comes back. A way through a function ends at such a call | 2026-12-28 |
+| D200 | ZC: `[interrupt]` marks a function that the hardware calls. The general part only checks what holds everywhere: no parameters, no result, no call. How registers are saved and how it ends belongs to the target | 2026-12-28 |
+| D201 | ZC and `zasm`: a section that gives only addresses, without bytes in the output, is `noload`. It was `reserve` in `zasm` | 2026-12-28 |
+| D202 | ZC: no `try` and `catch` for now, since that would need raising errors, too. The handler of BASIC gets the errors of the ROM. Perhaps later a callback, or a mechanism of our own ROM | 2026-12-28 |
+| D203 | ZC: `switch` on a `bool`, as in C# | 2026-12-28 |
+| D204 | ZC: `static` variables can have `[at]` and `[section]`; `[at]` stands only at a declaration with a single name | 2026-12-28 |

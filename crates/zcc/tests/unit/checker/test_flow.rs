@@ -97,6 +97,40 @@ fn verify_dead_code() {
     assert_eq!(check_function("void f()", body, pragma), []);
 }
 
+/// Verify functions that never come back, and calls of them.
+#[test]
+fn verify_endless_functions() {
+    let stop = "[noreturn] extern void stop(u8 code);";
+    for (function, expected) in [
+        ("u8 f(u8 x) { if (x > 1) { return 1; } stop(5); }", &[][..]),
+        ("u8 f(u8 x) { if (x > 1) { stop(5); } }", &[705]),
+        ("void f(u8 x) { stop(5); x = 1; x = 2; }", &[1005]),
+        ("void f(out u8 r) { stop(5); }", &[]),
+        (
+            "u8 f(u8 x) { u8 a; if (x > 1) { a = 1; } else { stop(x); } \
+          return a; }",
+            &[],
+        ),
+        (
+            "u8 f(u8 x) { switch (x) { case 1: stop(1); default: return 1; } }",
+            &[],
+        ),
+        ("u8 f(u8 x) { u8 a; stop(a); }", &[706]),
+        ("[noreturn] void f() { stop(1); }", &[]),
+        ("[noreturn] void f() { while (true) {} }", &[]),
+        ("[noreturn] void f() { asm { RST 8 } }", &[]),
+        ("[noreturn] void f() {}", &[705]),
+        (
+            "[noreturn] void f(u8 x) { if (x > 1) { return; } stop(1); }",
+            &[703],
+        ),
+    ] {
+        let found = list_mistakes(&format!("{stop} {function}")).into_iter();
+        let found = found.map(|(number, _)| number);
+        assert_eq!(found.collect::<Vec<_>>(), expected, "{function}");
+    }
+}
+
 /// Verify where a variable surely has a value.
 #[test]
 fn verify_assigned_variables() {

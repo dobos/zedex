@@ -163,12 +163,12 @@ impl Checker<'_> {
         self.follow_checked(typed.as_ref());
         let mut known = None;
         if let Some(mut typed) = typed {
-            if typed.known.is_number() {
+            if typed.known.is_number() || typed.known.is_condition() {
                 self.warn_lost_comparison(&mut typed);
                 known = Some(KnownType::new(typed.known.kind));
             } else {
                 let text = format!(
-                    "switch needs a number or a character, not {}",
+                    "switch needs a number, a character or a bool, not {}",
                     typed.known
                 );
                 self.report(value.place, MessageKind::WrongType, text);
@@ -205,7 +205,11 @@ impl Checker<'_> {
         self.position.scopes.end();
         let target = self.end_target();
         let is_allowed = self.is_allowed(AllowanceKind::Fallthrough, place);
-        if default.is_none() {
+        // With `true` and `false`, or 256 values of a u8, no others are left.
+        let range = known.as_ref().and_then(KnownType::get_range);
+        let has_all = range
+            .is_some_and(|(first, last)| found.len() as i64 > last - first);
+        if default.is_none() && !has_all {
             // All other values go on behind the switch, as in C.
             self.combine_flow(start);
             if !is_allowed {
@@ -217,7 +221,7 @@ impl Checker<'_> {
         for (number, place) in target.jumps {
             let Some(number) = number else {
                 // Without the pragma, there was a message already.
-                if default.is_none() && is_allowed {
+                if default.is_none() && (is_allowed || has_all) {
                     let text = "there is no default in this switch";
                     let kind = MessageKind::MissingCase;
                     self.report(place, kind, text.to_string());
@@ -225,11 +229,15 @@ impl Checker<'_> {
                 continue;
             };
             if is_complete && !found.contains_key(&number) {
-                let is_character =
-                    known.as_ref().is_some_and(|k| k.kind == KnownKind::Char);
+                let kind = known.as_ref().map(|known| &known.kind);
                 let value = match u8::try_from(number) {
-                    Ok(code @ b' '..=b'~') if is_character => {
+                    Ok(code @ b' '..=b'~')
+                        if kind == Some(&KnownKind::Char) =>
+                    {
                         format!("'{}'", char::from(code))
+                    }
+                    _ if kind == Some(&KnownKind::Bool) => {
+                        (number != 0).to_string()
                     }
                     _ => number.to_string(),
                 };

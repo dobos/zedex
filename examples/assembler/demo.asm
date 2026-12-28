@@ -17,7 +17,7 @@ const TILE_PLACE = DISPLAY + 4 * 32 + 15        ; row 4, column 15
 ; ---- Sections ----------------------------------------------------------
 
 section code, start = 0x8000, size = 0x0400
-section variables, start = 0x9000, size = 0x0100, reserve   ; no bytes
+section variables, start = 0x9000, size = 0x0100, noload   ; no bytes
 
 section variables
 score:      space 2             ; classic: DS 2

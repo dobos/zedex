@@ -11,6 +11,7 @@
 //! No other place can declare a name. Behind `if` or a loop without braces, a
 //! declaration is a mistake that the parser finds.
 
+use super::attributes::Owner;
 use super::names::SymbolKind;
 use super::scopes::Local;
 use super::types::KnownKind;
@@ -137,7 +138,10 @@ impl Checker<'_> {
             }
             StatementKind::Break => self.check_jump(true, statement.place),
             StatementKind::Continue => self.check_jump(false, statement.place),
-            StatementKind::Assembly(..) => self.follow_assembly(),
+            StatementKind::Assembly(attributes, _) => {
+                self.check_attributes(attributes, Owner::Assembly, 1);
+                self.follow_assembly();
+            }
         }
     }
 
@@ -147,6 +151,10 @@ impl Checker<'_> {
     /// * `value` - The value behind it, if there is one.
     /// * `place` - Where it is.
     fn check_return(&mut self, value: Option<&Expression>, place: Place) {
+        if self.is_without_end() {
+            let text = "this function is noreturn, so it has no return";
+            self.report(place, MessageKind::WrongJump, text.to_string());
+        }
         self.check_result(value, place);
         self.verify_results(Some(place));
         self.leave_flow();
@@ -260,6 +268,13 @@ impl Checker<'_> {
     /// The value comes first, so a variable is not known in its own value.
     fn check_variables(&mut self, variables: &Variables) {
         let storage = variables.storage;
+        let owner = if storage == Storage::Static {
+            Owner::Variable
+        } else {
+            Owner::Local
+        };
+        let count = variables.variables.len();
+        self.check_attributes(&variables.attributes, owner, count);
         for variable in &variables.variables {
             let known = self.resolve_variable_type(
                 &variables.wanted,
@@ -281,6 +296,14 @@ impl Checker<'_> {
                     self.check_lost_expression(expression);
                     self.follow_checked(None);
                 }
+            }
+            if storage == Storage::Static {
+                let attributes = &variables.attributes;
+                self.place_static_variable(
+                    variable,
+                    attributes,
+                    known.as_ref(),
+                );
             }
             let is_read_only = known.as_ref().is_some_and(|k| k.is_read_only());
             let word = if is_read_only {

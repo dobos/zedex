@@ -79,7 +79,7 @@ on purpose. A file is read only once, but several files may include it, each in 
 the answer before it can read the question. Everything else can be in any order.
 
 **R6. Where functions and variables go.** **Settled (D94, D97, D98).**
-- Definition: `#section rom, start = 0x0000, size = 0x4000, read_only, variables = ram`.
+- Definition: `#section rom, start = 0x0000, size = 0x4000, readonly, variables = ram`.
 - *Choosing* it, strongest first: `[[at(ADDRESS)]]`, `[[section(NAME)]]`, the one section marked `default`.
 - `variables = NAME` is possible for every section. Without it, variables go where the functions go.
 - No `#include ... in NAME`. This replaces R1.
@@ -90,7 +90,7 @@ A section is defined with a keyword, see `line_editor.zc`:
     section ROM {
         start = 0x0000;
         size = 0x4000;
-        read_only;
+        readonly;
         default;
         variables = RAM;
     }
@@ -254,7 +254,7 @@ is the address of the bytes. The routine decides where it goes on:
   the bytes, or never with `[no_return]`.
 - Types for C: everything with a known size and a constant value: numbers, addresses, structs, arrays. For `u8[]`, the size is that of the argument, and the
   *content* stands behind the call; a `u8*` would put the 2 bytes of an address there.
-- The bytes belong to the code of the *caller* and go into its section. They are never written, so `read_only` is no problem.
+- The bytes belong to the code of the *caller* and go into its section. They are never written, so `readonly` is no problem.
 - For the compiler, a call and its bytes are **one step** that nothing can separate. A last `CALL` with `RET` behind it must not become `JP`:
   the routine would find the wrong return address. An `extern` function is never inlined; in an own one the parameter becomes a constant.
 - Own functions with a list of any length would need a pointer that begins at the return address, and return to where it points at the end.
@@ -726,10 +726,13 @@ Settled by the owner on 2026-12-28:
 - **`break` behind a `return`** in a case is code that is never reached, so it gets C1005 by default.
 - **Constant conditions,** `if (DEBUG)`, get C1005, too, as in C# (D184). Java leaves this case out. Without a warning: `#if`.
 
-Still to be confirmed:
+- **`switch` on a `bool`** is possible (D203).
 
-1. **`switch` needs a number or a `char`.** A `bool` is an error; C# allows it. `if` does the same.
-2. **An `asm` block has to be on every way** to the end of a function to replace the `return`.
+Open:
+
+- **An `asm` block instead of a `return`** (D181). At the moment, it is enough if there is one on every way to the `}`. New proposal: only `[naked]` functions can do without a `return`. In all others, the compiler
+  may have put something on the stack, so a `RET` in an `asm` block would jump to a wrong address. The value goes through a variable: `asm { LD (result),A }` and `return result;`.
+- **No `default` needed if there is a case for each value,** as `true` and `false`. Written like this, to be confirmed.
 
 ## Plan and questions for step 5f
 
@@ -740,11 +743,18 @@ Still to be confirmed:
 | 5f-3 | Registers: the target gets a table with names, sizes and what overlaps. Checked: does the value fit, does nobody else use the register? |
 | 5f-4 | Rules between them: `[after_call]` only with constants and `extern`, what `[naked]` needs, `[at]` together with sections |
 
-Questions, with a proposal for each:
+Questions:
 
-- **F1. A program without any section.** D98 makes it an error. When? Proposal: only when code is generated, so that a library file can be checked alone.
-- **F2. `[at(0x0038)]` at a function with a body.** Proposal: it belongs to the section that has this address. An error if there is none, or if `[section]` names another one.
-- **F3. Entries of a section.** Proposal: `start`, `size` (both required), `default`, `read_only`, `reserve`, `variables`, and `file` as in `zasm`. `bank` and `same_as` come when they are needed.
-- **F4. `IX` and `IY` for parameters.** Question 15 forbids them, R46 allows them. Proposal: only for `extern` and `[naked]` functions, since our own code needs `IX`.
-- **F5. `[naked]` functions.** Proposal: only `asm` blocks in the body, and each parameter needs a `[register]`.
-- **F6. `[no_return]` and `[interrupt]`** (R35, R36, put off). Proposal: `[no_return]` now, since the flow of 5e only has to end the way there. `[interrupt]` with the generator.
+- **F1. A program without any section.** Settled: an error only when code is generated (D192).
+- **F2. `[at(0x0038)]` at a function with a body.** Settled: it overrides every section (D194). `zasm` has to report overlaps.
+- **F3. Entries of a section.** Settled: `start`, `size` (both required), `default`, `readonly`, `noload` (D201), `variables`, `file` (D198); `bank` and `same_as` later (D195).
+- **F4. `IX` and `IY` for parameters.** Settled: only for `extern` and `[naked]` (D196).
+- **F5. `[naked]` functions.** Settled (D197).
+- **F6. `noreturn`** and **`interrupt`** (R35, R36). Settled (D199, D200).
+- **F7. Variables that an interrupt function changes.** **Open**, needed for the optimizer (step 11). `while (frames == old) {}` never ends if `frames` is kept in a register. Proposal without a new word: `zcc` goes from
+  each `[interrupt]` function through all calls and notes the variables on the way; these and all `extern` variables are read and written in memory every time. `volatile` would be the way of C. Not solved by either:
+  `score += 5` in both places, where an interrupt between reading and writing is lost. That needs `DI` and `EI`; a warning is possible.
+- **F8. The second interrupt of the Z80** (NMI, always at 0x0066). **Open.** It comes even after `DI`, must not execute `EI`, and ends with `RETN`, which restores whether interrupts were on. The owner: `interrupt(NMI)`
+  is misleading. Proposal: no word at all. `[interrupt, at(0x0066)]` says it already, and the target knows the address.
+
+Sections are written (5f-2), with `[noreturn]` and the general rules of `[interrupt]`.

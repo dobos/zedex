@@ -308,7 +308,7 @@
     "settings": {
       "patterns": [
         {
-          "match": "(?i)(?<![\\w.])(?:(?:start|size|file)(?=\\s*=)|reserve(?![\\w.]))",
+          "match": "(?i)(?<![\\w.])(?:(?:start|size|file)(?=\\s*=)|noload(?![\\w.]))",
           "name": "storage.modifier.zedex-asm"
         }
       ]

@@ -138,8 +138,9 @@ fn verify_files() {
 /// nothing to do with the others.
 #[test]
 fn verify_taken_names() {
-    let right = "section code { default; } u8 code; struct S { u8 code; } \
-                 extern void f(u8 code, u8 S); void g(u8 a) {} void h(u8 a) {}";
+    let right = "section code { start = 0; size = 9; } u8 code; \
+                 extern void f(u8 code, u8 S); void g(u8 a) {} \
+                 void h(u8 a) {} typedef u8 T; struct S { u8 code; }";
     assert_eq!(list_mistakes(right), []);
     for source in [
         "u8 a; u8 a;",
@@ -147,7 +148,7 @@ fn verify_taken_names() {
         "void a() {} u8 a;",
         "struct a { u8 b; } typedef u8 a;",
         "enum { a, a }",
-        "section a { default; } section a { default; }",
+        "section a { start = 0; size = 9; } section a { start = 0; size = 9; }",
         "struct S { u8 a; u16 a; }",
         "extern void f(u8 a, u8 a);",
         "void f(u8 a, u8 a) {}",

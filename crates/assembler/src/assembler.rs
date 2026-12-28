@@ -691,9 +691,9 @@ impl<'a> Assembler<'a> {
             Statement::Space(size, value) => {
                 let size = self.calculate_now(&size)?;
                 check_size(size)?;
-                let is_reserved = self.sections[self.section].is_reserved;
-                if is_reserved && value.is_some() {
-                    return Err(self.describe_reserved_section());
+                let is_unloaded = self.sections[self.section].is_unloaded;
+                if is_unloaded && value.is_some() {
+                    return Err(self.describe_unloaded_section());
                 }
                 build_space(size, value)
             }
@@ -780,13 +780,13 @@ impl<'a> Assembler<'a> {
                 Content::Binary(self.read_other_file(&placed.path, &name)?.1)
             }
         };
-        if !self.sections[self.section].is_reserved {
+        if !self.sections[self.section].is_unloaded {
             return Ok(content);
         }
         match content {
             Content::Space(size, _) => Ok(Content::Reserved(size)),
             _ if content.get_size() > 0 => {
-                Err(self.describe_reserved_section())
+                Err(self.describe_unloaded_section())
             }
             _ => Ok(content),
         }
@@ -836,9 +836,9 @@ impl<'a> Assembler<'a> {
     ///
     /// # Returns
     /// The message.
-    fn describe_reserved_section(&self) -> Problem {
+    fn describe_unloaded_section(&self) -> Problem {
         MessageKind::BytesInReservedSection.describe(format!(
-            "section {} only reserves memory; use space without a value",
+            "section {} is noload, it has no bytes; use space without a value",
             self.sections[self.section].name
         ))
     }
@@ -911,7 +911,7 @@ impl<'a> Assembler<'a> {
                 let entry = self.build_entry(placed, &name, kind, None);
                 self.names.add_name(name.clone(), entry)?;
                 let mut section = Section::new(name, start, size);
-                section.is_reserved = settings.is_reserved;
+                section.is_unloaded = settings.is_unloaded;
                 section.file = settings.file;
                 self.sections.push(section);
                 self.sections.len() - 1

@@ -67,11 +67,24 @@ Every message has a number that never changes, even if its text does:
 | Number | Meaning |
 |---|---|
 | `C0701` | A `switch` has two cases for the same value, or two `default`. |
-| `C0702` | A `switch` has no `default`, or `goto case 9` has no `case 9`. `#pragma fallthrough on` allows a `switch` without a `default`, as in C. |
-| `C0703` | `break` without a loop or `switch` around it, `continue` without a loop, or `goto` without a `switch`. |
+| `C0702` | A `switch` has no `default` and no cases for all values, or `goto case 9` has no `case 9`. `#pragma fallthrough on` allows a `switch` without a `default`, as in C. |
+| `C0703` | `break` without a loop or `switch` around it, `continue` without a loop, or `goto` without a `switch`. Also a `return` in a `[noreturn]` function. |
 | `C0704` | A `case` runs into the next one. It has to end with `break`, `continue`, `return` or `goto case`. `#pragma fallthrough on` allows it, as in C. |
-| `C0705` | A function with a result can come to its end without a `return`. `#pragma unreturned on` allows it; the result has no meaning then. |
+| `C0705` | A function with a result can come to its end without a `return`, or a `[noreturn]` function can come to its end at all. `#pragma unreturned on` allows it; the result has no meaning then. |
 | `C0706` | A variable is read, or an `out` parameter is left, but on some way to this place it got no value. Arrays and structs are not checked. `#pragma unassigned on` allows it. |
+
+## Attributes and sections
+
+| Number | Meaning |
+|---|---|
+| `C0801` | There is no attribute with this name. The message lists all of them. |
+| `C0802` | An attribute stands at something that cannot have it, such as `[naked]` at a variable. |
+| `C0803` | The same attribute stands twice at one declaration. |
+| `C0804` | What an attribute needs in its brackets is missing or wrong, or `[at(...)]` stands at several variables. A `[noreturn]` function cannot have a result, an `[interrupt]` function neither result nor parameters. |
+| `C0805` | An entry of a section does not exist, is there twice, or is written in another way. `start` and `size` are always needed. |
+| `C0806` | A section is not possible: it ends behind the memory, needs the same memory as another one, or is a second `default`. Sections with different `file` can be at the same place. |
+| `C0807` | Something is in a section that cannot have it: a variable in a `readonly` one, or code, constants and start values in a `noload` one. |
+| `C0808` | The program calls an `[interrupt]` function. Only the hardware does that. |
 
 ## Files
 
@@ -91,3 +104,4 @@ Every message has a number that never changes, even if its text does:
 | `C1005` | The program never comes to a statement, because it stands behind a `return`, `break` or an endless loop, or because its condition is a constant. |
 | `C1006` | Off by default. The same as `C1002` for comparisons and `switch`: with `b` = 255, `b + 1 > 9` is false, because `b + 1` is 0. In C it is true. `#pragma warning(C1006, on)` finds these places. |
 | `C1007` | A constant index is not in its array: `list[9]` with `u8[4] list`. The program never checks an index, it would read or write what is behind the array. `&list[4]`, the address behind the last element, is possible. |
+| `C1008` | `[banana]` has no effect. |

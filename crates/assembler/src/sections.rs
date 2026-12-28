@@ -18,7 +18,7 @@ pub struct Section {
     /// The address behind the last one that is allowed.
     pub limit: i32,
     /// True for variables, which get addresses but no bytes.
-    pub is_reserved: bool,
+    pub is_unloaded: bool,
     /// Name of its own file, for parts that are loaded later.
     pub file: Option<String>,
     /// Address of the next byte.
@@ -50,7 +50,7 @@ impl Section {
             name,
             start,
             limit: start + size,
-            is_reserved: false,
+            is_unloaded: false,
             file: None,
             address: start,
             end: start,

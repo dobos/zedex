@@ -11,6 +11,9 @@
 //! 3. `statements` goes through all functions. The local variables come and go
 //!    with their blocks, which `scopes` keeps track of.
 //!
+//! `attributes` compares what stands in `[...]` with a list. `sections` finds
+//! out where everything is in memory.
+//!
 //! `flow` knows which places the program reaches, and what has a value there.
 //! `jumps` checks `switch` and the statements that jump.
 //!
@@ -48,6 +51,7 @@ use crate::messages::{
 use crate::program::Program;
 use crate::tree::AllowanceKind;
 
+mod attributes;
 mod conversions;
 mod display;
 mod drawing;
@@ -59,6 +63,7 @@ mod jumps;
 mod names;
 mod operators;
 mod scopes;
+mod sections;
 mod statements;
 mod typed;
 mod types;
@@ -69,6 +74,7 @@ use functions::Signature;
 use jumps::Target;
 use names::Symbol;
 use scopes::{Local, Scopes};
+use sections::{Area, Placement};
 use typed::Typed;
 use types::{KnownType, Layout};
 
@@ -94,6 +100,13 @@ pub struct Checker<'a> {
     bodies: BTreeMap<usize, Option<Typed>>,
     /// All parameters and local variables of each function.
     locals: BTreeMap<usize, Vec<Local>>,
+
+    /// What is known about each section.
+    areas: BTreeMap<usize, Area>,
+    /// The section for all that says nothing else.
+    default_section: Option<usize>,
+    /// Where functions and global variables are, if it is known.
+    placements: BTreeMap<usize, Placement>,
 
     /// What is worked out at the moment. Each needs the one behind it.
     path: Vec<Step>,
@@ -176,6 +189,9 @@ impl<'a> Checker<'a> {
             signatures: BTreeMap::new(),
             bodies: BTreeMap::new(),
             locals: BTreeMap::new(),
+            areas: BTreeMap::new(),
+            default_section: None,
+            placements: BTreeMap::new(),
             path: vec![],
             position: Position::default(),
             trees: BTreeMap::new(),
@@ -186,6 +202,8 @@ impl<'a> Checker<'a> {
         for index in 0..checker.symbols.len() {
             checker.resolve_symbol(index);
         }
+        checker.check_all_attributes();
+        checker.check_sections();
         for index in 0..checker.symbols.len() {
             checker.check_function(index);
         }
