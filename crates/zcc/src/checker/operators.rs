@@ -56,7 +56,7 @@ impl BinaryOperation {
     ///
     /// # Returns
     /// True for `==`, `<` and the like.
-    pub(super) fn is_comparison(self) -> bool {
+    pub(crate) fn is_comparison(self) -> bool {
         matches!(
             self,
             Self::Less

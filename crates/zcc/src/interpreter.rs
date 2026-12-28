@@ -2,7 +2,8 @@
 //!
 //! This is a machine in software whose instructions are the steps. It has a
 //! table with the values of all variables, and does one step after the other:
-//! read the values, calculate, write the result. So a function can be tried
+//! read the values, calculate, write the result. At the end of a block, it
+//! goes on with the next one. So a function can be tried
 //! before there is any code for the Z80, and its result compared with what
 //! the Z80 calculates later.
 //!
@@ -10,7 +11,9 @@
 
 use crate::constants::{calculate_binary, calculate_unary, calculate_value};
 use crate::directives::Definitions;
-use crate::intermediate::{End, Function, NumberType, Step, StepKind, Value};
+use crate::intermediate::{
+    Comparison, End, Function, NumberType, Step, StepKind, Value,
+};
 use crate::lexer::read_tokens;
 use crate::lowering::Gap;
 use crate::messages::Place;
@@ -19,6 +22,9 @@ use crate::tree::{Argument, BinaryOperation, ExpressionKind};
 
 /// From here on, a shift leaves nothing but the sign.
 const MAXIMUM_SHIFT: i64 = 31;
+
+/// How many steps a function can take. More probably means that it never ends.
+const MAXIMUM_STEPS: usize = 10_000_000;
 
 /// A fault is something that a function did wrong while it ran.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,8 +45,8 @@ pub struct Fault {
 /// Its result, or nothing if it has none.
 ///
 /// # Errors
-/// Fails if it divides by 0, reads a variable that has no value, or ends
-/// without the result that it should have.
+/// Fails if it divides by 0, reads a variable that has no value, ends without
+/// the result that it should have, or does not end.
 pub fn run_function(
     function: &Function,
     arguments: &[i64],
@@ -50,20 +56,46 @@ pub fn run_function(
         values: arguments.iter().copied().map(Some).collect(),
     };
     machine.values.resize(function.variables.len(), None);
-    // Without jumps, the first block is the only one that is reached.
-    let block = &function.blocks[0];
-    for step in &block.steps {
-        machine.execute_step(step)?;
-    }
-    match block.end {
-        End::Return(None) if function.result.is_some() => Err(Fault {
-            place: block.place,
-            text: format!("{} ends without a result", function.name),
-        }),
-        End::Return(value) => {
-            let value = value.map(|v| machine.read_value(v, block.place));
-            value.transpose()
+    let mut block = &function.blocks[0];
+    let mut count = 0;
+    loop {
+        let place = block.place;
+        for step in &block.steps {
+            machine.execute_step(step)?;
         }
+        count += block.steps.len() + 1;
+        if count > MAXIMUM_STEPS {
+            let text = format!("no end after {MAXIMUM_STEPS} steps");
+            return Err(Fault { place, text });
+        }
+        let next = match &block.end {
+            End::Return(None) if function.result.is_some() => {
+                let text = format!("{} ends without a result", function.name);
+                return Err(Fault { place, text });
+            }
+            End::Return(value) => {
+                let value = value.map(|v| machine.read_value(v, place));
+                return value.transpose();
+            }
+            End::Jump(target) => *target,
+            End::Branch(comparison, yes, no) => {
+                let left = machine.read_value(comparison.left, place)?;
+                let right = machine.read_value(comparison.right, place)?;
+                let Comparison {
+                    kind, operation, ..
+                } = *comparison;
+                let is_true =
+                    calculate_step(kind, operation, left, right, place)? != 0;
+                if is_true { *yes } else { *no }
+            }
+            End::Switch(value, cases, others) => {
+                let value = machine.read_value(*value, place)?;
+                let mut cases = cases.iter();
+                let found = cases.find(|(number, _)| *number == value);
+                found.map_or(*others, |(_, target)| *target)
+            }
+        };
+        block = &function.blocks[next];
     }
 }
 

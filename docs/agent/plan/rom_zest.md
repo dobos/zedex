@@ -15,6 +15,7 @@ language, the editor or the budget, this file is newer.
 | For general use, not mainly for games | owner |
 | Small letters and a full-screen editor. Code is typed letter by letter | owner |
 | Compiled to bytecode on the Spectrum, run by a fast interpreter | owner |
+| Very easy to compile to bytecode. This is a condition for the design of the language itself (2026-12-28) | owner |
 | An exercise for ZC: as little machine code as possible | owner |
 | 48K first, larger models later | owner |
 
@@ -61,6 +62,24 @@ shifted when a block is put around them, and a wrong depth can be a valid progra
 - `{{` is a brace.
 - **Open:** colours inside of texts. BASIC shows them as colours in the listing, but with 64 columns two letters share the colours of one
   cell. Idea: `\i2` and `\p6` in the source, one byte each in memory.
+
+### Easy to compile
+
+The owner's goal, from the discussion of lowering in `zcc` (2026-12-28). `zcc` goes from text to tokens, tree, checked tree, steps and Z80 code,
+and has a whole PC for it. The Spectrum has about 3K of ROM for tokens and compiler, and little memory. The best case is a compiler
+that **reads the tokens once, from left to right, and writes the bytecode at once, without a tree**. The table is what lowering taught us
+about this. These are points to check for each feature, not decisions:
+
+| Point | In `zcc` | For Zest |
+|---|---|---|
+| Order of steps | A walk through the tree writes the parts before the operation | The same order comes out of reading an expression with a recursive function, without storing the tree |
+| Values in between | Temporary variables `t1`, `t2` | The accumulator and the stack, so nothing needs a name or a register |
+| Changes inside of expressions | `i + i++` needs a copy of the old value, found by looking ahead in the tree | Assignments only as statements, no `++` inside of expressions: then the case is rare. A function that changes a global variable remains |
+| Conditions | Two targets instead of a value. The targets are labels until the function is finished | Possible in one pass: the address of a jump forward is filled in when its target is reached |
+| Loops | The condition is written behind the body, one jump for each round (D215) | A condition at the top would have to be kept and written later. `do` with `brk if` needs no such thing. A counted loop is one bytecode at the end of the body |
+| Types | Known for the whole tree before a step is written | In `n + x`, `n` is already written when `x` turns out to be a `flt`. So the types need a rule that works from left to right, or a bytecode that converts the value below. Matters for the open rows "Types" and `1 / 2` |
+| Names | All are collected first, so the order does not matter | Variables are declared before use. A call of a function further down needs its parameters and result: **open** |
+| Optimizer | Works on the list of steps later | None. Good bytecode has to come out directly, so frequent cases get bytecodes of their own |
 
 ## The editor
 

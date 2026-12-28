@@ -28,7 +28,12 @@
 //! If somebody waits for the value already, it goes there directly: `x = a + b`
 //! is one step, without a temporary variable.
 //!
+//! `conditions` has what makes blocks: conditions, loops and `switch`.
+//!
 //! What cannot be translated yet is a *gap*. It is reported and not guessed.
+
+mod blocks;
+mod conditions;
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
@@ -40,13 +45,12 @@ use crate::checker::checked::{
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
-    Block, End, Function, NumberType, Step, StepKind, Value, Variable,
+    End, Function, NumberType, Step, StepKind, Value, Variable,
 };
 use crate::messages::Place;
 use crate::tree::{BinaryOperation, StepOperation, UnaryOperation};
-
-/// What is missing for conditions.
-const CONDITIONS: &str = "conditions and loops";
+use blocks::Blocks;
+use conditions::Target;
 
 /// What is missing for everything that has an address.
 const ADDRESSES: &str = "global variables, pointers, arrays and structs";
@@ -100,11 +104,11 @@ struct Translator<'a> {
     locals: BTreeMap<usize, usize>,
     /// How many names for temporary variables were tried.
     temporaries: usize,
-    /// The blocks that have ended.
-    blocks: Vec<Block>,
-    /// The steps of the block that is open. Nothing if the program never comes
-    /// here, so that no steps are needed.
-    steps: Option<Vec<Step>>,
+    /// All blocks, also those that are not written yet.
+    blocks: Blocks,
+    /// The loops and `switch` statements around the current statement. The
+    /// last one is inside.
+    targets: Vec<Target>,
     /// Where the current statement is.
     place: Place,
 }
@@ -131,8 +135,8 @@ impl<'a> Translator<'a> {
             variables: vec![],
             locals: BTreeMap::new(),
             temporaries: 0,
-            blocks: vec![],
-            steps: Some(vec![]),
+            blocks: Blocks::new(),
+            targets: vec![],
             place: source.place,
         };
         for local in 0..source.parameters {
@@ -148,12 +152,13 @@ impl<'a> Translator<'a> {
         translator.translate_statements(source.statements)?;
         // Without a return, a void function ends with its last statement.
         translator.end_block(End::Return(None));
+        let blocks = translator.blocks.finish();
         Ok(Function {
             name: source.name.to_string(),
             result,
             variables: translator.variables,
             parameters: source.parameters,
-            blocks: translator.blocks,
+            blocks,
         })
     }
 
@@ -169,8 +174,8 @@ impl<'a> Translator<'a> {
         statements: &[CheckedStatement],
     ) -> Result<(), Gap> {
         for statement in statements {
-            // Behind a return, nothing can jump into the rest.
-            if self.steps.is_none() {
+            // Behind a return or break, nothing can jump into the rest.
+            if !self.blocks.is_open() {
                 break;
             }
             self.place = statement.place;
@@ -201,12 +206,25 @@ impl<'a> Translator<'a> {
                 self.end_block(End::Return(value.transpose()?));
                 Ok(())
             }
-            CheckedKind::If(..)
-            | CheckedKind::Loop(_)
-            | CheckedKind::Switch(..)
-            | CheckedKind::Break
-            | CheckedKind::Continue
-            | CheckedKind::Goto(_) => Err(self.build_gap(CONDITIONS)),
+            CheckedKind::If(branches, otherwise) => {
+                self.translate_branches(branches, otherwise.as_deref())
+            }
+            CheckedKind::Loop(parts) => self.translate_loop(parts),
+            CheckedKind::Switch(value, cases) => {
+                self.translate_switch(value, cases)
+            }
+            CheckedKind::Break => {
+                self.leave_target(|target| Some(target.breaks));
+                Ok(())
+            }
+            CheckedKind::Continue => {
+                self.leave_target(|target| target.continues);
+                Ok(())
+            }
+            CheckedKind::Goto(value) => {
+                self.leave_target(|target| target.find_case(*value));
+                Ok(())
+            }
             CheckedKind::Assembly(..) => Err(self.build_gap(CALLS)),
         }
     }
@@ -342,15 +360,14 @@ impl<'a> Translator<'a> {
             TypedKind::Binary(
                 BinaryOperation::LogicalAnd | BinaryOperation::LogicalOr,
                 ..,
-            )
-            | TypedKind::Conditional(..) => {
-                return Err(self.build_gap(CONDITIONS));
+            ) => return self.translate_logical(value, target),
+            TypedKind::Conditional(condition, yes, no) => {
+                let kind = self.find_type(kind)?;
+                return self.translate_choice(condition, yes, no, kind, target);
             }
             TypedKind::Binary(operation, left, right) => {
-                let shared = self.find_type(&left.known.kind)?;
-                let first = self.translate_value(left)?;
-                let first = self.save_value(first, right);
-                let second = self.translate_value(right)?;
+                let (shared, first, second) =
+                    self.translate_sides(left, right)?;
                 StepKind::Binary(shared, *operation, first, second)
             }
             TypedKind::Call(..) | TypedKind::IgnoredResult => {
@@ -372,6 +389,29 @@ impl<'a> Translator<'a> {
         };
         self.add_step(result, step);
         Ok(Value::Variable(result))
+    }
+
+    /// Translate both sides of an operation.
+    ///
+    /// # Arguments
+    /// * `left` - The first side.
+    /// * `right` - The second side. If it changes the first one, that is saved.
+    ///
+    /// # Returns
+    /// The type of both, and where their values are.
+    ///
+    /// # Errors
+    /// Fails at a gap.
+    fn translate_sides(
+        &mut self,
+        left: &Typed,
+        right: &Typed,
+    ) -> Result<(NumberType, Value, Value), Gap> {
+        let kind = self.find_type(&left.known.kind)?;
+        let first = self.translate_value(left)?;
+        let first = self.save_value(first, right);
+        let second = self.translate_value(right)?;
+        Ok((kind, first, second))
     }
 
     /// Translate an assignment.
@@ -653,13 +693,11 @@ impl<'a> Translator<'a> {
     /// * `target` - The variable that it writes.
     /// * `kind` - What the variable gets.
     fn add_step(&mut self, target: usize, kind: StepKind) {
-        if let Some(steps) = &mut self.steps {
-            steps.push(Step {
-                target,
-                kind,
-                place: self.place,
-            });
-        }
+        self.blocks.add_step(Step {
+            target,
+            kind,
+            place: self.place,
+        });
     }
 
     /// End the open block, if there is one.
@@ -667,13 +705,15 @@ impl<'a> Translator<'a> {
     /// # Arguments
     /// * `end` - How the function goes on.
     fn end_block(&mut self, end: End) {
-        if let Some(steps) = self.steps.take() {
-            self.blocks.push(Block {
-                steps,
-                end,
-                place: self.place,
-            });
-        }
+        self.blocks.end_block(end, self.place);
+    }
+
+    /// Begin a block. If the one before it is still open, it goes on here.
+    ///
+    /// # Arguments
+    /// * `label` - Its label.
+    fn begin_block(&mut self, label: usize) {
+        self.blocks.begin_block(label, self.place);
     }
 
     /// Build the gap for something at the current place.

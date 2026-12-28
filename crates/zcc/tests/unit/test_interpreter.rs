@@ -59,6 +59,13 @@ fn verify_example() {
         ("reuse(-3)", "303"),
         ("is_between(100, 50)", "1"),
         ("is_between(201, 50)", "0"),
+        ("count_bits(255)", "8"),
+        ("count_bits(0)", "0"),
+        ("add_odd(9)", "25"),
+        ("add_odd(255)", "10000"),
+        ("get_days(2, 1)", "29"),
+        ("get_days(9, 0)", "30"),
+        ("get_days(12, 0)", "31"),
     ] {
         assert_eq!(run_text(source, call), expected, "{call}");
     }
@@ -69,12 +76,14 @@ fn verify_example() {
 fn verify_faults() {
     let source = "#pragma unassigned on\n#pragma unreturned on\n\
         u8 divide(u8 a) {\nreturn 10 / a; }\n\
-        u8 read() { u8 a;\nreturn a; }\nu8 forget() {}";
+        u8 read() { u8 a;\nreturn a; }\nu8 forget() {}\n\
+        void hang() { while (true) {} }";
     for (call, expected) in [
         ("divide(3)", "3"),
         ("divide(0)", "line 4: this divides by 0"),
         ("read()", "line 6: a has no value yet"),
         ("forget()", "line 7: forget ends without a result"),
+        ("hang()", "line 8: no end after 10000000 steps"),
     ] {
         assert_eq!(run_text(source, call), expected, "{call}");
     }

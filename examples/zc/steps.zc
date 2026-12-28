@@ -48,3 +48,44 @@ bool is_between(u8 value, u8 least) {
 
     return is_large & !(value > 200);
 }
+
+// The condition of a loop stands behind its body, so each round has one jump.
+u8 count_bits(u8 value) {
+    u8 count = 0;
+
+    while (value != 0) {
+        if ((value & 1) != 0 && count < 8) {
+            count++;
+        }
+        value = value >> 1;
+    }
+    return count;
+}
+
+// In a for loop, continue leads to its steps, and break behind the loop.
+u16 add_odd(u8 last) {
+    u16 sum = 0;
+
+    for (u8 i = 0; i < 200; i++) {
+        if (i % 2 == 0) {
+            continue;
+        }
+        if (i > last) {
+            break;
+        }
+        sum += i;
+    }
+    return sum;
+}
+
+// A switch is one step. The target decides later how it is done.
+u8 get_days(u8 month, bool is_leap) {
+    switch (month) {
+    case 2:
+        return is_leap ? 29 : 28;
+    case 4, 6, 9, 11:
+        return 30;
+    default:
+        return 31;
+    }
+}

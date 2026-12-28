@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1 to 5f-4 (attributes, sections, registers) and 6a, 6b (checked statements, simple steps for calculations) are written (2026-12-28).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1 to 5f-4 (attributes, sections, registers) and 6a to 6c (checked statements, simple steps for calculations, conditions and loops) are written (2026-12-28).
 
 ## Way of working
 
@@ -193,7 +193,7 @@ the bytes of a constant such as `0.5` for `f5` (phase 5b).
 ## Lowering
 
 `lowering.rs` turns the checked statements into *intermediate code* (`intermediate.rs`): steps with at most one operation, in blocks. Known as three-address code, textbook
-knowledge; no source was read. The output of GCC for one function (`-fdump-tree-gimple`) was looked at. Written so far: calculations, assignments, `return` (6b). Everything else is reported as a gap, never guessed.
+knowledge; no source was read. The output of GCC for one function (`-fdump-tree-gimple`) was looked at. Written so far: calculations, assignments, `return` (6b), conditions, loops, `switch` (6c). Everything else is reported as a gap, never guessed.
 
 - **The left side, the right side, then the operation.** Each side does the same with its own parts, so the order is that of D147.
 - **Saved values:** in `i + i++`, the left side is only the name `i`. If the right side changes a variable that the left side is, the old value is copied first. The same for `x += x--`.
@@ -203,6 +203,21 @@ knowledge; no source was read. The output of GCC for one function (`-fdump-tree-
 - `interpreter.rs` runs the steps, `zcc --run "mix(1, 6)" examples/zc/steps.zc` (D217). It reports a division by 0, a variable without a value, and a missing result.
 - **Compared with GCC** (2026-12-28): 2880 random functions full of `x++`, `+=` and assignments inside of expressions, 12 calls each, half of them with `#pragma wide on`. In the C++ version, each
   part gets a variable of its own, so that the order is fixed. No difference. With the copies of old values left out on purpose, the comparison found it.
+
+### Conditions and loops
+
+`lowering/conditions.rs`, with the blocks in `lowering/blocks.rs`. Known as jumping code, textbook knowledge; no source was read.
+
+- **A condition has two targets instead of a value:** where to go if it is true, and where if it is false. `!a` exchanges them. For `a && b`, `a` goes to `b` or to the false target; for `a || b`, to the true target or to `b`.
+  So the second side is only calculated if it is needed, and none of the three needs an operation.
+- **A value is only made where one is needed:** `bool c = a && b;` ends in one block that writes 1 and one that writes 0.
+- **Loops** have the condition behind the body (D215): a jump to `test` first, then `body`, `next` (the steps of a `for`, where `continue` leads), `test`. `break` leads behind it.
+- **`switch`** is one step with a list of values and blocks (D216). `goto case` is a jump to the block of that case.
+- **Labels before blocks:** a jump forward needs a block that does not exist yet. It gets a label first; when the function is finished, the labels become places. Blocks that nothing leads to are left out.
+- Jumps to blocks that only jump again (`then: go to next`) stay. Removing them is for the optimizer.
+- The interpreter stops after 10,000,000 steps, so an endless loop ends with a message.
+- **Compared with GCC** (2026-12-28): 3120 random functions with all kinds of loops, `break`, `continue`, `switch`, `goto case`, `&&`, `||` and `?:`, 12 calls each. No difference. With `continue` led past the
+  steps of a `for` on purpose, the comparison found it.
 
 ## Registers
 
@@ -399,7 +414,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 5f-4 | Rules between attributes. Done | `zcc examples/zc/combinations.zc` |
 | 6a | The checker keeps the statements with their typed expressions. Done | `zcc --show types examples/spectrum48/zc/game.zc` |
 | 6b | Lowering of assignments, calculations, `return`; the interpreter. Done | `zcc --show intermediate examples/zc/steps.zc`, `--run "mix(1, 6)"` |
-| 6c | Conditions, loops, `switch` | the same |
+| 6c | Conditions, loops, `switch`. Done | the same, `--run "count_bits(5)"` |
 | 6d | Addresses: pointers, arrays, structs, start values | the same |
 | 6e | Calls and `asm` | the same |
 | 7 | Z80 generator for `u8`, `u16`, `if`, `while`, and the writer | first program runs in the emulator |

@@ -16,9 +16,10 @@
 //! - A step has at most one operation. What it reads are variables and
 //!   constants, and it writes one variable.
 //! - A *temporary* variable, such as `t1`, is one that the source does not
-//!   have. It is written once.
+//!   have. On each way through the function, it is written before it is read.
 //! - Steps are in *blocks*. A block runs from its first step to its end, and
-//!   only the end says where the function goes on.
+//!   only the end says where the function goes on. Nothing jumps into the
+//!   middle of a block or out of it.
 //! - Only four types are left. `char` and `bool` are `u8` here.
 //!
 //! Such steps are known as *three-address code*, textbook knowledge. GCC does
@@ -92,6 +93,8 @@ pub struct Variable {
 /// A block is a list of steps that always run together.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block {
+    /// Its name. No other one of the function has it.
+    pub name: String,
     /// What it does.
     pub steps: Vec<Step>,
     /// How it goes on.
@@ -101,10 +104,71 @@ pub struct Block {
 }
 
 /// An end says where a function goes on behind a block.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// Other blocks are named by their place on the list of the function.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum End {
     /// Back to the caller, with the result if there is one.
     Return(Option<Value>),
+    /// To another block.
+    Jump(usize),
+    /// To one of two blocks.
+    Branch(Comparison, usize, usize),
+    /// To the block for a value, or to the last one for all others.
+    Switch(Value, Vec<(i64, usize)>, usize),
+}
+
+/// A comparison decides about the way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Comparison {
+    /// The type of both sides.
+    pub kind: NumberType,
+    /// How they are compared, such as `<`.
+    pub operation: BinaryOperation,
+    /// The first side.
+    pub left: Value,
+    /// The second side.
+    pub right: Value,
+}
+
+impl End {
+    /// List the blocks that can come next.
+    ///
+    /// # Returns
+    /// Their places. One can be there several times.
+    pub fn list_targets(&self) -> Vec<usize> {
+        let mut end = self.clone();
+        let mut targets = Vec::new();
+        end.update_targets(|target| {
+            targets.push(target);
+            target
+        });
+        targets
+    }
+
+    /// Update the places of the blocks that can come next.
+    ///
+    /// # Arguments
+    /// * `find_place` - Finds the new place for an old one.
+    pub fn update_targets(
+        &mut self,
+        mut find_place: impl FnMut(usize) -> usize,
+    ) {
+        match self {
+            Self::Return(_) => {}
+            Self::Jump(target) => *target = find_place(*target),
+            Self::Branch(_, yes, no) => {
+                *yes = find_place(*yes);
+                *no = find_place(*no);
+            }
+            Self::Switch(_, cases, others) => {
+                for (_, target) in cases {
+                    *target = find_place(*target);
+                }
+                *others = find_place(*others);
+            }
+        }
+    }
 }
 
 /// A step writes one variable.
@@ -188,14 +252,33 @@ impl Function {
     /// * `end` - The end.
     ///
     /// # Returns
-    /// Its text.
-    fn describe_end(&self, end: End) -> String {
-        match end {
+    /// Its text. A `switch` has several lines.
+    fn describe_end(&self, end: &End) -> Vec<String> {
+        let get_name = |block: &usize| &self.blocks[*block].name;
+        vec![match end {
             End::Return(Some(value)) => {
-                format!("return {}", self.describe_value(value))
+                format!("return {}", self.describe_value(*value))
             }
             End::Return(None) => "return".to_string(),
-        }
+            End::Jump(target) => format!("go to {}", get_name(target)),
+            End::Branch(comparison, yes, no) => {
+                let left = self.describe_value(comparison.left);
+                let right = self.describe_value(comparison.right);
+                let sign = comparison.operation;
+                let (yes, no) = (get_name(yes), get_name(no));
+                format!("if {left} {sign} {right} go to {yes}, else {no}")
+            }
+            End::Switch(value, cases, others) => {
+                let mut lines =
+                    vec![format!("switch {}", self.describe_value(*value))];
+                for (number, target) in cases {
+                    let name = get_name(target);
+                    lines.push(format!("  {number}: go to {name}"));
+                }
+                lines.push(format!("  else go to {}", get_name(others)));
+                return lines;
+            }
+        }]
     }
 }
 
@@ -222,13 +305,14 @@ impl Display for Function {
         if !others.is_empty() {
             writeln!(formatter, "  variables: {}", build_list(others))?;
         }
-        writeln!(formatter, "start:")?;
         for block in &self.blocks {
+            writeln!(formatter, "{}:", block.name)?;
             let steps = block.steps.iter();
             let steps = steps.map(|s| (self.describe_step(s), s.place.line));
-            let end = (self.describe_end(block.end), block.place.line);
+            let end = self.describe_end(&block.end).into_iter();
+            let end = end.map(|text| (text, block.place.line));
             let mut last = 0;
-            for (text, line) in steps.chain([end]) {
+            for (text, line) in steps.chain(end) {
                 // The line only stands where a new one begins.
                 if line == last {
                     writeln!(formatter, "  {text}")?;

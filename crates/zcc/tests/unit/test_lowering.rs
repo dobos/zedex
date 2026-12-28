@@ -146,9 +146,6 @@ fn verify_dead_code() {
 #[test]
 fn verify_gaps() {
     for (source, text) in [
-        ("void f(u8 a) {\nif (a > 1) {} }", CONDITIONS),
-        ("void f(u8 a) {\na = a > 1 ? 1 : 2; }", CONDITIONS),
-        ("void f(bool a) {\na = a && a; }", CONDITIONS),
         ("u8 g; void f() {\ng = 1; }", ADDRESSES),
         ("void f(u8* a) {\n*a = 1; }", ADDRESSES),
         ("void f() {\nstatic u8 a = 1; }", ADDRESSES),
