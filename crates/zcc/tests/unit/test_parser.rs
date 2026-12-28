@@ -605,7 +605,7 @@ fn verify_declarations() {
         "extern void clear();",
         "[at(5633), changes(AF, BC_)] extern void f([register(A)] u8 a);",
         "extern bool read([register(A)] out u8 key, in Ball ball);",
-        "[at(40)] extern void f([after_call] u8[] commands);",
+        "[at(40)] extern void f([atreturnaddress] u8[] commands);",
         "[section(SLOW)] const Sprite SPRITE = {8, LINES};",
         "import \"a.zc\"; import <rom/b.zc>; u8 a;",
         "import \"a.zc\"; use section SLOW; u8 a;",

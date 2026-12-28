@@ -1,0 +1,175 @@
+//! Rules between attributes, and between them and the rest of a function.
+//!
+//! `attributes` looks at each attribute alone. What is left are questions
+//! about a whole function:
+//!
+//! - A parameter has one place: register, stack or behind the call.
+//! - `[atreturnaddress]` stands only at `extern` functions and never with
+//!   `out`, because the bytes behind a call are a part of the program.
+//! - A `[naked]` function has only `asm` blocks. The compiler adds nothing to
+//!   it, so there is no place for variables.
+//! - All parameters of a `[naked]` function have a `[register]`.
+//! - `[changes]` stands only where `asm` or foreign code is. The compiler
+//!   knows itself what its own code changes.
+
+use super::Checker;
+use super::attributes::find_attribute;
+use crate::messages::MessageKind;
+use crate::tree::{Direction, Function, Parameter, Statement, StatementKind};
+
+/// The attributes that say where a parameter travels.
+const PLACES: [&str; 3] = ["register", "stack", "atreturnaddress"];
+
+impl Checker<'_> {
+    /// Check whether the attributes of a function fit together.
+    ///
+    /// # Arguments
+    /// * `function` - The function.
+    pub(super) fn check_combinations(&mut self, function: &Function) {
+        for parameter in &function.parameters {
+            self.check_parameter_place(function, parameter);
+        }
+        let attributes = &function.attributes;
+        let naked = find_attribute(attributes, "naked");
+        let Some(body) = &function.body else {
+            if let Some(naked) = naked {
+                let text = format!(
+                    "{} is extern, so the compiler adds nothing to it anyway",
+                    function.name
+                );
+                let kind = MessageKind::MisplacedAttribute;
+                self.report(naked.place, kind, text);
+            }
+            return;
+        };
+        if naked.is_some() {
+            self.check_naked_body(function, body);
+        } else if let Some(changes) = find_attribute(attributes, "changes")
+            && !has_assembly(body)
+        {
+            let text = format!(
+                "the compiler knows itself what {} changes; this is only for \
+                 extern and naked functions, and for those with asm",
+                function.name
+            );
+            let kind = MessageKind::MisplacedAttribute;
+            self.report(changes.place, kind, text);
+        }
+    }
+
+    /// Check where a parameter travels. Only the first mistake is reported.
+    ///
+    /// # Arguments
+    /// * `function` - The function.
+    /// * `parameter` - Its parameter.
+    fn check_parameter_place(
+        &mut self,
+        function: &Function,
+        parameter: &Parameter,
+    ) {
+        let name = &parameter.name;
+        let mut places = parameter
+            .attributes
+            .iter()
+            .filter(|attribute| PLACES.contains(&attribute.name.as_str()));
+        let first = places.next();
+        if let Some(first) = first
+            && let Some(second) = places.find(|other| other.name != first.name)
+        {
+            let text = format!(
+                "{name} has two places, {} and {}; it can only be in one",
+                first.name, second.name
+            );
+            self.report(second.place, MessageKind::WrongAttribute, text);
+            return;
+        }
+        let is_naked = find_attribute(&function.attributes, "naked").is_some();
+        match first {
+            Some(first) if first.name == "atreturnaddress" => {
+                if function.body.is_some() {
+                    let text = "atreturnaddress is only possible for extern \
+                                functions, others cannot read what is behind \
+                                their call";
+                    let kind = MessageKind::MisplacedAttribute;
+                    self.report(first.place, kind, text.to_string());
+                } else if parameter.direction == Direction::Out {
+                    let text = format!(
+                        "{name} is a result, but what is behind a call is a \
+                         part of the program and does not change"
+                    );
+                    let kind = MessageKind::WrongAttribute;
+                    self.report(first.place, kind, text);
+                }
+            }
+            Some(first) if first.name == "register" => {}
+            _ if is_naked && function.body.is_some() => {
+                let text = format!(
+                    "{} is naked, so {name} needs a register, as in \
+                     [register(HL)]",
+                    function.name
+                );
+                self.report(parameter.place, MessageKind::WrongNaked, text);
+            }
+            _ => {}
+        }
+    }
+
+    /// Check that a naked function has only `asm` blocks. Only the first
+    /// mistake is reported.
+    ///
+    /// # Arguments
+    /// * `function` - The function.
+    /// * `body` - Its statements.
+    fn check_naked_body(&mut self, function: &Function, body: &[Statement]) {
+        let mut others = body.iter().filter(|statement| {
+            !matches!(statement.kind, StatementKind::Assembly(..))
+        });
+        if let Some(other) = others.next() {
+            let text = format!(
+                "{} is naked, so only asm blocks are possible in it",
+                function.name
+            );
+            self.report(other.place, MessageKind::WrongNaked, text);
+        }
+    }
+}
+
+/// Check whether there is an `asm` block in statements, at any depth.
+///
+/// # Arguments
+/// * `statements` - The statements.
+///
+/// # Returns
+/// True if there is one.
+fn has_assembly(statements: &[Statement]) -> bool {
+    statements.iter().any(|statement| match &statement.kind {
+        StatementKind::Assembly(..) => true,
+        StatementKind::Block(statements) => has_assembly(statements),
+        StatementKind::If(branches, otherwise) => {
+            let mut bodies = branches.iter().map(|branch| &branch.body);
+            bodies.any(|body| has_assembly(std::slice::from_ref(body)))
+                || otherwise.as_ref().is_some_and(|body| {
+                    has_assembly(std::slice::from_ref(body))
+                })
+        }
+        StatementKind::While(_, body) | StatementKind::DoWhile(body, _) => {
+            has_assembly(std::slice::from_ref(body))
+        }
+        StatementKind::For(parts) => {
+            has_assembly(std::slice::from_ref(&parts.body))
+        }
+        StatementKind::Switch(_, cases) => {
+            cases.iter().any(|case| has_assembly(&case.statements))
+        }
+        StatementKind::Variables(_)
+        | StatementKind::Action(_)
+        | StatementKind::Return(_)
+        | StatementKind::Break
+        | StatementKind::Continue
+        | StatementKind::Goto(_) => false,
+    })
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/checker/test_combinations.rs"]
+mod tests;

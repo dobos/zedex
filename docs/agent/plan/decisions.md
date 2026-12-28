@@ -242,3 +242,11 @@ Move each item to "Settled", with the date, once agreed.
 | D202 | ZC: no `try` and `catch` for now, since that would need raising errors, too. The handler of BASIC gets the errors of the ROM. Perhaps later a callback, or a mechanism of our own ROM | 2026-12-28 |
 | D203 | ZC: `switch` on a `bool`, as in C# | 2026-12-28 |
 | D204 | ZC: `static` variables can have `[at]` and `[section]`; `[at]` stands only at a declaration with a single name | 2026-12-28 |
+| D205 | ZC has no `volatile`. `zcc` finds the variables that are used by `[interrupt]` functions and all that these call. They and all `extern` variables are read and written in memory every time | 2026-12-28 |
+| D206 | ZC: the interrupt that `DI` cannot stop (NMI) has no word of its own: `[interrupt, at(0x0066)]`. The Z80 target knows this address: it ends such a function with `RETN`, without `EI`, so interrupts are on or off afterwards as they were before | 2026-12-28 |
+| D207 | ZC: only a `[naked]` function can end without a `return`. In all others, an `asm` block does not replace it, because the compiler may have something on the stack. Replaces this part of D181 | 2026-12-28 |
+| D208 | ZC: an `extern` function without `[at]` is only an error when code is generated, like a missing section (D192) | 2026-12-28 |
+| D209 | ZC: `[after_call]` only at `extern` functions, never with `out`; the argument has to be constant, because it is a part of the program | 2026-12-28 |
+| D210 | ZC: `[changes]` stands at `extern` and `[naked]` functions, at `asm` blocks, and at functions that contain an `asm` block. Anywhere else it is an error, since the compiler knows what its own code changes | 2026-12-28 |
+| D211 | ZC: a `switch` needs no `default` if there is a case for every value, as `true` and `false` | 2026-12-28 |
+| D212 | ZC: `[after_call]` is now `[atreturnaddress]` (D127, D209): the argument stands where the return address of the call points. It says how the routine finds it, and has no underscore, like all other attributes. Not chosen: `aftercall`; `returnaddress`, which reads as if the argument were the address; `atreturn`, which sounds like a result | 2026-12-28 |

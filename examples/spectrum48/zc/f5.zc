@@ -29,7 +29,7 @@ const u8 END = 0x38;
 // program right behind the call, and the last one has to be END.
 [at(0x0028), changes(AF, BC, DE, HL, BC_, DE_)]
 extern void calculate_f5(
-    [after_call]
+    [atreturnaddress]
     u8[] commands
 );
 
@@ -37,7 +37,7 @@ extern void calculate_f5(
 // number on the stack. After DELETE, the deleted number is still there.
 [at(0x0028), returns(DE), changes(AF, BC, HL, BC_, DE_)]
 extern const f5* find_f5(
-    [after_call]
+    [atreturnaddress]
     u8[] commands
 );
 

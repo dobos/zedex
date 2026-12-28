@@ -77,16 +77,16 @@ const BANANA: &str = "banana";
 /// All attributes, in the order of the alphabet.
 const RULES: [Rule; 11] = [
     Rule {
-        name: "after_call",
-        owners: &[Owner::Parameter],
-        demand: Demand::Nothing,
-        example: "[after_call]",
-    },
-    Rule {
         name: "at",
         owners: &[Owner::Function, Owner::Variable],
         demand: Demand::Address,
         example: "[at(0x4000)]",
+    },
+    Rule {
+        name: "atreturnaddress",
+        owners: &[Owner::Parameter],
+        demand: Demand::Nothing,
+        example: "[atreturnaddress]",
     },
     Rule {
         name: BANANA,
@@ -196,6 +196,8 @@ impl Checker<'_> {
         for parameter in &function.parameters {
             self.check_attributes(&parameter.attributes, Owner::Parameter, 1);
         }
+        self.check_function_registers(function);
+        self.check_combinations(function);
         let result = self.resolve_type(&function.result);
         let has_result = result.is_some_and(|r| r.kind != KnownKind::Void);
         let attributes = &function.attributes;
@@ -280,10 +282,12 @@ impl Checker<'_> {
                 continue;
             }
             self.check_attribute_values(attribute, rule);
-            if rule.demand == Demand::Address && count > 1 {
+            let is_single =
+                rule.demand == Demand::Address || rule.name == "register";
+            if is_single && count > 1 {
                 let text = format!(
-                    "these are {count} variables, but only one can be at an \
-                     address; declare each of them alone"
+                    "these are {count} variables, but only one can be there; \
+                     declare each of them alone"
                 );
                 let kind = MessageKind::WrongAttribute;
                 self.report(attribute.place, kind, text);

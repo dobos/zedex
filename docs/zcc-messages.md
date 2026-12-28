@@ -70,7 +70,7 @@ Every message has a number that never changes, even if its text does:
 | `C0702` | A `switch` has no `default` and no cases for all values, or `goto case 9` has no `case 9`. `#pragma fallthrough on` allows a `switch` without a `default`, as in C. |
 | `C0703` | `break` without a loop or `switch` around it, `continue` without a loop, or `goto` without a `switch`. Also a `return` in a `[noreturn]` function. |
 | `C0704` | A `case` runs into the next one. It has to end with `break`, `continue`, `return` or `goto case`. `#pragma fallthrough on` allows it, as in C. |
-| `C0705` | A function with a result can come to its end without a `return`, or a `[noreturn]` function can come to its end at all. `#pragma unreturned on` allows it; the result has no meaning then. |
+| `C0705` | A function with a result can come to its end without a `return`. An `asm` block does not count as one, except in a `[naked]` function. The same number if a `[noreturn]` function can come to its end at all. `#pragma unreturned on` allows it; the result has no meaning then. |
 | `C0706` | A variable is read, or an `out` parameter is left, but on some way to this place it got no value. Arrays and structs are not checked. `#pragma unassigned on` allows it. |
 
 ## Attributes and sections
@@ -78,13 +78,17 @@ Every message has a number that never changes, even if its text does:
 | Number | Meaning |
 |---|---|
 | `C0801` | There is no attribute with this name. The message lists all of them. |
-| `C0802` | An attribute stands at something that cannot have it, such as `[naked]` at a variable. |
+| `C0802` | An attribute stands at something that cannot have it, such as `[naked]` at a variable. `[atreturnaddress]` is only possible at `extern` functions, `[naked]` never there. `[changes]` needs an `extern` or `[naked]` function, or one with an `asm` block: for all others, the compiler knows itself what changes. |
 | `C0803` | The same attribute stands twice at one declaration. |
-| `C0804` | What an attribute needs in its brackets is missing or wrong, or `[at(...)]` stands at several variables. A `[noreturn]` function cannot have a result, an `[interrupt]` function neither result nor parameters. |
+| `C0804` | What an attribute needs in its brackets is missing or wrong, or `[at(...)]` stands at several variables. A `[noreturn]` function cannot have a result, an `[interrupt]` function neither result nor parameters. A parameter has only one of `[register]`, `[stack]` and `[atreturnaddress]`, and with `[atreturnaddress]` it cannot be `out`. |
 | `C0805` | An entry of a section does not exist, is there twice, or is written in another way. `start` and `size` are always needed. |
 | `C0806` | A section is not possible: it ends behind the memory, needs the same memory as another one, or is a second `default`. Sections with different `file` can be at the same place. |
 | `C0807` | Something is in a section that cannot have it: a variable in a `readonly` one, or code, constants and start values in a `noload` one. |
 | `C0808` | The program calls an `[interrupt]` function. Only the hardware does that. |
+| `C0809` | There is no register with this name. The names are those of the Z80 in capitals, the second set with an underscore (`BC_`), and the flags `CARRY`, `ZERO`, `SIGN` and `PARITY`. |
+| `C0810` | A register cannot have the value: it is too small or too large, a struct is copied in memory, or the compiler needs the register itself. `IX`, `IY`, the second set and flags are only possible at `extern` and `[naked]` functions, and `SP` never. |
+| `C0811` | Two values that go in, or two that come out, need the same register or a part of it. The result of a function counts, too: without `[returns]` it is in `A` or `HL`. |
+| `C0812` | A `[naked]` function has something that needs code from the compiler: a statement or variable outside of `asm` blocks, or a parameter without `[register]`. |
 
 ## Files
 

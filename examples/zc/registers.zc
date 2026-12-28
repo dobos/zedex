@@ -1,0 +1,84 @@
+// Registers in attributes: where values travel between a function and its
+// caller. Behind each mistake is its number.
+
+struct Point {
+    u8 x, y;
+}
+
+// Everything fits: 8 bits, an address, a flag for the bool.
+[at(0x0556), returns(CARRY), changes(AF, BC, DE, HL, IX)]
+extern bool load_block(
+    [register(A)]
+    u8 kind,
+    [register(IX)]
+    u8* address,
+    [register(DE)]
+    u16 size
+);
+
+// HL brings one value in and another one out.
+[at(0x19B8), returns(DE), changes(AF)]
+extern u8* find_next_line(
+    [register(HL)]
+    u8* line,
+    [register(HL)]
+    out u16 size
+);
+
+void draw(
+    [register(A)]                           // C0810: 16 bits do not fit
+    u16 address,
+    [register(HL)]
+    const char* text,
+    [register(L)]                           // C0811: a part of HL
+    u8 length,
+    [register(XY)]                          // C0809: there is no such one
+    u8 colour,
+    [register(BC)]                          // C0810: a copy is on the stack
+    Point start,
+    [register(DE)]                          // with in, its address travels
+    in Point end
+) {}
+
+// The usual register for a result with 8 bits is A.
+[at(0x10A8), changes(AF)]
+extern bool read_key(
+    [register(A)]                           // C0811: the result is there, too
+    out char key
+);
+
+void count(
+    [register(IX)]                          // C0810: zcc needs IX itself
+    u8* place
+) {
+    [register(B)]
+    u8 round = 8;
+
+    [changes(AF, SP)]                       // C0810: SP leads to the stack
+    asm {
+        XOR A
+    }
+}
+
+// Only a naked function can end without a return. In others, something of the
+// compiler may be on the stack, and RET would take it for an address.
+[naked]
+u8 read_port(
+    [register(BC)]
+    u16 port
+) {
+    asm {
+        IN A,(C)
+        RET
+    }
+}
+
+u8 read_border() {
+    u8 value;
+
+    asm {
+        IN A,(0xFE)
+        LD (value),A
+    }
+    return value;
+}

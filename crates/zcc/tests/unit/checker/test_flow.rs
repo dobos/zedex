@@ -37,8 +37,6 @@ fn verify_missing_returns() {
         "switch (x) { case 1: return 1; default: return 2; }",
         "switch (x) { case 1: while (true) {} default: return 2; }",
         "{ { return 1; } }",
-        "asm { LD A,1 }",
-        "asm { LD A,1\nRET }",
     ] {
         assert_eq!(check_function("u8 f(u8 x)", body, ""), [], "{body}");
     }
@@ -53,6 +51,7 @@ fn verify_missing_returns() {
         "do { if (x > 1) { continue; } return 1; } while (x > 2);",
         "switch (x) { case 1: return 1; default: break; }",
         "if (x > 1) { asm { RET } }",
+        "asm { LD A,1\nRET }",
     ] {
         assert_eq!(check_function("u8 f(u8 x)", body, ""), [705], "{body}");
         assert_eq!(check_function("void f(u8 x)", body, "").len(), {
@@ -118,7 +117,9 @@ fn verify_endless_functions() {
         ("u8 f(u8 x) { u8 a; stop(a); }", &[706]),
         ("[noreturn] void f() { stop(1); }", &[]),
         ("[noreturn] void f() { while (true) {} }", &[]),
-        ("[noreturn] void f() { asm { RST 8 } }", &[]),
+        ("[noreturn] void f() { asm { RST 8 } }", &[705]),
+        ("[noreturn, naked] void f() { asm { RST 8 } }", &[]),
+        ("[naked] u8 f() { asm { LD A,1\nRET } }", &[]),
         ("[noreturn] void f() {}", &[705]),
         (
             "[noreturn] void f(u8 x) { if (x > 1) { return; } stop(1); }",
@@ -228,7 +229,7 @@ fn verify_results() {
         "return r = 1;",
         "read(out r); return 1;",
         "while (true) {}",
-        "asm { RET }",
+        "asm { NOP }\nreturn 1;",
     ] {
         assert_eq!(check_function(head, body, ""), [], "{body}");
     }

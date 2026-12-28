@@ -1,6 +1,7 @@
 //! What the general part of the compiler has to know about the processor.
 //!
-//! Only sizes for now. The registers follow with the generator.
+//! Sizes, and which registers there are. The list of a certain processor is in
+//! a module of its own, `z80`. The rest follows with the generator.
 
 /// How many bytes an address has.
 pub const POINTER_SIZE: i64 = 2;
@@ -8,3 +9,59 @@ pub const POINTER_SIZE: i64 = 2;
 /// How many bytes one thing can have at most. With one more, it would fill the
 /// whole memory.
 pub const MAXIMUM_SIZE: i64 = 0xFFFF;
+
+mod z80;
+
+pub use z80::{RESULT_REGISTERS, find_register, list_registers};
+
+/// A register is a place in the processor that can have a value.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Register {
+    /// How the source writes it.
+    pub name: &'static str,
+    /// How much it holds. Nothing if no value of ZC fits.
+    pub width: Option<Width>,
+    /// Who can use it.
+    pub usage: Usage,
+    /// The parts of the processor that it consists of, one bit for each.
+    /// Registers with a common part cannot be used at the same time.
+    pub parts: u64,
+}
+
+impl Register {
+    /// Check whether another register shares something with this one.
+    ///
+    /// # Arguments
+    /// * `other` - The other one.
+    ///
+    /// # Returns
+    /// True for `H` and `HL`, and for a register with itself.
+    pub fn has_common_part(&self, other: &Self) -> bool {
+        self.parts & other.parts != 0
+    }
+}
+
+/// A width is how much a register holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Width {
+    /// True or false.
+    Flag,
+    /// 8 bits.
+    Byte,
+    /// 16 bits.
+    Word,
+}
+
+/// A usage says who can use a register for a value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Usage {
+    /// Every function.
+    Free,
+    /// Only functions whose code is not from the compiler: `extern` and
+    /// `[naked]`. The compiler needs these itself, or they are slow.
+    Special,
+    /// Nobody. It can only be on the list of `[changes]`.
+    Listed,
+    /// Nobody, and it can never change.
+    Fixed,
+}

@@ -12,7 +12,8 @@
 //!    with their blocks, which `scopes` keeps track of.
 //!
 //! `attributes` compares what stands in `[...]` with a list. `sections` finds
-//! out where everything is in memory.
+//! out where everything is in memory, `registers` whether values fit into
+//! their registers.
 //!
 //! `flow` knows which places the program reaches, and what has a value there.
 //! `jumps` checks `switch` and the statements that jump.
@@ -52,6 +53,7 @@ use crate::program::Program;
 use crate::tree::AllowanceKind;
 
 mod attributes;
+mod combinations;
 mod conversions;
 mod display;
 mod drawing;
@@ -62,6 +64,7 @@ mod functions;
 mod jumps;
 mod names;
 mod operators;
+mod registers;
 mod scopes;
 mod sections;
 mod statements;

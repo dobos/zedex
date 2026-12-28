@@ -33,6 +33,9 @@
 //!
 //! Only single values are followed. Arrays and structs are often filled piece
 //! by piece. An `asm` block can do everything, so all counts as set behind it.
+//! It is no `return`, though: the compiler may have put something on the stack
+//! that a `RET` would take for an address. Only `[naked]` functions have
+//! nothing there, so they can end without one.
 
 use std::collections::BTreeSet;
 
@@ -50,8 +53,6 @@ pub(super) struct Flow {
     pub is_dead: bool,
     /// Whether there was a message about that already.
     is_noted: bool,
-    /// Whether an `asm` block is on each way to this place.
-    has_assembly: bool,
     /// The locals that have a value, by their place in the function.
     assigned: BTreeSet<usize>,
 }
@@ -84,7 +85,6 @@ impl Flow {
             (true, false) => other,
             (false, true) => self,
             (false, false) => Self {
-                has_assembly: self.has_assembly && other.has_assembly,
                 assigned: &self.assigned & &other.assigned,
                 ..self
             },
@@ -360,7 +360,6 @@ impl Checker<'_> {
     /// Note an `asm` block.
     pub(super) fn follow_assembly(&mut self) {
         self.assign_all();
-        self.position.flow.has_assembly = true;
     }
 
     /// Check whether a local variable may have no value here.
@@ -441,8 +440,11 @@ impl Checker<'_> {
     /// * `name` - The function.
     /// * `place` - Where its name is.
     pub(super) fn verify_end(&mut self, name: &str, place: Place) {
-        let flow = &self.position.flow;
-        if flow.is_dead || flow.has_assembly {
+        // A naked function has only what its asm blocks say, also its RET.
+        let index = self.position.symbol;
+        let is_naked =
+            index.is_some_and(|index| self.has_attribute(index, "naked"));
+        if self.position.flow.is_dead || is_naked {
             return;
         }
         if self.is_without_end() {

@@ -123,6 +123,14 @@ pub enum MessageKind {
     WrongContents = 807,
     /// A call of a function that only the hardware calls.
     WrongCall = 808,
+    /// A register that the processor does not have.
+    UnknownRegister = 809,
+    /// A register that cannot have the value.
+    WrongRegister = 810,
+    /// One register for two values at the same time.
+    SharedRegister = 811,
+    /// Something in a naked function that needs code from the compiler.
+    WrongNaked = 812,
 
     // Files.
     /// A file that cannot be read.

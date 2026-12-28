@@ -1,0 +1,69 @@
+// Attributes that have to fit together, and to the function they stand at.
+// Behind each mistake is its number.
+
+const u8 ADD = 0x0F;
+const u8 END = 0x38;
+
+// The bytes of commands stand in the program, right behind the call. The
+// routine finds them where its return address points.
+[at(0x0028), changes(AF, BC, DE, HL, BC_, DE_)]
+extern void calculate(
+    [atreturnaddress]
+    u8[] commands
+);
+
+[at(0x0010), changes(AF)]
+extern void print_character(
+    [register(A), stack]                    // C0804: in which of them?
+    char character
+);
+
+[at(0x0008)]
+extern void read_code(
+    [atreturnaddress]                            // C0804: a program is no variable
+    out u8 code
+);
+
+void show(
+    [atreturnaddress]                            // C0802: only for extern
+    u8 value
+) {}
+
+void run(u8 command) {
+    calculate({ ADD, END });
+    calculate({ command, END });            // C0406: known when compiling?
+}
+
+// A naked function is only what stands in its asm blocks.
+[naked]
+void beep(
+    [register(DE)]
+    u16 length,
+    u16 pitch                               // C0812: where is it?
+) {
+    u8 round;                               // C0812: no place for it
+
+    asm {
+        RET
+    }
+}
+
+[naked, at(0x0D6B)]                         // C0802: nothing to leave out
+extern void clear_screen();
+
+[changes(AF)]                               // C0802: the compiler knows it
+u8 increase(u8 value) {
+    return value + 1;
+}
+
+[changes(AF)]
+void set_border(
+    [register(A)]
+    u8 colour
+) {
+    if (colour < 8) {
+        asm {
+            OUT (0xFE),A
+        }
+    }
+}

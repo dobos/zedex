@@ -21,14 +21,14 @@ fn verify_right_attributes() {
         "[at(0x1601), returns(DE), changes(AF, BC_)] extern u16 f();",
         "[at(BASE + 2)] extern u8 a; const u16 BASE = 0x4000;",
         "[naked, interrupt] [at(56)] void f() {}",
-        "extern void f([register(HL)] u16 a, [after_call] u8 b, [stack] u8 c);",
+        "extern void f([register(HL)] u16 a, [atreturnaddress] u8 b, \
+         [stack] u8 c);",
         "void f() { [register(B)] u8 a = 1; [changes(A)] asm { XOR A } }",
-        "void f() { [register(B)] u8 a, b; }",
         "void f() { [at(0x5C00)] static u8 a; [section(S)] static u8 b; } \
          section S { start = 0; size = 9; }",
         "void f() { for ([register(B)] u8 i = 0; i < 5; i++) {} }",
         "[section(S)] u8 a, b; section S { start = 0; size = 9; }",
-        "[noreturn, at(8)] extern void f([after_call] u8 a);",
+        "[noreturn, at(8)] extern void f([atreturnaddress] u8 a);",
     ] {
         assert_eq!(check(source), [], "{source}");
     }
@@ -57,9 +57,10 @@ fn verify_wrong_attributes() {
         ("[at] u8 a;", 804),
         ("[at(1, 2)] u8 a;", 804),
         ("[at(5)] u8 a, b;", 804),
+        ("void f() { [register(B)] u8 a, b; }", 804),
         ("[naked(1)] void f() {}", 804),
-        ("[changes] void f() {}", 804),
-        ("[changes(A, 5)] void f() {}", 804),
+        ("[changes] extern void f();", 804),
+        ("[changes(A, 5)] extern void f();", 804),
         ("[returns(A, B)] u8 f() { return 1; }", 804),
         ("[section(\"SLOW\")] u8 a;", 804),
         ("[noreturn] extern u8 f();", 804),

@@ -15,6 +15,7 @@
 //! | `a < b`, `a > b` | `is_less_f5(a, b)`, `is_less_f5(b, a)` |
 //! | `a >= b`, `a <= b` | the same two with `!` |
 
+use super::attributes::find_attribute;
 use super::conversions::name_conversion;
 use super::names::SymbolKind;
 use super::typed::{Typed, TypedKind};
@@ -42,6 +43,8 @@ pub(super) struct KnownParameter {
     pub name: String,
     /// What it means.
     pub direction: Direction,
+    /// Whether its value stands in the program behind the call.
+    pub is_at_return_address: bool,
     /// Its type. Nothing if there is a mistake in it.
     pub known: Option<KnownType>,
 }
@@ -68,6 +71,11 @@ impl Checker<'_> {
         let parameters = parameters.map(|parameter| KnownParameter {
             name: parameter.name.clone(),
             direction: parameter.direction,
+            is_at_return_address: find_attribute(
+                &parameter.attributes,
+                "atreturnaddress",
+            )
+            .is_some(),
             known: self.resolve_type(&parameter.wanted),
         });
         let parameters = parameters.collect();
@@ -257,7 +265,12 @@ impl Checker<'_> {
                 Some(Typed::new(TypedKind::IgnoredResult, known, place))
             }
             (Argument::Value(value), Some(known)) => {
-                self.type_for(value, known)
+                let typed = self.type_for(value, known)?;
+                if parameter.is_at_return_address {
+                    self.evaluate_data(typed)
+                } else {
+                    Some(typed)
+                }
             }
             (Argument::Result(value), Some(known)) => {
                 let target = self.type_expression(value)?;

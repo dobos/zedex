@@ -140,6 +140,7 @@ impl Checker<'_> {
             StatementKind::Continue => self.check_jump(false, statement.place),
             StatementKind::Assembly(attributes, _) => {
                 self.check_attributes(attributes, Owner::Assembly, 1);
+                self.check_changes(attributes);
                 self.follow_assembly();
             }
         }
@@ -297,7 +298,13 @@ impl Checker<'_> {
                     self.follow_checked(None);
                 }
             }
-            if storage == Storage::Static {
+            if owner == Owner::Local {
+                self.check_local_register(
+                    &variables.attributes,
+                    &variable.name,
+                    known.as_ref(),
+                );
+            } else {
                 let attributes = &variables.attributes;
                 self.place_static_variable(
                     variable,

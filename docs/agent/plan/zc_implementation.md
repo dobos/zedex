@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1, 5f-2 (attributes, sections) are written (2026-12-28).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1 to 5f-4 (attributes, sections, registers) are written (2026-12-28).
 
 ## Way of working
 
@@ -167,7 +167,21 @@ nothing is reported yet (D192). `--show names` writes it behind each name.
 
 A call of a `[noreturn]` function ends the flow like a `return`. For `[interrupt]`, only the general part is checked; saving registers and the last instruction belong to the target (D200).
 
-**Not yet:** whether registers exist (5f-3), rules between attributes (5f-4); names in `asm` blocks (step 9);
+### Registers
+
+`target/z80.rs` has a table of all registers: name, width, who can use it, and the *parts* it consists of as bits. `H` has one bit, `HL` those of `H` and `L`, `F` those of all flags. So "do they
+overlap?" is one `&`, and nobody has to write down which pairs do. `checker/registers.rs` knows no names: it asks for the width that a type needs, and compares the parts of all that go in, and of all that come out.
+
+### Rules between attributes
+
+`checker/combinations.rs` looks at a whole function: one place for each parameter, what a `[naked]` function may contain (D197), where `[atreturnaddress]` (D209) and `[changes]` (D210) are possible.
+Whether an argument for `[atreturnaddress]` is constant is asked at each call, in `functions.rs`, with the same calculation as for start values of variables: both are bytes in the program. `u8[]` puts the
+content there, `u8*` an address.
+
+**Variables shared with an interrupt (D205)** are not looked for yet. The typed trees have every call and every name, so going through them is a small step. Names in `asm` blocks are only known in step 9. Needed in
+step 11, by the first optimization that keeps a variable in a register.
+
+**Not yet:** names in `asm` blocks (step 9);
 the bytes of a constant such as `0.5` for `f5` (phase 5b).
 
 ## Registers
@@ -361,8 +375,8 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 5e | Statements: `switch`, places of jumps, code that is never reached, missing `return`, variables without a value; three pragmas. Done | `zcc examples/zc/statements.zc` |
 | 5f-1 | A list of all attributes. Done | `zcc examples/zc/attributes.zc` |
 | 5f-2 | Sections, `[noreturn]`, general rules of `[interrupt]`. Done | `zcc --show names examples/zc/sections.zc` |
-| 5f-3 | Registers of the target | the same |
-| 5f-4 | Rules between attributes | the same |
+| 5f-3 | Registers of the target. Done | `zcc examples/zc/registers.zc` |
+| 5f-4 | Rules between attributes. Done | `zcc examples/zc/combinations.zc` |
 | 6 | Lowering | `--show intermediate` |
 | 7 | Z80 generator for `u8`, `u16`, `if`, `while`, and the writer | first program runs in the emulator |
 | 8 | Table of effects and verifier | a wrong program that is found |

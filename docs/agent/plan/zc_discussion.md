@@ -194,7 +194,7 @@ place with such an address:
 |---|---|
 | in an instruction: calls and jumps, global variables, constants passed by address (`in`, `&`, texts) | yes, one entry each |
 | in start values: tables of pointers or functions | yes, one entry each |
-| in bytes behind a call (`[after_call]`) | the bytes move along and need nothing; an address among them needs an entry |
+| in bytes behind a call (`[atreturnaddress]`) | the bytes move along and need nothing; an address among them needs an entry |
 | only one half, `LD A,address / 256` | only with a special entry |
 | stored by the running program in a variable | **no**. Move the code before it runs, never afterwards |
 
@@ -249,8 +249,8 @@ is the address of the bytes. The routine decides where it goes on:
 
 - A: only with `asm`.
 - B: an attribute of the function with fixed bytes, `[at(0x0008), data(0x32)]`. One declaration for each code.
-- C*: a **place for a parameter**, next to register and stack: `[after_call] u8 code`. The argument has to be constant, because it is part of the
-  program. An array, `[after_call] u8[] commands`, covers the third kind; its end mark is written by the caller. Execution goes on behind
+- C*: a **place for a parameter**, next to register and stack: `[atreturnaddress] u8 code`. The argument has to be constant, because it is part of the
+  program. An array, `[atreturnaddress] u8[] commands`, covers the third kind; its end mark is written by the caller. Execution goes on behind
   the bytes, or never with `[no_return]`.
 - Types for C: everything with a known size and a constant value: numbers, addresses, structs, arrays. For `u8[]`, the size is that of the argument, and the
   *content* stands behind the call; a `u8*` would put the 2 bytes of an address there.
@@ -353,7 +353,7 @@ Details of `in`, proposal:
 |---|---|---|
 | What does it mean? | a keyword; the same on every platform, checked by the general part | nothing: a copy; `in`: only to read; `out`: a result |
 | What travels? | follows from type and keyword | a number or pointer: its value. A struct: a copy on the stack, or with `in` and `out` its address |
-| Where does it travel? | an attribute; the target knows the possible places and chooses if there is none | `[register(HL)]`, `[stack]`, `[after_call]` |
+| Where does it travel? | an attribute; the target knows the possible places and chooses if there is none | `[register(HL)]`, `[stack]`, `[atreturnaddress]` |
 
 - The result of a function is an `out` parameter without a name, and `[returns(DE)]` is its place.
 - **Keywords change what a program means. Attributes only change how it is translated.** Without attributes, our own functions still do the same.
@@ -374,7 +374,7 @@ Details of `in`, proposal:
 - Rules, checked by the target:
   - What travels has to fit: 1 byte into `A B C D E H L`, 2 bytes into `BC DE HL IX IY`, a flag only for `bool`.
   - Two parameters that go in cannot share a register. One that goes in and one that comes out can.
-  - `[after_call]`: only constants, never `out`, for now only `extern`. Several stand in the order of the declaration.
+  - `[atreturnaddress]`: only constants, never `out`, for now only `extern`. Several stand in the order of the declaration.
   - Parameters without an attribute get the registers that are left, in the usual order, then the stack.
 - What travels depends only on type and keyword. Otherwise the caller and an `extern` routine could disagree.
 - All attributes stand in one list of the compiler: name, what it can stand at (function, parameter, variable, section, statement), its arguments, and whether the general part or
@@ -427,18 +427,19 @@ of C without `default` gets an empty one when it is converted.
 | Step | Questions |
 |---|---|
 | 2, expressions | none |
-| 3, statements and declarations | R33 (function pointers), R35 (functions that never return), R36 (interrupt routines), R37 (catching errors) |
-| 5, checker | 12 (32 bits), details of R41, R42 |
-| 7 to 9, Z80 | 19, 22, 23, 25, 26 |
-| later | 13 and phase 5b (floating point), R12 (relocation), R27 (banks), 27 to 34 (library, streams, command line) |
+| 5, checker | flags and second set of registers, see the end of step 5f |
+| 6, lowering | none |
+| 7 to 9, Z80 | 19 (`inline`), 22 (full section), 23 (stack on tape), 25 and 26 (`asm`), meaning of `[changes]` at a function with `asm` |
+| any step | 12 (32 bits), R33 (function pointers), 33 (command line) |
+| later | 13, R42 and phase 5b (floating point), R12 (relocation), R27 (banks), 27 to 34 (library, streams, command line) |
 
 Put off on purpose, without a step:
 
 | What | See |
 |---|---|
-| Functions that never return, errors of the ROM with `try` | R35, R37 |
+| Errors of the ROM with `try` (D202) | R37 |
 | Values inside texts for printing, `$"x = {x}"` | 29 |
-| `[after_call]` in our own functions | R34 |
+| `[atreturnaddress]` in our own functions | R34 |
 | `f4` as a value in two pairs of registers | R46 |
 | Constant functions that return arrays, one array inside another with `..` | R40 |
 | `use section NAME for variables;` | R17 |
@@ -727,12 +728,9 @@ Settled by the owner on 2026-12-28:
 - **Constant conditions,** `if (DEBUG)`, get C1005, too, as in C# (D184). Java leaves this case out. Without a warning: `#if`.
 
 - **`switch` on a `bool`** is possible (D203).
+- **An `asm` block instead of a `return`:** only in `[naked]` functions (D207).
 
-Open:
-
-- **An `asm` block instead of a `return`** (D181). At the moment, it is enough if there is one on every way to the `}`. New proposal: only `[naked]` functions can do without a `return`. In all others, the compiler
-  may have put something on the stack, so a `RET` in an `asm` block would jump to a wrong address. The value goes through a variable: `asm { LD (result),A }` and `return result;`.
-- **No `default` needed if there is a case for each value,** as `true` and `false`. Written like this, to be confirmed.
+- **No `default` needed if there is a case for each value,** as `true` and `false` (D211).
 
 ## Plan and questions for step 5f
 
@@ -741,7 +739,7 @@ Open:
 | 5f-1 | One list of all attributes: name, where it can stand, its arguments (R46). Errors: unknown, wrong place, twice, wrong arguments |
 | 5f-2 | Sections: which entries exist, their values, one `default`, `variables = NAME`, `use section`, overlaps. Then each function and global variable gets its section |
 | 5f-3 | Registers: the target gets a table with names, sizes and what overlaps. Checked: does the value fit, does nobody else use the register? |
-| 5f-4 | Rules between them: `[after_call]` only with constants and `extern`, what `[naked]` needs, `[at]` together with sections |
+| 5f-4 | Rules between them: `[atreturnaddress]` only with constants and `extern`, what `[naked]` needs, `[at]` together with sections |
 
 Questions:
 
@@ -751,10 +749,14 @@ Questions:
 - **F4. `IX` and `IY` for parameters.** Settled: only for `extern` and `[naked]` (D196).
 - **F5. `[naked]` functions.** Settled (D197).
 - **F6. `noreturn`** and **`interrupt`** (R35, R36). Settled (D199, D200).
-- **F7. Variables that an interrupt function changes.** **Open**, needed for the optimizer (step 11). `while (frames == old) {}` never ends if `frames` is kept in a register. Proposal without a new word: `zcc` goes from
-  each `[interrupt]` function through all calls and notes the variables on the way; these and all `extern` variables are read and written in memory every time. `volatile` would be the way of C. Not solved by either:
-  `score += 5` in both places, where an interrupt between reading and writing is lost. That needs `DI` and `EI`; a warning is possible.
-- **F8. The second interrupt of the Z80** (NMI, always at 0x0066). **Open.** It comes even after `DI`, must not execute `EI`, and ends with `RETN`, which restores whether interrupts were on. The owner: `interrupt(NMI)`
-  is misleading. Proposal: no word at all. `[interrupt, at(0x0066)]` says it already, and the target knows the address.
+- **F7. Variables that an interrupt function changes.** Settled: no `volatile`, `zcc` finds them (D205). Not written yet, needed for the optimizer (step 11).
+- **F8. The second interrupt of the Z80.** Settled: `[interrupt, at(0x0066)]` (D206).
 
-Sections are written (5f-2), with `[noreturn]` and the general rules of `[interrupt]`.
+Sections are written (5f-2), with `[noreturn]` and the general rules of `[interrupt]`, and so are registers (5f-3) and the rules between attributes (5f-4, D208 to D210).
+
+Open:
+
+- **Flags and the second set of registers** are, like `IX`, only possible at `extern` and `[naked]` functions. Chosen while writing 5f-3, to be confirmed.
+  For it: no instruction uses `BC'` directly, only `EXX` and `EX AF,AF'` exchange them (4 T each), and nearly every calculation changes the flags. Allowing it later breaks no
+  program, forbidding it later would.
+- **What `[changes]` at a normal function with `asm` means.** Proposal: it stands for its `asm` blocks that have no list of their own. Needed in step 9.
