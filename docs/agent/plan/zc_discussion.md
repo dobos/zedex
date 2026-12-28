@@ -762,7 +762,7 @@ Lowering turns the checked program into *blocks* of simple steps. A step has at 
 
 | Part | Content |
 |---|---|
-| 6a | The checker keeps the statements of each function with their typed expressions. Today it only keeps a flat list of expressions, which does not say what belongs to which `if` |
+| 6a | The checker keeps the statements of each function with their typed expressions. Done |
 | 6b | Assignments, calculations, `return`; `--show intermediate`; the interpreter for these steps |
 | 6c | `if`, loops, `&&`, `||`, `?:`, `switch`, `goto case` |
 | 6d | Addresses: pointers, arrays, structs; `static` and global variables with their start values |
@@ -770,8 +770,6 @@ Lowering turns the checked program into *blocks* of simple steps. A step has at 
 
 Questions:
 
-- **G1. An interpreter for the steps?** Proposal: yes. Random programs can be compared with GCC before there is any Z80 code, and the generator later with the interpreter. A mistake then
-  belongs to one stage. It is a tool for tests and not needed to compile. Calls of the ROM and `asm` cannot run in it.
-- **G2. Where is the condition of a loop?** Proposal: behind the body, with one jump to it at the beginning. Each round then has one jump instead of two (10 T less), for the same number of bytes.
-  Against: `-O0` should have no shortcuts for speed (toolchain). But neither way is simpler than the other.
-- **G3. `switch`** stays one step with a list of values and blocks. Proposal: the target chooses between comparisons and a table of addresses, since only it knows the costs.
+- **G1. An interpreter for the steps?** Settled: yes, a module of `zcc` with `--run` (D217). Calls of the ROM and `asm` cannot run in it.
+- **G2. Where is the condition of a loop?** Settled: behind the body (D215).
+- **G3. `switch`.** Settled: one step, the target chooses how (D216).

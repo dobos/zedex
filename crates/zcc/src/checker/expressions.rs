@@ -96,10 +96,6 @@ impl Checker<'_> {
         if !self.position.is_in_function {
             self.report_unknown_names();
         }
-        if let (Some(typed), Some(symbol)) = (&typed, self.position.symbol) {
-            let trees = self.trees.entry(symbol).or_default();
-            trees.push(typed.clone());
-        }
         typed
     }
 
@@ -252,9 +248,9 @@ impl Checker<'_> {
     /// # Returns
     /// A constant or a variable, or nothing after a mistake.
     fn type_name(&mut self, name: &str, place: Place) -> Option<Typed> {
-        let (known, value) = if let Some(local) =
-            self.position.scopes.find(name)
-        {
+        let local = self.position.scopes.find_with_index(name);
+        let index = local.map(|(index, _)| index);
+        let (known, value) = if let Some((_, local)) = local {
             let known = local.known.clone()?;
             if is_constant_number(&known) && local.word == "const" {
                 // Without a value, there was a mistake in it.
@@ -301,7 +297,11 @@ impl Checker<'_> {
             typed.is_flexible = false;
             return Some(typed);
         }
-        Some(Typed::new(TypedKind::Name(name.to_string()), known, place))
+        Some(Typed::new(
+            TypedKind::Name(name.to_string(), index),
+            known,
+            place,
+        ))
     }
 
     /// Find the type of `&&` or `||`.

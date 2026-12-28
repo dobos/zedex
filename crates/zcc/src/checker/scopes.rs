@@ -101,6 +101,14 @@ impl Scopes {
         known.map(|index| (*index, &self.all[*index])).collect()
     }
 
+    /// Count the locals of the function so far.
+    ///
+    /// # Returns
+    /// How many there are. The next one gets this number.
+    pub fn count_all(&self) -> usize {
+        self.all.len()
+    }
+
     /// Find a local anywhere in the function.
     ///
     /// # Arguments

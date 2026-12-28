@@ -11,16 +11,20 @@
 //! No other place can declare a name. Behind `if` or a loop without braces, a
 //! declaration is a mistake that the parser finds.
 
-use super::attributes::Owner;
+use super::attributes::{Owner, find_attribute};
+use super::checked::{
+    CheckedBranch, CheckedKind, CheckedLoop, CheckedStatement, NewVariable,
+};
 use super::names::SymbolKind;
 use super::scopes::Local;
+use super::typed::Typed;
 use super::types::KnownKind;
 use super::values::is_constant_number;
 use super::{Checker, Position};
 use crate::messages::{MessageKind, Place};
 use crate::tree::{
-    Branch, Direction, Expression, ForLoop, Function, Statement, StatementKind,
-    Storage, Variables,
+    Attribute, Branch, Direction, Expression, ExpressionKind, ForLoop,
+    Function, Statement, StatementKind, Storage, Variables,
 };
 
 impl Checker<'_> {
@@ -42,8 +46,9 @@ impl Checker<'_> {
         };
         self.position.scopes.begin();
         self.add_parameters(function);
-        self.check_body(function.body.as_deref().unwrap_or_default());
-        if function.body.is_some() {
+        if let Some(body) = &function.body {
+            let statements = self.check_body(body);
+            self.statements.insert(index, statements);
             self.verify_end(&function.name, function.place);
         }
         self.position.scopes.end();
@@ -84,66 +89,99 @@ impl Checker<'_> {
     ///
     /// # Arguments
     /// * `statements` - The statements.
-    fn check_body(&mut self, statements: &[Statement]) {
+    ///
+    /// # Returns
+    /// Their meaning, without those that have a mistake.
+    fn check_body(
+        &mut self,
+        statements: &[Statement],
+    ) -> Vec<CheckedStatement> {
         self.position.scopes.begin();
-        for statement in statements {
-            self.check_statement(statement);
-        }
+        let checked = self.check_statements(statements);
         self.position.scopes.end();
+        checked
+    }
+
+    /// Check statements in the current block.
+    ///
+    /// # Arguments
+    /// * `statements` - The statements.
+    ///
+    /// # Returns
+    /// Their meaning, without those that have a mistake.
+    pub(super) fn check_statements(
+        &mut self,
+        statements: &[Statement],
+    ) -> Vec<CheckedStatement> {
+        let statements = statements.iter();
+        statements
+            .filter_map(|statement| self.check_statement(statement))
+            .collect()
     }
 
     /// Check one statement.
     ///
     /// # Arguments
     /// * `statement` - The statement.
-    pub(super) fn check_statement(&mut self, statement: &Statement) {
+    ///
+    /// # Returns
+    /// Its meaning, or nothing after a mistake.
+    fn check_statement(
+        &mut self,
+        statement: &Statement,
+    ) -> Option<CheckedStatement> {
+        let place = statement.place;
         // For a block, the first statement in it is the better place.
         if !matches!(statement.kind, StatementKind::Block(_)) {
-            self.verify_reached(statement.place);
+            self.verify_reached(place);
         }
-        match &statement.kind {
-            StatementKind::Block(statements) => self.check_body(statements),
+        let kind = match &statement.kind {
+            StatementKind::Block(statements) => {
+                CheckedKind::Block(self.check_body(statements))
+            }
             StatementKind::Variables(variables) => {
-                self.check_variables(variables);
+                CheckedKind::Variables(self.check_variables(variables)?)
             }
             StatementKind::Action(value) => {
                 let typed = self.check_expression(value);
                 self.follow_checked(typed.as_ref());
+                CheckedKind::Action(typed?)
             }
             StatementKind::Return(value) => {
-                self.check_return(value.as_ref(), statement.place);
+                self.check_return(value.as_ref(), place)?
             }
             StatementKind::If(branches, otherwise) => {
-                self.check_branches(branches, otherwise.as_deref());
+                self.check_branches(branches, otherwise.as_deref())?
             }
             StatementKind::While(condition, body) => {
-                self.check_loop(Some(condition), body, &[]);
+                self.check_loop(Some(condition), body, &[])?
             }
             StatementKind::DoWhile(body, condition) => {
-                self.begin_loop();
-                self.check_statement(body);
-                let target = self.end_target();
-                self.combine_flow(target.continues);
-                let condition = self.check_condition(condition);
-                let (_, end) =
-                    self.follow_checked_condition(condition.as_ref());
-                self.position.flow = end.combine(target.breaks);
+                self.check_late_loop(body, condition)?
             }
-            StatementKind::For(parts) => self.check_for(parts),
+            StatementKind::For(parts) => self.check_for(parts, place)?,
             StatementKind::Switch(value, cases) => {
-                self.check_switch(value, cases, statement.place);
+                self.check_switch(value, cases, place)?
             }
             StatementKind::Goto(value) => {
-                self.check_goto(value.as_ref(), statement.place);
+                self.check_goto(value.as_ref(), place)?
             }
-            StatementKind::Break => self.check_jump(true, statement.place),
-            StatementKind::Continue => self.check_jump(false, statement.place),
-            StatementKind::Assembly(attributes, _) => {
+            StatementKind::Break => {
+                self.check_jump(true, place);
+                CheckedKind::Break
+            }
+            StatementKind::Continue => {
+                self.check_jump(false, place);
+                CheckedKind::Continue
+            }
+            StatementKind::Assembly(attributes, text) => {
                 self.check_attributes(attributes, Owner::Assembly, 1);
                 self.check_changes(attributes);
                 self.follow_assembly();
+                CheckedKind::Assembly(list_changes(attributes), text.clone())
             }
-        }
+        };
+        Some(CheckedStatement { kind, place })
     }
 
     /// Check a `return`.
@@ -151,14 +189,25 @@ impl Checker<'_> {
     /// # Arguments
     /// * `value` - The value behind it, if there is one.
     /// * `place` - Where it is.
-    fn check_return(&mut self, value: Option<&Expression>, place: Place) {
+    ///
+    /// # Returns
+    /// Its meaning, or nothing after a mistake.
+    fn check_return(
+        &mut self,
+        value: Option<&Expression>,
+        place: Place,
+    ) -> Option<CheckedKind> {
         if self.is_without_end() {
             let text = "this function is noreturn, so it has no return";
             self.report(place, MessageKind::WrongJump, text.to_string());
         }
-        self.check_result(value, place);
+        let typed = self.check_result(value, place);
         self.verify_results(Some(place));
         self.leave_flow();
+        Some(CheckedKind::Return(match value {
+            Some(_) => Some(typed?),
+            None => None,
+        }))
     }
 
     /// Check the value of a `return`.
@@ -166,17 +215,22 @@ impl Checker<'_> {
     /// # Arguments
     /// * `value` - The value, if there is one.
     /// * `place` - Where the `return` is.
-    fn check_result(&mut self, value: Option<&Expression>, place: Place) {
+    ///
+    /// # Returns
+    /// The value with its types. Nothing if there is none, or after a mistake.
+    fn check_result(
+        &mut self,
+        value: Option<&Expression>,
+        place: Place,
+    ) -> Option<Typed> {
         let result = self.position.result.clone();
         let is_void = result.as_ref().map(|r| r.kind == KnownKind::Void);
         let text = match (value, is_void) {
             (Some(value), Some(false)) => {
                 // The result is known here.
-                if let Some(result) = &result {
-                    let typed = self.check_expression_for(value, result);
-                    self.follow_checked(typed.as_ref());
-                }
-                return;
+                let typed = self.check_expression_for(value, &result?);
+                self.follow_checked(typed.as_ref());
+                return typed;
             }
             (Some(value), _) => {
                 self.check_lost_expression(value);
@@ -188,6 +242,7 @@ impl Checker<'_> {
         if is_void == Some(value.is_some()) {
             self.report(place, MessageKind::WrongType, text.to_string());
         }
+        None
     }
 
     /// Check a chain of `if` and `else if`.
@@ -195,37 +250,58 @@ impl Checker<'_> {
     /// # Arguments
     /// * `branches` - The branches.
     /// * `otherwise` - What stands behind the last `else`.
+    ///
+    /// # Returns
+    /// Its meaning, or nothing after a mistake.
     fn check_branches(
         &mut self,
         branches: &[Branch],
         otherwise: Option<&Statement>,
-    ) {
+    ) -> Option<CheckedKind> {
         let mut end = self.get_closed_flow();
+        let mut checked = Vec::new();
         for branch in branches {
             let condition = self.check_condition(&branch.condition);
             let (yes, no) = self.follow_checked_condition(condition.as_ref());
             self.position.flow = yes;
-            self.check_statement(&branch.body);
+            let body = self.check_statement(&branch.body);
             end = end.combine(self.exchange_flow(no));
+            let parts = condition.zip(body);
+            checked.push(
+                parts
+                    .map(|(condition, body)| CheckedBranch { condition, body }),
+            );
         }
-        if let Some(body) = otherwise {
-            self.check_statement(body);
-        }
+        let last = otherwise.map(|body| self.check_statement(body));
         self.combine_flow(end);
+        let last = match last {
+            Some(body) => Some(Box::new(body?)),
+            None => None,
+        };
+        let checked = checked.into_iter().collect::<Option<_>>()?;
+        Some(CheckedKind::If(checked, last))
     }
 
     /// Check a `for` loop.
     ///
     /// # Arguments
     /// * `parts` - All its parts.
-    fn check_for(&mut self, parts: &ForLoop) {
+    /// * `place` - Where it is.
+    ///
+    /// # Returns
+    /// A block with what runs once and the loop, or nothing after a mistake.
+    fn check_for(
+        &mut self,
+        parts: &ForLoop,
+        place: Place,
+    ) -> Option<CheckedKind> {
         self.position.scopes.begin();
-        for statement in &parts.start {
-            self.check_statement(statement);
-        }
+        let mut statements = self.check_statements(&parts.start);
         let condition = parts.condition.as_ref();
-        self.check_loop(condition, &parts.body, &parts.steps);
+        let kind = self.check_loop(condition, &parts.body, &parts.steps);
         self.position.scopes.end();
+        statements.push(CheckedStatement { kind: kind?, place });
+        Some(CheckedKind::Block(statements))
     }
 
     /// Check a loop with its condition in front.
@@ -234,30 +310,65 @@ impl Checker<'_> {
     /// * `condition` - The condition. Without one, it is always true.
     /// * `body` - What is repeated.
     /// * `steps` - What runs behind the body. It does not know its variables.
+    ///
+    /// # Returns
+    /// Its meaning, or nothing after a mistake.
     fn check_loop(
         &mut self,
         condition: Option<&Expression>,
         body: &Statement,
         steps: &[Statement],
-    ) {
-        let end = match condition {
-            Some(condition) => {
-                let condition = self.check_condition(condition);
-                let (yes, no) =
-                    self.follow_checked_condition(condition.as_ref());
-                self.position.flow = yes;
-                no
-            }
-            None => self.get_closed_flow(),
-        };
+    ) -> Option<CheckedKind> {
+        let mut end = self.get_closed_flow();
+        let mut checked = None;
+        if let Some(condition) = condition {
+            checked = self.check_condition(condition);
+            (self.position.flow, end) =
+                self.follow_checked_condition(checked.as_ref());
+        }
         self.begin_loop();
-        self.check_statement(body);
+        let body = self.check_statement(body);
         let target = self.end_target();
         self.combine_flow(target.continues);
-        for step in steps {
-            self.check_statement(step);
-        }
+        let steps = self.check_statements(steps);
         self.position.flow = end.combine(target.breaks);
+        if condition.is_some() && checked.is_none() {
+            return None;
+        }
+        Some(CheckedKind::Loop(CheckedLoop {
+            condition: checked,
+            is_body_first: false,
+            body: Box::new(body?),
+            steps,
+        }))
+    }
+
+    /// Check a loop with its condition behind the body.
+    ///
+    /// # Arguments
+    /// * `body` - What is repeated.
+    /// * `condition` - The condition.
+    ///
+    /// # Returns
+    /// Its meaning, or nothing after a mistake.
+    fn check_late_loop(
+        &mut self,
+        body: &Statement,
+        condition: &Expression,
+    ) -> Option<CheckedKind> {
+        self.begin_loop();
+        let body = self.check_statement(body);
+        let target = self.end_target();
+        self.combine_flow(target.continues);
+        let condition = self.check_condition(condition);
+        let (_, end) = self.follow_checked_condition(condition.as_ref());
+        self.position.flow = end.combine(target.breaks);
+        Some(CheckedKind::Loop(CheckedLoop {
+            condition: Some(condition?),
+            is_body_first: true,
+            body: Box::new(body?),
+            steps: vec![],
+        }))
     }
 
     /// Check a declaration of local variables, and add their names.
@@ -265,9 +376,16 @@ impl Checker<'_> {
     /// # Arguments
     /// * `variables` - The declaration.
     ///
+    /// # Returns
+    /// Those that need memory or a register, or nothing after a mistake.
+    ///
     /// # Details
     /// The value comes first, so a variable is not known in its own value.
-    fn check_variables(&mut self, variables: &Variables) {
+    fn check_variables(
+        &mut self,
+        variables: &Variables,
+    ) -> Option<Vec<NewVariable>> {
+        let mut checked = Some(Vec::new());
         let storage = variables.storage;
         let owner = if storage == Storage::Static {
             Owner::Variable
@@ -285,14 +403,16 @@ impl Checker<'_> {
             self.verify_start_value(storage, variable, known.as_ref());
             let number = known.as_ref().filter(|k| is_constant_number(k));
             let mut value = None;
+            let mut stored = None;
             if let Some(expression) = &variable.value {
                 if let Some(known) = number {
                     value = self.calculate_for(expression, known);
                 } else if storage == Storage::Static {
-                    self.check_stored_value(expression, known.as_ref());
+                    stored =
+                        self.check_stored_value(expression, known.as_ref());
                 } else if let Some(known) = &known {
-                    let typed = self.check_expression_for(expression, known);
-                    self.follow_checked(typed.as_ref());
+                    stored = self.check_expression_for(expression, known);
+                    self.follow_checked(stored.as_ref());
                 } else {
                     self.check_lost_expression(expression);
                     self.follow_checked(None);
@@ -320,6 +440,18 @@ impl Checker<'_> {
             } else {
                 "variable"
             };
+            let is_known = value.is_some() || stored.is_some();
+            if known.is_none() || (variable.value.is_some() && !is_known) {
+                checked = None;
+            } else if value.is_none()
+                && let Some(checked) = &mut checked
+            {
+                checked.push(NewVariable {
+                    local: self.position.scopes.count_all(),
+                    is_static: storage == Storage::Static,
+                    value: stored,
+                });
+            }
             self.add_local(Local {
                 name: variable.name.clone(),
                 place: variable.place,
@@ -332,5 +464,22 @@ impl Checker<'_> {
                 self.assign_local(&variable.name);
             }
         }
+        checked
     }
+}
+
+/// List the registers that an `asm` block changes.
+///
+/// # Arguments
+/// * `attributes` - Its attributes.
+///
+/// # Returns
+/// The names behind `changes`. Nothing if it is not there.
+fn list_changes(attributes: &[Attribute]) -> Option<Vec<String>> {
+    let changes = find_attribute(attributes, "changes")?;
+    let names = changes.values.iter().filter_map(|value| match &value.kind {
+        ExpressionKind::Name(name) => Some(name.clone()),
+        _ => None,
+    });
+    Some(names.collect())
 }

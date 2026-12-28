@@ -119,7 +119,7 @@ impl Checker<'_> {
         let is_simple = value.known.is_number() || value.known.is_condition();
         match &value.kind {
             TypedKind::Constant(number) => Ok(*number),
-            TypedKind::Name(name) => {
+            TypedKind::Name(name, _) => {
                 let mut values = frame.values.iter();
                 match values.find(|(parameter, _)| parameter == name) {
                     Some((_, number)) => Ok(*number),
@@ -318,7 +318,7 @@ impl Checker<'_> {
                 Box::new(self.evaluate_stored(*left)?),
                 Box::new(self.evaluate_stored(*right)?),
             ),
-            TypedKind::Name(ref name) => {
+            TypedKind::Name(ref name, _) => {
                 return Err(Some(self.describe_name(name, &value)));
             }
             _ => return Err(Some(report_no_constant(&value))),
@@ -341,7 +341,7 @@ impl Checker<'_> {
         value: Typed,
     ) -> Result<Typed, Option<Problem>> {
         let kind = match value.kind {
-            TypedKind::Name(ref name) => {
+            TypedKind::Name(ref name, _) => {
                 let local = self.position.scopes.find(name);
                 if local.is_some_and(|local| local.word != "static") {
                     let text = format!(

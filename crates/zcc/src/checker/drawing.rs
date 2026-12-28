@@ -1,22 +1,25 @@
-//! Showing the typed trees, for `--show types`.
+//! Showing the checked program, for `--show types`.
 //!
-//! Each part has its type behind a colon. A conversion is a line of its own,
-//! so one sees where a number is widened.
+//! The statements of each function are a tree, with their lines in front. Each
+//! part of an expression has its type behind a colon. A conversion is a line of
+//! its own, so one sees where a number is widened.
 
 use std::fmt::Write;
 
 use super::Checker;
+use super::checked::{CheckedKind, CheckedStatement};
+use super::scopes::Local;
 use super::typed::{Typed, TypedKind};
 use super::types::KnownKind;
 use crate::lexer::write_escaped;
 use crate::tree::display::Node;
 
 impl Checker<'_> {
-    /// Draw all expressions with their types, file by file.
+    /// Draw all functions and start values with their types, file by file.
     ///
     /// # Returns
-    /// Several lines, each with a line end. Expressions with a mistake are
-    /// left out.
+    /// Several lines, each with a line end. Statements with a mistake are left
+    /// out.
     pub fn draw_types(&self) -> String {
         let mut files = Vec::new();
         for (source, file) in self.program.sources.iter().enumerate() {
@@ -25,12 +28,19 @@ impl Checker<'_> {
                 if symbol.source != source {
                     continue;
                 }
-                for tree in self.trees.get(&index).into_iter().flatten() {
-                    let line = tree.place.line;
-                    writeln!(text, "\n{}, line {line}:", symbol.name)
-                        .unwrap_or_default();
-                    text += &tree.draw_tree();
-                }
+                let nodes = if let Some(value) = self.start_values.get(&index) {
+                    vec![build_node(value)]
+                } else if let Some(statements) = self.statements.get(&index) {
+                    let locals = self.locals.get(&index);
+                    let locals = locals.map(Vec::as_slice).unwrap_or_default();
+                    build_nodes(statements, locals)
+                } else {
+                    continue;
+                };
+                let label =
+                    format!("{}, line {}", symbol.name, symbol.place.line);
+                writeln!(text).unwrap_or_default();
+                Node::from_label(label, nodes).draw("", "", &mut text);
             }
             files.push(text);
         }
@@ -38,16 +48,124 @@ impl Checker<'_> {
     }
 }
 
-impl Typed {
-    /// Draw the tree of the expression.
-    ///
-    /// # Returns
-    /// Several lines, each with a line end.
-    pub fn draw_tree(&self) -> String {
-        let mut text = String::new();
-        build_node(self).draw("", "", &mut text);
-        text
-    }
+/// Build the drawings of statements.
+///
+/// # Arguments
+/// * `statements` - The statements.
+/// * `locals` - The locals of their function.
+///
+/// # Returns
+/// A node for each of them.
+fn build_nodes(statements: &[CheckedStatement], locals: &[Local]) -> Vec<Node> {
+    let statements = statements.iter();
+    let nodes = statements.map(|statement| {
+        let (label, parts) = build_statement(&statement.kind, locals);
+        Node::from_label(
+            format!("line {}: {label}", statement.place.line),
+            parts,
+        )
+    });
+    nodes.collect()
+}
+
+/// Build the drawing of a statement.
+///
+/// # Arguments
+/// * `kind` - What it does.
+/// * `locals` - The locals of its function.
+///
+/// # Returns
+/// Its label and the nodes below it.
+fn build_statement(
+    kind: &CheckedKind,
+    locals: &[Local],
+) -> (String, Vec<Node>) {
+    let build_part = |label: &str, statement: &CheckedStatement| {
+        let nodes = build_nodes(std::slice::from_ref(statement), locals);
+        Node::from_label(label.to_string(), nodes)
+    };
+    let build_condition = |value: &Typed| {
+        Node::from_label("condition".to_string(), vec![build_node(value)])
+    };
+    let (label, parts) = match kind {
+        CheckedKind::Block(statements) => {
+            ("block", build_nodes(statements, locals))
+        }
+        CheckedKind::Variables(variables) => {
+            let nodes = variables.iter().map(|variable| {
+                let local = &locals[variable.local];
+                let word = if variable.is_static { "static " } else { "" };
+                let known = local.known.as_ref();
+                let known = known.map(ToString::to_string).unwrap_or_default();
+                let value = variable.value.iter().map(build_node).collect();
+                let label = format!("{word}{}: {known}", local.name);
+                Node::from_label(label, value)
+            });
+            ("variables", nodes.collect())
+        }
+        CheckedKind::Action(value) => ("action", vec![build_node(value)]),
+        CheckedKind::Return(value) => {
+            ("return", value.iter().map(build_node).collect())
+        }
+        CheckedKind::If(branches, otherwise) => {
+            let mut nodes = Vec::new();
+            for branch in branches {
+                nodes.push(build_condition(&branch.condition));
+                nodes.push(build_part("then", &branch.body));
+            }
+            if let Some(body) = otherwise {
+                nodes.push(build_part("else", body));
+            }
+            ("if", nodes)
+        }
+        CheckedKind::Loop(parts) => {
+            let mut nodes = vec![build_part("body", &parts.body)];
+            if !parts.steps.is_empty() {
+                let steps = build_nodes(&parts.steps, locals);
+                nodes.push(Node::from_label("steps".to_string(), steps));
+            }
+            // In the order in which the first round needs them.
+            if let Some(condition) = &parts.condition {
+                let index = if parts.is_body_first { nodes.len() } else { 0 };
+                nodes.insert(index, build_condition(condition));
+            }
+            ("loop", nodes)
+        }
+        CheckedKind::Switch(value, cases) => {
+            let mut nodes = vec![build_node(value)];
+            for case in cases {
+                let values = case.values.iter().map(ToString::to_string);
+                let values = values.collect::<Vec<_>>().join(", ");
+                let label = if values.is_empty() {
+                    "default".to_string()
+                } else {
+                    format!("case {values}")
+                };
+                let statements = build_nodes(&case.statements, locals);
+                nodes.push(Node::from_label(label, statements));
+            }
+            ("switch", nodes)
+        }
+        CheckedKind::Break => ("break", vec![]),
+        CheckedKind::Continue => ("continue", vec![]),
+        CheckedKind::Goto(Some(value)) => {
+            return (format!("goto case {value}"), vec![]);
+        }
+        CheckedKind::Goto(None) => ("goto default", vec![]),
+        CheckedKind::Assembly(changes, text) => {
+            let mut label = "asm".to_string();
+            if let Some(changes) = changes {
+                label += &format!(", changes {}", changes.join(", "));
+            }
+            let text = String::from_utf8_lossy(text);
+            let lines = text.lines().map(str::trim);
+            let lines = lines.filter(|line| !line.is_empty());
+            let nodes =
+                lines.map(|line| Node::from_label(line.to_string(), vec![]));
+            return (label, nodes.collect());
+        }
+    };
+    (label.to_string(), parts)
 }
 
 /// Build the drawing of an expression.
@@ -57,7 +175,7 @@ impl Typed {
 ///
 /// # Returns
 /// Its node, with all parts below it.
-fn build_node(value: &Typed) -> Node {
+pub(super) fn build_node(value: &Typed) -> Node {
     use TypedKind as Kind;
     let (label, parts): (String, Vec<&Typed>) = match &value.kind {
         Kind::Constant(number) => {
@@ -74,7 +192,7 @@ fn build_node(value: &Typed) -> Node {
             // Its type would only say what one sees.
             return Node::from_label(text.clone(), vec![]);
         }
-        Kind::Name(text) => (text.clone(), vec![]),
+        Kind::Name(text, _) => (text.clone(), vec![]),
         Kind::Text(text) => (format!("\"{}\"", write_escaped(text)), vec![]),
         Kind::List(values) => ("{ }".to_string(), values.iter().collect()),
         Kind::Unary(operation, inner) => {

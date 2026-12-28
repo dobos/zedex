@@ -1,0 +1,103 @@
+//! Statements whose expressions have their types.
+//!
+//! This is what the checker hands to the next stage. The tree of the parser
+//! says what was written, this one what it means:
+//!
+//! | Source | Here |
+//! |---|---|
+//! | `while`, `do`, `for` | one kind of loop: condition, body and steps |
+//! | `for (u8 i = 0; ...)` | a block with the variable and the loop |
+//! | `case SIZE + 1:` | the number |
+//! | `const u8 SIZE = 4;` | nothing, `SIZE` is 4 wherever it stands |
+//! | `i` in two blocks | two variables, each with a number of its own |
+//!
+//! A statement with a mistake in it is left out. There was a message then, and
+//! no later stage sees such a program.
+
+use super::typed::Typed;
+use crate::messages::Place;
+
+/// A checked statement is one whose meaning is known.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct CheckedStatement {
+    /// What it is.
+    pub kind: CheckedKind,
+    /// Where it begins.
+    pub place: Place,
+}
+
+/// A checked kind says what a statement does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum CheckedKind {
+    /// Statements that run one after the other.
+    Block(Vec<CheckedStatement>),
+    /// New variables. Constant numbers are not among them.
+    Variables(Vec<NewVariable>),
+    /// An assignment, a step or a call.
+    Action(Typed),
+    /// The end of the function, with its result if it has one.
+    Return(Option<Typed>),
+    /// What runs if no condition before was true, and at the end what runs if
+    /// none is.
+    If(Vec<CheckedBranch>, Option<Box<CheckedStatement>>),
+    /// A loop of any kind.
+    Loop(CheckedLoop),
+    /// The value and the cases for it.
+    Switch(Typed, Vec<CheckedCase>),
+    /// The end of the loop or `switch` around it.
+    Break,
+    /// The next round of the loop around it.
+    Continue,
+    /// A jump to the case with this value, or to `default` without one.
+    Goto(Option<i64>),
+    /// Text for the target, with the registers that it changes if they are
+    /// listed.
+    Assembly(Option<Vec<String>>, Vec<u8>),
+}
+
+/// A new variable is one that begins to exist.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct NewVariable {
+    /// Its place among the locals of the function.
+    pub local: usize,
+    /// Whether it is kept when the function has ended. Then its value is
+    /// stored with the program and set only once.
+    pub is_static: bool,
+    /// Its start value, if it has one.
+    pub value: Option<Typed>,
+}
+
+/// A checked branch is a condition with what it decides about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct CheckedBranch {
+    /// When it runs.
+    pub condition: Typed,
+    /// What runs.
+    pub body: CheckedStatement,
+}
+
+/// A checked loop is repeated as long as its condition is true.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct CheckedLoop {
+    /// The condition. Without one, it never ends by itself.
+    pub condition: Option<Typed>,
+    /// Whether the first round needs no condition, as with `do`.
+    pub is_body_first: bool,
+    /// What is repeated.
+    pub body: Box<CheckedStatement>,
+    /// What runs behind the body, also after `continue`.
+    pub steps: Vec<CheckedStatement>,
+}
+
+/// A checked case is one part of a `switch`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct CheckedCase {
+    /// The values for which it runs. `default` has none.
+    pub values: Vec<i64>,
+    /// What runs. Without a jump at its end, the next case follows.
+    pub statements: Vec<CheckedStatement>,
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/checker/test_checked.rs"]
+mod tests;

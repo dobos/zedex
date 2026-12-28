@@ -12,6 +12,7 @@
 //! cannot use them.
 
 use super::names::SymbolKind;
+use super::typed::Typed;
 use super::types::{KnownKind, KnownType};
 use super::{Checker, Question};
 use crate::messages::MessageKind;
@@ -48,18 +49,21 @@ impl Checker<'_> {
     /// # Arguments
     /// * `value` - The start value of a variable.
     /// * `known` - The type of the variable, or nothing after a mistake.
+    ///
+    /// # Returns
+    /// The value with all its numbers calculated, or nothing after a mistake.
     pub(super) fn check_stored_value(
         &mut self,
         value: &Expression,
         known: Option<&KnownType>,
-    ) {
+    ) -> Option<Typed> {
         let Some(known) = known else {
             self.check_lost_expression(value);
-            return;
+            return None;
         };
         let typed = self.type_for(value, known);
         let typed = typed.and_then(|typed| self.evaluate_data(typed));
-        self.finish_expression(typed);
+        self.finish_expression(typed)
     }
 
     /// Check whether a symbol is a constant whose value has to be known.

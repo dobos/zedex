@@ -229,7 +229,7 @@ impl Checker<'_> {
             | TypedKind::Fraction(_)
             | TypedKind::Text(_)
             | TypedKind::IgnoredResult => {}
-            TypedKind::Name(name) => self.verify_assigned(name, value.place),
+            TypedKind::Name(name, _) => self.verify_assigned(name, value.place),
             TypedKind::List(values) => {
                 for value in values {
                     self.follow_expression(value);
@@ -316,7 +316,7 @@ impl Checker<'_> {
     /// * `place` - Something in memory.
     fn follow_place(&mut self, place: &Typed) {
         match &place.kind {
-            TypedKind::Name(_) | TypedKind::IgnoredResult => {}
+            TypedKind::Name(..) | TypedKind::IgnoredResult => {}
             TypedKind::Field(inner, _) => self.follow_place(inner),
             TypedKind::Element(array, index) => {
                 if array.known.is_pointer() {
@@ -335,7 +335,7 @@ impl Checker<'_> {
     /// # Arguments
     /// * `place` - The place. Only a whole variable matters.
     fn assign_place(&mut self, place: &Typed) {
-        if let TypedKind::Name(name) = &place.kind {
+        if let TypedKind::Name(name, _) = &place.kind {
             self.assign_local(name);
         }
     }

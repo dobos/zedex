@@ -1,10 +1,13 @@
 //! Tests of the checker as a whole, and helpers for its modules.
 
+use super::drawing::build_node;
+use super::names::SymbolKind;
 use super::*;
 use crate::directives::Definitions;
 use crate::lexer::read_tokens;
 use crate::parser::parse_partly;
 use crate::program::Source;
+use crate::tree::StatementKind;
 
 /// Build a program without files.
 ///
@@ -78,15 +81,23 @@ const NAMES: &str = "u8 a, b; i8 s; u16 w; i16 v; char c; bool t; u8[4] list; \
 /// # Returns
 /// Its tree in one line, `+(a: u8, 1: u8): u8`.
 pub(super) fn describe_types(text: &str) -> String {
-    // The place does not have to fit, a mistake about it changes nothing.
     let source = format!("{NAMES} void f() {{ while ({text}) {{}} }}");
     let program = build_program(&[&source]);
-    let checker = Checker::check(&program);
-    let index = checker.names["f"];
-    let trees = checker.trees.get(&index);
-    let tree = trees.and_then(|trees| trees.last());
+    let mut checker = Checker::check(&program);
+    let SymbolKind::Function(function) =
+        checker.symbols[checker.names["f"]].kind
+    else {
+        panic!("f is a function");
+    };
+    let body = function.body.as_deref().unwrap_or_default();
+    let StatementKind::While(expression, _) = &body[0].kind else {
+        panic!("a loop is in it");
+    };
+    // It only has to be a condition for the loop, not here.
+    let tree = checker.type_expression(expression);
     tree.map_or("?".to_string(), |tree| {
-        let lines = tree.draw_tree();
+        let mut lines = String::new();
+        build_node(&tree).draw("", "", &mut lines);
         let lines = lines.lines().map(|line| {
             let label = line.trim_start_matches(['│', '├', '└', '─', ' ']);
             let depth = (line.chars().count() - label.chars().count()) / 3;

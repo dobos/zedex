@@ -14,6 +14,7 @@
 use std::collections::BTreeMap;
 
 use super::Checker;
+use super::checked::{CheckedCase, CheckedKind};
 use super::flow::Flow;
 use super::types::{KnownKind, KnownType};
 use crate::messages::{MessageKind, Place};
@@ -99,6 +100,9 @@ impl Checker<'_> {
     /// * `value` - The value of the case, or nothing for `default`.
     /// * `place` - Where it is.
     ///
+    /// # Returns
+    /// Its meaning, or nothing after a mistake.
+    ///
     /// # Details
     /// The case that it goes to begins with what is known in front of all
     /// cases. This way has at least the same, so it changes nothing there.
@@ -106,15 +110,16 @@ impl Checker<'_> {
         &mut self,
         value: Option<&Expression>,
         place: Place,
-    ) {
+    ) -> Option<CheckedKind> {
         let index = self.position.targets.iter().rposition(|t| !t.is_loop);
         let known = index.and_then(|i| self.position.targets[i].known.clone());
         if index.is_none() {
             let text = "goto is only possible in a switch".to_string();
             self.report(place, MessageKind::WrongJump, text);
         }
+        let mut number = None;
         if let Some(value) = value {
-            let number = self.check_case_value(value, known.as_ref());
+            number = self.check_case_value(value, known.as_ref());
             if let (Some(index), Some(number)) = (index, number) {
                 let jumps = &mut self.position.targets[index].jumps;
                 jumps.push((Some(number), value.place));
@@ -123,6 +128,8 @@ impl Checker<'_> {
             self.position.targets[index].jumps.push((None, place));
         }
         self.leave_flow();
+        (value.is_some() == number.is_some())
+            .then_some(CheckedKind::Goto(number))
     }
 
     /// Calculate the value of a case.
@@ -153,19 +160,22 @@ impl Checker<'_> {
     /// * `cases` - The cases. A name is known from its declaration to the last
     ///   one of them.
     /// * `place` - Where the `switch` is.
+    ///
+    /// # Returns
+    /// Its meaning, or nothing after a mistake in its value.
     pub(super) fn check_switch(
         &mut self,
         value: &Expression,
         cases: &[Case],
         place: Place,
-    ) {
-        let typed = self.check_expression(value);
+    ) -> Option<CheckedKind> {
+        let mut typed = self.check_expression(value);
         self.follow_checked(typed.as_ref());
         let mut known = None;
-        if let Some(mut typed) = typed {
+        if let Some(typed) = &mut typed {
             if typed.known.is_number() || typed.known.is_condition() {
-                self.warn_lost_comparison(&mut typed);
-                known = Some(KnownType::new(typed.known.kind));
+                self.warn_lost_comparison(typed);
+                known = Some(KnownType::new(typed.known.kind.clone()));
             } else {
                 let text = format!(
                     "switch needs a number, a character or a bool, not {}",
@@ -185,19 +195,20 @@ impl Checker<'_> {
         let mut found = BTreeMap::new();
         let mut is_complete = known.is_some();
         let mut default = None;
+        let mut checked = Vec::new();
         for (index, case) in cases.iter().enumerate() {
-            is_complete &= self.check_case_values(
+            let values = self.check_case_values(
                 case,
                 known.as_ref(),
                 &mut found,
                 &mut default,
             );
+            is_complete &= values.len() == case.values.len();
             let is_last = index + 1 == cases.len();
             // An empty case shares the statements of the next one.
             self.combine_flow(start.clone());
-            for statement in &case.statements {
-                self.check_statement(statement);
-            }
+            let statements = self.check_statements(&case.statements);
+            checked.push(CheckedCase { values, statements });
             if is_last || !case.statements.is_empty() {
                 self.verify_case_end(case, is_last);
             }
@@ -245,6 +256,7 @@ impl Checker<'_> {
                 self.report(place, MessageKind::MissingCase, text);
             }
         }
+        Some(CheckedKind::Switch(typed?, checked))
     }
 
     /// Check the values of a case.
@@ -256,15 +268,15 @@ impl Checker<'_> {
     /// * `default` - The line of `default`, if there was one.
     ///
     /// # Returns
-    /// False if there is a mistake in a value, so that it is not known.
+    /// The values, without those that have a mistake.
     fn check_case_values(
         &mut self,
         case: &Case,
         known: Option<&KnownType>,
         found: &mut BTreeMap<i64, usize>,
         default: &mut Option<usize>,
-    ) -> bool {
-        let mut is_complete = true;
+    ) -> Vec<i64> {
+        let mut numbers = Vec::new();
         if case.values.is_empty()
             && let Some(line) = default.replace(case.place.line)
         {
@@ -273,9 +285,9 @@ impl Checker<'_> {
         }
         for value in &case.values {
             let Some(number) = self.check_case_value(value, known) else {
-                is_complete = false;
                 continue;
             };
+            numbers.push(number);
             if let Some(line) = found.get(&number) {
                 let text = format!(
                     "there is a case for this value already, in line {line}"
@@ -285,7 +297,7 @@ impl Checker<'_> {
                 found.insert(number, value.place.line);
             }
         }
-        is_complete
+        numbers
     }
 
     /// Verify that a case does not run into the next one.

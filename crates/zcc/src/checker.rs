@@ -53,6 +53,7 @@ use crate::program::Program;
 use crate::tree::AllowanceKind;
 
 mod attributes;
+mod checked;
 mod combinations;
 mod conversions;
 mod display;
@@ -72,6 +73,7 @@ mod typed;
 mod types;
 mod values;
 
+use checked::CheckedStatement;
 use flow::Flow;
 use functions::Signature;
 use jumps::Target;
@@ -115,8 +117,10 @@ pub struct Checker<'a> {
     path: Vec<Step>,
     /// What is checked at the moment.
     position: Position,
-    /// All expressions with their types, for each function or variable.
-    trees: BTreeMap<usize, Vec<Typed>>,
+    /// What each function does.
+    statements: BTreeMap<usize, Vec<CheckedStatement>>,
+    /// The values of global variables that are stored with the program.
+    start_values: BTreeMap<usize, Typed>,
     /// How many calls of constant functions the current calculation has.
     calls: usize,
     /// The mistakes in each file.
@@ -132,7 +136,7 @@ struct Position {
     scopes: Scopes,
     /// Whether this is inside of a function.
     is_in_function: bool,
-    /// The function or variable whose expressions are kept, if they are.
+    /// The function whose statements are checked, if there is one.
     symbol: Option<usize>,
     /// The type of the result of the function, if it has no mistake.
     result: Option<KnownType>,
@@ -197,7 +201,8 @@ impl<'a> Checker<'a> {
             placements: BTreeMap::new(),
             path: vec![],
             position: Position::default(),
-            trees: BTreeMap::new(),
+            statements: BTreeMap::new(),
+            start_values: BTreeMap::new(),
             calls: 0,
             problems: vec![vec![]; program.sources.len()],
         };

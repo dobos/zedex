@@ -59,8 +59,9 @@ pub(super) enum TypedKind {
     Fraction(String),
     /// A text. A 0 follows in memory.
     Text(Vec<u8>),
-    /// A variable or parameter.
-    Name(String),
+    /// A variable or parameter. If it is a local one, with its place among the
+    /// locals of the function: two blocks can have variables with one name.
+    Name(String, Option<usize>),
     /// The values of an array or struct. If there are too few, 0 follows.
     List(Vec<Typed>),
     /// An operation with one value.
@@ -166,7 +167,7 @@ impl Typed {
     /// no constant.
     pub fn is_in_memory(&self) -> bool {
         match &self.kind {
-            TypedKind::Name(_) => true,
+            TypedKind::Name(..) => true,
             TypedKind::Unary(UnaryOperation::Follow, _) => true,
             TypedKind::Element(array, _) => {
                 matches!(array.known.kind, KnownKind::Pointer(_))
@@ -183,7 +184,7 @@ impl Typed {
     /// Its name. Nothing if a pointer leads to it.
     pub fn find_variable(&self) -> Option<&str> {
         match &self.kind {
-            TypedKind::Name(name) => Some(name),
+            TypedKind::Name(name, _) => Some(name),
             TypedKind::Field(value, _) => value.find_variable(),
             TypedKind::Element(array, _)
                 if matches!(array.known.kind, KnownKind::Array(..)) =>

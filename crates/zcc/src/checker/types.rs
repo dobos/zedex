@@ -192,8 +192,10 @@ impl Checker<'_> {
                 if self.is_number_constant(index) {
                     self.find_symbol_value(index);
                 } else if let Some(value) = &variable.value {
-                    self.position.symbol = Some(index);
-                    self.check_stored_value(value, known.as_ref());
+                    let value = self.check_stored_value(value, known.as_ref());
+                    if let Some(value) = value {
+                        self.start_values.insert(index, value);
+                    }
                 }
             }
             SymbolKind::EnumValue(..) => {

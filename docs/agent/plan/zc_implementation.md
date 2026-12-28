@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1 to 5f-4 (attributes, sections, registers) are written (2026-12-28).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1 to 5f-4 (attributes, sections, registers) and 6a (checked statements) are written (2026-12-28).
 
 ## Way of working
 
@@ -153,6 +153,12 @@ type, both sides of an operator have the same one, each conversion is a part of 
   expression, all variables count as set.
 - **Compared with a second method** (2026-12-28): 8000 random functions, each also as a graph of single steps, solved by repeating until nothing changes. About 9600 open cases,
   4300 missing returns, 21900 variables and 34000 unreachable places. No difference. With a deliberate mistake in the graph, the comparison found it.
+
+### Checked statements
+
+`checker/checked.rs` is what the next stage gets (step 6a): the statements of each function with their typed expressions. Some things are simpler than in the tree of the parser: all loops
+are one kind, the values of cases are numbers, and constant numbers have no declaration. Each name of a local variable has its number among the locals of the function, because two blocks can have
+variables with the same name and different types. A statement with a mistake is left out; there was a message, so no later stage sees such a program. A test counts the statements of all samples, so none can get lost without a message.
 
 ### Attributes
 
@@ -377,7 +383,11 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 5f-2 | Sections, `[noreturn]`, general rules of `[interrupt]`. Done | `zcc --show names examples/zc/sections.zc` |
 | 5f-3 | Registers of the target. Done | `zcc examples/zc/registers.zc` |
 | 5f-4 | Rules between attributes. Done | `zcc examples/zc/combinations.zc` |
-| 6 | Lowering | `--show intermediate` |
+| 6a | The checker keeps the statements with their typed expressions. Done | `zcc --show types examples/spectrum48/zc/game.zc` |
+| 6b | Lowering of assignments, calculations, `return`; the interpreter | `--show intermediate`, `--run` |
+| 6c | Conditions, loops, `switch` | the same |
+| 6d | Addresses: pointers, arrays, structs, start values | the same |
+| 6e | Calls and `asm` | the same |
 | 7 | Z80 generator for `u8`, `u16`, `if`, `while`, and the writer | first program runs in the emulator |
 | 8 | Table of effects and verifier | a wrong program that is found |
 | 9 | Functions, `[register]`, ROM routines, `asm` | text on the screen |
