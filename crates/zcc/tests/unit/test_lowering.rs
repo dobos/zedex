@@ -153,16 +153,38 @@ fn verify_dead_code() {
     assert_eq!(steps, "return w");
 }
 
-/// Verify that each gap is reported with its function and line.
+/// Verify that an `asm` block is one step, and says what it changes.
+#[test]
+fn verify_assembly() {
+    let source = "[changes(AF)] void f(u8 a) { asm { NOP } a++; \
+                  [changes(AF, B)] asm { LD B,1 } }\n\
+                  [naked] void g() { asm { RET } }";
+    let functions = translate_text(source);
+    let expected = "\
+void f(u8 a)
+start:
+  asm, changes AF                         line 1
+    NOP
+  a = a + 1
+  asm, changes AF, B
+    LD B,1
+  return
+";
+    assert_eq!(functions[0].as_ref().unwrap().to_string(), expected);
+    // Nothing is added to a naked function.
+    let text = functions[1].as_ref().unwrap().to_string();
+    assert!(text.starts_with("naked void g()\n"), "{text}");
+    assert!(text.ends_with("RET\n  never comes here\n"), "{text}");
+}
+
+/// Verify that a gap is reported with its function and line.
 #[test]
 fn verify_gaps() {
-    for (source, text) in [
-        ("void f() {\nf(); }", CALLS),
-        ("void f() {\nasm { NOP } }", CALLS),
-        ("void f(out u8 a) {\na = 1; }", CALLS),
-    ] {
-        let functions = translate_text(source);
-        let gap = functions[0].as_ref().unwrap_err();
-        assert_eq!((gap.name.as_str(), gap.text), ("f", text), "{source}");
-    }
+    let source = "struct f5 { u8[5] bytes; } \
+                  f5 convert_u16_to_f5(u16 a) { return { { (u8)a } }; } \
+                  void f() {\nf5 a = 1.5; }";
+    let functions = translate_text(source);
+    let gap = functions.last().unwrap().as_ref().unwrap_err();
+    let expected = ("f", "numbers with a fraction");
+    assert_eq!((gap.name.as_str(), gap.text), expected);
 }

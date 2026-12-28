@@ -112,3 +112,18 @@ fn verify_changes() {
         assert_eq!(check(source), [802], "{source}");
     }
 }
+
+/// Verify that only functions that the compiler does not write are careful.
+#[test]
+fn verify_careful_functions() {
+    for (source, expected) in [
+        ("[careful] extern void f();", &[][..]),
+        ("[careful, naked] void f() { asm { RET } }", &[]),
+        ("[careful] void f() {}", &[802]),
+        ("[careful, careful] extern void f();", &[803]),
+        ("[careful(1)] extern void f();", &[804]),
+        ("[careful] u8 a;", &[802]),
+    ] {
+        assert_eq!(check(source), expected, "{source}");
+    }
+}

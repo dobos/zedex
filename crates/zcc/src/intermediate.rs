@@ -21,6 +21,11 @@
 //! - Arrays, fields and pointers are only calculations with addresses. An
 //!   address is a `u16`, and `&a + 3` is a constant: only the assembler knows
 //!   its number.
+//! - A call is one step, too: `t1 = call mix(ink, 6)`. It takes values, and
+//!   can write several variables, as a function can have further results. Where
+//!   the values travel is decided later.
+//! - An `asm` block is one step as well. Nobody here understands its text, so
+//!   it can read and write everything.
 //! - A *temporary* variable, such as `t1`, is one that the source does not
 //!   have. On each way through the function, it is written before it is read.
 //! - Steps are in *blocks*. A block runs from its first step to its end, and
@@ -130,16 +135,35 @@ pub enum DataPart {
 pub struct Function {
     /// Its name.
     pub name: String,
+    /// Whether it has nothing but `asm` steps. Nothing may be added to it, not
+    /// even the way back.
+    pub is_naked: bool,
     /// The type of its result, or nothing for `void`.
     pub result: Option<NumberType>,
-    /// All its variables, the parameters first.
+    /// What it gets and gives back, in the order of the source.
+    pub parameters: Vec<Parameter>,
+    /// All its variables.
     pub variables: Vec<Variable>,
-    /// How many of them are parameters.
-    pub parameters: usize,
     /// All that it uses in memory by name.
     pub items: Vec<Item>,
     /// Its blocks. It begins with the first one.
     pub blocks: Vec<Block>,
+}
+
+/// A parameter is what a function gets from its caller or gives back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Parameter {
+    /// A variable, by its place on the list, has a value at the start.
+    Input(usize),
+    /// A further result. This variable has its type, `return` its value.
+    Output(usize),
+    /// An item, by its place on the list, has its bytes at the start. It is a
+    /// struct that was passed as a copy.
+    Bytes(usize),
+    /// The result is a struct. This variable has the address where it goes.
+    /// The function writes there when it has read all that it needs. So this
+    /// can also be the place of something that it reads.
+    ResultAddress(usize),
 }
 
 /// A variable has a value that steps can read and write.
@@ -182,8 +206,12 @@ pub struct Block {
 /// Other blocks are named by their place on the list of the function.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum End {
-    /// Back to the caller, with the result if there is one.
-    Return(Option<Value>),
+    /// Back to the caller. The result comes first if there is one, then the
+    /// further ones.
+    Return(Vec<Value>),
+    /// Nowhere: the function that was called last never comes back, or this is
+    /// the end of a naked function.
+    Nowhere,
     /// To another block.
     Jump(usize),
     /// To one of two blocks.
@@ -229,7 +257,7 @@ impl End {
         mut find_place: impl FnMut(usize) -> usize,
     ) {
         match self {
-            Self::Return(_) => {}
+            Self::Return(_) | Self::Nowhere => {}
             Self::Jump(target) => *target = find_place(*target),
             Self::Branch(_, yes, no) => {
                 *yes = find_place(*yes);
@@ -245,7 +273,7 @@ impl End {
     }
 }
 
-/// A step writes one variable, or one place in memory.
+/// A step writes one variable, or one place in memory. Only a call can do more.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
     /// What it does.
@@ -255,7 +283,7 @@ pub struct Step {
 }
 
 /// A step kind says what a step does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StepKind {
     /// A variable, by its place on the list of the function, gets a new value.
     Calculate(usize, Calculation),
@@ -266,6 +294,36 @@ pub enum StepKind {
     Copy(i64, Value, Value),
     /// So many bytes at an address become 0.
     Clear(i64, Value),
+    /// A function runs.
+    Call(Call),
+    /// Text for the assembler, with the registers that it changes if they are
+    /// listed.
+    Assembly(Option<Vec<String>>, Vec<u8>),
+}
+
+/// A call says which function runs, and with what.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Call {
+    /// The name of the function.
+    pub function: String,
+    /// What it gets, in the order of the source. The address for a result that
+    /// is a struct comes first.
+    pub arguments: Vec<CallArgument>,
+    /// The variables for its results, in the order of `End::Return`. Nothing
+    /// stands for one that is not needed. No variable is there twice.
+    pub results: Vec<Option<usize>>,
+    /// What stands in the program directly behind the call, where the return
+    /// address points. Nothing can come between them.
+    pub trailing: Vec<DataPart>,
+}
+
+/// A call argument is something that a function gets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallArgument {
+    /// A number or an address.
+    Value(Value),
+    /// A copy of so many bytes at an address.
+    Bytes(i64, Value),
 }
 
 /// A calculation says how the new value of a variable comes about.
@@ -323,25 +381,32 @@ impl Function {
     /// # Returns
     /// Its text, such as `t1 = a + 5`.
     fn describe_step(&self, step: &Step) -> String {
-        let (target, calculation) = match step.kind {
+        let (target, calculation) = match &step.kind {
             StepKind::Calculate(target, calculation) => {
-                (&self.variables[target], calculation)
+                (&self.variables[*target], *calculation)
             }
             StepKind::Store(kind, address, value) => {
-                let value = self.describe_value(value);
-                let address = self.describe_value(address);
+                let value = self.describe_value(*value);
+                let address = self.describe_value(*address);
                 return format!("store {kind} {value} at {address}");
             }
             StepKind::Copy(size, target, source) => {
-                let size = count_units(size, "byte");
-                let source = self.describe_value(source);
-                let target = self.describe_value(target);
+                let size = count_units(*size, "byte");
+                let source = self.describe_value(*source);
+                let target = self.describe_value(*target);
                 return format!("copy {size} from {source} to {target}");
             }
             StepKind::Clear(size, address) => {
-                let size = count_units(size, "byte");
-                let address = self.describe_value(address);
+                let size = count_units(*size, "byte");
+                let address = self.describe_value(*address);
                 return format!("clear {size} at {address}");
+            }
+            StepKind::Call(call) => return self.describe_call(call),
+            StepKind::Assembly(changes, _) => {
+                let changes = changes.as_ref();
+                let changes = changes
+                    .map(|names| format!(", changes {}", names.join(", ")));
+                return format!("asm{}", changes.unwrap_or_default());
             }
         };
         let value = match calculation {
@@ -364,6 +429,59 @@ impl Function {
         format!("{} = {value}", target.name)
     }
 
+    /// Describe a call.
+    ///
+    /// # Arguments
+    /// * `call` - The call.
+    ///
+    /// # Returns
+    /// Its text, such as `t1, - = call divide(a, 10)`. The `-` is a result
+    /// that is not needed.
+    fn describe_call(&self, call: &Call) -> String {
+        let arguments = call.arguments.iter().map(|argument| match argument {
+            CallArgument::Value(value) => self.describe_value(*value),
+            CallArgument::Bytes(size, address) => {
+                let size = count_units(*size, "byte");
+                format!("{size} at {}", self.describe_value(*address))
+            }
+        });
+        let arguments = arguments.collect::<Vec<_>>().join(", ");
+        let mut text = format!("call {}({arguments})", call.function);
+        if !call.trailing.is_empty() {
+            text += &format!(", then {}", describe_parts(&call.trailing));
+        }
+        if call.results.iter().all(Option::is_none) {
+            return text;
+        }
+        let results = call.results.iter().map(|result| match result {
+            Some(variable) => self.variables[*variable].name.as_str(),
+            None => "-",
+        });
+        format!("{} = {text}", results.collect::<Vec<_>>().join(", "))
+    }
+
+    /// Describe a parameter.
+    ///
+    /// # Arguments
+    /// * `parameter` - The parameter.
+    ///
+    /// # Returns
+    /// Its text, such as `u8 ink` or `out u8 rest`.
+    fn describe_parameter(&self, parameter: Parameter) -> String {
+        let (word, variable) = match parameter {
+            Parameter::Input(variable) => ("", variable),
+            Parameter::Output(variable) => ("out ", variable),
+            Parameter::ResultAddress(variable) => ("result at ", variable),
+            Parameter::Bytes(item) => {
+                let item = &self.items[item];
+                let size = count_units(item.size, "byte");
+                return format!("{size} {}", item.name);
+            }
+        };
+        let Variable { name, kind, .. } = &self.variables[variable];
+        format!("{word}{kind} {name}")
+    }
+
     /// Describe the end of a block.
     ///
     /// # Arguments
@@ -374,10 +492,12 @@ impl Function {
     fn describe_end(&self, end: &End) -> Vec<String> {
         let get_name = |block: &usize| &self.blocks[*block].name;
         vec![match end {
-            End::Return(Some(value)) => {
-                format!("return {}", self.describe_value(*value))
+            End::Return(values) if values.is_empty() => "return".to_string(),
+            End::Return(values) => {
+                let values = values.iter().map(|v| self.describe_value(*v));
+                format!("return {}", values.collect::<Vec<_>>().join(", "))
             }
-            End::Return(None) => "return".to_string(),
+            End::Nowhere => "never comes here".to_string(),
             End::Jump(target) => format!("go to {}", get_name(target)),
             End::Branch(comparison, yes, no) => {
                 let left = self.describe_value(comparison.left);
@@ -416,6 +536,38 @@ fn describe_address(name: &str, distance: i64) -> String {
     }
 }
 
+/// Describe the parts of a start value.
+///
+/// # Arguments
+/// * `parts` - The parts.
+///
+/// # Returns
+/// The text, such as `u8 1, 2, 3 zeros`.
+fn describe_parts(parts: &[DataPart]) -> String {
+    // The type only stands where a new one begins.
+    let mut last = None;
+    let mut texts = Vec::new();
+    for part in parts {
+        let kind = match part {
+            DataPart::Number(kind, _) => Some(*kind),
+            _ => None,
+        };
+        texts.push(match part {
+            DataPart::Number(kind, value) if last == Some(*kind) => {
+                value.to_string()
+            }
+            DataPart::Number(kind, value) => format!("{kind} {value}"),
+            DataPart::Text(text) => format!("\"{}\"", text.escape_ascii()),
+            DataPart::Address(name, distance) => {
+                describe_address(name, *distance)
+            }
+            DataPart::Zeros(count) => count_units(*count, "zero"),
+        });
+        last = kind;
+    }
+    texts.join(", ")
+}
+
 /// Count things in words.
 ///
 /// # Arguments
@@ -429,39 +581,52 @@ pub fn count_units(count: i64, unit: &str) -> String {
     format!("{count} {unit}{end}")
 }
 
-/// Build a list of variables with their types.
-///
-/// # Arguments
-/// * `variables` - The variables.
-///
-/// # Returns
-/// The list, `u8 a, u16 b`.
-fn build_list(variables: &[Variable]) -> String {
-    let texts = variables.iter();
-    let texts = texts.map(|found| format!("{} {}", found.kind, found.name));
-    texts.collect::<Vec<_>>().join(", ")
-}
-
 impl Display for Function {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         let result = self.result.map(|kind| kind.to_string());
         let result = result.unwrap_or_else(|| "void".to_string());
-        let (parameters, others) = self.variables.split_at(self.parameters);
-        let parameters = build_list(parameters);
-        writeln!(formatter, "{result} {}({parameters})", self.name)?;
+        let texts = self.parameters.iter();
+        let texts = texts.map(|parameter| self.describe_parameter(*parameter));
+        let parameters = texts.collect::<Vec<_>>().join(", ");
+        let word = if self.is_naked { "naked " } else { "" };
+        writeln!(formatter, "{word}{result} {}({parameters})", self.name)?;
+        // What stands in the first line is not repeated.
+        let is_parameter = |index: usize| {
+            self.parameters.iter().any(|parameter| match parameter {
+                Parameter::Bytes(_) => false,
+                Parameter::Input(variable)
+                | Parameter::Output(variable)
+                | Parameter::ResultAddress(variable) => *variable == index,
+            })
+        };
+        let others = self.variables.iter().enumerate();
+        let others = others.filter(|(index, _)| !is_parameter(*index));
+        let others = others.map(|(_, v)| format!("{} {}", v.kind, v.name));
+        let others = others.collect::<Vec<_>>().join(", ");
         if !others.is_empty() {
-            writeln!(formatter, "  variables: {}", build_list(others))?;
+            writeln!(formatter, "  variables: {others}")?;
         }
-        let items = self.items.iter().filter(|item| item.is_local);
-        let items = items.map(|i| format!("{} ({})", i.name, i.size));
+        let items = self.items.iter().enumerate().filter(|(index, item)| {
+            let parameter = Parameter::Bytes(*index);
+            item.is_local && !self.parameters.contains(&parameter)
+        });
+        let items = items.map(|(_, i)| format!("{} ({})", i.name, i.size));
         let items = items.collect::<Vec<_>>().join(", ");
         if !items.is_empty() {
             writeln!(formatter, "  bytes in memory: {items}")?;
         }
         for block in &self.blocks {
             writeln!(formatter, "{}:", block.name)?;
-            let steps = block.steps.iter();
-            let steps = steps.map(|s| (self.describe_step(s), s.place.line));
+            let steps = block.steps.iter().flat_map(|step| {
+                let mut lines = vec![self.describe_step(step)];
+                if let StepKind::Assembly(_, text) = &step.kind {
+                    let text = String::from_utf8_lossy(text);
+                    let texts = text.lines().map(str::trim);
+                    let texts = texts.filter(|line| !line.is_empty());
+                    lines.extend(texts.map(|line| format!("  {line}")));
+                }
+                lines.into_iter().map(|line| (line, step.place.line))
+            });
             let end = self.describe_end(&block.end).into_iter();
             let end = end.map(|text| (text, block.place.line));
             let mut last = 0;
@@ -498,31 +663,7 @@ impl Display for Data {
         let Some(parts) = &self.parts else {
             return Ok(());
         };
-        // The type only stands where a new one begins.
-        let mut last = None;
-        let mut texts = Vec::new();
-        for part in parts {
-            let kind = match part {
-                DataPart::Number(kind, _) => Some(*kind),
-                _ => None,
-            };
-            let text = match part {
-                DataPart::Number(kind, value) if last == Some(*kind) => {
-                    value.to_string()
-                }
-                DataPart::Number(kind, value) => format!("{kind} {value}"),
-                DataPart::Text(text) => {
-                    format!("\"{}\"", text.escape_ascii())
-                }
-                DataPart::Address(name, distance) => {
-                    describe_address(name, *distance)
-                }
-                DataPart::Zeros(count) => count_units(*count, "zero"),
-            };
-            last = kind;
-            texts.push(text);
-        }
-        write!(formatter, ": {}", texts.join(", "))
+        write!(formatter, ": {}", describe_parts(parts))
     }
 }
 

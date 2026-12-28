@@ -1,0 +1,71 @@
+// Calls: arguments, results, and structs on their way.
+//
+//     zcc --show intermediate examples/zc/calls.zc
+//     zcc --run "add_digits(1234)" examples/zc/calls.zc
+
+struct Point {
+    u8 x;
+    u8 y;
+}
+
+Point cursor = { 3, 5 };
+
+// A further result is a value that comes back, not an address.
+u16 divide_by_ten(u16 value, out u8 rest) {
+    rest = (u8)(value % 10);
+    return value / 10;
+}
+
+// One step writes both results. The variable with the first one is also the
+// argument.
+u8 add_digits(u16 value) {
+    u8 sum = 0;
+    u8 digit;
+
+    while (value != 0) {
+        value = divide_by_ten(value, out digit);
+        sum += digit;
+    }
+    return sum;
+}
+
+// A result that is not needed.
+u16 drop_digit(u16 value) {
+    return divide_by_ten(value, out);
+}
+
+// Each call has variables of its own, so a function can call itself.
+u16 count_ways(u8 stairs) {
+    if (stairs < 2) {
+        return 1;
+    }
+    return count_ways(stairs - 1) + count_ways(stairs - 2);
+}
+
+// With in, only the address travels. The function cannot change the struct.
+u8 measure(in Point place) {
+    return place.x + place.y;
+}
+
+// Without it, the function gets a copy that it can change.
+u8 measure_next(Point place) {
+    place.x++;
+    return measure(place);
+}
+
+// The caller passes the address for the result. All is read before the first
+// byte is written, so it can be the address of the argument.
+Point turn(in Point place) {
+    return { place.y, place.x };
+}
+
+// No second place is needed here, although cursor is on both sides.
+u16 turn_cursor() {
+    cursor = turn(cursor);
+    return (u16)cursor.x * 100 + cursor.y;
+}
+
+// The result of a call as an argument. It is kept in memory in between.
+u8 measure_turned() {
+    return measure_next(turn(cursor)) + turn({ 1, 2 }).x;
+}

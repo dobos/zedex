@@ -215,7 +215,7 @@ pub(super) fn build_node(value: &Typed) -> Node {
         Kind::Convert(inner) => ("convert".to_string(), vec![inner]),
         Kind::Element(array, index) => ("[ ]".to_string(), vec![array, index]),
         Kind::Field(inner, name) => (format!(".{name}"), vec![inner]),
-        Kind::Call(name, arguments) => {
+        Kind::Call(name, arguments, _) => {
             (format!("call {name}"), arguments.iter().collect())
         }
         Kind::IgnoredResult => ("out".to_string(), vec![]),

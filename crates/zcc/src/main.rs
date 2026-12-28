@@ -162,8 +162,11 @@ fn compile_file(path: &Path, settings: &Settings) -> ExitCode {
         let definitions = &settings.definitions;
         for call in &settings.calls {
             match run_call(call, &translation, definitions, &mut memory) {
-                Ok(Some(value)) => println!("{value}"),
-                Ok(None) => println!("no result"),
+                Ok(values) if values.is_empty() => println!("no result"),
+                Ok(values) => {
+                    let values = values.iter().map(ToString::to_string);
+                    println!("{}", values.collect::<Vec<_>>().join(", "));
+                }
                 Err(text) => {
                     eprintln!("zcc: {call}: {text}");
                     has_failed = true;

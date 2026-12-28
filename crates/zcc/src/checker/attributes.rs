@@ -75,7 +75,7 @@ struct Rule {
 const BANANA: &str = "banana";
 
 /// All attributes, in the order of the alphabet.
-const RULES: [Rule; 11] = [
+const RULES: [Rule; 12] = [
     Rule {
         name: "at",
         owners: &[Owner::Function, Owner::Variable],
@@ -100,6 +100,12 @@ const RULES: [Rule; 11] = [
         ],
         demand: Demand::Anything,
         example: "[banana]",
+    },
+    Rule {
+        name: "careful",
+        owners: &[Owner::Function],
+        demand: Demand::Nothing,
+        example: "[careful]",
     },
     Rule {
         name: "changes",

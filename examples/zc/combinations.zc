@@ -51,6 +51,11 @@ void beep(
 [naked, at(0x0D6B)]                         // C0802: nothing to leave out
 extern void clear_screen();
 
+[careful]                                   // C0802: the compiler takes care
+u8 decrease(u8 value) {
+    return value - 1;
+}
+
 [changes(AF)]                               // C0802: the compiler knows it
 u8 increase(u8 value) {
     return value + 1;

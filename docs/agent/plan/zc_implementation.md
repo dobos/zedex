@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1 to 5f-4 (attributes, sections, registers) and 6a to 6d-2 (checked statements, simple steps for calculations, conditions, loops, pointers, arrays and structs) are written (2026-12-28).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1 to 5f-4 (attributes, sections, registers) and 6a to 6e-2 (checked statements, simple steps for calculations, conditions, loops, pointers, arrays, structs, calls and `asm`) are written (2026-12-28).
 
 ## Way of working
 
@@ -193,7 +193,7 @@ the bytes of a constant such as `0.5` for `f5` (phase 5b).
 ## Lowering
 
 `lowering.rs` turns the checked statements into *intermediate code* (`intermediate.rs`): steps with at most one operation, in blocks. Known as three-address code, textbook
-knowledge; no source was read. The output of GCC for one function (`-fdump-tree-gimple`) was looked at. Written so far: calculations, assignments, `return` (6b), conditions, loops, `switch` (6c), global and `static` variables, pointers, arrays (6d-1), structs (6d-2). Everything else is reported as a gap, never guessed.
+knowledge; no source was read. The output of GCC for one function (`-fdump-tree-gimple`) was looked at. Written so far: calculations, assignments, `return` (6b), conditions, loops, `switch` (6c), global and `static` variables, pointers, arrays (6d-1), structs (6d-2), calls (6e-1). Everything else is reported as a gap, never guessed.
 
 - **The left side, the right side, then the operation.** Each side does the same with its own parts, so the order is that of D147.
 - **Saved values:** in `i + i++`, the left side is only the name `i`. If the right side changes a variable that the left side is, the old value is copied first. The same for `x += x--`.
@@ -234,7 +234,7 @@ knowledge; no source was read. The output of GCC for one function (`-fdump-tree-
 - **The distance of two pointers** is an `i16`, as in C. With more than 32767 bytes between them, it is wrong.
 - **Start values** become a list of numbers, texts and addresses, with 0 for what is missing. For an address, the same functions as in a program are used: with constant indexes, no step is left.
 - **The interpreter** has bytes only where something was stored (D219), so it reports reading what has no value (global variables are 0 at the start, D222), and also behind the end of an array. Its addresses are not those of the real program, except with `[at]`.
-  All calls of one `--run` after the other use the same global variables. At the end stands how many bytes the variables use: the global ones, and the most that one function needs. Those that are not in memory
+  All calls of one `--run` after the other use the same global variables. At the end stands how many bytes the variables use: the global ones, and the most that functions needed at the same time. Those that are not in memory
   do not count.
 - **Compared with GCC** (2026-12-28): 12,000 random functions with global, `static` and local arrays of one to three dimensions, start values, and pointers that also change inside of expressions, 6 calls each. After
   each call, all global arrays were compared, too. No difference. Three breaks on purpose were found: the address or the start of an array not saved, and an index not multiplied by 2.
@@ -248,9 +248,54 @@ knowledge; no source was read. The output of GCC for one function (`-fdump-tree-
   target can choose, for example between `LDIR` and single instructions.
 - **Start values of arrays and structs in a function:** if all is known, they are data (`value.1`) and are copied each time the function comes by. If the variable is `const`, even the copy is left out: it is data itself, as if
   it were `static`. If something has to be calculated, each part is stored on its own. What is missing is cleared, `clear 5 bytes at &a + 3`.
-- Only calls are missing: structs as arguments and results, and the functions behind operators (6e).
+- **Read first, then write:** in `a = { a.y, a.x }`, all parts are calculated before the first one is stored. If a part is a struct, the whole is put together at another place and copied. This was wrong in 6d-2 (found in 6e-1; the
+  random programs had no lists in assignments).
 - **Compared with GCC** (2026-12-28): 9000 random functions with nested structs, arrays of them, pointers to them, copies inside of expressions, `? :` between them, and start values with calculated parts, 6 calls each. After each
   call, all global variables were compared, too. No difference. Four breaks on purpose were found.
+
+### Calls
+
+`lowering/calls.rs`. Textbook knowledge; no source was read.
+
+- **One step:** `value, rest = call divide(value, 10)`. It names the function, the values that go in, and the variables for the results: first that of the function, then those of `out`. A `-` stands for one that is not needed. Registers and
+  the stack come later.
+- **Arguments** are calculated from left to right. In `f(i, i++)`, the first `i` is saved. The same for a struct that is passed as a copy, if a later argument has an assignment, a step or a call in it.
+- **Results** that go to memory are stored behind the call; the address is calculated before it. In `f(out p, out *p)`, it is the old `p`. If two results go to the same variable, the last one counts, and `x = f(out x)` stores the result of the
+  function last.
+- **`return`** gives back all results at once: `return t2, rest`.
+- **Structs that go in:** a copy is `2 bytes at &s`, with `in` only the address travels. If the argument of `in` is no variable, it gets a place of its own. A constant list is data, and is not copied for `in` or `const`.
+- **Structs that come back:** the caller passes the address, `call turn(&cursor, &cursor)`. The function writes there when it has read all, so the same struct can be an argument (question G6). A second place is only needed for
+  `[careful]` functions, and if an `out` value is stored in memory behind the call.
+- **`[noreturn]`:** the block ends behind the call, so no code follows.
+- **The interpreter** starts a new machine for each call. Up to 500 can be inside of each other. The memory for variables is the most that all running functions had together. `--run "divide_by_ten(57, out)"` prints all results.
+- **Compared with GCC** (2026-12-28): 11,000 random functions, which call 13 others with all kinds of parameters from inside of expressions. In half of them, one variable or struct is argument, `out` and target of the same call.
+  It found one mistake while writing: `s = f(out s.x)` stored the result before `s.x`. No difference afterwards. All six breaks on purpose were found; a seventh, the old `p` above, is in a unit test.
+- **Size of a list or text:** the parameter says it, but `u8[]` does not. Then the argument does: `send({ 1, 2, 3 })` has 3 bytes, `show("abc")` has 4 with the 0 at the end.
+
+### Operators, bytes behind a call, `asm`
+
+- **Operators of structs** are calls: `a + b` is `add_Point(a, b)`. `a > b` is `is_less_Point(b, a)`, but `a` is still calculated first (D147). So the typed tree says which form a call has, and the check for variables without a value follows the
+  same order. Both sides are values: in `first > (first = second)`, the old `first` is saved. A named call with `in` passes the variable itself.
+- **`[atreturnaddress]`:** `call calculate(), then u8 49, 4, 56`. These bytes are a part of the program, so they are written like start values, with the same code.
+- **`asm`** is one step with its text and the registers that it changes: from `[changes]` at the block, otherwise from that at the function. Without both, nobody knows yet; the text is read in step 9. The interpreter stops there.
+- **`[naked]`:** nothing is added, so the function ends with `never comes here`, not with a `return`.
+- **Compared with GCC** (2026-12-28): the random functions for calls got operators, 5760 of them. No difference. Two breaks on purpose were found: the order of the sides, and a side that is not saved.
+
+**The warning for shared places (C1009, D228).** `checker/results.rs`. In `a = turn(a)`, an `extern` or `[naked]` function writes its result over its argument. The warning comes only if this is possible. Each place in memory has an *origin*
+(a variable, or some address) and *turns* on the way from there (fields, elements):
+
+| Result | Argument | Warning |
+|---|---|---|
+| `a` | `a` | yes |
+| `a` | `b` | no, two variables |
+| `t.one` | `t.two` | no, the ways part |
+| `l[0]` | `l[i]` | yes, `i` can be 0 |
+| `a`, global | `*p` | yes, `p` can point to it |
+| `c`, local | `*p` | only if the function takes the address of `c` somewhere |
+| `return` | `in` parameter | yes, the caller can have written `a = outer(a)` |
+
+Two addresses only meet if one type contains the other. This is a small part of what books call alias analysis: nothing is followed through the program. Two cases have no warning: a function that reads a global variable by its name, and an address
+that travels as a `u16`.
 
 ## Registers
 
@@ -450,7 +495,9 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 6c | Conditions, loops, `switch`. Done | the same, `--run "count_bits(5)"` |
 | 6d-1 | Addresses: global and `static` variables, pointers, arrays, start values. Done | `zcc --show intermediate examples/zc/memory.zc`, `--run "find_largest()"` |
 | 6d-2 | Structs, copying them, start values of arrays and structs in functions. Done | `zcc --show intermediate examples/zc/structures.zc`, `--run "move_all(3)"` |
-| 6e | Calls and `asm` | the same |
+| 6e-1 | Calls: arguments, results, structs. Done | `zcc --show intermediate examples/zc/calls.zc`, `--run "add_digits(1234)"` |
+| 6e-2 | Operators of structs, `[atreturnaddress]`, `asm`, `[careful]`. Done | `zcc --show intermediate examples/zc/foreign.zc`, `--run "is_in_front()"` |
+| 6e-3 | Function pointers | the same |
 | 7 | Z80 generator for `u8`, `u16`, `if`, `while`, and the writer | first program runs in the emulator |
 | 8 | Table of effects and verifier | a wrong program that is found |
 | 9 | Functions, `[register]`, ROM routines, `asm` | text on the screen |

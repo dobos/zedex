@@ -481,7 +481,7 @@ impl Checker<'_> {
 ///
 /// # Returns
 /// The names behind `changes`. Nothing if it is not there.
-fn list_changes(attributes: &[Attribute]) -> Option<Vec<String>> {
+pub(super) fn list_changes(attributes: &[Attribute]) -> Option<Vec<String>> {
     let changes = find_attribute(attributes, "changes")?;
     let names = changes.values.iter().filter_map(|value| match &value.kind {
         ExpressionKind::Name(name) => Some(name.clone()),

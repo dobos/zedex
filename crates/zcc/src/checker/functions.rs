@@ -18,7 +18,7 @@
 use super::attributes::find_attribute;
 use super::conversions::name_conversion;
 use super::names::SymbolKind;
-use super::typed::{Typed, TypedKind};
+use super::typed::{CallForm, Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
 use super::{Checker, Question};
 use crate::messages::{MessageKind, Place};
@@ -29,7 +29,7 @@ use crate::tree::{
 
 /// A signature is what a call has to know about a function.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Signature {
+pub(crate) struct Signature {
     /// What it takes, in the order of the source.
     pub parameters: Vec<KnownParameter>,
     /// The type of its result. Nothing if there is a mistake in it.
@@ -38,7 +38,7 @@ pub(super) struct Signature {
 
 /// A known parameter is a parameter with its type.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct KnownParameter {
+pub(crate) struct KnownParameter {
     /// Its name.
     pub name: String,
     /// What it means.
@@ -84,6 +84,61 @@ impl Checker<'_> {
         let answer = Some(Signature { parameters, result });
         self.signatures.insert(index, answer.clone());
         answer
+    }
+
+    /// List the parameters of a function, in a program without mistakes.
+    ///
+    /// # Arguments
+    /// * `name` - The function.
+    ///
+    /// # Returns
+    /// The parameters in the order of the source.
+    pub(crate) fn list_parameters(&self, name: &str) -> &[KnownParameter] {
+        let index = self.find_symbol(name).map(|(index, _)| index);
+        let signature = index.and_then(|index| self.signatures.get(&index));
+        let signature = signature.and_then(Option::as_ref);
+        signature.map_or(&[], |signature| &signature.parameters)
+    }
+
+    /// Check whether a function never comes back.
+    ///
+    /// # Arguments
+    /// * `name` - The function.
+    ///
+    /// # Returns
+    /// True if it is `[noreturn]`.
+    pub(crate) fn is_without_return(&self, name: &str) -> bool {
+        let found = self.find_symbol(name);
+        found.is_some_and(|(index, _)| self.has_attribute(index, "noreturn"))
+    }
+
+    /// Check whether the compiler does not write the code of a function.
+    ///
+    /// # Arguments
+    /// * `name` - The function.
+    ///
+    /// # Returns
+    /// True if it is `extern` or `[naked]`.
+    pub(super) fn is_foreign(&self, name: &str) -> bool {
+        let Some((index, symbol)) = self.find_symbol(name) else {
+            return false;
+        };
+        let SymbolKind::Function(function) = symbol.kind else {
+            return false;
+        };
+        function.body.is_none() || self.has_attribute(index, "naked")
+    }
+
+    /// Check whether a function needs a place of its own for its result.
+    ///
+    /// # Arguments
+    /// * `name` - The function.
+    ///
+    /// # Returns
+    /// True if it is `[careful]`.
+    pub(crate) fn is_careful(&self, name: &str) -> bool {
+        let found = self.find_symbol(name);
+        found.is_some_and(|(index, _)| self.has_attribute(index, "careful"))
     }
 
     /// Find the value that a constant function returns, with its types.
@@ -162,7 +217,7 @@ impl Checker<'_> {
             values.push(self.type_argument(argument, parameter, place));
         }
         let values: Option<Vec<_>> = values.into_iter().collect();
-        let kind = TypedKind::Call(name, values?);
+        let kind = TypedKind::Call(name, values?, CallForm::Named);
         let result = KnownType::new(signature.result?.kind);
         Some(Typed::new(kind, result, place))
     }
@@ -401,7 +456,12 @@ impl Checker<'_> {
         } else {
             vec![left, right]
         };
-        let call = self.build_struct_call(prefix, name, values, place)?;
+        let mut call = self.build_struct_call(prefix, name, values, place)?;
+        if let TypedKind::Call(_, _, form) = &mut call.kind
+            && is_swapped
+        {
+            *form = CallForm::SwappedOperator;
+        }
         if !is_inverted {
             return Some(call);
         }
@@ -503,7 +563,13 @@ impl Checker<'_> {
             self.report(place, MessageKind::WrongArguments, text);
             return None;
         }
-        let kind = TypedKind::Call(function.to_string(), values);
+        // Only conversions have one value of another type.
+        let form = if result == &kinds[0] || kinds.len() > 1 {
+            CallForm::Operator
+        } else {
+            CallForm::Named
+        };
+        let kind = TypedKind::Call(function.to_string(), values, form);
         Some(Typed::new(kind, KnownType::new(result.clone()), place))
     }
 }

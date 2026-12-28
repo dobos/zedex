@@ -16,8 +16,11 @@ fn run_text(source: &str, call: &str) -> String {
     let mut memory = Memory::new(&program.data);
     let definitions = Definitions::from([("FIVE".to_string(), 5)]);
     match run_call(call, &program, &definitions, &mut memory) {
-        Ok(Some(value)) => value.to_string(),
-        Ok(None) => "nothing".to_string(),
+        Ok(values) if values.is_empty() => "nothing".to_string(),
+        Ok(values) => {
+            let values = values.iter().map(ToString::to_string);
+            values.collect::<Vec<_>>().join(", ")
+        }
         Err(text) => text,
     }
 }
@@ -130,7 +133,7 @@ fn verify_faults() {
 /// Verify calls that are not possible.
 #[test]
 fn verify_wrong_calls() {
-    let source = "u8 f(u8 a) { return a; } void g() { g(); }";
+    let source = "u8 f(u8 a) { return a; } void g() { asm { NOP } }";
     for (call, expected) in [
         ("f(256)", "256 does not fit into u8 a"),
         ("f(-1)", "-1 does not fit into u8 a"),
@@ -139,9 +142,80 @@ fn verify_wrong_calls() {
         ("(f)(1) + 1", "this is no call, as in f(1, 2)"),
         ("f(out)", "only numbers are possible here"),
         ("h()", "there is no function h with code"),
-        ("g()", "g, line 1: calls and asm cannot be translated yet"),
+        ("g()", "line 1: asm only runs on the Z80"),
     ] {
         assert_eq!(run_text(source, call), expected, "{call}");
     }
     assert!(run_text(source, "f(SIX)").contains("SIX is unknown"));
+}
+
+/// Verify the functions of the example with calls.
+#[test]
+fn verify_calls_example() {
+    let source = include_str!("../../../../examples/zc/calls.zc");
+    for (call, expected) in [
+        ("divide_by_ten(57, out)", "5, 7"),
+        ("add_digits(1234)", "10"),
+        ("drop_digit(1234)", "123"),
+        ("count_ways(10)", "89"),
+        ("turn_cursor()", "503"),
+        ("measure_turned()", "11"),
+    ] {
+        assert_eq!(run_text(source, call), expected, "{call}");
+    }
+}
+
+/// Verify the functions of the example with operators between structs.
+#[test]
+fn verify_operator_example() {
+    let source = include_str!("../../../../examples/zc/foreign.zc");
+    for (call, expected) in [
+        ("add_points()", "46"),
+        ("is_in_front()", "0"),
+        (
+            "show_square()",
+            "line 84: there is no function calculate with code",
+        ),
+    ] {
+        assert_eq!(run_text(source, call), expected, "{call}");
+    }
+}
+
+/// Verify that each call has variables of its own, also in memory.
+#[test]
+fn verify_recursion() {
+    let source = "struct P { u8 x; u8[2] y; } \
+        u16 add(u8 n) { u8[2] a = { n, 1 }; if (n == 0) { return 0; } \
+            u16 rest = add(n - 1); return rest + a[0]; } \
+        u8 change(P p, u8 n) { p.x++; if (n != 0) { change(p, n - 1); } \
+            return p.x; } \
+        u8 keep() { P p = { 5 }; change(p, 3); return p.x; }";
+    for (call, expected) in [("add(100)", "5050"), ("keep()", "5")] {
+        assert_eq!(run_text(source, call), expected, "{call}");
+    }
+}
+
+/// Verify what is reported for calls that cannot run.
+#[test]
+fn verify_impossible_calls() {
+    let source = "struct P { u8 x; } extern void far(); \
+        P make() { return { 1 }; } \
+        u8 get(P p) { return p.x; } void split(out u8 a) { a = 1; } \
+        void call() { far(); } \
+        u8 sink(u8 n) { return sink(n + 1); } \
+        u8 read() { P p; return get(p); }";
+    for (call, expected) in [
+        ("call()", "line 1: there is no function far with code"),
+        (
+            "sink(0)",
+            "line 1: more than 500 calls inside of each other",
+        ),
+        ("make()", "make returns a struct, which has no number"),
+        ("get(1)", "only numbers are possible here"),
+        ("split(1)", "a is a result, so write out"),
+        ("split(out)", "1"),
+        ("read()", "line 1: nothing was stored at p yet"),
+    ] {
+        assert_eq!(run_text(source, call), expected, "{call}");
+    }
 }

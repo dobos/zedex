@@ -20,8 +20,8 @@ fn run_calls(source: &str, calls: &[&str]) -> Vec<String> {
     for call in calls {
         let result = run_call(call, &program, &Definitions::new(), &mut memory);
         results.push(match result {
-            Ok(Some(value)) => value.to_string(),
-            Ok(None) => "nothing".to_string(),
+            Ok(values) if values.is_empty() => "nothing".to_string(),
+            Ok(values) => values[0].to_string(),
             Err(text) => text,
         });
     }
@@ -144,4 +144,14 @@ fn verify_bytes() {
     assert_eq!(memory.load(NumberType::I16, 10), Ok(-2));
     assert_eq!(memory.load(NumberType::U16, 10), Ok(0xFFFE));
     assert_eq!(memory.load(NumberType::I8, 11), Ok(-1));
+}
+
+/// Verify that functions which call each other need their memory together.
+#[test]
+fn verify_use_of_calls() {
+    let source = "u8 g(u8 n) { u8[10] a; a[0] = n; return a[0]; } \
+        u8 f(u8 n) { u8[3] b; b[0] = g(n); return b[0] + g(n); }";
+    let results = run_calls(source, &["f(4)", "g(4)"]);
+    let expected = "memory used for variables: 13 bytes\n";
+    assert_eq!(results, ["8", "4", expected]);
 }

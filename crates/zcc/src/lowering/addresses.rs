@@ -43,8 +43,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::calls::Wanted;
 use super::structures::is_known;
-use super::{CALLS, FRACTIONS, Gap, Translator, name_local};
+use super::{FRACTIONS, Gap, Translator, name_local};
 use crate::checker::checked::{
     CheckedFunction, CheckedKind, CheckedStatement, NewVariable,
 };
@@ -286,9 +287,9 @@ impl Translator<'_> {
         is_located: bool,
     ) -> Result<Value, Gap> {
         match &value.kind {
-            // The parameter is the address of the array, and never changes.
+            // The parameter is the address itself, and never changes.
             TypedKind::Name(_, Some(local))
-                if self.is_array_parameter(*local) =>
+                if self.is_address_parameter(*local) =>
             {
                 self.find_variable(*local).map(Value::Variable)
             }
@@ -336,22 +337,57 @@ impl Translator<'_> {
             TypedKind::Conditional(condition, yes, no) => {
                 self.translate_structure_choice(condition, yes, no)
             }
-            TypedKind::Call(..) => Err(self.build_gap(CALLS)),
+            TypedKind::Call(..) => {
+                let size = self.checker.get_size(&value.known.kind);
+                let address = self.add_temporary_item(size);
+                self.translate_call(value, Wanted::Bytes(address))
+            }
             _ => Err(self.build_gap(FRACTIONS)),
         }
     }
 
-    /// Check whether a local is a parameter for an array.
+    /// Check whether a local is a parameter that comes as an address.
     ///
     /// # Arguments
     /// * `local` - Its place among the locals.
     ///
     /// # Returns
-    /// True if it only has the address of one.
-    pub(super) fn is_array_parameter(&self, local: usize) -> bool {
-        let known = self.source.locals[local].known.as_ref();
+    /// True for an array, and for a struct with `in`.
+    pub(super) fn is_address_parameter(&self, local: usize) -> bool {
+        let found = &self.source.locals[local];
+        let known = found.known.as_ref();
         local < self.source.parameters
-            && known.is_some_and(|k| matches!(k.kind, KnownKind::Array(..)))
+            && (known.is_some_and(|k| matches!(k.kind, KnownKind::Array(..)))
+                || (found.word == "in" && self.is_structure(local)))
+    }
+
+    /// Check whether a local is a struct.
+    ///
+    /// # Arguments
+    /// * `local` - Its place among the locals.
+    ///
+    /// # Returns
+    /// True if it is.
+    pub(super) fn is_structure(&self, local: usize) -> bool {
+        let known = self.source.locals[local].known.as_ref();
+        known.is_some_and(|k| matches!(k.kind, KnownKind::Structure(_)))
+    }
+
+    /// Get the type of what is at a destination.
+    ///
+    /// # Arguments
+    /// * `destination` - The destination.
+    ///
+    /// # Returns
+    /// Its type.
+    pub(super) fn get_destination_type(
+        &self,
+        destination: Destination,
+    ) -> NumberType {
+        match destination {
+            Destination::Variable(variable) => self.variables[variable].kind,
+            Destination::Memory(kind, _) => kind,
+        }
     }
 
     /// Translate the address of an element in a small array.

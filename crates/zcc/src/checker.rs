@@ -61,11 +61,12 @@ mod drawing;
 mod evaluation;
 mod expressions;
 mod flow;
-mod functions;
+pub(crate) mod functions;
 mod jumps;
 mod names;
 mod operators;
 mod registers;
+mod results;
 pub(crate) mod scopes;
 mod sections;
 mod statements;
@@ -80,6 +81,7 @@ use jumps::Target;
 use names::{Symbol, SymbolKind};
 use scopes::{Local, Scopes};
 use sections::{Area, Placement};
+use statements::list_changes;
 use typed::Typed;
 use types::{KnownType, Layout};
 use values::is_constant_number;
@@ -216,6 +218,7 @@ impl<'a> Checker<'a> {
         for index in 0..checker.symbols.len() {
             checker.check_function(index);
         }
+        checker.check_results();
         checker
     }
 
@@ -234,6 +237,8 @@ impl<'a> Checker<'a> {
                 name: symbol.name,
                 place: symbol.place,
                 parameters: function.parameters.len(),
+                is_naked: self.has_attribute(index, "naked"),
+                changes: list_changes(&function.attributes),
                 result: &signature.result.as_ref()?.kind,
                 locals: self.locals.get(&index)?,
                 statements: self.statements.get(&index)?,

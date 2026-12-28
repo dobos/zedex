@@ -22,12 +22,20 @@
 //! | Calculated, as `{ x, x + 1 }` | Each part is stored on its own |
 //!
 //! What is missing in a list is 0. That is one step, too: `clear 5 bytes`.
+//!
+//! **Read first, then write:** in `a = { a.y, a.x };`, the second part must not
+//! see what the first one has stored. So all parts are calculated before the
+//! first is stored. If one of them is a struct, the whole is put together at
+//! another place and then copied. The same goes for `return { a.y, a.x };`, as
+//! the result can go to the place of `a`. A new variable needs none of this.
 
+use super::calls::Wanted;
 use super::{Gap, Translator};
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
-    ADDRESS_TYPE, Calculation, Data, DataKind, DataPart, End, StepKind, Value,
+    ADDRESS_TYPE, Calculation, Data, DataKind, DataPart, End, NumberType,
+    StepKind, Value,
 };
 use crate::tree::BinaryOperation;
 
@@ -46,6 +54,14 @@ pub(super) fn is_known(value: &Typed) -> bool {
         TypedKind::List(values) => values.iter().all(is_known),
         _ => false,
     }
+}
+
+/// A number part is a piece of a list that has only numbers.
+enum NumberPart<'a> {
+    /// How many bytes are in front of it, its type, and the number.
+    Number(i64, NumberType, &'a Typed),
+    /// How many bytes are in front of it, and how many there are. All are 0.
+    Zeros(i64, i64),
 }
 
 impl Translator<'_> {
@@ -67,8 +83,7 @@ impl Translator<'_> {
     ) -> Result<Value, Gap> {
         let target = self.translate_address(changed, false)?;
         let target = self.save_value(target, new);
-        let size = self.checker.get_size(&changed.known.kind);
-        self.translate_start(new, &changed.known.kind, target, size)?;
+        self.translate_whole(new, &changed.known.kind, target)?;
         Ok(target)
     }
 
@@ -135,7 +150,11 @@ impl Translator<'_> {
             return Ok(());
         }
         let TypedKind::List(values) = &value.kind else {
-            if let KnownKind::Structure(_) = kind {
+            if let TypedKind::Call(..) = value.kind
+                && let KnownKind::Structure(_) = kind
+            {
+                self.translate_call(value, Wanted::Bytes(target))?;
+            } else if let KnownKind::Structure(_) = kind {
                 let source = self.translate_address(value, false)?;
                 self.add_step_kind(StepKind::Copy(size, target, source));
             } else {
@@ -155,6 +174,122 @@ impl Translator<'_> {
         if distance < size {
             let place = self.add_distance(target, distance);
             self.add_step_kind(StepKind::Clear(size - distance, place));
+        }
+        Ok(())
+    }
+
+    /// Store a whole struct where something can be that its value needs.
+    ///
+    /// # Arguments
+    /// * `value` - The value.
+    /// * `kind` - The type of the struct.
+    /// * `target` - The address where it goes. Nothing is written there before
+    ///   all is read.
+    ///
+    /// # Errors
+    /// Fails at a gap.
+    pub(super) fn translate_whole(
+        &mut self,
+        value: &Typed,
+        kind: &KnownKind,
+        target: Value,
+    ) -> Result<(), Gap> {
+        let size = self.checker.get_size(kind);
+        let needs_place = match &value.kind {
+            TypedKind::List(_) if !is_known(value) => {
+                let mut parts = Vec::new();
+                if self.list_numbers(value, kind, 0, &mut parts) {
+                    return self.store_numbers(&parts, target);
+                }
+                true
+            }
+            TypedKind::Call(name, values, _) => {
+                self.is_place_needed(name, values)
+            }
+            _ => false,
+        };
+        if needs_place {
+            let source = self.translate_own(value, kind, size)?;
+            self.add_step_kind(StepKind::Copy(size, target, source));
+            return Ok(());
+        }
+        self.translate_start(value, kind, target, size)
+    }
+
+    /// List all numbers in a list, also in the lists inside of it.
+    ///
+    /// # Arguments
+    /// * `value` - The list.
+    /// * `kind` - The type of what gets it.
+    /// * `distance` - How many bytes are in front of it.
+    /// * `parts` - The parts so far. New ones are added.
+    ///
+    /// # Returns
+    /// False if one of them is no number.
+    fn list_numbers<'b>(
+        &self,
+        value: &'b Typed,
+        kind: &KnownKind,
+        distance: i64,
+        parts: &mut Vec<NumberPart<'b>>,
+    ) -> bool {
+        let TypedKind::List(values) = &value.kind else {
+            let kind = self.find_type(kind);
+            parts.extend(
+                kind.iter()
+                    .map(|kind| NumberPart::Number(distance, *kind, value)),
+            );
+            return kind.is_ok();
+        };
+        let end = distance + self.checker.get_size(kind);
+        let mut distance = distance;
+        for (value, kind) in values.iter().zip(self.list_parts(kind)) {
+            if !self.list_numbers(value, &kind, distance, parts) {
+                return false;
+            }
+            distance += self.checker.get_size(&kind);
+        }
+        if distance < end {
+            parts.push(NumberPart::Zeros(distance, end - distance));
+        }
+        true
+    }
+
+    /// Calculate numbers, and store them when all are known.
+    ///
+    /// # Arguments
+    /// * `parts` - The numbers with their places.
+    /// * `target` - The address in front of them.
+    ///
+    /// # Errors
+    /// Fails at a gap.
+    fn store_numbers(
+        &mut self,
+        parts: &[NumberPart],
+        target: Value,
+    ) -> Result<(), Gap> {
+        let mut values = Vec::new();
+        for (index, part) in parts.iter().enumerate() {
+            let NumberPart::Number(distance, kind, value) = part else {
+                continue;
+            };
+            let mut found = self.translate_value(value)?;
+            for later in &parts[index + 1..] {
+                if let NumberPart::Number(_, _, next) = later {
+                    found = self.save_value(found, next);
+                }
+            }
+            values.push((*distance, *kind, found));
+        }
+        for (distance, kind, value) in values {
+            let place = self.add_distance(target, distance);
+            self.store_value(kind, place, value);
+        }
+        for part in parts {
+            if let NumberPart::Zeros(distance, size) = part {
+                let place = self.add_distance(target, *distance);
+                self.add_step_kind(StepKind::Clear(*size, place));
+            }
         }
         Ok(())
     }

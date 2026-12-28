@@ -158,7 +158,7 @@ impl Checker<'_> {
                 let number = self.evaluate_part(inner, frame)?;
                 Ok(calculate_cast(number, kind))
             }
-            TypedKind::Call(name, arguments) if is_simple => {
+            TypedKind::Call(name, arguments, _) if is_simple => {
                 let mut values = Vec::new();
                 for argument in arguments {
                     values.push(self.evaluate_part(argument, frame)?);

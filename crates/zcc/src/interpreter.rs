@@ -3,9 +3,10 @@
 //! This is a machine in software whose instructions are the steps. It has a
 //! table with the values of all variables, and does one step after the other:
 //! read the values, calculate, write the result. At the end of a block, it
-//! goes on with the next one. So a function can be tried
-//! before there is any code for the Z80, and its result compared with what
-//! the Z80 calculates later.
+//! goes on with the next one. For a call, a new machine begins with a table of
+//! its own, and this one waits. So a function can be tried before there is any
+//! code for the Z80, and its result compared with what the Z80 calculates
+//! later.
 //!
 //! What has an address is in `memory`.
 //!
@@ -13,14 +14,16 @@
 
 mod memory;
 
+use std::thread;
+
 use crate::constants::{calculate_binary, calculate_unary, calculate_value};
 use crate::directives::Definitions;
 use crate::intermediate::{
-    ADDRESS_TYPE, Calculation, Comparison, End, Function, NumberType, Step,
-    StepKind, Value,
+    ADDRESS_TYPE, Calculation, Call, CallArgument, Comparison, End, Function,
+    NumberType, Parameter, Step, StepKind, Value, Variable,
 };
 use crate::lexer::read_tokens;
-use crate::lowering::Translation;
+use crate::lowering::{Gap, Translation};
 use crate::messages::Place;
 use crate::parser::parse_expression;
 use crate::tree::{Argument, BinaryOperation, ExpressionKind};
@@ -29,8 +32,17 @@ pub use memory::Memory;
 /// From here on, a shift leaves nothing but the sign.
 const MAXIMUM_SHIFT: i64 = 31;
 
-/// How many steps a function can take. More probably means that it never ends.
+/// How many steps a call with `--run` can take. More probably means that it
+/// never ends.
 const MAXIMUM_STEPS: usize = 10_000_000;
+
+/// How many calls can be inside of each other. The stack of a Spectrum would
+/// be full long before.
+const MAXIMUM_DEPTH: usize = 500;
+
+/// How many bytes of stack the interpreter gets on this computer. This is much
+/// more than it needs for so many calls.
+const STACK_SIZE: usize = 0x200_0000;
 
 /// A fault is something that a function did wrong while it ran.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,98 +53,112 @@ pub struct Fault {
     pub text: String,
 }
 
-/// Run a function.
-///
-/// # Arguments
-/// * `function` - The function.
-/// * `arguments` - The values of its parameters, each with its type already.
-/// * `memory` - The memory. What the function stores in global variables stays
-///   there.
-///
-/// # Returns
-/// Its result, or nothing if it has none.
-///
-/// # Errors
-/// Fails if it divides by 0, reads a variable or memory without a value, ends
-/// without the result that it should have, or does not end.
-pub fn run_function(
-    function: &Function,
-    arguments: &[i64],
-    memory: &mut Memory,
-) -> Result<Option<i64>, Fault> {
-    let items = function.items.iter().map(|item| {
-        if item.is_local {
-            memory.place_item(&item.name, item.size, true)
-        } else {
-            memory.find_address(&item.name)
-        }
-    });
-    let items = items.collect();
-    let machine = Machine {
-        function,
-        values: arguments.iter().copied().map(Some).collect(),
-        items,
-        memory: &mut *memory,
-    };
-    let result = run_machine(machine);
-    memory.remove_locals();
-    result
+/// A runner has all that the functions of a program share while they run.
+struct Runner<'a> {
+    /// All functions, or what is missing for them.
+    functions: &'a [Result<Function, Gap>],
+    memory: &'a mut Memory,
+    /// How many steps there were so far.
+    steps: usize,
+    /// How many functions run at the moment. Each was called by the one before.
+    depth: usize,
 }
 
-/// Run the function of a machine.
-///
-/// # Arguments
-/// * `machine` - The machine with the arguments.
-///
-/// # Returns
-/// The result of the function, or nothing if it has none.
-///
-/// # Errors
-/// Fails as `run_function`.
-fn run_machine(mut machine: Machine) -> Result<Option<i64>, Fault> {
-    let function = machine.function;
-    machine.values.resize(function.variables.len(), None);
-    let mut block = &function.blocks[0];
-    let mut count = 0;
-    loop {
-        let place = block.place;
-        for step in &block.steps {
-            machine.execute_step(step)?;
+impl<'a> Runner<'a> {
+    /// Find a function that can run.
+    ///
+    /// # Arguments
+    /// * `name` - Its name.
+    ///
+    /// # Returns
+    /// The function.
+    ///
+    /// # Errors
+    /// Fails if it has a gap, or no code in this program.
+    fn find_function(&self, name: &str) -> Result<&'a Function, String> {
+        let mut functions = self.functions.iter();
+        let found = functions.find(|function| match function {
+            Ok(function) => function.name == name,
+            Err(gap) => gap.name == name,
+        });
+        match found {
+            Some(Ok(function)) => Ok(function),
+            Some(Err(gap)) => Err(gap.to_string()),
+            None => Err(format!("there is no function {name} with code")),
         }
-        count += block.steps.len() + 1;
-        if count > MAXIMUM_STEPS {
-            let text = format!("no end after {MAXIMUM_STEPS} steps");
-            return Err(Fault { place, text });
-        }
-        let next = match &block.end {
-            End::Return(None) if function.result.is_some() => {
-                let text = format!("{} ends without a result", function.name);
-                return Err(Fault { place, text });
-            }
-            End::Return(value) => {
-                let value = value.map(|v| machine.read_value(v, place));
-                return value.transpose();
-            }
-            End::Jump(target) => *target,
-            End::Branch(comparison, yes, no) => {
-                let left = machine.read_value(comparison.left, place)?;
-                let right = machine.read_value(comparison.right, place)?;
-                let Comparison {
-                    kind, operation, ..
-                } = *comparison;
-                let is_true =
-                    calculate_step(kind, operation, left, right, place)? != 0;
-                if is_true { *yes } else { *no }
-            }
-            End::Switch(value, cases, others) => {
-                let value = machine.read_value(*value, place)?;
-                let mut cases = cases.iter();
-                let found = cases.find(|(number, _)| *number == value);
-                found.map_or(*others, |(_, target)| *target)
-            }
-        };
-        block = &function.blocks[next];
     }
+
+    /// Run a function.
+    ///
+    /// # Arguments
+    /// * `function` - The function.
+    /// * `arguments` - What it gets. The numbers have the type of their
+    ///   parameter already, and the addresses are known.
+    ///
+    /// # Returns
+    /// Its result if it has one, and then its further results.
+    ///
+    /// # Errors
+    /// Fails if it divides by 0, reads a variable or memory without a value,
+    /// ends without the result that it should have, or does not end.
+    fn run_function(
+        &mut self,
+        function: &Function,
+        arguments: &[Received],
+    ) -> Result<Vec<i64>, Fault> {
+        let memory = &mut *self.memory;
+        let items = function.items.iter().map(|item| {
+            if item.is_local {
+                memory.place_item(&item.name, item.size, true)
+            } else {
+                memory.find_address(&item.name)
+            }
+        });
+        let items: Vec<Result<i64, String>> = items.collect();
+        let mut values = vec![None; function.variables.len()];
+        let parameters = function.parameters.iter();
+        let inputs = parameters.filter(|p| !matches!(p, Parameter::Output(_)));
+        for (parameter, argument) in inputs.zip(arguments) {
+            match (*parameter, argument) {
+                (
+                    Parameter::Input(variable)
+                    | Parameter::ResultAddress(variable),
+                    Received::Number(value),
+                ) => values[variable] = Some(*value),
+                (Parameter::Bytes(item), Received::Bytes(source)) => {
+                    // Without a place, reading it will be reported.
+                    if let Ok(target) = items[item] {
+                        let size = function.items[item].size;
+                        self.memory.copy_bytes(size, target, *source);
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.depth += 1;
+        let machine = Machine {
+            function,
+            values,
+            items: items.clone(),
+            runner: self,
+        };
+        let result = machine.run_blocks();
+        self.depth -= 1;
+        for (item, address) in function.items.iter().zip(items) {
+            if let (true, Ok(address)) = (item.is_local, address) {
+                self.memory.remove_item(address);
+            }
+        }
+        result
+    }
+}
+
+/// Something received is what a function gets when it is called.
+enum Received {
+    /// A number or an address.
+    Number(i64),
+    /// The bytes at this address.
+    Bytes(i64),
 }
 
 /// Run a function as `--run` asks for it.
@@ -145,7 +171,7 @@ fn run_machine(mut machine: Machine) -> Result<Option<i64>, Fault> {
 ///   the other.
 ///
 /// # Returns
-/// The result of the function, if it has one.
+/// The result of the function if it has one, and then its further results.
 ///
 /// # Errors
 /// Fails if this is no call, if the function does not exist, has a gap or gets
@@ -155,7 +181,7 @@ pub fn run_call(
     program: &Translation,
     definitions: &Definitions,
     memory: &mut Memory,
-) -> Result<Option<i64>, String> {
+) -> Result<Vec<i64>, String> {
     let (tokens, problems) = read_tokens(text.as_bytes());
     if let Some(problem) = problems.first() {
         return Err(problem.text.clone());
@@ -168,17 +194,17 @@ pub fn run_call(
     let ExpressionKind::Name(name) = &called.kind else {
         return Err(no_call());
     };
-    let mut found =
-        program.functions.iter().filter(|function| match function {
-            Ok(function) => function.name == *name,
-            Err(gap) => gap.name == *name,
-        });
-    let function = match found.next() {
-        Some(Ok(function)) => function,
-        Some(Err(gap)) => return Err(gap.to_string()),
-        None => return Err(format!("there is no function {name} with code")),
+    let mut runner = Runner {
+        functions: &program.functions,
+        memory,
+        steps: 0,
+        depth: 0,
     };
-    let parameters = &function.variables[..function.parameters];
+    let function = runner.find_function(name)?;
+    let parameters = &function.parameters;
+    if let Some(Parameter::ResultAddress(_)) = parameters.first() {
+        return Err(format!("{name} returns a struct, which has no number"));
+    }
     if arguments.len() != parameters.len() {
         let (expected, count) = (parameters.len(), arguments.len());
         let unit = if expected == 1 { "" } else { "s" };
@@ -188,33 +214,151 @@ pub fn run_call(
     }
     let mut values = Vec::new();
     for (argument, parameter) in arguments.iter().zip(parameters) {
+        let variable = match (argument, *parameter) {
+            (Argument::IgnoredResult, Parameter::Output(_)) => continue,
+            (_, Parameter::Output(variable)) => {
+                let result = &function.variables[variable].name;
+                return Err(format!("{result} is a result, so write out"));
+            }
+            (Argument::Value(_), Parameter::Input(variable)) => variable,
+            _ => return Err("only numbers are possible here".to_string()),
+        };
         let Argument::Value(argument) = argument else {
-            return Err("only numbers are possible here".to_string());
+            continue;
         };
         let find_value = |name: &str| definitions.get(name).copied();
         let value = calculate_value(argument, &find_value)
             .map_err(|problem| problem.text)?;
-        if parameter.kind.convert_value(value) != value {
-            let (name, kind) = (&parameter.name, parameter.kind);
+        let Variable { name, kind, .. } = &function.variables[variable];
+        if kind.convert_value(value) != value {
             return Err(format!("{value} does not fit into {kind} {name}"));
         }
-        values.push(value);
+        values.push(Received::Number(value));
     }
-    run_function(function, &values, memory)
+    // A call in the program is one here, too, so the stack has to be large.
+    let result = thread::scope(|scope| {
+        let builder = thread::Builder::new().stack_size(STACK_SIZE);
+        let run = || runner.run_function(function, &values);
+        let running = builder.spawn_scoped(scope, run);
+        let running = running.map_err(|error| error.to_string())?;
+        let ended = running.join();
+        ended.map_err(|_| "the interpreter has a mistake".to_string())
+    });
+    result?
         .map_err(|fault| format!("line {}: {}", fault.place.line, fault.text))
 }
 
 /// A machine runs one function.
-struct Machine<'a> {
+struct Machine<'a, 'b> {
     function: &'a Function,
     /// The value of each variable, if it has one.
     values: Vec<Option<i64>>,
     /// The address of each item, or why it has none.
     items: Vec<Result<i64, String>>,
-    memory: &'a mut Memory,
+    runner: &'a mut Runner<'b>,
 }
 
-impl Machine<'_> {
+impl Machine<'_, '_> {
+    /// Run the blocks of the function.
+    ///
+    /// # Returns
+    /// Its results.
+    ///
+    /// # Errors
+    /// Fails as `Runner::run_function`.
+    fn run_blocks(mut self) -> Result<Vec<i64>, Fault> {
+        let function = self.function;
+        let parameters = function.parameters.iter();
+        let expected = usize::from(function.result.is_some())
+            + parameters
+                .filter(|p| matches!(p, Parameter::Output(_)))
+                .count();
+        let mut block = &function.blocks[0];
+        loop {
+            let place = block.place;
+            for step in &block.steps {
+                self.execute_step(step)?;
+            }
+            self.runner.steps += block.steps.len() + 1;
+            if self.runner.steps > MAXIMUM_STEPS {
+                let text = format!("no end after {MAXIMUM_STEPS} steps");
+                return Err(Fault { place, text });
+            }
+            let next = match &block.end {
+                End::Return(values) if values.len() == expected => {
+                    let values = values.iter();
+                    return values
+                        .map(|v| self.read_value(*v, place))
+                        .collect();
+                }
+                End::Return(_) => {
+                    let text =
+                        format!("{} ends without a result", function.name);
+                    return Err(Fault { place, text });
+                }
+                End::Nowhere => {
+                    let text = "a [noreturn] function came back".to_string();
+                    return Err(Fault { place, text });
+                }
+                End::Jump(target) => *target,
+                End::Branch(comparison, yes, no) => {
+                    let left = self.read_value(comparison.left, place)?;
+                    let right = self.read_value(comparison.right, place)?;
+                    let Comparison {
+                        kind, operation, ..
+                    } = *comparison;
+                    let is_true =
+                        calculate_step(kind, operation, left, right, place)?
+                            != 0;
+                    if is_true { *yes } else { *no }
+                }
+                End::Switch(value, cases, others) => {
+                    let value = self.read_value(*value, place)?;
+                    let mut cases = cases.iter();
+                    let found = cases.find(|(number, _)| *number == value);
+                    found.map_or(*others, |(_, target)| *target)
+                }
+            };
+            block = &function.blocks[next];
+        }
+    }
+
+    /// Execute a call.
+    ///
+    /// # Arguments
+    /// * `call` - The call.
+    /// * `place` - Where it is.
+    ///
+    /// # Errors
+    /// Fails if the function cannot run, or if something goes wrong in it.
+    fn execute_call(&mut self, call: &Call, place: Place) -> Result<(), Fault> {
+        let function = self.runner.find_function(&call.function);
+        let function = function.map_err(|text| Fault { place, text })?;
+        if self.runner.depth >= MAXIMUM_DEPTH {
+            let text =
+                format!("more than {MAXIMUM_DEPTH} calls inside of each other");
+            return Err(Fault { place, text });
+        }
+        let mut arguments = Vec::new();
+        for argument in &call.arguments {
+            arguments.push(match argument {
+                CallArgument::Value(value) => {
+                    Received::Number(self.read_value(*value, place)?)
+                }
+                CallArgument::Bytes(_, address) => {
+                    Received::Bytes(self.read_value(*address, place)?)
+                }
+            });
+        }
+        let results = self.runner.run_function(function, &arguments)?;
+        for (variable, result) in call.results.iter().zip(results) {
+            if let Some(variable) = variable {
+                self.values[*variable] = Some(result);
+            }
+        }
+        Ok(())
+    }
+
     /// Execute a step.
     ///
     /// # Arguments
@@ -224,31 +368,36 @@ impl Machine<'_> {
     /// Fails if it has no result.
     fn execute_step(&mut self, step: &Step) -> Result<(), Fault> {
         let place = step.place;
-        let (target, calculation) = match step.kind {
-            StepKind::Calculate(target, calculation) => (target, calculation),
+        let (target, calculation) = match &step.kind {
+            StepKind::Calculate(target, calculation) => (*target, *calculation),
             StepKind::Store(kind, address, value) => {
-                let address = self.read_value(address, place)?;
-                let value = self.read_value(value, place)?;
-                self.memory.store(kind, address, value);
+                let address = self.read_value(*address, place)?;
+                let value = self.read_value(*value, place)?;
+                self.runner.memory.store(*kind, address, value);
                 return Ok(());
             }
             StepKind::Copy(size, target, source) => {
-                let target = self.read_value(target, place)?;
-                let source = self.read_value(source, place)?;
-                self.memory.copy_bytes(size, target, source);
+                let target = self.read_value(*target, place)?;
+                let source = self.read_value(*source, place)?;
+                self.runner.memory.copy_bytes(*size, target, source);
                 return Ok(());
             }
             StepKind::Clear(size, address) => {
-                let address = self.read_value(address, place)?;
-                self.memory.write_zeros(size, address);
+                let address = self.read_value(*address, place)?;
+                self.runner.memory.write_zeros(*size, address);
                 return Ok(());
+            }
+            StepKind::Call(call) => return self.execute_call(call, place),
+            StepKind::Assembly(..) => {
+                let text = "asm only runs on the Z80".to_string();
+                return Err(Fault { place, text });
             }
         };
         let kind = self.function.variables[target].kind;
         let result = match calculation {
             Calculation::Load(address) => {
                 let address = self.read_value(address, place)?;
-                let value = self.memory.load(kind, address);
+                let value = self.runner.memory.load(kind, address);
                 value.map_err(|text| Fault { place, text })?
             }
             Calculation::Copy(value) | Calculation::Convert(value) => {

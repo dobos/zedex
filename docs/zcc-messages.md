@@ -78,7 +78,7 @@ Every message has a number that never changes, even if its text does:
 | Number | Meaning |
 |---|---|
 | `C0801` | There is no attribute with this name. The message lists all of them. |
-| `C0802` | An attribute stands at something that cannot have it, such as `[naked]` at a variable. `[atreturnaddress]` is only possible at `extern` functions, `[naked]` never there. `[changes]` needs an `extern` or `[naked]` function, or one with an `asm` block: for all others, the compiler knows itself what changes. |
+| `C0802` | An attribute stands at something that cannot have it, such as `[naked]` at a variable. `[atreturnaddress]` is only possible at `extern` functions, `[naked]` never there. `[changes]` needs an `extern` or `[naked]` function, or one with an `asm` block: for all others, the compiler knows itself what changes. `[careful]` is only possible at `extern` and `[naked]` functions: in all others, the compiler takes care itself. |
 | `C0803` | The same attribute stands twice at one declaration. |
 | `C0804` | What an attribute needs in its brackets is missing or wrong, or `[at(...)]` stands at several variables. A `[noreturn]` function cannot have a result, an `[interrupt]` function neither result nor parameters. A parameter has only one of `[register]`, `[stack]` and `[atreturnaddress]`, and with `[atreturnaddress]` it cannot be `out`. |
 | `C0805` | An entry of a section does not exist, is there twice, or is written in another way. `start` and `size` are always needed. |
@@ -109,3 +109,4 @@ Every message has a number that never changes, even if its text does:
 | `C1006` | Off by default. The same as `C1002` for comparisons and `switch`: with `b` = 255, `b + 1 > 9` is false, because `b + 1` is 0. In C it is true. `#pragma warning(C1006, on)` finds these places. |
 | `C1007` | A constant index is not in its array: `list[9]` with `u8[4] list`. The program never checks an index, it would read or write what is behind the array. `&list[4]`, the address behind the last element, is possible. |
 | `C1008` | `[banana]` has no effect. |
+| `C1009` | An `extern` or `[naked]` function has a struct as its result, and writes it, or can write it, to the place of one of its arguments, as in `a = turn(a)`. This is right if the function reads all that it needs before it writes. If it does not, write `[careful]` in front of it: then the result goes to another place first and is copied. If it does, `#pragma warning(C1009, off)` in front of the function and `#pragma warning(C1009, on)` behind it switch the warning off for all calls. Unlike for other warnings, the pragma counts where the function is declared, not where it is called. |

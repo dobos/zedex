@@ -156,3 +156,34 @@ fn verify_data() {
                     u8 4, 5, 7 zeros";
     assert_eq!(text, expected);
 }
+
+/// Verify that all parts of a list are read before the first is stored.
+#[test]
+fn verify_list_assignments() {
+    verify_steps(&[
+        (
+            "n = { (u8)n.y, n.x };",
+            "t1 = load u16 at &n + 1; t2 = (u8)t1; t3 = load u8 at &n; \
+             t4 = (u16)t3; store u8 t2 at &n; store u16 t4 at &n + 1",
+        ),
+        // A variable that a later part changes is saved.
+        (
+            "n = { i, i++ };",
+            "t1 = i; t2 = i; i = i + 1; t3 = (u16)t2; store u8 t1 at &n; \
+             store u16 t3 at &n + 1",
+        ),
+        ("n = { i };", "store u8 i at &n; clear 2 bytes at &n + 1"),
+        // With a struct in it, the whole is put together elsewhere.
+        (
+            "b = { n, { i } };",
+            "copy 3 bytes from &n to &t1; store u8 i at &t1 + 3; \
+             clear 3 bytes at &t1 + 4; clear 1 byte at &t1 + 7; \
+             copy 8 bytes from &t1 to &b",
+        ),
+        (
+            "n = { 1, 2 };",
+            "constant value.1, 3 bytes: u8 1, u16 2; \
+             copy 3 bytes from &value.1 to &n",
+        ),
+    ]);
+}

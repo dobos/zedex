@@ -31,12 +31,14 @@
 //! `conditions` has what makes blocks: conditions, loops and `switch`.
 //! `addresses` has arrays, pointers and all that is in memory, `data` the
 //! start values of variables that are always there, `structures` what is
-//! larger than a number.
+//! larger than a number, `calls` how functions get their arguments and give
+//! back their results.
 //!
 //! What cannot be translated yet is a *gap*. It is reported and not guessed.
 
 mod addresses;
 mod blocks;
+mod calls;
 mod conditions;
 mod data;
 mod structures;
@@ -52,20 +54,18 @@ use crate::checker::scopes::Local;
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
-    ADDRESS_TYPE, Calculation, Data, End, Function, Item, NumberType, Step,
-    StepKind, Value, Variable,
+    ADDRESS_TYPE, Calculation, Data, End, Function, Item, NumberType,
+    Parameter, Step, StepKind, Value, Variable,
 };
 use crate::messages::Place;
-use crate::tree::{BinaryOperation, StepOperation, UnaryOperation};
+use crate::tree::{BinaryOperation, Direction, StepOperation, UnaryOperation};
 use addresses::{Destination, MemoryUse};
 use blocks::Blocks;
+use calls::Wanted;
 use conditions::Target;
 
 /// What is missing for constants such as `1.5`.
 const FRACTIONS: &str = "numbers with a fraction";
-
-/// What is missing for calls.
-const CALLS: &str = "calls and asm";
 
 /// A gap is something that lowering cannot do yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,6 +157,8 @@ struct Translator<'a> {
     variables: Vec<Variable>,
     /// The variable for each local of the source.
     locals: BTreeMap<usize, usize>,
+    /// The variable with the address for the result, if it is a struct.
+    result_address: Option<usize>,
     /// How many names for temporary variables were tried.
     temporaries: usize,
     /// All blocks, also those that are not written yet.
@@ -193,6 +195,7 @@ impl<'a> Translator<'a> {
             items: vec![],
             variables: vec![],
             locals: BTreeMap::new(),
+            result_address: None,
             temporaries: 0,
             blocks: Blocks::new(),
             targets: vec![],
@@ -210,40 +213,106 @@ impl<'a> Translator<'a> {
     fn translate_function(self) -> Result<Function, Gap> {
         let mut translator = self;
         let source = translator.source;
-        for local in 0..source.parameters {
-            if source.locals[local].word == "out" {
-                return Err(translator.build_gap(CALLS));
+        let mut parameters = Vec::new();
+        let result = match source.result {
+            KnownKind::Void => None,
+            KnownKind::Structure(_) => {
+                let address = translator.add_result_address();
+                parameters.push(Parameter::ResultAddress(address));
+                None
             }
-            translator.find_variable(local)?;
-        }
-        // A parameter comes as a value. If something needs its address, it
-        // goes to memory first.
+            kind => Some(translator.find_type(kind)?),
+        };
         for local in 0..source.parameters {
+            if translator.is_structure(local)
+                && !translator.is_address_parameter(local)
+            {
+                let item = translator.find_local_item(local);
+                parameters.push(Parameter::Bytes(item));
+                continue;
+            }
+            let variable = translator.find_variable(local)?;
+            if source.locals[local].word == "out" {
+                parameters.push(Parameter::Output(variable));
+                continue;
+            }
+            parameters.push(Parameter::Input(variable));
+            // It comes as a value. If something needs its address, it goes to
+            // memory first.
             if translator.is_in_memory(local)
-                && !translator.is_array_parameter(local)
+                && !translator.is_address_parameter(local)
             {
                 let address =
                     Value::Address(translator.find_local_item(local), 0);
-                let kind = translator.variables[local].kind;
-                translator.store_value(kind, address, Value::Variable(local));
+                let kind = translator.variables[variable].kind;
+                let value = Value::Variable(variable);
+                translator.store_value(kind, address, value);
             }
         }
-        let result = match source.result {
-            KnownKind::Void => None,
-            kind => Some(translator.find_type(kind)?),
-        };
         translator.translate_statements(source.statements)?;
         // Without a return, a void function ends with its last statement.
-        translator.end_block(End::Return(None));
+        if source.is_naked {
+            // It has a RET of its own, or something else.
+            translator.end_block(End::Nowhere);
+        } else if *source.result == KnownKind::Void {
+            translator.return_values(None);
+        } else {
+            translator.end_block(End::Return(vec![]));
+        }
         let blocks = translator.blocks.finish();
         Ok(Function {
             name: source.name.to_string(),
+            is_naked: source.is_naked,
             result,
+            parameters,
             variables: translator.variables,
-            parameters: source.parameters,
             items: translator.items,
             blocks,
         })
+    }
+
+    /// Add the parameter for the address of a result that is a struct.
+    ///
+    /// # Returns
+    /// The variable.
+    fn add_result_address(&mut self) -> usize {
+        let mut name = "result".to_string();
+        if self.has_name(&name) {
+            // No name of the source has a point.
+            name += ".0";
+        }
+        self.variables.push(Variable {
+            name,
+            kind: ADDRESS_TYPE,
+            is_temporary: false,
+        });
+        let variable = self.variables.len() - 1;
+        self.result_address = Some(variable);
+        variable
+    }
+
+    /// End the function and give its results back.
+    ///
+    /// # Arguments
+    /// * `value` - The result, if it has one that is a number.
+    fn return_values(&mut self, value: Option<Value>) {
+        let mut values: Vec<Value> = value.into_iter().collect();
+        for local in 0..self.source.parameters {
+            if self.source.locals[local].word != "out" {
+                continue;
+            }
+            let Some(variable) = self.locals.get(&local).copied() else {
+                continue;
+            };
+            values.push(if self.is_in_memory(local) {
+                let address = Value::Address(self.find_local_item(local), 0);
+                let kind = self.variables[variable].kind;
+                self.add_calculation(kind, Calculation::Load(address))
+            } else {
+                Value::Variable(variable)
+            });
+        }
+        self.end_block(End::Return(values));
     }
 
     /// Translate statements.
@@ -285,9 +354,20 @@ impl<'a> Translator<'a> {
             }
             CheckedKind::Action(action) => self.translate_action(action),
             CheckedKind::Return(value) => {
-                let value = value.as_ref();
-                let value = value.map(|value| self.translate_value(value));
-                self.end_block(End::Return(value.transpose()?));
+                let value = match (value, self.result_address) {
+                    (Some(value), Some(result)) => {
+                        let kind = self.source.result;
+                        self.translate_whole(
+                            value,
+                            kind,
+                            Value::Variable(result),
+                        )?;
+                        None
+                    }
+                    (Some(value), None) => Some(self.translate_value(value)?),
+                    (None, _) => None,
+                };
+                self.return_values(value);
                 Ok(())
             }
             CheckedKind::If(branches, otherwise) => {
@@ -309,7 +389,13 @@ impl<'a> Translator<'a> {
                 self.leave_target(|target| target.find_case(*value));
                 Ok(())
             }
-            CheckedKind::Assembly(..) => Err(self.build_gap(CALLS)),
+            CheckedKind::Assembly(changes, text) => {
+                // Without a list of its own, that of the function counts.
+                let changes = changes.as_ref().or(self.source.changes.as_ref());
+                let kind = StepKind::Assembly(changes.cloned(), text.clone());
+                self.add_step_kind(kind);
+                Ok(())
+            }
         }
     }
 
@@ -356,6 +442,8 @@ impl<'a> Translator<'a> {
         if let TypedKind::Step(operation, changed) = &action.kind {
             // Without a value, x++ needs no copy of the old one.
             self.translate_change(*operation, changed, false)?;
+        } else if let TypedKind::Call(..) = action.kind {
+            self.translate_call_action(action)?;
         } else {
             self.translate_value(action)?;
         }
@@ -490,10 +578,11 @@ impl<'a> Translator<'a> {
                     self.translate_sides(left, right)?;
                 Calculation::Binary(shared, *operation, first, second)
             }
-            TypedKind::Call(..) | TypedKind::IgnoredResult => {
-                return Err(self.build_gap(CALLS));
+            TypedKind::Call(..) => {
+                return self.translate_call(value, Wanted::Number(target));
             }
             TypedKind::Fraction(_)
+            | TypedKind::IgnoredResult
             | TypedKind::Text(_)
             | TypedKind::List(_) => return Err(self.build_gap(FRACTIONS)),
         };
@@ -607,10 +696,7 @@ impl<'a> Translator<'a> {
         new: Value,
         changed: &Typed,
     ) -> Value {
-        let kind = match destination {
-            Destination::Variable(target) => self.variables[target].kind,
-            Destination::Memory(kind, _) => kind,
-        };
+        let kind = self.get_destination_type(destination);
         let calculation = match self.get_step_size(changed) {
             Some(size) => self.build_sum(operation, old, new, size),
             None => Calculation::Binary(kind, operation, old, new),
@@ -727,8 +813,13 @@ impl<'a> Translator<'a> {
             TypedKind::Assign(_, target, _) | TypedKind::Step(_, target) => {
                 is_target(target)
             }
-            // An argument can be a result of the function.
-            TypedKind::Call(_, arguments) => arguments.iter().any(is_target),
+            TypedKind::Call(name, arguments, _) => {
+                let parameters = self.checker.list_parameters(name).iter();
+                let mut pairs = parameters.zip(arguments);
+                pairs.any(|(parameter, argument)| {
+                    parameter.direction == Direction::Out && is_target(argument)
+                })
+            }
             _ => false,
         };
         let mut parts = value.list_parts().into_iter();
@@ -751,7 +842,7 @@ impl<'a> Translator<'a> {
         }
         let found = &self.source.locals[local];
         let known = found.known.as_ref().map(|known| &known.kind);
-        let kind = if self.is_array_parameter(local) {
+        let kind = if self.is_address_parameter(local) {
             ADDRESS_TYPE
         } else {
             self.find_type(known.unwrap_or(&KnownKind::Void))?
@@ -786,11 +877,11 @@ impl<'a> Translator<'a> {
             KnownKind::U16 => Ok(NumberType::U16),
             KnownKind::I16 => Ok(NumberType::I16),
             KnownKind::Pointer(_) => Ok(ADDRESS_TYPE),
-            KnownKind::Void | KnownKind::Array(..) | KnownKind::Fraction => {
-                Err(self.build_gap(FRACTIONS))
-            }
-            // Only calls have a whole struct as a value.
-            KnownKind::Structure(_) => Err(self.build_gap(CALLS)),
+            // Structs and arrays are never values, only their addresses.
+            KnownKind::Void
+            | KnownKind::Array(..)
+            | KnownKind::Structure(_)
+            | KnownKind::Fraction => Err(self.build_gap(FRACTIONS)),
         }
     }
 
@@ -815,23 +906,40 @@ impl<'a> Translator<'a> {
     /// # Returns
     /// The variable.
     fn add_temporary(&mut self, kind: NumberType) -> usize {
-        // The program can have a t1 of its own.
-        let name = loop {
-            self.temporaries += 1;
-            let name = format!("t{}", self.temporaries);
-            let mut locals = self.source.locals.iter();
-            if locals.all(|local| local.name != name)
-                && !self.checker.has_symbol(&name)
-            {
-                break name;
-            }
-        };
+        let name = self.name_temporary();
         self.variables.push(Variable {
             name,
             kind,
             is_temporary: true,
         });
         self.variables.len() - 1
+    }
+
+    /// Name something that the source does not have.
+    ///
+    /// # Returns
+    /// A name that nothing else has.
+    fn name_temporary(&mut self) -> String {
+        // The program can have a t1 of its own.
+        loop {
+            self.temporaries += 1;
+            let name = format!("t{}", self.temporaries);
+            if !self.has_name(&name) {
+                return name;
+            }
+        }
+    }
+
+    /// Check whether the source has a name.
+    ///
+    /// # Arguments
+    /// * `name` - The name.
+    ///
+    /// # Returns
+    /// True if a local or something outside of the function has it.
+    fn has_name(&self, name: &str) -> bool {
+        let mut locals = self.source.locals.iter();
+        locals.any(|local| local.name == name) || self.checker.has_symbol(name)
     }
 
     /// Add a step to the open block.

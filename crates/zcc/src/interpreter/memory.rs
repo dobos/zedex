@@ -36,9 +36,9 @@ pub struct Memory {
     variables: i64,
     /// How many bytes constants and texts have.
     constants: i64,
-    /// How many bytes the running function has.
+    /// How many bytes all functions have that run at the moment.
     local: i64,
-    /// The most that a function had.
+    /// The most that they had.
     largest_local: i64,
 }
 
@@ -220,15 +220,21 @@ impl Memory {
         self.ranges.insert(index, range);
     }
 
-    /// Remove all that belongs to the function that has ended.
-    pub fn remove_locals(&mut self) {
-        for range in self.ranges.iter().filter(|range| range.is_local) {
-            for address in range.start..range.start + range.size {
-                self.bytes.remove(&address);
-            }
+    /// Remove something that belongs to a function that has ended.
+    ///
+    /// # Arguments
+    /// * `start` - Its first address.
+    pub fn remove_item(&mut self, start: i64) {
+        let mut ranges = self.ranges.iter();
+        let Some(index) = ranges.position(|r| r.is_local && r.start == start)
+        else {
+            return;
+        };
+        let range = self.ranges.remove(index);
+        for address in range.start..range.start + range.size {
+            self.bytes.remove(&address);
         }
-        self.ranges.retain(|range| !range.is_local);
-        self.local = 0;
+        self.local -= range.size;
     }
 
     /// Load a value.

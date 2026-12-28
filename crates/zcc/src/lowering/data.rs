@@ -50,6 +50,8 @@ pub(super) fn translate_variable(
         place: variable.place,
         parameters: 0,
         result: &KnownKind::Void,
+        is_naked: false,
+        changes: None,
         locals: &[],
         statements: &[],
     };

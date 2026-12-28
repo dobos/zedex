@@ -82,9 +82,21 @@ pub(crate) enum TypedKind {
     /// A field of a struct.
     Field(Box<Typed>, String),
     /// A call of a function of the program.
-    Call(String, Vec<Typed>),
+    Call(String, Vec<Typed>, CallForm),
     /// `out` alone, a result that is not needed.
     IgnoredResult,
+}
+
+/// A call form says how a call is written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CallForm {
+    /// With the name of the function, or as a conversion.
+    Named,
+    /// As an operator between structs.
+    Operator,
+    /// The same, but the second argument stands first: `a > b` is
+    /// `is_less(b, a)`, and `a` is calculated first.
+    SwappedOperator,
 }
 
 impl Typed {
@@ -181,7 +193,10 @@ impl Typed {
             TypedKind::Conditional(condition, yes, no) => {
                 vec![condition, yes, no]
             }
-            TypedKind::List(values) | TypedKind::Call(_, values) => {
+            TypedKind::Call(_, values, CallForm::SwappedOperator) => {
+                values.iter().rev().collect()
+            }
+            TypedKind::List(values) | TypedKind::Call(_, values, _) => {
                 values.iter().collect()
             }
         }

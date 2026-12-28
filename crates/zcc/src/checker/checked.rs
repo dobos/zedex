@@ -29,6 +29,11 @@ pub(crate) struct CheckedFunction<'a> {
     pub parameters: usize,
     /// The type of its result.
     pub result: &'a KnownKind,
+    /// Whether it has nothing but its `asm` blocks.
+    pub is_naked: bool,
+    /// The registers that all `asm` blocks without a list change, if they are
+    /// listed.
+    pub changes: Option<Vec<String>>,
     /// All parameters and variables.
     pub locals: &'a [Local],
     /// What it does.

@@ -1,0 +1,113 @@
+// Functions that the compiler does not write, bytes behind a call, asm, and
+// operators between structs.
+//
+//     zcc --show intermediate examples/zc/foreign.zc
+//     zcc --run "is_in_front()" examples/zc/foreign.zc
+
+struct Point {
+    u8 x;
+    u8 y;
+}
+
+const u8 END = 0x38;
+
+Point first = { 1, 2 };
+Point second = { 3, 4 };
+
+// An operator between structs is a call of the function with this name.
+Point add_Point(in Point left, in Point right) {
+    return { left.x + right.x, left.y + right.y };
+}
+
+bool is_less_Point(in Point left, in Point right) {
+    return left.x < right.x;
+}
+
+u8 add_points() {
+    first = first + second;
+    return first.x * 10 + first.y;
+}
+
+// a > b calls is_less_Point(b, a), but the left side is still calculated
+// first. It is the old value of first.
+bool is_in_front() {
+    return first > (first = second);
+}
+
+// The result can go to the place of the argument. Only who wrote the function
+// knows whether it reads all before it writes.
+[at(0x8000)]
+extern Point turn(in Point place);
+
+void turn_points() {
+    Point other = turn(first);                 // no warning, other is new
+
+    first = turn(second);                      // no warning, two variables
+    first = turn(first);                       // C1009: the same place
+    first = first + other;                     // no warning, this is our own
+}
+
+// With [careful], the result goes to another place first and is copied.
+[careful, at(0x8010)]
+extern Point mirror(in Point place);
+
+void mirror_point() {
+    first = mirror(first);
+}
+
+// Whoever has read the code of the function can switch the warning off here,
+// where it is declared. Then it is off for all calls.
+#pragma warning(C1009, off)
+[at(0x8020)]
+extern Point swap(in Point place);
+#pragma warning(C1009, on)
+
+void swap_point() {
+    first = swap(first);
+}
+
+// Arguments that stand in the program behind the call. A text has a 0 at its
+// end, as everywhere.
+[at(0x0028)]
+extern void calculate(
+    [atreturnaddress]
+    u8[] commands
+);
+
+[at(0x8030)]
+extern void print(
+    [atreturnaddress]
+    char[] text
+);
+
+void show_square() {
+    calculate({ 0x31, 0x04, END });
+    print("Done");
+}
+
+// An asm block is one step. The list at the function counts for the blocks
+// without one.
+[changes(AF)]
+void flash(u8 count) {
+    while (count != 0) {
+        asm {
+            LD   A,2
+            OUT  (254),A
+        }
+        [changes(AF, B)]
+        asm {
+            LD   B,100
+            DJNZ $
+        }
+        count--;
+    }
+}
+
+// Nothing is added to a naked function, not even a RET.
+[naked]
+u8 get_low([register(HL)] u16 value) {
+    asm {
+        LD   A,L
+        RET
+    }
+}

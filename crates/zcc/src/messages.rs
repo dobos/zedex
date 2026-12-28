@@ -155,10 +155,12 @@ pub enum MessageKind {
     WrongIndex = 1007,
     /// A banana.
     Banana = 1008,
+    /// A struct as result that can be at the place of an argument.
+    SharedResult = 1009,
 }
 
 /// All warnings, for those who only have the number.
-const WARNINGS: [MessageKind; 8] = [
+const WARNINGS: [MessageKind; 9] = [
     MessageKind::UnknownPragma,
     MessageKind::LostBits,
     MessageKind::WideOperand,
@@ -167,6 +169,7 @@ const WARNINGS: [MessageKind; 8] = [
     MessageKind::LostComparison,
     MessageKind::WrongIndex,
     MessageKind::Banana,
+    MessageKind::SharedResult,
 ];
 
 impl MessageKind {
@@ -234,6 +237,27 @@ pub fn has_errors(problems: &[Problem]) -> bool {
     problems.iter().any(Problem::is_error)
 }
 
+/// Find what a file says about a warning.
+///
+/// # Arguments
+/// * `levels` - All `#pragma warning` in it, in the order of the source.
+/// * `kind` - The warning.
+/// * `place` - Where it is needed.
+///
+/// # Returns
+/// The level from the last pragma before this place.
+pub fn find_level(
+    levels: &[LevelChange],
+    kind: MessageKind,
+    place: Place,
+) -> Level {
+    let get_position = |place: Place| (place.line, place.column);
+    let mut earlier = levels.iter().rev().filter(|change| {
+        change.kind == kind && get_position(change.place) <= get_position(place)
+    });
+    earlier.next().map_or(Level::Default, |c| c.level)
+}
+
 /// Apply the levels of a file to its warnings.
 ///
 /// # Arguments
@@ -247,13 +271,12 @@ pub fn apply_levels(
     problems: Vec<Problem>,
     levels: &[LevelChange],
 ) -> Vec<Problem> {
-    let get_position = |place: Place| (place.line, place.column);
     let apply = |mut problem: Problem| {
-        let mut earlier = levels.iter().rev().filter(|change| {
-            change.kind == problem.kind
-                && get_position(change.place) <= get_position(problem.place)
-        });
-        let level = earlier.next().map_or(Level::Default, |c| c.level);
+        if problem.kind == MessageKind::SharedResult {
+            // The pragma at the called function has decided already.
+            return Some(problem);
+        }
+        let level = find_level(levels, problem.kind, problem.place);
         let is_shown = match level {
             Level::Error | Level::On => true,
             Level::Off => false,

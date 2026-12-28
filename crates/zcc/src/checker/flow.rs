@@ -41,7 +41,7 @@ use std::collections::BTreeSet;
 
 use super::Checker;
 use super::scopes::Local;
-use super::typed::{Typed, TypedKind};
+use super::typed::{CallForm, Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
 use crate::messages::{MessageKind, Place};
 use crate::tree::{AllowanceKind, BinaryOperation, Direction, UnaryOperation};
@@ -274,7 +274,9 @@ impl Checker<'_> {
                 self.follow_expression(no);
                 self.combine_flow(first);
             }
-            TypedKind::Call(name, values) => self.follow_call(name, values),
+            TypedKind::Call(name, values, form) => {
+                self.follow_call(name, values, *form);
+            }
         }
     }
 
@@ -283,7 +285,8 @@ impl Checker<'_> {
     /// # Arguments
     /// * `name` - The function.
     /// * `values` - The arguments.
-    fn follow_call(&mut self, name: &str, values: &[Typed]) {
+    /// * `form` - How the call is written.
+    fn follow_call(&mut self, name: &str, values: &[Typed], form: CallForm) {
         let index = self.find_symbol(name).map(|(index, _)| index);
         let signature = index.and_then(|index| self.find_signature(index));
         let parameters =
@@ -292,7 +295,11 @@ impl Checker<'_> {
             let parameter = parameters.get(index);
             parameter.is_some_and(|p| p.direction == Direction::Out)
         };
-        for (index, value) in values.iter().enumerate() {
+        let mut order: Vec<_> = values.iter().enumerate().collect();
+        if form == CallForm::SwappedOperator {
+            order.reverse();
+        }
+        for (index, value) in order {
             if is_result(index) {
                 self.follow_place(value);
             } else {

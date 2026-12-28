@@ -231,10 +231,12 @@ place a single one.
 **R32. `else if` and `#elif`.** As in C and C#: `else if` is no word of its own, only an `else` whose statement is another `if`. For directives,
 where this does not work, there is `#elif`.
 
-**R33. Type of a function pointer.** Status: open, was forgotten until now. In C it is `void (*handler)(u8 key)`, with the name in the middle.
+**R33. Type of a function pointer.** **B with the word `function` (D226).** In C it is `void (*handler)(u8 key)`, with the name in the middle.
+The owner (2026-12-28): B or C, as A looks strange. B is preferred, but not with the word `delegate`: in C#, a delegate can have variables of its surroundings with it
+(a closure), and ours never will. So `function void Handler(u8 key);`, then `Handler handler = on_key;` and `handler(5);`. The names of the parameters are optional there (D227).
 With the whole type in front:
-- A*: `void(u8)* handler;`, the declaration of the function without its name, and `*`. An array of them: `void(u8)*[8] handlers;`.
-- B: `delegate void Handler(u8 key);` as in C#: a type with a name, then `Handler handler;`. Its parameters can have attributes such as
+- A: `void(u8)* handler;`, the declaration of the function without its name, and `*`. An array of them: `void(u8)*[8] handlers;`.
+- B*: `delegate void Handler(u8 key);` as in C#: a type with a name, then `Handler handler;`. Its parameters can have attributes such as
   `[register(HL)]`, which would be hard to read in A.
 - C: as in C.
 
@@ -767,7 +769,9 @@ Lowering turns the checked program into *blocks* of simple steps. A step has at 
 | 6c | `if`, loops, `&&`, `||`, `?:`, `switch`, `goto case`. Done |
 | 6d-1 | Addresses: pointers, arrays; `static` and global variables with their start values. Done |
 | 6d-2 | Structs; start values of arrays and structs in functions. Done |
-| 6e | Calls: `in`, `out`, results, operators of structs, `[atreturnaddress]`, `asm` |
+| 6e-1 | Calls: `in`, `out`, results, structs as arguments and results. Done |
+| 6e-2 | Operators of structs, `[atreturnaddress]`, `asm`, `[careful]`. Done |
+| 6e-3 | Function pointers (R33) |
 
 Questions:
 
@@ -775,5 +779,8 @@ Questions:
 - **G2. Where is the condition of a loop?** Settled: behind the body (D215).
 - **G3. `switch`.** Settled: one step, the target chooses how (D216).
 - **G4. A global variable without a start value.** Settled: 0 (D222).
-- **G5. The routine for variables in `noload` sections.** Settled: it clears those that are 0 and copies the start values of all others from the ROM (D223). It is `boot()`, and the program calls it (D224). A warning if the call
+- **G5. The routine for variables in `noload` sections.** Settled: it clears those that are 0 and copies the start values of all others from the ROM (D223), with two blocks for each section (D225). It is `boot()`, and the program calls it (D224). A warning if the call
   is missing comes with the generator.
+- **G6. When does a function write a result that is a struct?** Settled: at the very end, when it has read all that it needs. So `x = multiply(x, y)` needs no second place, although `x` is argument and result (R44 had a temporary place here).
+  At each `return`, the compiler takes care of it. For `extern` and `[naked]` functions, it expects the same; `[careful]` makes a copy (D228).
+  Independent of that, there is a copy if an `out` value of the call is stored in memory, `s = f(out s.x)`. The warning, C1009, only comes where argument and result can be at the same place, and the pragma counts where the function is declared, not where it is called.

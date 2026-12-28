@@ -11,6 +11,8 @@
 //! - All parameters of a `[naked]` function have a `[register]`.
 //! - `[changes]` stands only where `asm` or foreign code is. The compiler
 //!   knows itself what its own code changes.
+//! - `[careful]` stands only at `extern` and `[naked]` functions. For all
+//!   others, the compiler takes care itself.
 
 use super::Checker;
 use super::attributes::find_attribute;
@@ -31,6 +33,18 @@ impl Checker<'_> {
         }
         let attributes = &function.attributes;
         let naked = find_attribute(attributes, "naked");
+        if let Some(careful) = find_attribute(attributes, "careful")
+            && function.body.is_some()
+            && naked.is_none()
+        {
+            let text = format!(
+                "the compiler writes {} itself and takes care; this is only \
+                 for extern and naked functions",
+                function.name
+            );
+            let kind = MessageKind::MisplacedAttribute;
+            self.report(careful.place, kind, text);
+        }
         let Some(body) = &function.body else {
             if let Some(naked) = naked {
                 let text = format!(
