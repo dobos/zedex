@@ -48,8 +48,10 @@ void convert() {
     letter += 1;                            // the same, it stays a character
     i16 difference = small - 1000;          // -945 for 55, signed as in C
     large = small + 300;                    // C0603: signed, too
-    large = large + step;                   // C0604: no type has -5 and 60000
-    large = large + (u16)step;              // the same as - 5
+    large = large + step;                   // u16, where -5 is 65531: 5 less
+    if (large > step) {                     // never true, as in C
+        large = 0x10000 + large;            // C0604: more than 16 bits
+    }
 
     const u8* source = line;
     u8* target = source;                    // C0603: could change a constant

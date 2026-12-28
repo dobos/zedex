@@ -2,9 +2,13 @@
 //!
 //! **Two numbers** are calculated with the smallest type that has all values
 //! of both sides. So two `u8` stay a `u8`, and a `u8` with an `i8` becomes
-//! `i16`. The list `U8, I8, I16, U16` is gone through until one fits. For `u16`
-//! with `i16`, none does, which is an error. As in C and C#, the signed type
-//! comes first: only a `u16` or a constant above 32767 leads to `u16`.
+//! `i16`. The list `U8, I8, I16, U16` is gone through until one fits. As
+//! in C, the signed type comes first: only a `u16` or a constant above 32767
+//! leads to `u16`.
+//!
+//! **`u16` with a signed number** has no type for all values. As in C, `u16`
+//! wins, and -1 becomes 65535. For `+` and `-` this gives the right result,
+//! but `large > -1` is never true.
 //!
 //! A flexible constant only counts with its value: 5 fits into every type, so
 //! the other side decides. With 300, a `u8` becomes `i16`.
@@ -264,6 +268,10 @@ impl Checker<'_> {
             self.warn_lost_bits(&left);
             self.warn_lost_bits(&right);
         }
+        if operation.is_comparison() && common == KnownKind::U16 {
+            self.warn_mixed_signs(&left, place);
+            self.warn_mixed_signs(&right, place);
+        }
         let left = self.widen_operand(left, &common);
         let right = self.widen_operand(right, &common);
         if operation.is_comparison() {
@@ -300,8 +308,9 @@ impl Checker<'_> {
     /// * `place` - Where the sign is.
     ///
     /// # Returns
-    /// The smallest type that has all values of both. Nothing if there is
-    /// none, which is reported.
+    /// The smallest type that has all values of both, or `u16` for one with a
+    /// sign and one that needs `u16`. Nothing if a constant has more than 16
+    /// bits, or for two constants without a type; that is reported.
     pub(super) fn find_common_type(
         &mut self,
         left: &Typed,
@@ -311,7 +320,13 @@ impl Checker<'_> {
         let first = left.get_wanted_range();
         let second = right.get_wanted_range();
         let range = (first.0.min(second.0), first.1.max(second.1));
-        let common = self.find_smallest_type(range, place);
+        let mut common = self.find_smallest_type(range, place);
+        let has_16_bits =
+            |range| WIDE_TYPES.iter().any(|kind| has_values(kind, range));
+        let is_exact = left.is_flexible && right.is_flexible;
+        if !is_exact && has_16_bits(first) && has_16_bits(second) {
+            common = common.or(Some(KnownKind::U16));
+        }
         if common.is_none() {
             let describe = |side: &Typed| match side.get_value() {
                 Some(value) if side.is_flexible => value.to_string(),
@@ -366,7 +381,7 @@ impl Checker<'_> {
     ///
     /// # Arguments
     /// * `operand` - The operand.
-    /// * `common` - The type. It has all values of the operand.
+    /// * `common` - The type. It has all values of the operand, or is `u16`.
     ///
     /// # Returns
     /// The operand with this type.
@@ -384,7 +399,7 @@ impl Checker<'_> {
         self.widen(operand, common)
     }
 
-    /// Give a number a type that has all its values.
+    /// Give a number the type of a calculation.
     ///
     /// # Arguments
     /// * `value` - The number.
@@ -396,9 +411,11 @@ impl Checker<'_> {
     pub(super) fn widen(&mut self, value: Typed, kind: &KnownKind) -> Typed {
         let known = KnownType::new(kind.clone());
         if let Some(number) = value.get_value() {
+            // Only a negative one beside a u16 changes.
+            let number = calculate_cast(number, kind);
             let kind = TypedKind::Constant(number);
             let mut typed = Typed::new(kind, known, value.place);
-            typed.range = value.range;
+            typed.range = (number, number);
             return typed;
         }
         if value.known.kind == *kind {
@@ -415,7 +432,10 @@ impl Checker<'_> {
         let (range, place) = (value.range, value.place);
         let kind = TypedKind::Convert(Box::new(value));
         let mut typed = Typed::new(kind, known, place);
-        typed.range = range;
+        // Otherwise -1 has become 65535, and all values are possible.
+        if has_values(&typed.known.kind, range) {
+            typed.range = range;
+        }
         typed.is_cut = is_cut;
         typed
     }
@@ -436,6 +456,23 @@ impl Checker<'_> {
              result says that 8 are enough"
         );
         self.warn(value.place, MessageKind::LostBits, text);
+    }
+
+    /// Warn if a number can be negative, but is compared without a sign.
+    ///
+    /// # Arguments
+    /// * `value` - One side of a comparison with `u16`.
+    /// * `place` - Where the sign of the comparison is.
+    fn warn_mixed_signs(&mut self, value: &Typed, place: Place) {
+        if value.range.0 >= 0 {
+            return;
+        }
+        let text = format!(
+            "this compares u16 with {}, as if both had no sign: -1 counts as \
+             65535; a cast says what is meant",
+            value.known.kind
+        );
+        self.warn(place, MessageKind::MixedSigns, text);
     }
 
     /// Build a shift.

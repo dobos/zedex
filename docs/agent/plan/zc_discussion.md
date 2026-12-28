@@ -706,8 +706,8 @@ Settled by the owner on 2026-12-28:
 - **`c += 1` for a `char`?** Yes (D172). For: `c++` is allowed, too, and `c` stays a character. Against: C# forbids it, and `c = c + 1` needs a cast all the same.
 - **A calculation whose values are known to fit,** `u16 offset = b + 300;`? It needs a cast (D173). For accepting it: the checker knows that the value is 300 to 555, and the cast
   says nothing new. Against: a small change to a calculation could suddenly make a cast necessary. The owner: consistent rules, and if it is a cast, let it be a cast.
-- **`u16` with `i8` or `i16`?** An error (D174), the one place where widening differs from C on purpose, beside the 8 bits of D160. C makes 65535 of -1 silently, which gives
-  wrong comparisons, `/` and `>>`. The price: C code that mixes them needs casts.
+- **`u16` with `i8` or `i16`?** `u16`, as in C (D175). First it was an error (D174), because `large > -1` is never true and `/` and `>>` are wrong for negative numbers.
+  For C's way: one rule that C programmers know, and `large + step` gives the right result without a cast. Only the 8 bits of D160 are different from C now.
 
 Chosen while writing the types of expressions, to be confirmed by the owner:
 

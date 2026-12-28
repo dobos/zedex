@@ -105,13 +105,16 @@ pub enum MessageKind {
     LostBits = 1002,
     /// An operand that is widened to 16 bits without a cast.
     WideOperand = 1003,
+    /// A negative number that is compared as if it had no sign.
+    MixedSigns = 1004,
 }
 
 /// All warnings, for those who only have the number.
-const WARNINGS: [MessageKind; 3] = [
+const WARNINGS: [MessageKind; 4] = [
     MessageKind::UnknownPragma,
     MessageKind::LostBits,
     MessageKind::WideOperand,
+    MessageKind::MixedSigns,
 ];
 
 impl MessageKind {
@@ -137,9 +140,9 @@ impl MessageKind {
     /// Check whether a warning is shown if nothing is said about it.
     ///
     /// # Returns
-    /// False for those that only help with fast code.
+    /// False for those that also find much that is right.
     pub fn is_usual(self) -> bool {
-        self != Self::WideOperand
+        !matches!(self, Self::WideOperand | Self::MixedSigns)
     }
 
     /// Find a warning by its number.

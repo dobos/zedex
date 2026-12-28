@@ -58,7 +58,7 @@ Every message has a number that never changes, even if its text does:
 | `C0601` | A type is not possible here, such as a variable of type `void`, a number as a condition, or `*` in front of a number. |
 | `C0602` | The size of an array is missing or impossible, a struct has no fields, something is larger than the memory, or a list has more values than there is room for. |
 | `C0603` | A value would only fit with a cast: `u8 a = b;` with a `u16`, a number where a `char` or `bool` is needed, `const u8*` as `u8*`. |
-| `C0604` | No type has all values of both sides, as for `u16` with `i8`. One side needs a cast. |
+| `C0604` | No type has all values of both sides, because a constant needs more than 16 bits, as in `a + 0x10000`, or for constants such as `-1` and `40000` in `? :`. A `u16` with a signed number is no error: it is calculated with `u16`, as in C. |
 | `C0605` | Something is changed that can only be read: a constant, what is behind a `const u8*`, or an `in` parameter. |
 | `C0606` | The arguments of a call do not fit: too many or too few, or `out` is missing, too much, or at a variable of another type. |
 
@@ -76,3 +76,4 @@ Every message has a number that never changes, even if its text does:
 | `C1001` | A `#pragma` means nothing: it is unknown, or names a warning that does not exist. |
 | `C1002` | Bits may be lost. `u16 sum = x + y;` with two `u8` is calculated with 8 bits, so 200 + 100 is 44. In C it is 300. `(u16)x + y` keeps all bits, `(u8)(x + y)` says that 8 are enough. The same for comparisons, `/`, `%` and `>>` behind such a calculation. |
 | `C1003` | Off by default. A value with 8 bits is widened to 16 for a calculation, which is slower. `#pragma warning(C1003, on)` finds these places. A cast says that it is wanted. |
+| `C1004` | Off by default, as `-Wsign-compare` of GCC. A `u16` is compared with a number that can be negative. As in C, both are taken as `u16`, so -1 counts as 65535 and `large > -1` is never true. `#pragma warning(C1004, on)` finds these places. `(u16)step` or `(i16)large` says what is meant. |

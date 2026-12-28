@@ -211,4 +211,7 @@ Move each item to "Settled", with the date, once agreed.
 | D171 | ZC: a constant from 0 to 65535 becomes an address without a cast, also 0 and named constants: `u8* screen = 0x4000;`, `p != 0`. Variables need a cast, characters too | 2026-12-28 |
 | D172 | ZC: a `char` can change by a number with `+=` and `-=`, if the number fits into `u8`: `c -= 32`. More than C# allows. `c = 65` and `c = c + 1` still need a cast | 2026-12-28 |
 | D173 | ZC: widening follows C. Whether a conversion needs a cast depends only on the types, never on the known range of a calculation: `u16 offset = b + 300;` needs one, since `b + 300` is `i16` | 2026-12-28 |
-| D174 | ZC: `u16` with `i8` or `i16` stays an error (confirms D162), although C calculates with `u16` silently | 2026-12-28 |
+| D174 | Replaced by D175: `u16` with `i8` or `i16` is an error | 2026-12-28 |
+| D175 | ZC: `u16` with `i8` or `i16` is calculated with `u16`, as in C: -1 becomes 65535. No cast, no warning. Also for constants (`w + -1`) and for `w += s`. Replaces D174 and this part of D162 | 2026-12-28 |
+| D176 | ZC: D170, D171 and D173 confirmed: widening as in C, so signed first; constants as addresses; a cast is needed even if the values are known to fit. `c += 1` and `c++` for a `char`: yes (D172) | 2026-12-28 |
+| D177 | ZC: warning C1004, off by default, for comparisons of `u16` with a number that can be negative, as `-Wsign-compare` of GCC. Only comparisons, not `/`, `%`, `>>` or `? :` | 2026-12-28 |

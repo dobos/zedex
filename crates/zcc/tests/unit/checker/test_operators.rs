@@ -29,6 +29,11 @@ fn verify_common_types() {
         ("v", "SIZE", "i16"),
         ("a", "(u16)1", "u16"),
         ("s", "(u8)1", "i16"),
+        ("w", "s", "u16"),
+        ("w", "v", "u16"),
+        ("w", "-1", "u16"),
+        ("s", "40000", "u16"),
+        ("v", "40000", "u16"),
     ] {
         for text in [format!("{left} + {right}"), format!("{right} + {left}")] {
             let found = describe_types(&text);
@@ -37,8 +42,13 @@ fn verify_common_types() {
         }
     }
     assert_eq!(list_numbers("v = a - 1000; w = w - 1000;"), []);
-    for body in ["w = w + s;", "w = w + v;", "t = w < s;", "w = w + -1;"] {
+    let body = "w = w + s; t = w < v; w = t ? w : s; w += s; w -= v; w *= -1;";
+    assert_eq!(list_numbers(body), []);
+    for body in ["w = w + 0x10000;", "w = w - 40000 * 2;", "w = b + -40000;"] {
         assert_eq!(list_numbers(body), [604], "{body}");
+    }
+    for body in ["v = w + s;", "v += w;", "a += s;"] {
+        assert_eq!(list_numbers(body), [603], "{body}");
     }
 }
 
@@ -124,6 +134,36 @@ fn verify_wide_operands() {
     assert_eq!(list_numbers("w = w + a;"), []);
 }
 
+/// Verify the warning about comparisons with and without a sign. It is off by
+/// default.
+#[test]
+fn verify_mixed_signs() {
+    let check = |body: &str, pragma: &str| {
+        let source = format!(
+            "#pragma warning(C1004, on)\n{pragma}\nu8 a; i8 s; u16 w; i16 v; \
+             bool t; void f() {{\n{body}\n}}"
+        );
+        list_mistakes(&source)
+    };
+    for body in ["t = w > s;", "t = v == w;", "t = w > -1;", "t = v < 40000;"] {
+        assert_eq!(check(body, ""), [(1004, 4)], "{body}");
+        assert_eq!(check(body, "#pragma wide on"), [(1004, 4)], "{body}");
+        assert_eq!(list_numbers(body), [], "{body}");
+    }
+    for body in [
+        "t = w > a;",
+        "t = w > 5;",
+        "t = w > (s & 7);",
+        "t = w > (u16)s;",
+        "t = (i16)w > s;",
+        "t = a > s;",
+        "t = v > s;",
+        "w = w + s;",
+    ] {
+        assert_eq!(check(body, ""), [], "{body}");
+    }
+}
+
 /// Verify `#pragma wide on`: 16 bits for each calculation behind it.
 #[test]
 fn verify_widened_files() {
@@ -148,7 +188,7 @@ fn verify_widened_files() {
         assert_eq!(check(body), [], "{body}");
     }
     assert_eq!(check("a = a + b;"), [(603, 2)]);
-    assert_eq!(check("w = w + s;"), [(604, 2)]);
+    assert_eq!(check("w = w + s;"), []);
     let before = "u16 w; u8 a; void f() { w = a + a; }\n#pragma wide on\n\
                   void g() { i16 v = a + a; }";
     assert_eq!(list_mistakes(before), [(1002, 1)]);

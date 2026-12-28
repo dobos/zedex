@@ -11,7 +11,7 @@
 
 use super::Checker;
 use super::names::SymbolKind;
-use super::operators::{build_number, convert_array};
+use super::operators::{build_number, convert_array, has_values};
 use super::typed::{Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
 use super::values::is_constant_number;
@@ -546,6 +546,22 @@ impl Checker<'_> {
                 {
                     // As with ++, it stays a character.
                     return self.convert_number(value, &KnownKind::U8);
+                }
+                if known.kind == KnownKind::U16
+                    && value.known.is_number()
+                    && has_values(&KnownKind::I16, value.get_wanted_range())
+                {
+                    // As x = x + y, which needs no cast either.
+                    let value = self.widen(value, &known.kind);
+                    if value.get_value() == Some(0) {
+                        self.build_binary(
+                            operation,
+                            old,
+                            value.clone(),
+                            place,
+                        )?;
+                    }
+                    return Some(value);
                 }
                 let is_zero = value.get_value() == Some(0);
                 let value = self.convert(value, &known)?;

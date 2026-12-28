@@ -7,12 +7,14 @@ use crate::checker::tests::{build_program, list_mistakes, list_names};
 #[test]
 fn verify_functions() {
     let functions = "u8 mix(u8 ink, u8 paper) { return paper << 3 | ink; } u8 \
-         add(u8 x, u8 y) { return x + y; } u16 wide(u8 x) { return (u16)x * 2 \
-         ; } i8 invert(i8 x) { return -x; } bool is_big(u16 x) { return x > \
-         LIMIT; } const u16 LIMIT = wide(100); u16 multiply(u8 n) { return n < \
-         2 ? 1 : n * multiply(n - 1); } char next(char x) { return (char)(x + \
-         1); } inline u8 divide(u8 x, u8 y) { return y != 0 && x / y > 1 ? 1 \
-         : 0; }";
+         add(u8 x, u8 y) { return x + y; } u16 wide(u8 x) { return \
+         (u16)x * 2 ; } i8 invert(i8 x) { return -x; } bool is_big(u16 \
+         x) { return x > LIMIT; } const u16 LIMIT = wide(100); u16 \
+         multiply(u8 n) { return n < 2 ? 1 : n * multiply(n - 1); } \
+         char next(char x) { return (char)(x + 1); } u16 mixed(u16 x, \
+         i8 y) { return x + y; } u8 less(u16 x, i8 y) { return x < y ? \
+         1 : 0; } inline u8 divide(u8 x, u8 y) { return y != 0 && x / \
+         y > 1 ? 1 : 0; }";
     for (value, expected) in [
         ("mix(1, 6)", 49),
         ("(u16)mix(1, 6) + 300", 349),
@@ -25,6 +27,8 @@ fn verify_functions() {
         ("multiply(5)", 120),
         ("multiply(9)", 35200),
         ("next('A')", 66),
+        ("mixed(10, -1)", 9),
+        ("less(10, -1)", 1),
         ("divide(5, 0)", 0),
         ("divide(5, 2)", 1),
     ] {
