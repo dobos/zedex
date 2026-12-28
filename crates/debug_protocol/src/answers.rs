@@ -31,8 +31,8 @@ pub enum Reply {
     Variables(Vec<Variable>),
     /// The new value of a variable.
     Changed(String),
-    /// The value of an expression, or an empty text after a command.
-    Value(String),
+    /// The value of an expression. Its name does not matter.
+    Value(Variable),
     /// Endings for a command.
     Endings(Vec<Ending>),
     /// The request was not carried out, for this reason.
@@ -78,8 +78,9 @@ pub struct Scope {
     pub group: usize,
 }
 
-/// A variable is a name with a value, here usually a register.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A variable is a name with a value, such as a register or a variable of a
+/// compiled program.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Variable {
     /// The name.
     pub name: String,
@@ -87,6 +88,13 @@ pub struct Variable {
     pub value: String,
     /// Group with its parts, if it has any.
     pub parts: Option<usize>,
+    /// Number of the parts if this is an array. The editor then asks for a
+    /// long one in pieces.
+    pub elements: Option<usize>,
+    /// Its type, if it has one.
+    pub kind: Option<String>,
+    /// What the user can write to watch it, if that is possible.
+    pub expression: Option<String>,
 }
 
 /// A stop cause tells the editor why the machine stands.
@@ -185,6 +193,7 @@ impl Reply {
                 "supportsConfigurationDoneRequest": true,
                 "supportTerminateDebuggee": true,
                 "supportsSetVariable": true,
+                "supportsEvaluateForHovers": true,
                 "supportsCompletionsRequest": true,
                 "completionTriggerCharacters": [" ", ".", "$"],
             }),
@@ -217,26 +226,47 @@ impl Reply {
             Self::Variables(variables) => {
                 let variables: Vec<Value> = variables
                     .iter()
-                    .map(|variable| {
-                        json!({
-                            "name": variable.name,
-                            "value": variable.value,
-                            "variablesReference": variable.parts.unwrap_or(0),
-                        })
-                    })
+                    .map(|variable| variable.build_body("value"))
                     .collect();
                 json!({"variables": variables})
             }
             Self::Changed(value) => json!({"value": value}),
-            Self::Value(value) => {
-                json!({"result": value, "variablesReference": 0})
-            }
+            Self::Value(value) => value.build_body("result"),
             Self::Endings(endings) => {
                 let targets: Vec<Value> =
                     endings.iter().map(Ending::build_body).collect();
                 json!({"targets": targets})
             }
         }
+    }
+}
+
+impl Variable {
+    /// Build the description of a variable.
+    ///
+    /// # Arguments
+    /// * `value_name` - What the protocol calls the value here.
+    ///
+    /// # Returns
+    /// A JSON object.
+    fn build_body(&self, value_name: &str) -> Value {
+        let mut body = json!({
+            value_name: self.value,
+            "variablesReference": self.parts.unwrap_or(0),
+        });
+        if !self.name.is_empty() {
+            body["name"] = json!(self.name);
+        }
+        if let Some(elements) = self.elements {
+            body["indexedVariables"] = json!(elements);
+        }
+        if let Some(kind) = &self.kind {
+            body["type"] = json!(kind);
+        }
+        if let Some(expression) = &self.expression {
+            body["evaluateName"] = json!(expression);
+        }
+        body
     }
 }
 

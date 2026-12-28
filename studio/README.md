@@ -13,14 +13,14 @@ Work on Z80 programs for the ZX Spectrum with the tools of the
   `section`, and take the suggestion. `Tab` goes to the next gap.
 - **Screens:** `.scr` files open as a picture. For a tape with a screen on it,
   right-click the `.tap` file and choose `Open With...`, then _Zedex Screen_.
-- **Building** with `zasm`, with its errors at their lines.
-- **Debugging** in the emulator with `F5`.
+- **Building** with `zasm` and `zcc`, with their errors at their lines.
+- **Debugging** of assembly and ZC in the emulator with `F5`.
 - **`Zedex: Show Version`** in the command palette tells which version is
   installed and on which side it runs, here or on a remote computer.
 
 ## Building
 
-First tell the extension where `zasm` is, in the settings of the project:
+First tell the extension where `zasm` and `zcc` are, in the settings of the project:
 
 ```json
 "zedex.toolsDirectory": "target/release"
@@ -30,16 +30,20 @@ The button with the tools above a source, or `Zedex: Build Program`, saves all
 files and builds. It takes the first of these that exists:
 
 1. the program in the setting `zedex.build.program`
-2. the open file, if it is an `.asm` file
+2. the open file, if it is an `.asm` or `.zc` file
 3. the program that was built last, for example while an `.inc` file is open
 
-| Setting                       | Meaning                                                   | Without it             |
-| ----------------------------- | --------------------------------------------------------- | ---------------------- |
-| `zedex.toolsDirectory`        | where the tools are                                       | searched in `PATH`     |
-| `zedex.build.program`         | main file of the project                                  | the open file          |
-| `zedex.build.outputDirectory` | where the results go; it is made if necessary             | `build`                |
-| `zedex.build.results`         | any of `tape`, `binary`, `debugFile`, `listing`, `header` | `tape` and `debugFile` |
-| `zedex.assembler.arguments`   | more options for `zasm`, such as `--sizes`                | none                   |
+| Setting                       | Meaning                                                               | Without it             |
+| ----------------------------- | --------------------------------------------------------------------- | ---------------------- |
+| `zedex.toolsDirectory`        | where the tools are                                                   | searched in `PATH`     |
+| `zedex.build.program`         | main file of the project                                              | the open file          |
+| `zedex.build.outputDirectory` | where the results go; it is made if necessary                         | `build`                |
+| `zedex.build.results`         | any of `tape`, `binary`, `debugFile`, `listing`, `header`, `assembly` | `tape` and `debugFile` |
+| `zedex.assembler.arguments`   | more options for `zasm`, such as `--sizes`                            | none                   |
+| `zedex.compiler.arguments`    | more options for `zcc`, such as `-D DEBUG` or `-L lib`                | none                   |
+
+`header` exists only for assembly, and `assembly` only for ZC: it is what the
+compiler makes of the source, as `build/game.zc.asm`.
 
 `Ctrl+Shift+B` shows the same build as a task. To start it without a question,
 or to have several builds, describe them in `.vscode/tasks.json`. What is left
@@ -113,6 +117,42 @@ start; `Zedex: Open Display of the Emulator` opens it again.
 - If something starts or stops without a visible reason, look into the _Output_
   panel under _Zedex_: it lists what VS Code has asked for.
 
+### ZC programs
+
+`F5` works for `.zc` files in the same way. In `launch.json`, only the program is
+another one:
+
+```json
+{
+  "type": "zedex",
+  "request": "launch",
+  "name": "Debug colours.zc",
+  "program": "${workspaceFolder}/examples/zc/colours.zc",
+  "rom": "${workspaceFolder}/third_party/spectrum-roms/48.rom",
+  "stopOnEntry": true
+}
+```
+
+- `stopOnEntry` stops at the first statement of `main`.
+- **Variables** begins with the local variables of the selected function and the
+  global ones. Structs, arrays and pointers unfold.
+- **Under the mouse,** a variable shows its value, also a part of one such as
+  `balls[2].x`.
+- **Watch** takes the same expressions: `*place`, `ball->next->x`,
+  `row[round]`. It does not calculate. `$a` and `$hl` are registers.
+- **Changing values:** double-click a value in _Variables_. Numbers are written as
+  in ZC here: `10` is decimal, `0x10` hexadecimal. Also `'A'`, `true`, and for a
+  pointer the name of a variable or function.
+- A breakpoint at a `for` stops once, when the loop begins. Set one inside of the
+  loop to stop in each round.
+- **Assembly:** the button with the two arrows in the toolbar of the debugger
+  shows the same place in the assembly, and `F10` then goes through its lines.
+  This needs `"assembly"` in the setting `zedex.build.results`:
+
+```json
+"zedex.build.results": ["tape", "debugFile", "assembly"]
+```
+
 ### Debug console
 
 The debug console takes [the commands of `zdb`](https://github.com/dobos/zedex/blob/master/docs/debugger.md). They also
@@ -172,14 +212,14 @@ choose the ROM in the list at the top of the _Run and Debug_ view:
 }
 ```
 
-| Attribute           | Meaning                                                  | Without it        |
-| ------------------- | -------------------------------------------------------- | ----------------- |
-| `program`           | a main source, which is built first, or a tape           | only the ROM runs |
-| `stopOnEntry`       | stop at the label `main`                                 | `false`           |
-| `rom`               | the ROM                                                  | `zedex.rom`       |
-| `display`           | show the screen and run at the speed of the real machine | `true`            |
-| `displayPort`       | port of the page with the screen                         | `8048`            |
-| `emulatorArguments` | more options for the emulator                            | none              |
+| Attribute           | Meaning                                                        | Without it        |
+| ------------------- | -------------------------------------------------------------- | ----------------- |
+| `program`           | a main source (`.asm`, `.zc`), which is built first, or a tape | only the ROM runs |
+| `stopOnEntry`       | stop at the label `main`, in ZC at its first statement         | `false`           |
+| `rom`               | the ROM                                                        | `zedex.rom`       |
+| `display`           | show the screen and run at the speed of the real machine       | `true`            |
+| `displayPort`       | port of the page with the screen                               | `8048`            |
+| `emulatorArguments` | more options for the emulator                                  | none              |
 
 Programs start from a tape. This needs a ROM with the tape routines of the
 original one at the same addresses. Other ROMs can be debugged without `program`.

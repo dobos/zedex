@@ -2,7 +2,7 @@
   "name": "zedex",
   "displayName": "Zedex Studio",
   "description": "Z80 assembly and ZC for the ZX Spectrum with the tools of the zedex project",
-  "version": "0.6.7",
+  "version": "0.7.0",
   "publisher": "dobos",
   "license": "MIT",
   "repository": {
@@ -35,7 +35,8 @@
       "description": "Building needs trust, because it starts programs that the settings name.",
       "restrictedConfigurations": [
         "zedex.toolsDirectory",
-        "zedex.assembler.arguments"
+        "zedex.assembler.arguments",
+        "zedex.compiler.arguments"
       ]
     }
   },
@@ -73,7 +74,7 @@
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
-          "description": "Directory of zasm and the other tools of zedex, for example target/release. Starts at the directory of the project. If it is empty, the tools are searched in PATH."
+          "description": "Directory of zasm, zcc and the other tools of zedex, for example target/release. Starts at the directory of the project. If it is empty, the tools are searched in PATH."
         },
         "zedex.rom": {
           "type": "string",
@@ -103,14 +104,16 @@
               "binary",
               "debugFile",
               "listing",
-              "header"
+              "header",
+              "assembly"
             ],
             "enumDescriptions": [
-              "Tape file (.tap) with a BASIC loader; the program needs a label main",
+              "Tape file (.tap) with a BASIC loader; the program needs a label or function main",
               "Machine code (.bin)",
               "Names and source lines for the debugger (.dbg)",
               "Addresses, bytes, T-states and source (.lst)",
-              "Everything marked with export (.inc)"
+              "Everything marked with export (.inc); only for assembly",
+              "What the compiler makes of a ZC source (.zc.asm); the debugger can show it"
             ]
           },
           "default": [
@@ -128,6 +131,15 @@
           "default": [],
           "scope": "resource",
           "description": "More options for zasm, such as --sizes."
+        },
+        "zedex.compiler.arguments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "More options for zcc, such as -D DEBUG or -L lib."
         },
         "zedex.screen.scale": {
           "type": "integer",
@@ -150,6 +162,12 @@
         "command": "zedex.openDisplay",
         "title": "Open Display of the Emulator",
         "category": "Zedex"
+      },
+      {
+        "command": "zedex.switchLevel",
+        "title": "Switch between ZC and Assembly",
+        "category": "Zedex",
+        "icon": "$(arrow-swap)"
       },
       {
         "command": "zedex.showVersion",
@@ -235,8 +253,20 @@
       "editor/title": [
         {
           "command": "zedex.build",
-          "when": "resourceLangId == zedex-asm && resourceScheme == file",
+          "when": "resourceLangId =~ /^zedex-(asm|zc)$/ && resourceScheme == file",
           "group": "navigation"
+        }
+      ],
+      "debug/toolBar": [
+        {
+          "command": "zedex.switchLevel",
+          "when": "debugType == zedex"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "zedex.switchLevel",
+          "when": "debugType == zedex"
         }
       ]
     },
@@ -265,14 +295,16 @@
                 "binary",
                 "debugFile",
                 "listing",
-                "header"
+                "header",
+                "assembly"
               ],
               "enumDescriptions": [
-                "Tape file (.tap) with a BASIC loader; the program needs a label main",
+                "Tape file (.tap) with a BASIC loader; the program needs a label or function main",
                 "Machine code (.bin)",
                 "Names and source lines for the debugger (.dbg)",
                 "Addresses, bytes, T-states and source (.lst)",
-                "Everything marked with export (.inc)"
+                "Everything marked with export (.inc); only for assembly",
+                "What the compiler makes of a ZC source (.zc.asm); the debugger can show it"
               ]
             },
             "description": "What to write, instead of zedex.build.results."
@@ -329,6 +361,9 @@
     "breakpoints": [
       {
         "language": "zedex-asm"
+      },
+      {
+        "language": "zedex-zc"
       }
     ],
     "debuggers": [
@@ -336,19 +371,20 @@
         "type": "zedex",
         "label": "Zedex Emulator",
         "languages": [
-          "zedex-asm"
+          "zedex-asm",
+          "zedex-zc"
         ],
         "configurationAttributes": {
           "launch": {
             "properties": {
               "program": {
                 "type": "string",
-                "description": "The program: an assembly source, which is built first, or a tape. Without it, the machine starts with its ROM only."
+                "description": "The program: an assembly or ZC source, which is built first, or a tape. Without it, the machine starts with its ROM only."
               },
               "stopOnEntry": {
                 "type": "boolean",
                 "default": false,
-                "description": "Stop at the first instruction."
+                "description": "Stop at the first instruction, or at the first statement of a ZC program."
               },
               "machine": {
                 "type": "string",

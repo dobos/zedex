@@ -17,7 +17,7 @@ use super::text::{
     format_source_lines, format_source_places, parse_address, parse_byte,
     parse_number, parse_places, parse_source_line, parse_value,
 };
-use super::variables::{print_value, show_variables};
+use super::variables::{change_variable, print_value, show_variables};
 use crate::pictures::encode_screenshot;
 
 /// Entries shown by commands such as `history` if no number is given.
@@ -109,8 +109,8 @@ pub const COMMANDS: &[Command] = &[
     build_command("registers", "g", "",
         "show all registers, in an outer frame those at the call",
         show_registers),
-    build_command("set", "", "REGISTER VALUE",
-        "change a register, or one of a device: DEVICE.REGISTER",
+    build_command("set", "", "REGISTER|VARIABLE VALUE",
+        "change a register, one of a device (DEVICE.REGISTER) or a variable",
         set_register),
     build_command("list", "", "[ADDRESS|FILE:LINE] [COUNT]",
         "show the source around a place", list_source),
@@ -119,7 +119,7 @@ pub const COMMANDS: &[Command] = &[
     build_command("print", "p", "VARIABLE",
         "show a variable or a part of it, such as balls[2].x or *place",
         print_value),
-    build_command("level", "", "[source|assembly]",
+    build_command("level", "", "[source|assembly|switch]",
         "for compiled code, show the lines of its source or its assembly",
         select_level),
     build_command("disassemble", "d", "[ADDRESS] [COUNT] [--raw]",
@@ -583,7 +583,8 @@ fn show_registers(session: &mut Session, arguments: &[&str]) -> CommandResult {
 ///
 /// # Arguments
 /// * `session` - The session.
-/// * `arguments` - Name of the register and new value.
+/// * `arguments` - Name of the register, or a variable of a compiled program,
+///   and new value. `$a` is always the register.
 ///
 /// # Returns
 /// Text to show.
@@ -591,8 +592,15 @@ fn show_registers(session: &mut Session, arguments: &[&str]) -> CommandResult {
 /// # Errors
 /// Fails if the register does not exist or cannot hold the value.
 fn set_register(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 2, usize::MAX)?;
+    let (value, target) = arguments.split_last().ok_or("no value")?;
+    let changed = change_variable(session, &target.join(" "), value)?;
+    if let Some(reply) = changed {
+        return Ok(reply);
+    }
     check_count(arguments, 2, 2)?;
     let name = arguments[0].to_lowercase();
+    let name = name.strip_prefix('$').unwrap_or(&name).to_string();
     let number = parse_value(session.debugger, arguments[1])?;
     let machine = session.debugger.get_machine_mut();
     if let Some((device, register)) = name.split_once('.') {
@@ -668,26 +676,38 @@ fn list_source(session: &mut Session, arguments: &[&str]) -> CommandResult {
 ///
 /// # Arguments
 /// * `session` - The session.
-/// * `arguments` - `source` or `assembly`, or nothing to show which it is.
+/// * `arguments` - `source` or `assembly`, `switch` for the other one, or
+///   nothing to show which it is.
 ///
 /// # Returns
 /// Text to show, with the current line.
 ///
 /// # Errors
-/// Fails if the arguments are wrong.
+/// Fails if the arguments are wrong or nobody has written the assembly.
 fn select_level(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 0, 1)?;
     let address = session.get_frame_address();
     let symbols = &mut session.debugger.symbols;
-    match arguments.first() {
-        None => {}
-        Some(&"source") => symbols.level = LineLevel::Source,
-        Some(&"assembly") => symbols.level = LineLevel::Assembly,
-        Some(text) => {
+    let level = match (arguments.first(), symbols.level) {
+        (None, level) => level,
+        (Some(&"source"), _) | (Some(&"switch"), LineLevel::Assembly) => {
+            LineLevel::Source
+        }
+        (Some(&"assembly"), _) | (Some(&"switch"), LineLevel::Source) => {
+            LineLevel::Assembly
+        }
+        (Some(text), _) => {
             let message = format!("{text} is neither source nor assembly");
             return Err(message.into());
         }
+    };
+    if level == LineLevel::Assembly && !symbols.has_assembly() {
+        let message = "the assembly of this program is not known; zcc writes \
+                       it with --assembly, and VS Code with \"assembly\" in \
+                       zedex.build.results";
+        return Err(message.into());
     }
+    symbols.level = level;
     let name = match symbols.level {
         LineLevel::Source => "source",
         LineLevel::Assembly => "assembly",

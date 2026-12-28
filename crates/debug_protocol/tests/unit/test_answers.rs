@@ -46,3 +46,30 @@ fn verify_answers() {
     assert_eq!(message["body"]["reason"], "breakpoint");
     assert_eq!(message["body"]["threadId"], 1);
 }
+
+/// Verify that an editor learns what it can do with a variable.
+#[test]
+fn verify_variables() {
+    let variable = Variable {
+        name: "row".to_string(),
+        value: "{ 1, 2 }".to_string(),
+        parts: Some(4),
+        elements: Some(2),
+        kind: Some("u8[2]".to_string()),
+        expression: Some("row".to_string()),
+    };
+    let reply = Reply::Variables(vec![variable.clone()]);
+    let message = reply.build_message(1, "variables");
+    let expected = json!({
+        "name": "row", "value": "{ 1, 2 }", "variablesReference": 4,
+        "indexedVariables": 2, "type": "u8[2]", "evaluateName": "row",
+    });
+    assert_eq!(message["body"]["variables"][0], expected);
+    let message = Reply::Value(variable).build_message(1, "evaluate");
+    assert_eq!(message["body"]["result"], "{ 1, 2 }");
+
+    // What is not known is left out.
+    let message = Reply::Value(Variable::default()).build_message(1, "x");
+    let expected = json!({"result": "", "variablesReference": 0});
+    assert_eq!(message["body"], expected);
+}

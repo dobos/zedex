@@ -278,8 +278,8 @@ Wish of the owner, 2026-12-26; no date yet. It needs no other step and can come 
 
 ### 4j. ZC programs
 Wish of the owner, 2026-12-28: `.zc` files take breakpoints, and `launch.json` can start a ZC program in debug mode.
-**Planned, not started.** The adapter already uses the same lines as `zdb`, so breakpoints, stepping and the marked line
-need almost nothing in Rust. What is missing is the way there, and the variables.
+**Written 2026-12-28** as 0.7.0. Tested with the real compiler and emulator, but not in a window of VS Code.
+Manual: `studio/README.md`. The adapter already used the same lines as `zdb`, so most was needed in the extension.
 
     F5 --> launch.json: "program": ".../colours.zc"
        --> tools.ts finds zcc by the ending .zc
@@ -288,38 +288,20 @@ need almost nothing in Rust. What is missing is the way there, and the variables
        --> emulator starts; the adapter loads the tape, and the debug file next to it
        --> breakpoints in colours.zc become addresses
 
-**4j-1. Build and start** (extension only)
-- `src/building/tools.ts`: an entry for `zcc` with `.zc`. Results: tape, binary, debug file, listing; and new `assembly`, which only
-  `zcc` has. `header` exists only for `zasm`. A result that a tool does not have is skipped, so that one setting serves both.
-- `package.json`: breakpoints and debugger for `zedex-zc`, the build button for it, the setting `zedex.compiler.arguments` (for `-D` and `-L`),
-  and `assembly` in both lists of results. The texts say "assembly or ZC source".
-- An `.asm` made from ZC must not replace a source of the user: it goes to the output directory, and `zcc` refuses to write over its sources.
-- Tests: the options of `zcc` exist (as for `zasm`); a build with a mistake has file, line and column.
-- **Exit:** `F5` on `colours.zc` stops at a breakpoint inside of the loop, also over SSH.
-
-**4j-2. Variables** (adapter in Rust)
-- Groups in the panel: *Local variables* and *Global variables* in front of *Registers*; without ZC code they are left out.
-  They belong to the chosen frame.
-- Structs, arrays and pointers unfold. This needs a list of parts next to `ObjectReader::read_expression`; a pointer has one part,
-  what it points to. Long arrays come in pieces of 100, which the protocol supports.
-- Under the mouse and in *Watch*: first an expression of ZC, then registers and names as today. Whether a local `a` or the register `A`
-  is meant depends on the line: in ZC code, the variable wins, and `$a` is the register.
-- **Exit:** the owner looks at a struct in the panel and under the mouse.
-
-**4j-3. Changing variables**
-- `F2` in the panel, for numbers, `bool`, `char` and pointers; a number that does not fit is refused. In `zdb`,
-  `set VARIABLE VALUE` can use the same.
-
-**4j-4. Source or assembly**
-- `level` works in the debug console already. The view has to be asked for again after it; a button is possible.
-- The disassembly view of 4f would replace this. To decide when 4f comes.
-
-Tests for all: `crates/debug_protocol/tests/adapter.rs` with a small ZC program, and `studio/tests` for the extension.
-
-**Questions to the owner**
-1. Does a build write the assembly, too? Proposal: no; who wants it adds `assembly` to `zedex.build.results`.
-2. `stopOnEntry` stops at the first instruction, where no variable is known yet. Proposal: for ZC, stop at the first statement of `main`.
-3. Is 4j-3 wanted now or later? Proposal: directly after 4j-2, because it is small.
+- **Building:** `tools.ts` has an entry for `zcc`. A result that a tool does not know is left out, so that one setting serves both.
+  The assembly becomes `game.zc.asm`, because `game.asm` could be a source of the user (D236).
+- **Beginning** (D237): the machine goes on until another line than that of `main` is reached (`Run::Enter`). A function
+  that has only one line stops at its first instruction, because otherwise the program would run away.
+- **Variables:** *Local variables* and *Global variables* stand in front of the registers. `ObjectReader` finds objects: an address with a
+  type. An editor unfolds one with `list_parts`, which also gives what the source writes for each part, such as `ball->next`,
+  so that the user can watch it. A pointer to a struct shows its fields at once. Long arrays come in pieces of 100.
+- **Which `a`?** In ZC code, the variable comes before the register with the same name, and `$a` is the register. In assembly it is the
+  other way round. Under the mouse, only variables count in ZC code: `b` is not the register `B`, and `32` not `0x32`.
+- **Under the mouse:** VS Code would take `].x` out of `balls[2].x`, so `expressions.ts` finds the expression.
+- **Source or assembly:** a button enters `level switch`. The adapter then reports a stop, because VS Code opens the other file
+  only then.
+- Not done: changing values in *Watch*; other than that, everything can be changed in *Variables* or with `set`.
+- **Exit:** the owner stops in the loop of `colours.zc`, looks at a variable under the mouse and changes one.
 
 ## Highlighting for ZC
 
@@ -334,4 +316,4 @@ keywords should come from the compiler (`words.rs`), so that both never differ. 
   another name (`Ball ball`), or in a cast by the rule of D131. The `*` must touch the type: `Ball* ball` is a declaration,
   `a * b` a multiplication. Names in capitals count as constants.
 - `sizeof(Ball)` and `Ball *ball` therefore stay without the colour of a type. Only a language server could know better.
-- Not included: snippets. Building with `zcc` is planned in 4j.
+- Not included: snippets.

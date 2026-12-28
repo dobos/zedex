@@ -6,12 +6,13 @@ edition.workspace = true
 [dependencies]
 serde_json = "1.0.157"
 
-# Only the tests know an emulator and the assembler.
+# Only the tests know an emulator, the assembler and the compiler.
 [dev-dependencies]
 assembler = { path = "../assembler" }
 emulator = { path = "../emulator" }
 machine_driver = { path = "../machine_driver" }
 spectrum = { path = "../spectrum" }
+zcc = { path = "../zcc" }
 
 [lints]
 workspace = true

@@ -284,7 +284,7 @@ on a real machine.
 
 ## Later
 
-- Changing ZC variables by name; calculations in `print`.
+- Calculations in `print`.
 - VS Code integration (phase 4): breakpoints in the editor, stepping by source line.
 - Execution profile and coverage by function.
 

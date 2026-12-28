@@ -99,7 +99,7 @@ async function selectFile(
  * @param session - The session.
  * @param expression - The commands, one in each line.
  */
-async function runCommands(
+export async function runCommands(
     session: vscode.DebugSession,
     expression: string,
 ): Promise<void> {

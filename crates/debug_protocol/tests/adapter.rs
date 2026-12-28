@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use assembler::assembler::assemble;
 use assembler::debug_file::build_debug_file;
+use assembler::results::ResultPaths;
 use assembler::tape::build_tape;
 use emulator::machine::Machine;
 use machine_driver::debugging::{DebugMode, debug_machine};
@@ -17,6 +18,10 @@ use serde_json::{Value, json};
 use spectrum::basic::BasicTool;
 use spectrum::spectrum_48k::build_machine;
 use spectrum::tape::{TapeDrive, TapeTool};
+use zcc::checker::Checker;
+use zcc::directives::Definitions;
+use zcc::lowering::translate_program;
+use zcc::results::{ResultSettings, write_files};
 
 const ROM_FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -48,6 +53,29 @@ proc work
     JR NZ,.again
     RET
 end proc
+";
+
+/// A compiled program. The tests know its lines, too.
+const COMPILED_SOURCE: &str = "\
+section PROGRAM { start = 0x8000; size = 0x1000;
+default; } struct Ball { u8 x; i16 speed; Ball* next; }
+Ball[2] balls;
+u8[300] row;
+u8 a = 7;
+const char* title = \"Hello\";
+void main() {
+    u8 count = 2;
+    bool is_ready = true;
+    char letter = 'A';
+    balls[1].speed = -5;
+    balls[0].next = &balls[1];
+    Ball* ball = &balls[0];
+    row[250] = 9;
+    for (u8 round = 0; round < 3; round++) {
+        count++;
+    }
+    a = count;
+}
 ";
 
 /// An editor sends requests and keeps the events that arrive.
@@ -408,6 +436,38 @@ fn build_program(name: &str) -> Program {
     fs::write(&tape, build_tape("test", &program).unwrap()).unwrap();
     let debug_file = source.with_extension("dbg");
     fs::write(debug_file, build_debug_file(&program, true)).unwrap();
+    Program { source, tape }
+}
+
+/// Compile the other test program.
+///
+/// # Arguments
+/// * `name` - Name of the directory for its files.
+/// * `has_assembly` - True to write the assembly, too.
+///
+/// # Returns
+/// The program.
+fn compile_program(name: &str, has_assembly: bool) -> Program {
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    fs::create_dir_all(&directory).unwrap();
+    let source = directory.join("balls.zc");
+    fs::write(&source, COMPILED_SOURCE).unwrap();
+    let tape = source.with_extension("tap");
+    let settings = ResultSettings {
+        paths: ResultPaths {
+            tap: Some(tape.clone()),
+            debug_file: Some(source.with_extension("dbg")),
+            ..ResultPaths::default()
+        },
+        assembly: has_assembly.then(|| source.with_extension("asm")),
+        ..ResultSettings::default()
+    };
+    let program =
+        zcc::program::Program::read(&source, &Definitions::default(), &[])
+            .unwrap();
+    assert!(!program.has_errors());
+    let translation = translate_program(&Checker::check(&program));
+    write_files(&translation, &settings).unwrap();
     Program { source, tape }
 }
 
@@ -787,6 +847,167 @@ fn verify_wrong_program() {
         assert_eq!(reply["success"], false);
         let message = reply["message"].as_str().unwrap();
         assert!(message.contains(reason), "{message}");
+    }
+    editor.quit();
+}
+
+/// Verify a compiled program: where it begins, its lines and breakpoints.
+#[test]
+fn verify_compiled_lines() {
+    let program = compile_program("compiled_lines", true);
+    let mut editor = Editor::connect();
+    // The first statement, because `count` has no place before that.
+    editor.start_program(&program, &[16], true);
+    let stop = editor.wait_for_stop();
+    assert_eq!(skip_rom(stop), build_stop("entry", &[8]));
+    assert_eq!(skip_rom(editor.go("next")), build_stop("step", &[9]));
+    let stop = editor.go("continue");
+    assert_eq!(skip_rom(stop), build_stop("breakpoint", &[16]));
+    let frame = editor.list_frames().remove(0);
+    assert_eq!(frame["name"], "main");
+    assert_eq!(frame["source"]["path"], json!(program.source));
+    // The line of the loop has a stop of its own in each round.
+    assert_eq!(skip_rom(editor.go("next")), build_stop("step", &[15]));
+    assert_eq!(skip_rom(editor.go("next")), build_stop("step", &[16]));
+
+    // The same place in the assembly, and back.
+    let text = editor.enter("level switch");
+    assert!(text.starts_with("lines of the assembly"), "{text}");
+    editor.wait_for_stop();
+    let frame = editor.list_frames().remove(0);
+    assert_eq!(frame["source"]["name"], "balls.asm");
+    assert!(editor.read_value("a", 0).starts_with("0x"));
+    editor.enter("level switch");
+    assert_eq!(skip_rom(editor.wait_for_stop()), build_stop("step", &[16]));
+    editor.quit();
+}
+
+/// Verify a start at a breakpoint in the first line, and that the assembly
+/// is not offered if nobody has written it.
+#[test]
+fn verify_compiled_start() {
+    let program = compile_program("compiled_start", false);
+    let mut editor = Editor::connect();
+    editor.start_program(&program, &[7], true);
+    let stop = editor.wait_for_stop();
+    assert_eq!(skip_rom(stop), build_stop("entry", &[7]));
+    let reason = editor.enter("level assembly");
+    assert!(reason.contains("--assembly"), "{reason}");
+    assert_eq!(editor.list_frames()[0]["line"], 7);
+    editor.quit();
+}
+
+/// Verify the variables of a compiled program: groups, parts and changes.
+#[test]
+fn verify_compiled_variables() {
+    let program = compile_program("compiled_variables", false);
+    let mut editor = Editor::connect();
+    editor.start_program(&program, &[18], false);
+    editor.wait_for_stop();
+    let body = editor.request("scopes", json!({"frameId": 0}));
+    let scopes = body["scopes"].as_array().unwrap();
+    let names: Vec<_> = scopes.iter().map(|scope| &scope["name"]).collect();
+    assert_eq!(
+        names[..3],
+        ["Local variables", "Global variables", "Registers"]
+    );
+    let [locals, globals] =
+        [0, 1].map(|index| scopes[index]["variablesReference"].clone());
+    assert_eq!(
+        editor.list_variables(&locals)[..3],
+        ["count=5 (0x05)", "is_ready=true", "letter='A' (65)"]
+    );
+    let mut unfold = |group: &Value, name: &str, range: Value| -> Vec<Value> {
+        let arguments = json!({"variablesReference": group});
+        let mut body = editor.request("variables", arguments);
+        let list = body["variables"].as_array_mut().unwrap();
+        let found = list.iter().find(|variable| variable["name"] == name);
+        let found = found.unwrap_or_else(|| panic!("{name}: {list:?}"));
+        let mut arguments = range;
+        arguments["variablesReference"] = found["variablesReference"].clone();
+        let body = editor.request("variables", arguments);
+        body["variables"].as_array().unwrap().clone()
+    };
+    // A pointer shows the fields of its struct at once.
+    let fields = unfold(&locals, "ball", json!({}));
+    assert_eq!(fields[2]["name"], "next");
+    assert_eq!(fields[2]["type"], "Ball*");
+    assert_eq!(fields[2]["evaluateName"], "ball->next");
+    let elements = unfold(&globals, "balls", json!({}));
+    assert_eq!(elements.len(), 2);
+    assert_eq!(elements[1]["evaluateName"], "balls[1]");
+    assert_eq!(elements[1]["value"], "{ x = 0, speed = -5, next = 0x0000 }");
+    // The editor asks for a long array in pieces.
+    let range = json!({"filter": "indexed", "start": 200, "count": 100});
+    let elements = unfold(&globals, "row", range);
+    assert_eq!(elements.len(), 100);
+    assert_eq!(elements[50]["name"], "[250]");
+    assert_eq!(elements[50]["value"], "9 (0x09)");
+    let text = unfold(&globals, "title", json!({}));
+    assert_eq!(text[0]["evaluateName"], "*title");
+    assert_eq!(text[0]["value"], "'H' (72)");
+
+    for (scope, name, value, expected) in [
+        (0, "count", "200", "200 (0xC8)"),
+        (0, "count", "0x10", "16 (0x10)"),
+        (0, "count", "256", "256 does not fit into a u8"),
+        (0, "count", "-1", "-1 does not fit into a u8"),
+        (0, "count", "many", "many is no value for a u8"),
+        (0, "is_ready", "false", "false"),
+        (0, "letter", "'z' (122)", "'z' (122)"),
+        (0, "ball", "balls", ""),
+        (1, "a", "3 (0x03)", "3 (0x03)"),
+        (1, "balls", "3", "a Ball[2] cannot be changed as a whole"),
+    ] {
+        let shown = editor.change(0, scope, name, value);
+        assert!(shown.starts_with(expected), "{name} = {value}: {shown}");
+        assert!(!expected.is_empty() || shown.ends_with(" balls"), "{shown}");
+    }
+    editor.request("variables", json!({"variablesReference": locals}));
+
+    // In the source, `a` is the variable.
+    assert_eq!(editor.read_value("a", 0), "3 (0x03)");
+    assert!(editor.read_value("$a", 0).starts_with("0x"));
+    assert!(editor.read_value("hl", 0).starts_with("0x"));
+    assert_eq!(editor.read_value("ball->next->speed", 0), "-5 (0xFFFB)");
+    assert_eq!(
+        editor.enter("set ball->next->speed -300"),
+        "ball->next->speed = -300 (0xFED4)\n"
+    );
+    assert_eq!(editor.enter("print balls[1].speed"), "-300 (0xFED4)\n");
+    assert!(editor.enter("set hl 1234").contains("HL 1234"));
+    let mut hover = |text: &str| {
+        let arguments =
+            json!({"expression": text, "context": "hover", "frameId": 0});
+        editor.ask("evaluate", arguments)
+    };
+    assert_eq!(hover("ball->next")["body"]["type"], "Ball*");
+    // No register and no number: that would be misleading here.
+    for text in ["b", "32", "round", "main"] {
+        assert_eq!(hover(text)["success"], false, "{text}");
+    }
+    let machine = editor.quit();
+    assert_eq!(machine.cpu.registers.get_hl(), 0x1234);
+}
+
+/// Verify what stands under the mouse in an assembly source.
+#[test]
+fn verify_hovering() {
+    let program = build_program("hovering");
+    let mut editor = Editor::connect();
+    editor.start_program(&program, &[8], false);
+    editor.wait_for_stop();
+    let mut hover = |text: &str| {
+        let arguments =
+            json!({"expression": text, "context": "hover", "frameId": 0});
+        let mut reply = editor.ask("evaluate", arguments);
+        reply["body"]["result"].take()
+    };
+    assert_eq!(hover("HL"), "0x1234 (4660)");
+    assert_eq!(hover("work"), "0x800C (32780)");
+    // `DEC` is an instruction, although it could be a hexadecimal number.
+    for text in ["DEC", "10", "CALL"] {
+        assert_eq!(hover(text), Value::Null, "{text}");
     }
     editor.quit();
 }

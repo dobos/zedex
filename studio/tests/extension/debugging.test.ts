@@ -34,6 +34,11 @@ after(() => {
 });
 const source = join(directory, "demo.asm");
 writeFileSync(source, "org 0x8000\nmain:\n    LD A,1\n    INC A\n    RET\n");
+writeFileSync(
+    join(directory, "game.zc"),
+    "section RAM { start = 0x8000; size = 100; default; }\n" +
+        "void main() {\n    u8 count = 1;\n    count++;\n}\n",
+);
 
 await startExtension();
 const provider = world.configurationProviders.get("zedex");
@@ -170,6 +175,42 @@ test("a program that needs a tape gets one", async () => {
     );
 });
 
+test("a button switches between ZC and assembly", async () => {
+    const press = world.commands.get("zedex.switchLevel");
+    world.messages.length = 0;
+    press?.();
+    assert.match(world.messages[0] ?? "", /while a program is debugged/);
+    const sent: unknown[] = [];
+    world.activeSession = {
+        type: "zedex",
+        customRequest: (name: string, body: object) => {
+            sent.push([name, body]);
+            return Promise.reject(new Error("no assembly"));
+        },
+    };
+    press?.();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    world.activeSession = undefined;
+    const body = { expression: "level switch", context: "repl" };
+    assert.deepEqual(sent, [["evaluate", body]]);
+    assert.equal(world.errors[0], "no assembly");
+});
+
+test("the variable under the mouse is found", () => {
+    const provider = world.expressionProviders.get("zedex-zc");
+    const document = { lineAt: () => ({ text: "balls[2].x = 5;" }) };
+    const find = (character: number): unknown => {
+        const position = { line: 7, character };
+        const found = provider?.provideEvaluatableExpression(
+            document,
+            position,
+        );
+        return found && [found.expression, ...found.range.places];
+    };
+    assert.deepEqual(find(9), ["balls[2].x", 7, 0, 7, 10]);
+    assert.equal(find(13), undefined);
+});
+
 test("what starts and stops the machine is logged", () => {
     const factory = world.trackerFactories.get("zedex");
     const tracker = factory?.createDebugAdapterTracker({ name: "demo" });
@@ -231,59 +272,79 @@ test(
     },
 );
 
-test(
-    "F5 builds the open program and stops at its first line",
-    { skip: !hasEmulator },
-    async () => {
-        const configuration = await resolveConfiguration({});
-        assert.equal(
-            configuration?.["program"],
-            join(directory, "build", "demo.tap"),
-        );
-        const session = {
-            id: "2",
-            configuration: { ...configuration, displayPort: 0 },
-        };
-        const address = await factory?.createDebugAdapterDescriptor(session);
-        assert.ok(address);
-        await waitForPage(0);
-        assert.match(
-            world.panels[0]?.webview.html ?? "",
-            /<iframe[^>]* src="http:\/\/localhost:0\/"/,
-        );
+/** Programs, and the line at which each of them stops first. */
+const PROGRAMS = [
+    { name: "demo.asm", line: 3, hasVariables: false },
+    { name: "game.zc", line: 3, hasVariables: true },
+];
 
-        const socket = connect(address.port, address.host);
-        let received = "";
-        socket.setEncoding("utf8");
-        socket.on("data", (text: string) => {
-            received += text;
-        });
-        const waitFor = async (pattern: RegExp): Promise<void> => {
-            for (let count = 0; !pattern.test(received); count += 1) {
-                assert.ok(count < 1000, `${String(pattern)} in ${received}`);
-                await new Promise((resolve) => setTimeout(resolve, 20));
-            }
-        };
-        const start = performance.now();
-        sendRequest(socket, "initialize", {});
-        sendRequest(socket, "launch", {
-            program: configuration["program"],
-            stopOnEntry: true,
-        });
-        await waitFor(/"event":"initialized"/);
-        sendRequest(socket, "configurationDone", {});
-        await waitFor(/"reason":"entry"/);
-        console.log(
-            `start: ${String(Math.round(performance.now() - start))} ms`,
-        );
-        sendRequest(socket, "stackTrace", { threadId: 1 });
-        await waitFor(/"command":"stackTrace"/);
-        assert.ok(received.includes(JSON.stringify(source)));
-        assert.match(received, /"line":3,/);
+for (const { name, line, hasVariables } of PROGRAMS) {
+    test(
+        `F5 builds ${name} and stops at its first line`,
+        { skip: !hasEmulator },
+        async () => {
+            const source = join(directory, name);
+            world.openFile = source;
+            const configuration = await resolveConfiguration({});
+            assert.equal(
+                configuration?.["program"],
+                join(directory, "build", name.replace(/\.\w+$/, ".tap")),
+            );
+            const session = {
+                id: name,
+                configuration: { ...configuration, displayPort: 0 },
+            };
+            const address =
+                await factory?.createDebugAdapterDescriptor(session);
+            assert.ok(address);
+            await waitForPage(0);
+            assert.match(
+                world.panels[0]?.webview.html ?? "",
+                /<iframe[^>]* src="http:\/\/localhost:0\/"/,
+            );
 
-        const closed = new Promise((resolve) => socket.on("close", resolve));
-        sendRequest(socket, "disconnect", {});
-        await closed;
-        world.endedSessions.fire(session);
-    },
-);
+            const socket = connect(address.port, address.host);
+            let received = "";
+            socket.setEncoding("utf8");
+            socket.on("data", (text: string) => {
+                received += text;
+            });
+            const waitFor = async (pattern: RegExp): Promise<void> => {
+                for (let count = 0; !pattern.test(received); count += 1) {
+                    assert.ok(
+                        count < 1000,
+                        `${String(pattern)} in ${received}`,
+                    );
+                    await new Promise((resolve) => setTimeout(resolve, 20));
+                }
+            };
+            const start = performance.now();
+            sendRequest(socket, "initialize", {});
+            sendRequest(socket, "launch", {
+                program: configuration["program"],
+                stopOnEntry: true,
+            });
+            await waitFor(/"event":"initialized"/);
+            sendRequest(socket, "configurationDone", {});
+            await waitFor(/"reason":"entry"/);
+            console.log(
+                `start: ${String(Math.round(performance.now() - start))} ms`,
+            );
+            sendRequest(socket, "stackTrace", { threadId: 1 });
+            await waitFor(/"command":"stackTrace"/);
+            assert.ok(received.includes(JSON.stringify(source)));
+            assert.ok(received.includes(`"line":${String(line)},`));
+            sendRequest(socket, "scopes", { frameId: 0 });
+            await waitFor(/"command":"scopes"/);
+            assert.equal(received.includes("Local variables"), hasVariables);
+
+            const closed = new Promise((resolve) =>
+                socket.on("close", resolve),
+            );
+            sendRequest(socket, "disconnect", {});
+            await closed;
+            world.endedSessions.fire(session);
+            world.panels[0]?.dispose();
+        },
+    );
+}

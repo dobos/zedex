@@ -110,7 +110,7 @@ Four ideas shaped nearly everything:
 | 7a | Stack frame and calculations as instructions of the Z80 | 10,240 random functions on the emulator against the interpreter |
 | 7b | Comparisons and jumps: `if`, `while`, `for` | 4333 random functions, the same way |
 | 7c | The writer: sections, start values, a tape. The first program runs | 36 random programs on the emulator, and stripes of colours on the Spectrum |
-| 7c+ | The debugger goes through the lines of ZC and shows variables by name | Steps, places and values in tests, also on the Spectrum |
+| 7c+ | The debugger goes through the lines of ZC and shows and changes variables by name, also in VS Code | Steps, places and values in tests, also on the Spectrum |
 
 There were pauses for order in between: unit tests moved to directories of their own (D156), and a try to improve the layout of `rustfmt` was given up.
 

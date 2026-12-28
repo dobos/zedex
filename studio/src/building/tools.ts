@@ -1,12 +1,12 @@
 // The programs that build something, and what they can make.
 //
-// ZC gets an entry of its own here. Everything else in this directory works
-// with any entry.
+// Everything else in this directory works with any entry.
 
 import { extname } from "node:path";
 
 /** What a build can write. The settings use the same words. */
-export type ResultKind = "tape" | "binary" | "debugFile" | "listing" | "header";
+export type ResultKind =
+    "tape" | "binary" | "debugFile" | "listing" | "header" | "assembly";
 
 /** How a tool is asked for one of its results. */
 export interface ResultOption {
@@ -39,6 +39,19 @@ const TOOLS: readonly Tool[] = [
             header: { option: "--header", ending: ".inc" },
         },
         argumentsSetting: "assembler.arguments",
+    },
+    {
+        name: "zcc",
+        endings: [".zc"],
+        results: {
+            tape: { option: "--tap", ending: ".tap" },
+            binary: { option: "--output", ending: ".bin" },
+            debugFile: { option: "--debug-file", ending: ".dbg" },
+            listing: { option: "--listing", ending: ".lst" },
+            // `game.asm` could be a source of the user.
+            assembly: { option: "--assembly", ending: ".zc.asm" },
+        },
+        argumentsSetting: "compiler.arguments",
     },
 ];
 

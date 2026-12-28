@@ -464,6 +464,58 @@ impl Symbols {
         Some(self.build_place(file, range.line))
     }
 
+    /// Check whether an address belongs to a source line of a compiler.
+    ///
+    /// # Arguments
+    /// * `address` - The address.
+    ///
+    /// # Returns
+    /// True if the user sees this line and not the assembly.
+    pub fn is_compiled(&self, address: u16) -> bool {
+        let found = self.find_line_table(address);
+        found.is_some_and(|(_, table, address)| {
+            let line = table.find_line(address, self.level);
+            line.is_some_and(|(.., is_origin)| is_origin)
+        })
+    }
+
+    /// Check whether a routine of a compiler has code in more than one line.
+    ///
+    /// # Arguments
+    /// * `address` - An address in the routine.
+    ///
+    /// # Returns
+    /// True if another line than that of the address can be reached.
+    pub fn has_other_line(&self, address: u16) -> bool {
+        let found = self.find_line_table(address);
+        found.is_some_and(|(_, table, address)| table.has_other_line(address))
+    }
+
+    /// Check whether there are lines of assembly.
+    ///
+    /// # Returns
+    /// False if all programs come from a compiler that has not written them.
+    pub fn has_assembly(&self) -> bool {
+        self.tables.iter().any(|(_, table)| table.lines.has_code())
+    }
+
+    /// Find the name of the routine to which an address belongs.
+    ///
+    /// # Arguments
+    /// * `address` - The address.
+    ///
+    /// # Returns
+    /// The name without an offset, or nothing if this is not certain.
+    pub fn find_routine_name(&self, address: u16) -> Option<&str> {
+        let mut tables = self.tables.iter().map(|(_, table)| table);
+        let table = tables.find(|table| table.has_address(address))?;
+        if table.is_shared(address) {
+            return None;
+        }
+        let routine = table.find_routine(address.into());
+        routine.map(|(_, name)| name.as_str())
+    }
+
     /// List the lines with the uses of macros that led to an address.
     ///
     /// # Arguments

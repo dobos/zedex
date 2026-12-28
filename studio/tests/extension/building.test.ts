@@ -219,6 +219,44 @@ test("messages are found once, and nothing else is", () => {
     }
 });
 
+const realCompiler = fileURLToPath(
+    new URL("target/release/zcc", PROJECT_DIRECTORY),
+);
+
+test(
+    "the real zcc reports errors in a form that is found",
+    { skip: !existsSync(realCompiler) },
+    async () => {
+        world.settings.set("zedex.toolsDirectory", join(realCompiler, ".."));
+        world.settings.set("zedex.compiler.arguments", ["-D", "WRONG"]);
+        world.settings.set("zedex.build.results", [
+            "tape",
+            "debugFile",
+            "header",
+            "assembly",
+        ]);
+        world.openFile = join(directory, "source", "real.zc");
+        writeFileSync(
+            world.openFile,
+            "section RAM { start = 0x8000; size = 100; default; }\n" +
+                "void main() {\n#ifdef WRONG\n    x = 1;\n#endif\n}\n",
+        );
+        const failed = await runTask(await pressBuild());
+        assert.equal(failed.status, 1);
+        const [problem] = failed.output.split("\r\n").flatMap(findProblems);
+        assert.equal(problem?.["file"], "source/real.zc");
+        assert.equal(problem["line"], "4");
+        assert.equal(problem["column"], "5");
+
+        world.settings.delete("zedex.compiler.arguments");
+        const { output, status } = await runTask(await pressBuild());
+        assert.equal(status, 0, output);
+        for (const ending of ["tap", "dbg", "zc.asm"]) {
+            assert.ok(existsSync(join(directory, "build", `real.${ending}`)));
+        }
+    },
+);
+
 const realTool = fileURLToPath(
     new URL("target/release/zasm", PROJECT_DIRECTORY),
 );

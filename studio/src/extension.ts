@@ -9,7 +9,8 @@ import {
 } from "./debugging/configurations.ts";
 import { DisplayTab } from "./debugging/display.ts";
 import { EmulatorStarter } from "./debugging/emulator.ts";
-import { observeMedia } from "./debugging/medium.ts";
+import { findExpression } from "./debugging/expressions.ts";
+import { observeMedia, runCommands } from "./debugging/medium.ts";
 import { ScreenViewer, VIEWER_TYPES } from "./screen/viewer.ts";
 
 /**
@@ -65,7 +66,44 @@ function connectDebugger(
         vscode.commands.registerCommand("zedex.openDisplay", () =>
             starter.openDisplay(),
         ),
+        vscode.commands.registerCommand("zedex.switchLevel", switchLevel),
+        vscode.languages.registerEvaluatableExpressionProvider("zedex-zc", {
+            provideEvaluatableExpression: findHoveredExpression,
+        }),
     ];
+}
+
+/** Go on with the assembly instead of the ZC source, or back. */
+async function switchLevel(): Promise<void> {
+    const session = vscode.debug.activeDebugSession;
+    if (session?.type !== DEBUG_TYPE) {
+        void vscode.window.showInformationMessage(
+            "This works while a program is debugged.",
+        );
+        return;
+    }
+    await runCommands(session, "level switch");
+}
+
+/**
+ * Tell VS Code which variable of a ZC source is under the mouse.
+ *
+ * @param document - The source.
+ * @param position - Where the mouse is.
+ * @returns The expression, or nothing if there is no variable.
+ */
+function findHoveredExpression(
+    document: vscode.TextDocument,
+    position: vscode.Position,
+): vscode.EvaluatableExpression | undefined {
+    const { text } = document.lineAt(position.line);
+    const found = findExpression(text, position.character);
+    if (!found) {
+        return undefined;
+    }
+    const { line } = position;
+    const range = new vscode.Range(line, found.start, line, found.end);
+    return new vscode.EvaluatableExpression(range, found.text);
 }
 
 /**

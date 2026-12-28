@@ -108,8 +108,9 @@ fn verify_values() {
         ("handler", "0x8000 main"),
         ("row", row),
     ] {
-        let value = reader.read_expression(expression);
-        assert_eq!(value.as_deref(), Ok(expected), "{expression}");
+        let value =
+            reader.format_value(reader.find_object(expression).unwrap());
+        assert_eq!(value, expected, "{expression}");
     }
 }
 
@@ -138,7 +139,7 @@ fn verify_mistakes() {
         ("*place", "nobody knows what is there"),
         (&brackets, "there are too many brackets"),
     ] {
-        let value = reader.read_expression(expression);
+        let value = reader.find_object(expression);
         assert_eq!(value, Err(expected.to_string()), "{expression}");
     }
 }
@@ -154,9 +155,10 @@ fn verify_lists() {
         } else {
             reader.list_locals()
         };
-        let names = variables
-            .iter()
-            .map(|(name, kind, _)| format!("{kind} {name}"));
+        let names = variables.iter().map(|variable| {
+            let kind = reader.describe_type(variable.object);
+            format!("{kind} {}", variable.name)
+        });
         names.collect::<Vec<_>>().join(", ")
     };
     let locals = "u8 index, Ball* ball, u8[] list, i8 title";
@@ -188,9 +190,78 @@ fn verify_long_text() {
     debugger.get_machine_mut().poke_memory(0xA032, 0xB0);
     debugger.get_machine_mut().poke_memory(0xA031, 0x00);
     let reader = ObjectReader::new(&debugger, 0);
-    let value = reader.read_expression("message").unwrap();
+    let value = reader.format_value(reader.find_object("message").unwrap());
     assert!(
         value.ends_with(&format!(" \"{}\"...", "x".repeat(32))),
         "{value}"
     );
+}
+
+/// Verify what can be unfolded, and that each part has a right expression.
+#[test]
+fn verify_parts() {
+    let debugger = build_debugger();
+    let reader = ObjectReader::new(&debugger, 0);
+    for (expression, expected) in [
+        (
+            "balls[1]",
+            "x:balls[1].x speed:balls[1].speed next:balls[1].next",
+        ),
+        ("ball", "x:ball->x speed:ball->speed next:ball->next"),
+        ("*ball", "x:(*ball).x speed:(*ball).speed next:(*ball).next"),
+        ("balls", "[1]:balls[1] [2]:balls[2]"),
+        ("names[0]", "[1]:names[0][1] [2]:names[0][2]"),
+        ("message", "*message:*message"),
+        // Nothing is known about these, or there is nothing.
+        ("list", ""),
+        ("place", ""),
+        ("handler", ""),
+        ("index", ""),
+        ("balls[2].next", ""),
+    ] {
+        let object = reader.find_object(expression).unwrap();
+        let parts = reader.list_parts(object, expression, 1..3);
+        for part in &parts {
+            let found = reader.find_object(&part.expression);
+            assert_eq!(found, Ok(part.object), "{}", part.expression);
+        }
+        let parts: Vec<_> = parts
+            .iter()
+            .map(|part| format!("{}:{}", part.name, part.expression))
+            .collect();
+        assert_eq!(parts.join(" "), expected, "{expression}");
+    }
+}
+
+/// Verify new values for all kinds of variables.
+#[test]
+fn verify_changes() {
+    let mut debugger = build_debugger();
+    for (expression, value, expected) in [
+        ("index", "255", Ok("255 (0xFF)")),
+        ("index", "'A'", Ok("65 (0x41)")),
+        ("title", "-128", Ok("-128 (0x80)")),
+        ("title", "128", Err("128 does not fit into a i8")),
+        ("ball->speed", "-32768", Ok("-32768 (0x8000)")),
+        ("ball->speed", "0x7FFF (1)", Ok("32767 (0x7FFF)")),
+        ("letter", "'\\n'", Ok("(13)")),
+        ("letter", "' '", Ok("' ' (32)")),
+        ("letter", "x", Err("x is no value for a char")),
+        ("is_ready", "false", Ok("false")),
+        ("is_ready", "2", Err("2 does not fit into a bool")),
+        ("place", "balls", Ok("0xA000 balls")),
+        ("handler", "0x8000", Ok("0x8000 main")),
+        ("row", "1", Err("a u8[20] cannot be changed as a whole")),
+        ("index", "", Err(" is no value for a u8")),
+    ] {
+        let reader = ObjectReader::new(&debugger, 0);
+        let object = reader.find_object(expression).unwrap();
+        let shown = write_object(&mut debugger, 0, object, value);
+        let shown = shown.as_deref().map_err(String::as_str);
+        assert_eq!(shown, expected, "{expression} = {value}");
+    }
+    // Only its own bytes have changed.
+    let reader = ObjectReader::new(&debugger, 0);
+    let ball = reader.format_value(reader.find_object("*ball").unwrap());
+    assert_eq!(ball, "{ x = 5, speed = 32767, next = 0xA000 balls }");
 }

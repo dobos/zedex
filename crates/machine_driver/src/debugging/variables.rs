@@ -11,8 +11,11 @@
 //!
 //! At the end, the type says how to read the bytes there.
 
+use std::ops::Range;
+
+use emulator::debugger::register_access::read_register;
 use emulator::debugger::variables::{
-    SourceVariable, VariablePlace, VariableTable, VariableType,
+    SourceVariable, VariableField, VariablePlace, VariableTable, VariableType,
 };
 use emulator::debugger::{Debugger, StackFrame};
 
@@ -27,19 +30,35 @@ const SHOWN_CHARACTERS: u16 = 32;
 const SHOWN_LEVELS: usize = 8;
 
 /// An object is a part of the memory with a type.
-#[derive(Clone, Copy)]
-struct Object<'a> {
-    /// The table with the type.
-    table: &'a VariableTable,
+///
+/// It keeps its meaning for the same stack frame until the machine runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Object {
+    /// The table with the type, by its place in the list of the reader.
+    table: usize,
     /// Number of the type.
     kind: usize,
     address: u16,
+}
+
+/// An object part is something that an editor shows in a line of its own: a
+/// variable, or a field or element of one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObjectPart {
+    /// What stands in the line, such as `x` or `[2]`.
+    pub name: String,
+    /// How the source writes it, such as `balls[2].x`.
+    pub expression: String,
+    /// Where it is.
+    pub object: Object,
 }
 
 /// An object reader reads expressions and values for one stack frame.
 pub struct ObjectReader<'a> {
     debugger: &'a Debugger,
     frame: StackFrame,
+    /// Types and variables, those of the current code first.
+    tables: Vec<&'a VariableTable>,
 }
 
 /// Carry out `variables`.
@@ -80,9 +99,11 @@ pub fn show_variables(
         };
         return Err(hint.into());
     }
-    let lines = variables
-        .iter()
-        .map(|(name, kind, value)| format!("{kind} {name} = {value}\n"));
+    let lines = variables.iter().map(|variable| {
+        let kind = reader.describe_type(variable.object);
+        let value = reader.format_value(variable.object);
+        format!("{kind} {} = {value}\n", variable.name)
+    });
     Ok(lines.collect())
 }
 
@@ -101,8 +122,67 @@ pub fn print_value(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 1, usize::MAX)?;
     let text = arguments.join(" ");
     let reader = ObjectReader::new(session.debugger, session.frame);
-    let value = reader.read_expression(&text)?;
+    let value = reader.format_value(reader.find_object(&text)?);
     Ok(format!("{value}\n"))
+}
+
+/// Carry out `set` for a variable.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `text` - What to change. In code from a compiler, a variable comes before
+///   a register with the same name.
+/// * `value` - The new value.
+///
+/// # Returns
+/// Text to show, or nothing if this is no variable.
+///
+/// # Errors
+/// Fails if it cannot be changed or cannot have this value.
+pub fn change_variable(
+    session: &mut Session,
+    text: &str,
+    value: &str,
+) -> Result<Option<String>, String> {
+    let reader = ObjectReader::new(session.debugger, session.frame);
+    if !reader.is_meant(text) {
+        return Ok(None);
+    }
+    let object = reader.find_object(text)?;
+    let shown = write_object(session.debugger, session.frame, object, value)?;
+    Ok(Some(format!("{text} = {shown}\n")))
+}
+
+/// Change an object in memory.
+///
+/// # Arguments
+/// * `debugger` - The debugger.
+/// * `frame` - Number of the stack frame for which the object was found.
+/// * `object` - The object.
+/// * `text` - The new value as in the source: `10`, `0x0A`, `'A'` or `true`.
+///   For a pointer, it can be a name. Only the first word counts, because
+///   users edit a text such as `5 (0x05)`.
+///
+/// # Returns
+/// The new value as the user sees it.
+///
+/// # Errors
+/// Fails if the object cannot have this value.
+pub fn write_object(
+    debugger: &mut Debugger,
+    frame: usize,
+    object: Object,
+    text: &str,
+) -> Result<String, String> {
+    let bytes =
+        ObjectReader::new(debugger, frame).encode_value(object, text)?;
+    for (index, byte) in bytes.into_iter().enumerate() {
+        let address = object.address.wrapping_add(index as u16);
+        if !debugger.get_machine_mut().poke_memory(address, byte) {
+            return Err(format!("there is no memory at 0x{address:04X}"));
+        }
+    }
+    Ok(ObjectReader::new(debugger, frame).format_value(object))
 }
 
 impl<'a> ObjectReader<'a> {
@@ -119,101 +199,307 @@ impl<'a> ObjectReader<'a> {
         // The current routine always has a frame.
         let number = number.min(frames.len() - 1);
         let frame = frames.swap_remove(number);
-        Self { debugger, frame }
+        let tables = debugger.symbols.list_variable_tables(frame.address);
+        Self {
+            debugger,
+            frame,
+            tables,
+        }
+    }
+
+    /// Check whether the routine stands in code from a compiler.
+    ///
+    /// # Returns
+    /// True if the user sees its source and not the assembly.
+    pub fn is_compiled(&self) -> bool {
+        self.debugger.symbols.is_compiled(self.frame.address)
+    }
+
+    /// Check whether an expression is about a variable and not a register.
+    ///
+    /// # Arguments
+    /// * `text` - The expression.
+    ///
+    /// # Returns
+    /// True if it begins with a variable that is known here. In assembly, a
+    /// register with the same name comes first.
+    pub fn is_meant(&self, text: &str) -> bool {
+        let mut rest = text.trim_start_matches(['*', '(', ' ']);
+        let Ok(name) = take_name(&mut rest) else {
+            return false;
+        };
+        let registers = &self.frame.registers;
+        let is_register =
+            || read_register(registers, &name.to_lowercase()).is_some();
+        self.find_variable(name).is_ok()
+            && (self.is_compiled() || !is_register())
     }
 
     /// List the variables of the routine that are known at its place.
     ///
     /// # Returns
-    /// Name, type and value of each.
-    pub fn list_locals(&self) -> Vec<(String, String, String)> {
-        let tables = self.list_tables().into_iter();
-        let variables = tables.flat_map(|table| {
-            let locals = table.list_locals(self.frame.address);
-            locals.into_iter().map(move |variable| (table, variable))
-        });
-        variables
-            .map(|(t, v)| self.describe_variable(t, v))
-            .collect()
+    /// The variables.
+    pub fn list_locals(&self) -> Vec<ObjectPart> {
+        self.list_variables(|table| table.list_locals(self.frame.address))
     }
 
     /// List the variables that the whole program knows.
     ///
     /// # Returns
-    /// Name, type and value of each.
-    pub fn list_globals(&self) -> Vec<(String, String, String)> {
-        let tables = self.list_tables().into_iter();
-        let variables = tables.flat_map(|table| {
-            let globals = table.list_globals();
-            globals.into_iter().map(move |variable| (table, variable))
-        });
-        variables
-            .map(|(t, v)| self.describe_variable(t, v))
-            .collect()
+    /// The variables.
+    pub fn list_globals(&self) -> Vec<ObjectPart> {
+        self.list_variables(VariableTable::list_globals)
     }
 
-    /// Get the value of an expression.
+    /// List variables of all programs.
+    ///
+    /// # Arguments
+    /// * `list` - Lists those of one program.
+    ///
+    /// # Returns
+    /// The variables.
+    fn list_variables<'t>(
+        &'t self,
+        list: impl Fn(&'t VariableTable) -> Vec<&'t SourceVariable>,
+    ) -> Vec<ObjectPart> {
+        let mut parts = Vec::new();
+        for (number, table) in self.tables.iter().enumerate() {
+            parts.extend(list(table).into_iter().map(|variable| ObjectPart {
+                name: variable.name.clone(),
+                expression: variable.name.clone(),
+                object: self.locate_variable(number, variable),
+            }));
+        }
+        parts
+    }
+
+    /// Find what an expression means.
     ///
     /// # Arguments
     /// * `text` - A variable with `*`, `[...]`, `.` and `->` as in the source.
     ///
     /// # Returns
-    /// The value as the user sees it.
+    /// The object.
     ///
     /// # Errors
     /// Fails if this is something else, or a name is not known here.
-    pub fn read_expression(&self, text: &str) -> Result<String, String> {
+    pub fn find_object(&self, text: &str) -> Result<Object, String> {
         let mut rest = text;
         let object = self.read_object(&mut rest, 0)?;
         match rest.trim() {
-            "" => Ok(self.format_object(object, 0)),
+            "" => Ok(object),
             rest => Err(format!("{rest} is not expected here")),
         }
     }
 
-    /// List the tables with variables, that of the current code first.
-    ///
-    /// # Returns
-    /// The tables.
-    fn list_tables(&self) -> Vec<&'a VariableTable> {
-        let symbols = &self.debugger.symbols;
-        symbols.list_variable_tables(self.frame.address)
-    }
-
-    /// Describe a variable.
+    /// Format the value of an object.
     ///
     /// # Arguments
-    /// * `table` - The table with its type.
-    /// * `variable` - The variable.
+    /// * `object` - The object.
     ///
     /// # Returns
-    /// Name, type and value.
-    fn describe_variable(
+    /// The value, much as the source would write it.
+    pub fn format_value(&self, object: Object) -> String {
+        self.format_object(object, 0)
+    }
+
+    /// Describe the type of an object.
+    ///
+    /// # Arguments
+    /// * `object` - The object.
+    ///
+    /// # Returns
+    /// The type as the source writes it.
+    pub fn describe_type(&self, object: Object) -> String {
+        self.tables[object.table].describe_type(object.kind)
+    }
+
+    /// Count the elements of an array.
+    ///
+    /// # Arguments
+    /// * `object` - The object.
+    ///
+    /// # Returns
+    /// Their number, or nothing if this is something else or nobody knows it.
+    pub fn count_elements(&self, object: Object) -> Option<usize> {
+        match self.get_type(object) {
+            Some(VariableType::Array(_, count)) if *count > 0 => {
+                Some(usize::from(*count))
+            }
+            _ => None,
+        }
+    }
+
+    /// List what an object consists of.
+    ///
+    /// # Arguments
+    /// * `object` - The object.
+    /// * `expression` - How the source writes it.
+    /// * `elements` - Which elements of an array are wanted.
+    ///
+    /// # Returns
+    /// The elements of an array, the fields of a struct, or what a pointer
+    /// points to. For a pointer to a struct, these are the fields at once.
+    pub fn list_parts(
         &self,
-        table: &'a VariableTable,
-        variable: &SourceVariable,
-    ) -> (String, String, String) {
-        let object = self.locate_variable(table, variable);
-        (
-            variable.name.clone(),
-            table.describe_type(variable.kind),
-            self.format_object(object, 0),
-        )
+        object: Object,
+        expression: &str,
+        elements: Range<usize>,
+    ) -> Vec<ObjectPart> {
+        // A star in front is weaker than what comes behind.
+        let start = match expression.starts_with('*') {
+            true => format!("({expression})"),
+            false => expression.to_string(),
+        };
+        match self.get_type(object) {
+            Some(VariableType::Array(..)) => {
+                let count = self.count_elements(object).unwrap_or(0);
+                let wanted = elements.start..elements.end.min(count);
+                let parts = wanted.filter_map(|index| {
+                    let element = self.go_to_element(object, index as i32);
+                    Some(ObjectPart {
+                        name: format!("[{index}]"),
+                        expression: format!("{start}[{index}]"),
+                        object: element.ok()?,
+                    })
+                });
+                parts.collect()
+            }
+            Some(VariableType::Structure { .. }) => {
+                self.list_fields(object, &format!("{start}."))
+            }
+            // Nothing useful is at address 0.
+            Some(VariableType::Pointer(_))
+                if self.read_word(object.address) != 0 =>
+            {
+                let Ok(target) = self.go_to_element(object, 0) else {
+                    return Vec::new();
+                };
+                let fields = self.list_fields(target, &format!("{start}->"));
+                if !fields.is_empty() {
+                    return fields;
+                }
+                let name = format!("*{expression}");
+                vec![ObjectPart {
+                    name: name.clone(),
+                    expression: name,
+                    object: target,
+                }]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// List the fields of a struct.
+    ///
+    /// # Arguments
+    /// * `object` - The object.
+    /// * `start` - What stands in front of the name of a field.
+    ///
+    /// # Returns
+    /// The fields, none if this is no struct.
+    fn list_fields(&self, object: Object, start: &str) -> Vec<ObjectPart> {
+        let Some(VariableType::Structure { fields, .. }) =
+            self.get_type(object)
+        else {
+            return Vec::new();
+        };
+        let parts = fields.iter().map(|field| ObjectPart {
+            name: field.name.clone(),
+            expression: format!("{start}{}", field.name),
+            object: select_field(object, field),
+        });
+        parts.collect()
+    }
+
+    /// Get the type of an object.
+    ///
+    /// # Arguments
+    /// * `object` - The object.
+    ///
+    /// # Returns
+    /// The type, or nothing if the debug file does not explain it.
+    fn get_type(&self, object: Object) -> Option<&'a VariableType> {
+        self.tables[object.table].get_type(object.kind)
+    }
+
+    /// Turn a new value into bytes.
+    ///
+    /// # Arguments
+    /// * `object` - What gets the value.
+    /// * `text` - The value, as for `write_object`.
+    ///
+    /// # Returns
+    /// The bytes.
+    ///
+    /// # Errors
+    /// Fails if the object cannot have this value.
+    fn encode_value(
+        &self,
+        object: Object,
+        text: &str,
+    ) -> Result<Vec<u8>, String> {
+        let name = self.describe_type(object);
+        let word = read_character(text).map_or_else(
+            || {
+                text.split_whitespace()
+                    .next()
+                    .unwrap_or_default()
+                    .to_string()
+            },
+            |character| character.to_string(),
+        );
+        let number = parse_source_number(&word);
+        let (number, range) = match self.get_type(object) {
+            Some(VariableType::Number {
+                size, is_signed, ..
+            }) => {
+                let limit = 1 << (8 * size);
+                let range = match is_signed {
+                    true => -limit / 2..limit / 2,
+                    false => 0..limit,
+                };
+                (number, range)
+            }
+            Some(VariableType::Character) => (number, 0..0x100),
+            Some(VariableType::Truth) => {
+                let number = match &*word {
+                    "true" => Some(1),
+                    "false" => Some(0),
+                    _ => number,
+                };
+                (number, 0..2)
+            }
+            Some(VariableType::Pointer(_) | VariableType::Function) => {
+                let symbols = &self.debugger.symbols;
+                let number = number.or_else(|| symbols.find_value(&word));
+                (number, 0..0x10000)
+            }
+            _ => return Err(format!("a {name} cannot be changed as a whole")),
+        };
+        let number =
+            number.ok_or_else(|| format!("{word} is no value for a {name}"))?;
+        if !range.contains(&number) {
+            return Err(format!("{word} does not fit into a {name}"));
+        }
+        let size = self.tables[object.table].get_size(object.kind);
+        // The lower bytes are right for negative numbers, too.
+        Ok(number.to_le_bytes()[..usize::from(size)].to_vec())
     }
 
     /// Find out where a variable is in memory.
     ///
     /// # Arguments
-    /// * `table` - The table with its type.
+    /// * `table` - Place of the table in the list.
     /// * `variable` - The variable.
     ///
     /// # Returns
     /// The object.
     fn locate_variable(
         &self,
-        table: &'a VariableTable,
+        table: usize,
         variable: &SourceVariable,
-    ) -> Object<'a> {
+    ) -> Object {
         let base = self.frame.registers.ix;
         let address = match variable.place {
             VariablePlace::Address(address) => address,
@@ -247,7 +533,7 @@ impl<'a> ObjectReader<'a> {
         &self,
         rest: &mut &str,
         level: usize,
-    ) -> Result<Object<'a>, String> {
+    ) -> Result<Object, String> {
         if level > SHOWN_LEVELS {
             return Err("there are too many brackets".into());
         }
@@ -270,9 +556,9 @@ impl<'a> ObjectReader<'a> {
                 self.go_to_element(object, index)?
             } else if take_sign(rest, "->") {
                 let target = self.go_to_element(object, 0)?;
-                find_field(target, take_name(rest)?)?
+                self.find_field(target, take_name(rest)?)?
             } else if take_sign(rest, ".") {
-                find_field(object, take_name(rest)?)?
+                self.find_field(object, take_name(rest)?)?
             } else {
                 break;
             };
@@ -304,18 +590,13 @@ impl<'a> ObjectReader<'a> {
             }
             let object = self.read_object(rest, level)?;
             return self.read_number(object).ok_or_else(|| {
-                let kind = object.table.describe_type(object.kind);
+                let kind = self.describe_type(object);
                 format!("a {kind} cannot be an index")
             });
         }
         let word = take_name(rest)?;
-        // As in the source, and not as in the other commands.
-        let number = match word.strip_prefix("0x") {
-            Some(digits) => u16::from_str_radix(digits, 16),
-            None => word.parse(),
-        };
-        let number = number.map_err(|_| format!("{word} is not an index"))?;
-        let number = i32::from(number);
+        let number = parse_source_number(word)
+            .ok_or_else(|| format!("{word} is not an index"))?;
         Ok(if is_negative { -number } else { number })
     }
 
@@ -329,14 +610,14 @@ impl<'a> ObjectReader<'a> {
     ///
     /// # Errors
     /// Fails if there is none.
-    fn find_variable(&self, name: &str) -> Result<Object<'a>, String> {
-        let tables = self.list_tables();
-        let locals = tables.iter().map(|table| {
-            let locals = table.list_locals(self.frame.address);
-            (*table, locals)
-        });
-        let globals = tables.iter().map(|t| (*t, t.list_globals()));
-        for (table, variables) in locals.chain(globals) {
+    fn find_variable(&self, name: &str) -> Result<Object, String> {
+        let locals = self
+            .tables
+            .iter()
+            .map(|table| table.list_locals(self.frame.address));
+        let globals = self.tables.iter().map(|table| table.list_globals());
+        for (table, variables) in locals.enumerate().chain(globals.enumerate())
+        {
             let mut variables = variables.into_iter();
             if let Some(found) = variables.find(|v| v.name == name) {
                 return Ok(self.locate_variable(table, found));
@@ -358,10 +639,10 @@ impl<'a> ObjectReader<'a> {
     /// Fails if this has no elements, or not so many.
     fn go_to_element(
         &self,
-        object: Object<'a>,
+        object: Object,
         index: i32,
-    ) -> Result<Object<'a>, String> {
-        let table = object.table;
+    ) -> Result<Object, String> {
+        let table = self.tables[object.table];
         let (kind, start) = match table.get_type(object.kind) {
             Some(VariableType::Array(element, count)) => {
                 if *count > 0 && !(0..i32::from(*count)).contains(&index) {
@@ -386,7 +667,7 @@ impl<'a> ObjectReader<'a> {
         // The lower 16 bits are right for negative numbers, too.
         let distance = (index as u16).wrapping_mul(table.get_size(kind));
         Ok(Object {
-            table,
+            table: object.table,
             kind,
             address: start.wrapping_add(distance),
         })
@@ -402,7 +683,7 @@ impl<'a> ObjectReader<'a> {
     fn read_number(&self, object: Object) -> Option<i32> {
         let Some(VariableType::Number {
             size, is_signed, ..
-        }) = object.table.get_type(object.kind)
+        }) = self.get_type(object)
         else {
             return None;
         };
@@ -414,6 +695,32 @@ impl<'a> ObjectReader<'a> {
             (_, false) => word.into(),
             (_, true) => word.cast_signed().into(),
         })
+    }
+
+    /// Find a field of a struct.
+    ///
+    /// # Arguments
+    /// * `object` - The struct.
+    /// * `name` - Name of the field.
+    ///
+    /// # Returns
+    /// The field.
+    ///
+    /// # Errors
+    /// Fails if this is no struct, or if it has no such field.
+    fn find_field(&self, object: Object, name: &str) -> Result<Object, String> {
+        let kind = self.describe_type(object);
+        let fields = match self.get_type(object) {
+            Some(VariableType::Structure { fields, .. }) => fields,
+            Some(VariableType::Pointer(_)) => {
+                return Err(format!("a {kind} is a pointer, use ->{name}"));
+            }
+            _ => return Err(format!("a {kind} is no struct")),
+        };
+        let field = fields.iter().find(|field| field.name == name);
+        let field =
+            field.ok_or_else(|| format!("{kind} has no field {name}"))?;
+        Ok(select_field(object, field))
     }
 
     /// Read a byte from memory.
@@ -448,7 +755,7 @@ impl<'a> ObjectReader<'a> {
     /// # Returns
     /// The value, much as the source would write it.
     fn format_object(&self, object: Object, level: usize) -> String {
-        let table = object.table;
+        let table = self.tables[object.table];
         let address = object.address;
         let Some(kind) = table.get_type(object.kind) else {
             return "?".to_string();
@@ -503,9 +810,9 @@ impl<'a> ObjectReader<'a> {
                 let elements = (0..shown).map(|index| {
                     let distance = index.wrapping_mul(size);
                     let element = Object {
-                        table,
                         kind: element,
                         address: address.wrapping_add(distance),
+                        ..object
                     };
                     self.format_object(element, level + 1)
                 });
@@ -520,11 +827,7 @@ impl<'a> ObjectReader<'a> {
             }
             VariableType::Structure { fields, .. } => {
                 let fields = fields.iter().map(|field| {
-                    let part = Object {
-                        table,
-                        kind: field.kind,
-                        address: address.wrapping_add(field.offset),
-                    };
+                    let part = select_field(object, field);
                     let value = self.format_object(part, level + 1);
                     format!("{} = {value}", field.name)
                 });
@@ -581,37 +884,60 @@ impl<'a> ObjectReader<'a> {
     }
 }
 
-/// Find a field of a struct.
+/// Go from a struct to one of its fields.
 ///
 /// # Arguments
 /// * `object` - The struct.
-/// * `name` - Name of the field.
+/// * `field` - The field.
 ///
 /// # Returns
-/// The field.
-///
-/// # Errors
-/// Fails if this is no struct, or if it has no such field.
-fn find_field<'a>(
-    object: Object<'a>,
-    name: &str,
-) -> Result<Object<'a>, String> {
-    let table = object.table;
-    let kind = table.describe_type(object.kind);
-    let fields = match table.get_type(object.kind) {
-        Some(VariableType::Structure { fields, .. }) => fields,
-        Some(VariableType::Pointer(_)) => {
-            return Err(format!("a {kind} is a pointer, use ->{name}"));
-        }
-        _ => return Err(format!("a {kind} is no struct")),
-    };
-    let field = fields.iter().find(|field| field.name == name);
-    let field = field.ok_or_else(|| format!("{kind} has no field {name}"))?;
-    Ok(Object {
-        table,
+/// The field as an object.
+fn select_field(object: Object, field: &VariableField) -> Object {
+    Object {
         kind: field.kind,
         address: object.address.wrapping_add(field.offset),
-    })
+        ..object
+    }
+}
+
+/// Read a character in quotes.
+///
+/// # Arguments
+/// * `text` - The text, such as `'A' (65)`.
+///
+/// # Returns
+/// Its code, or nothing if this is something else.
+fn read_character(text: &str) -> Option<u8> {
+    let mut signs = text.trim().strip_prefix('\'')?.chars();
+    let code = match signs.next()? {
+        '\\' => match signs.next()? {
+            // The Spectrum begins a new line with this one.
+            'n' => b'\r',
+            '0' => 0,
+            other => u8::try_from(other).ok()?,
+        },
+        other => u8::try_from(other).ok()?,
+    };
+    (signs.next()? == '\'').then_some(code)
+}
+
+/// Parse a number as in the source, and not as in the other commands.
+///
+/// # Arguments
+/// * `word` - The number, in decimal or behind `0x`.
+///
+/// # Returns
+/// The number, or nothing if this is something else.
+fn parse_source_number(word: &str) -> Option<i32> {
+    let (word, sign) = match word.strip_prefix('-') {
+        Some(word) => (word, -1),
+        None => (word, 1),
+    };
+    let number = match word.strip_prefix("0x") {
+        Some(digits) => u16::from_str_radix(digits, 16),
+        None => word.parse(),
+    };
+    Some(sign * i32::from(number.ok()?))
 }
 
 /// Take a sign from the beginning of a text.

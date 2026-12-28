@@ -273,3 +273,6 @@ Move each item to "Settled", with the date, once agreed.
 | D233 | `zcc`: loading and storing at an address belongs to step 7, not to step 10, so that the first program can already fill the screen (H2) | 2026-12-28 |
 | D234 | ZC: `main` returns like every function, for a program on tape to BASIC (H3). So a program must not damage what BASIC needs (owner). Test programs and examples for tape use a section from `0x8000`, at most to `0xFF57`: below are the variables of the ROM, the BASIC program and the stack, above the characters that the user can draw. The generated code never changes `IY` and the second set of registers | 2026-12-28 |
 | D235 | `zcc`: if `zasm` does not allow a name, such as a global variable `a` or `low`, the writer puts a `_` behind it. Messages keep the name of the source (H4) | 2026-12-28 |
+| D236 | VS Code: a build of a ZC program writes the assembly only if `zedex.build.results` has `assembly` | 2026-12-28 |
+| D237 | VS Code: `stopOnEntry` stops a ZC program at the first statement of `main`, not at its first instruction. There, the frame exists and variables are known | 2026-12-28 |
+| D238 | ZC variables can be changed in the debugger from the beginning, not only shown | 2026-12-28 |

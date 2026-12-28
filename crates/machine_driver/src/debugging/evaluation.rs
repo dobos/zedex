@@ -1,7 +1,7 @@
 //! What an editor does with typed text: commands, their completion, values
 //! to watch, and changes of registers and the stack.
 
-use debug_protocol::{Ending as TextEnding, Event, Reply};
+use debug_protocol::{Ending as TextEnding, Event, Reply, Variable};
 use emulator::debugger::StopReason;
 use emulator::debugger::register_access::write_register;
 use terminal::completion::complete_line;
@@ -11,6 +11,7 @@ use super::completion::complete_command;
 use super::console::Console;
 use super::session::{Ending, Session};
 use super::text::parse_value;
+use super::variables::write_object;
 use super::views::Target;
 
 /// The command that stops the running machine.
@@ -37,7 +38,7 @@ impl Adapter<'_> {
         text: &str,
         frame: Option<usize>,
     ) -> Result<(Reply, Option<Event>), String> {
-        let done = Reply::Value(String::new());
+        let done = Reply::Value(Variable::default());
         if text.trim() == PAUSE_COMMAND && self.run.is_some() {
             return Ok((done, self.leave_run()));
         }
@@ -46,6 +47,7 @@ impl Adapter<'_> {
         }
         let frame = frame.and_then(|frame| self.get_views().find_owner(frame));
         let start_time = self.debugger.get_run_time();
+        let old_level = self.debugger.symbols.level;
         let old_breakpoints = self.debugger.get_breakpoints().clone();
         let mut console = Console::open_editor(&self.link, text);
         let mut session = Session::new(
@@ -113,6 +115,10 @@ impl Adapter<'_> {
             }))
         } else if was_running {
             None
+        } else if self.debugger.symbols.level != old_level {
+            // The editor only opens the other file if the machine seems to
+            // have stopped again.
+            Some(self.describe_stop(StopReason::Goal))
         } else {
             self.describe_change()
         };
@@ -162,9 +168,10 @@ impl Adapter<'_> {
     /// # Arguments
     /// * `text` - The expression.
     /// * `frame` - The frame whose registers are used, if one is selected.
+    /// * `is_hovered` - True if it only stands under the mouse.
     ///
     /// # Returns
-    /// The value as the user sees it.
+    /// The value as the user sees it, and its parts.
     ///
     /// # Errors
     /// Fails if this is no expression.
@@ -172,14 +179,16 @@ impl Adapter<'_> {
         &mut self,
         text: &str,
         frame: Option<usize>,
-    ) -> Result<String, String> {
+        is_hovered: bool,
+    ) -> Result<Variable, String> {
         self.get_views();
         let debugger = &*self.debugger;
-        let views = self.views.as_ref().ok_or("nothing is known")?;
-        views.read_value(debugger, text, frame.unwrap_or(0))
+        let views = self.views.as_mut().ok_or("nothing is known")?;
+        views.read_value(debugger, text, frame.unwrap_or(0), is_hovered)
     }
 
-    /// Change a register, a flag or a value on the stack.
+    /// Change a register, a flag, a value on the stack or a variable of the
+    /// program.
     ///
     /// # Arguments
     /// * `group` - The group to which it belongs.
@@ -200,6 +209,13 @@ impl Adapter<'_> {
     ) -> Result<(Reply, Option<Event>), String> {
         self.get_views();
         let views = self.views.as_ref().ok_or("nothing is known")?;
+        if let Some((owner, object)) =
+            views.find_object(self.debugger, group, name)
+        {
+            let shown = write_object(self.debugger, owner, object, text)?;
+            let event = self.has_changed_event.then_some(Event::Changed);
+            return Ok((Reply::Changed(shown), event));
+        }
         let target = views.find_target(self.debugger, group, name)?;
         let word = text.split_whitespace().next().unwrap_or_default();
         let number = parse_value(self.debugger, word)?;
@@ -232,14 +248,17 @@ impl Adapter<'_> {
         if target == Target::Register("pc".to_string()) {
             self.entered_macros = 0;
             let event = self.describe_change();
-            return Ok((Reply::Changed(self.read_value(name, None)?), event));
+            return {
+                let value = self.read_value(name, None, false)?.value;
+                Ok((Reply::Changed(value), event))
+            };
         }
         // The other values keep their numbers, because the user may change
         // several of them.
         let debugger = &*self.debugger;
         let views = self.views.as_mut().ok_or("nothing is known")?;
         views.refresh(debugger);
-        let variables = views.list_variables(debugger, group);
+        let variables = views.list_variables(debugger, group, 0..usize::MAX);
         let shown = variables
             .into_iter()
             .flatten()

@@ -63,6 +63,10 @@ pub enum Action {
     ListVariables {
         /// The group.
         group: usize,
+        /// First element of an array that is wanted, from 0.
+        start: usize,
+        /// Number of elements, or nothing for all.
+        count: Option<usize>,
     },
     /// Change a variable.
     SetVariable {
@@ -86,6 +90,9 @@ pub enum Action {
         text: String,
         /// The frame that the user has selected, if there is one.
         frame: Option<usize>,
+        /// True if it stands under the mouse. The user has not asked for it
+        /// then, so it is better to show nothing than something misleading.
+        is_hovered: bool,
     },
     /// List what can stand at the end of an unfinished command.
     Complete {
@@ -176,6 +183,9 @@ fn parse_action(name: &str, arguments: &Value) -> Result<Action, String> {
         "variables" => Action::ListVariables {
             group: parse_number(&arguments["variablesReference"])
                 .ok_or("variables needs a reference")?,
+            start: parse_number(&arguments["start"]).unwrap_or(0),
+            // 0 also means all.
+            count: parse_number(&arguments["count"]).filter(|n| *n > 0),
         },
         "setVariable" => Action::SetVariable {
             group: parse_number(&arguments["variablesReference"])
@@ -189,7 +199,11 @@ fn parse_action(name: &str, arguments: &Value) -> Result<Action, String> {
             if arguments["context"] == "repl" {
                 Action::RunCommand { text, frame }
             } else {
-                Action::Evaluate { text, frame }
+                Action::Evaluate {
+                    text,
+                    frame,
+                    is_hovered: arguments["context"] == "hover",
+                }
             }
         }
         "completions" => Action::Complete {

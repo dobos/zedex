@@ -314,6 +314,32 @@ impl LineTable {
         Some((self.files.get(&range.file)?, range, is_origin))
     }
 
+    /// Check whether a routine of a compiler has code in more than one line.
+    ///
+    /// # Arguments
+    /// * `address` - An address in the routine.
+    ///
+    /// # Returns
+    /// True if another line than that of the address can be reached.
+    pub(super) fn has_other_line(&self, address: u32) -> bool {
+        let Some(here) = self.origins.find(address) else {
+            return false;
+        };
+        let mut ranges = self.origins.ranges.iter();
+        ranges.any(|range| {
+            range.routine == here.routine
+                && (range.file, range.line) != (here.file, here.line)
+        })
+    }
+
+    /// Check whether there are lines of assembly.
+    ///
+    /// # Returns
+    /// False if a compiler has not written them.
+    pub(super) fn has_code(&self) -> bool {
+        !self.code.ranges.is_empty()
+    }
+
     /// List the uses of macros that led to an address.
     ///
     /// # Arguments

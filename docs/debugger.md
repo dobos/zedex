@@ -347,7 +347,10 @@ All commands above then use the lines of the ZC source:
 - A `for` has code at several places, but it stays one line: `break` stops only when the loop begins. To stop
   in each round, use a line inside of it.
 - `level assembly` needs the file of `--assembly`. Without it, there are only the lines of ZC.
-- Variables cannot be changed by name yet; `poke` changes memory by its address.
+- `level switch` goes to the other one.
+- **`set round 5` changes a variable,** also a part of one: `set ball->speed -300`. Values are written as in ZC: `10`, `0x0A`,
+  `'A'`, `true`, and for a pointer also a name. What does not fit is refused.
+- In ZC code, a variable comes before a register with the same name: `set a 5` means the variable `a`, `set $a 5` the register.
 
 ### Where the sources are looked for
 

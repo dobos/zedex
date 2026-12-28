@@ -65,7 +65,17 @@ fn verify_requests() {
         parse("evaluate", watch),
         Ok(Action::Evaluate {
             text: "hl".to_string(),
-            frame: Some(2)
+            frame: Some(2),
+            is_hovered: false
+        })
+    );
+    let parts = json!({"variablesReference": 3, "start": 100, "count": 50});
+    assert_eq!(
+        parse("variables", parts),
+        Ok(Action::ListVariables {
+            group: 3,
+            start: 100,
+            count: Some(50)
         })
     );
     assert!(parse("setVariable", json!({"name": "HL"})).is_err());

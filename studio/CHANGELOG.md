@@ -1,5 +1,14 @@
 # Changes
 
+## 0.7.0
+
+- ZC: `F5`, the build button and tasks compile `.zc` files with `zcc`. Mistakes appear at their lines and columns.
+- ZC: breakpoints and stepping in the source. `stopOnEntry` stops at the first statement of `main`.
+- ZC: local and global variables in the _Variables_ view, under the mouse and in _Watch_. Structs, arrays and pointers unfold, and values can be changed.
+- ZC: a button in the toolbar of the debugger switches between the source and the assembly, if `zedex.build.results` has `assembly`.
+- Assembly: registers and names show their value under the mouse while debugging.
+- New setting `zedex.compiler.arguments`.
+
 ## 0.6.7
 
 - Assembly: `debug_type` and `debug_variable`, which the ZC compiler writes, have the colour of a statement.

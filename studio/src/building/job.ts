@@ -41,9 +41,11 @@ export interface BuildJob {
  * Paths inside of the project stay short, so that messages and debug files do
  * not depend on the place of the project.
  *
+ * One setting serves all tools, so results that the tool does not know are left
+ * out.
+ *
  * @param request - What the user wants.
  * @returns The command.
- * @throws If the tool cannot make one of the results.
  */
 export function prepareJob(request: BuildRequest): BuildJob {
     const { tool, projectDirectory } = request;
@@ -58,7 +60,7 @@ export function prepareJob(request: BuildRequest): BuildJob {
     const options = request.results.flatMap((kind) => {
         const result = tool.results[kind];
         if (!result) {
-            throw new Error(`${tool.name} cannot make this result: ${kind}`);
+            return [];
         }
         const path = join(outputDirectory, name + result.ending);
         results[kind] = path;

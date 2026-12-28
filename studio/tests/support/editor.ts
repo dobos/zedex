@@ -120,6 +120,14 @@ export interface TrackerFactory {
     };
 }
 
+/** The function that finds what is under the mouse. */
+export interface ExpressionProvider {
+    provideEvaluatableExpression: (
+        document: object,
+        position: object,
+    ) => { range: { places: number[] }; expression: string } | undefined;
+}
+
 /** The functions of the viewer that VS Code calls. */
 export interface Viewer {
     openCustomDocument: (uri: FakeUri) => Promise<{ dispose: () => void }>;
@@ -157,6 +165,9 @@ export const world = {
     isRunningTasks: false,
     configurationProviders: new Map<string, ConfigurationProvider>(),
     adapterFactories: new Map<string, AdapterFactory>(),
+    expressionProviders: new Map<string, ExpressionProvider>(),
+    /** The session that the user looks at. */
+    activeSession: undefined as object | undefined,
     endedSessions: new FakeEmitter<object>(),
     sessionEvents: new FakeEmitter<object>(),
     /** The buttons that the user presses in the next messages. */
@@ -191,7 +202,32 @@ const replacement = {
             this.host = host;
         }
     },
+    Range: class {
+        readonly places: number[];
+        constructor(...places: number[]) {
+            this.places = places;
+        }
+    },
+    EvaluatableExpression: class {
+        readonly range: { places: number[] };
+        readonly expression: string;
+        constructor(range: { places: number[] }, expression: string) {
+            this.range = range;
+            this.expression = expression;
+        }
+    },
+    languages: {
+        registerEvaluatableExpressionProvider: (
+            language: string,
+            provider: ExpressionProvider,
+        ) => {
+            world.expressionProviders.set(language, provider);
+        },
+    },
     debug: {
+        get activeDebugSession() {
+            return world.activeSession;
+        },
         registerDebugConfigurationProvider: (
             type: string,
             provider: ConfigurationProvider,

@@ -551,7 +551,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 7b | Comparisons and jumps. Done | the same: `count_bits`, `is_between` |
 | 7c | The writer: text for `zasm`, sections, a tape file. Done | `zcc examples/zc/colours.zc --tap FILE`, then `tape run FILE` in the debugger |
 | 7c+ | Debugging in `zdb`: lines of the source, `variables`, `print`. Done | [debugger](../../debugger.md#zc-programs) |
-| 4j | The same in VS Code: building, breakpoints, variables | plan in [vscode](vscode.md) |
+| 4j | The same in VS Code: building, breakpoints, variables. Written | `F5` on `colours.zc`, see [vscode](vscode.md) |
 | 7d | Random programs on the emulator | compared with the interpreter and GCC |
 | 8 | Table of effects and verifier | a wrong program that is found |
 | 9 | Functions, `[register]`, ROM routines, `asm` | text on the screen |

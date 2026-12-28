@@ -1,5 +1,6 @@
 //! Frames and registers as an editor shows them.
 
+use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
 use debug_protocol::{Scope, SourceFrame, Variable};
@@ -12,6 +13,7 @@ use super::stack::{StackEntry, list_stack};
 use super::text::{
     find_flag_bit, format_flags, list_flags, parse_number, parse_value,
 };
+use super::variables::{Object, ObjectPart, ObjectReader};
 
 /// Values below this one are not shown as names, because they are rarely
 /// addresses.
@@ -32,8 +34,14 @@ const PAIRS: [(&str, [&str; 2]); 3] =
     [("bc", ["b", "c"]), ("de", ["d", "e"]), ("hl", ["h", "l"])];
 
 /// A variable group is something that an editor can unfold.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 enum VariableGroup {
+    /// The variables that a function knows.
+    Locals,
+    /// The variables that the whole program knows.
+    Globals,
+    /// The parts of a variable, with what the source writes for it.
+    Parts(Object, String),
     /// Registers with these names.
     Registers(&'static [&'static str]),
     /// The single flags.
@@ -140,46 +148,130 @@ impl Views {
     ///
     /// # Arguments
     /// * `debugger` - The debugger.
-    /// * `text` - A register, a name or a number, with an offset if wanted.
-    ///   In parentheses, it is the address of a byte or word in memory.
+    /// * `text` - A variable of a compiled program with `*`, `[...]`, `.` and
+    ///   `->`; or else as for `read_place`. In compiled code, a variable comes
+    ///   before a register with the same name; `$a` is always the register.
     /// * `frame` - Number of the frame whose registers are used.
+    /// * `is_hovered` - True if it only stands under the mouse. In compiled
+    ///   code, only variables count then: `b` in the source is not the
+    ///   register, and 32 is no hexadecimal number.
     ///
     /// # Returns
-    /// The value as the user sees it.
+    /// The value as the user sees it, and its parts.
     ///
     /// # Errors
     /// Fails if this is no expression.
     pub fn read_value(
-        &self,
+        &mut self,
         debugger: &Debugger,
         text: &str,
         frame: usize,
-    ) -> Result<String, String> {
+        is_hovered: bool,
+    ) -> Result<Variable, String> {
         let owner = self.find_owner(frame).unwrap_or(0);
-        let registers = &self.stack[owner].registers;
-        let symbols = &debugger.symbols;
+        let reader = ObjectReader::new(debugger, owner);
         let text = text.trim();
-        let address = text
-            .strip_prefix('(')
-            .and_then(|text| text.strip_suffix(')'));
-        if let Some(address) = address {
-            let address = read_operand(debugger, registers, address.trim())?;
-            let machine = debugger.get_machine();
-            let low = machine.peek_memory(address);
-            let high = machine.peek_memory(address.wrapping_add(1));
-            let word = u16::from_le_bytes([low, high]);
-            return Ok(format!(
-                "0x{low:02X} ({low}), word 0x{word:04X} ({word})"
-            ));
+        if reader.is_meant(text) || is_hovered && reader.is_compiled() {
+            let part = ObjectPart {
+                name: String::new(),
+                expression: text.to_string(),
+                object: reader.find_object(text)?,
+            };
+            return Ok(self.build_variable(&reader, owner, part));
         }
-        let name = text.to_lowercase();
-        if symbols.find_value(text).is_none()
-            && read_register(registers, &name).is_some()
-        {
-            return Ok(format_register(symbols, registers, &name));
+        let registers = &self.stack[owner].registers;
+        let is_name = || {
+            let name = text.strip_prefix('$').unwrap_or(text).to_lowercase();
+            read_register(registers, &name).is_some()
+                || debugger.symbols.find_value(text).is_some()
+        };
+        if is_hovered && !is_name() {
+            return Err("this is neither a register nor a name".into());
         }
-        let value = read_operand(debugger, registers, text)?;
-        Ok(format!("0x{value:04X} ({value})"))
+        Ok(Variable {
+            value: read_place(debugger, registers, text)?,
+            ..Variable::default()
+        })
+    }
+
+    /// Build what an editor shows for a variable of the program.
+    ///
+    /// # Arguments
+    /// * `reader` - Reads its value.
+    /// * `owner` - The stack frame for which it was found.
+    /// * `part` - The variable.
+    ///
+    /// # Returns
+    /// The variable. What can be unfolded has a group.
+    fn build_variable(
+        &mut self,
+        reader: &ObjectReader,
+        owner: usize,
+        part: ObjectPart,
+    ) -> Variable {
+        let ObjectPart {
+            name,
+            expression,
+            object,
+        } = part;
+        let elements = reader.count_elements(object);
+        let parts = reader.list_parts(object, &expression, 0..1);
+        let group = VariableGroup::Parts(object, expression.clone());
+        Variable {
+            name,
+            value: reader.format_value(object),
+            parts: (!parts.is_empty()).then(|| self.add_group(owner, group)),
+            elements,
+            kind: Some(reader.describe_type(object)),
+            expression: Some(expression),
+        }
+    }
+
+    /// List the variables of the program in a group.
+    ///
+    /// # Arguments
+    /// * `reader` - Reads the stack frame to which the group belongs.
+    /// * `group` - The group.
+    /// * `elements` - Which elements of an array are wanted.
+    ///
+    /// # Returns
+    /// The variables, or nothing if the group has something else.
+    fn list_objects(
+        reader: &ObjectReader,
+        group: &VariableGroup,
+        elements: Range<usize>,
+    ) -> Option<Vec<ObjectPart>> {
+        match group {
+            VariableGroup::Locals => Some(reader.list_locals()),
+            VariableGroup::Globals => Some(reader.list_globals()),
+            VariableGroup::Parts(object, expression) => {
+                Some(reader.list_parts(*object, expression, elements))
+            }
+            _ => None,
+        }
+    }
+
+    /// Find a variable of the program, to change it.
+    ///
+    /// # Arguments
+    /// * `debugger` - The debugger.
+    /// * `group` - Number of the group.
+    /// * `name` - What stands in its line.
+    ///
+    /// # Returns
+    /// The number of its stack frame and the variable, or nothing if this is
+    /// something else.
+    pub fn find_object(
+        &self,
+        debugger: &Debugger,
+        group: usize,
+        name: &str,
+    ) -> Option<(usize, Object)> {
+        let (owner, group) = self.groups.get(group.checked_sub(1)?)?;
+        let reader = ObjectReader::new(debugger, *owner);
+        let parts = Self::list_objects(&reader, group, 0..usize::MAX)?;
+        let part = parts.into_iter().find(|part| part.name == name)?;
+        Some((*owner, part.object))
     }
 
     /// Find out what a variable is, to change it.
@@ -201,7 +293,8 @@ impl Views {
         name: &str,
     ) -> Result<Target, String> {
         let place = group.checked_sub(1).and_then(|n| self.groups.get(n));
-        let (owner, group) = *place.ok_or("these values have gone")?;
+        let (owner, group) = place.ok_or("these values have gone")?;
+        let owner = *owner;
         if name == TIME_NAME {
             return Err("the time cannot be changed".into());
         }
@@ -242,11 +335,17 @@ impl Views {
     /// List the groups of values of a frame.
     ///
     /// # Arguments
+    /// * `debugger` - The debugger, with the machine as it was at the stop.
     /// * `frame` - Number of the frame.
     ///
     /// # Returns
-    /// The groups, or nothing if there is no such frame.
-    pub fn list_scopes(&mut self, frame: usize) -> Option<Vec<Scope>> {
+    /// The groups, or nothing if there is no such frame. The first one is
+    /// what an editor unfolds by itself.
+    pub fn list_scopes(
+        &mut self,
+        debugger: &Debugger,
+        frame: usize,
+    ) -> Option<Vec<Scope>> {
         let owner = *self.owners.get(frame)?;
         let caller = owner
             .checked_sub(1)
@@ -256,7 +355,15 @@ impl Views {
             Some(call) if call.is_interrupt => "Registers when interrupted",
             Some(_) => "Registers before the call",
         };
-        let groups = [
+        let mut groups = Vec::new();
+        let reader = ObjectReader::new(debugger, owner);
+        if reader.is_compiled() {
+            groups.push(("Local variables", VariableGroup::Locals));
+        }
+        if !reader.list_globals().is_empty() {
+            groups.push(("Global variables", VariableGroup::Globals));
+        }
+        groups.extend([
             (title, VariableGroup::Registers(&MAIN_REGISTERS)),
             ("Stack", VariableGroup::Stack),
             (
@@ -267,7 +374,7 @@ impl Views {
                 "Interrupts and refresh",
                 VariableGroup::Registers(&SYSTEM_REGISTERS),
             ),
-        ];
+        ]);
         let scopes = groups.into_iter().map(|(name, group)| Scope {
             name: name.to_string(),
             group: self.add_group(owner, group),
@@ -280,6 +387,7 @@ impl Views {
     /// # Arguments
     /// * `debugger` - The debugger, with the machine as it was at the stop.
     /// * `group` - Number of the group.
+    /// * `elements` - Which elements of an array are wanted.
     ///
     /// # Returns
     /// The values, or nothing if there is no such group.
@@ -287,8 +395,18 @@ impl Views {
         &mut self,
         debugger: &Debugger,
         group: usize,
+        elements: Range<usize>,
     ) -> Option<Vec<Variable>> {
-        let (owner, group) = *self.groups.get(group.checked_sub(1)?)?;
+        let (owner, group) = self.groups.get(group.checked_sub(1)?)?.clone();
+        let reader = ObjectReader::new(debugger, owner);
+        if let Some(parts) = Self::list_objects(&reader, &group, elements) {
+            let parts = parts.into_iter();
+            return Some(
+                parts
+                    .map(|part| self.build_variable(&reader, owner, part))
+                    .collect(),
+            );
+        }
         let symbols = &debugger.symbols;
         let registers = self.stack[owner].registers.clone();
         let names = match group {
@@ -298,7 +416,7 @@ impl Views {
                 let build_flag = |(name, is_set): (&str, bool)| Variable {
                     name: name.to_string(),
                     value: u8::from(is_set).to_string(),
-                    parts: None,
+                    ..Variable::default()
                 };
                 return Some(flags.map(build_flag).collect());
             }
@@ -306,6 +424,8 @@ impl Views {
                 let entries = list_stack(debugger, symbols, owner, STACK_SIZE);
                 return Some(entries.iter().map(build_stack_value).collect());
             }
+            // They were listed above.
+            _ => return None,
         };
         let mut variables = Vec::new();
         for name in names {
@@ -319,13 +439,14 @@ impl Views {
                 name: name.to_uppercase(),
                 value: format_register(symbols, &registers, name),
                 parts: parts.map(|parts| self.add_group(owner, parts)),
+                ..Variable::default()
             });
         }
         if owner == 0 && names == MAIN_REGISTERS {
             variables.push(Variable {
                 name: TIME_NAME.to_string(),
                 value: describe_time(self.time),
-                parts: None,
+                ..Variable::default()
             });
         }
         Some(variables)
@@ -343,6 +464,50 @@ impl Views {
         self.groups.push((owner, group));
         self.groups.len()
     }
+}
+
+/// Read a register, or what is at an address.
+///
+/// # Arguments
+/// * `debugger` - The debugger.
+/// * `registers` - The registers.
+/// * `text` - A register, a name or a number, with an offset if wanted. In
+///   parentheses, it is the address of a byte or word in memory.
+///
+/// # Returns
+/// The value as the user sees it.
+///
+/// # Errors
+/// Fails if this is something else.
+fn read_place(
+    debugger: &Debugger,
+    registers: &Registers,
+    text: &str,
+) -> Result<String, String> {
+    if let Some(name) = text.strip_prefix('$').map(str::to_lowercase)
+        && read_register(registers, &name).is_some()
+    {
+        return Ok(format_register(&debugger.symbols, registers, &name));
+    }
+    let address = text
+        .strip_prefix('(')
+        .and_then(|text| text.strip_suffix(')'));
+    if let Some(address) = address {
+        let address = read_operand(debugger, registers, address.trim())?;
+        let machine = debugger.get_machine();
+        let low = machine.peek_memory(address);
+        let high = machine.peek_memory(address.wrapping_add(1));
+        let word = u16::from_le_bytes([low, high]);
+        return Ok(format!("0x{low:02X} ({low}), word 0x{word:04X} ({word})"));
+    }
+    let name = text.to_lowercase();
+    if debugger.symbols.find_value(text).is_none()
+        && read_register(registers, &name).is_some()
+    {
+        return Ok(format_register(&debugger.symbols, registers, &name));
+    }
+    let value = read_operand(debugger, registers, text)?;
+    Ok(format!("0x{value:04X} ({value})"))
 }
 
 /// Read a number that can contain a register or a name.
@@ -422,7 +587,7 @@ fn build_stack_value(entry: &StackEntry) -> Variable {
     Variable {
         name: format!("0x{:04X}", entry.address),
         value: format!("{shown} {notes}").trim_end().to_string(),
-        parts: None,
+        ..Variable::default()
     }
 }
 
@@ -482,7 +647,12 @@ fn list_places(
     frame: &StackFrame,
 ) -> Vec<(String, Option<(PathBuf, usize)>)> {
     let address = frame.address;
-    let name = symbols.describe_address(address);
+    let routine = symbols
+        .find_routine_name(address)
+        // Labels such as `main.next` are not in the source.
+        .filter(|_| symbols.is_compiled(address))
+        .map(String::from);
+    let name = routine.or_else(|| symbols.describe_address(address));
     let mut name = match name.as_deref().and_then(|name| name.split('+').next())
     {
         Some(name) => name.to_string(),

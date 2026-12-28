@@ -31,6 +31,8 @@ const THREAD_NAME: &str = "Z80";
 pub(super) enum Run {
     /// It runs until a breakpoint.
     Endless,
+    /// It goes to the first statement of the program.
+    Enter,
     /// It goes to the next line, also in calls.
     StepIn,
     /// It goes to the next line, over calls.
@@ -191,7 +193,13 @@ impl<'a> Adapter<'a> {
             if let Some(display) = self.display {
                 display.show_current_picture(self.debugger.get_machine());
             }
-            let event = self.describe_stop(reason);
+            let mut event = self.describe_stop(reason);
+            if let (Run::Enter, Event::Stopped { cause, .. }) =
+                (&run, &mut event)
+                && *cause == StopCause::Step
+            {
+                *cause = StopCause::Entry;
+            }
             self.send_event(&event);
             self.announce_request();
         }
@@ -264,7 +272,7 @@ impl<'a> Adapter<'a> {
         let debugger = &mut *self.debugger;
         match run {
             Run::Endless => debugger.run(Goal::Endless, is_pausing),
-            Run::StepIn => debugger
+            Run::Enter | Run::StepIn => debugger
                 .step_line(LineMode::Into, is_pausing)
                 .unwrap_or_else(|| debugger.run(Goal::Steps(1), is_pausing)),
             Run::StepOut { depth } => {
@@ -366,15 +374,25 @@ impl<'a> Adapter<'a> {
                 }
             }
             Action::ListScopes { frame } => {
-                let scopes = self.get_views().list_scopes(frame);
-                Reply::Scopes(scopes.ok_or("this frame has gone")?)
-            }
-            Action::ListVariables { group } => {
                 self.get_views();
                 let debugger = &*self.debugger;
                 let views = self.views.as_mut();
-                let variables = views
-                    .and_then(|views| views.list_variables(debugger, group));
+                let scopes =
+                    views.and_then(|views| views.list_scopes(debugger, frame));
+                Reply::Scopes(scopes.ok_or("this frame has gone")?)
+            }
+            Action::ListVariables {
+                group,
+                start,
+                count,
+            } => {
+                let end = count.map_or(usize::MAX, |n| start.saturating_add(n));
+                self.get_views();
+                let debugger = &*self.debugger;
+                let views = self.views.as_mut();
+                let variables = views.and_then(|views| {
+                    views.list_variables(debugger, group, start..end)
+                });
                 Reply::Variables(variables.ok_or("these values have gone")?)
             }
             Action::SetVariable { group, name, value } => {
@@ -383,9 +401,11 @@ impl<'a> Adapter<'a> {
             Action::RunCommand { text, frame } => {
                 return self.run_command(&text, frame);
             }
-            Action::Evaluate { text, frame } => {
-                Reply::Value(self.read_value(&text, frame)?)
-            }
+            Action::Evaluate {
+                text,
+                frame,
+                is_hovered,
+            } => Reply::Value(self.read_value(&text, frame, is_hovered)?),
             Action::Complete { text } => Reply::Endings(self.complete(&text)),
             Action::Continue => self.start_run(Run::Endless)?,
             Action::StepIn => {
@@ -482,6 +502,18 @@ impl<'a> Adapter<'a> {
                 text: Some(request.describe()),
             });
         } else if self.is_stopping {
+            // The variables of a compiled program are known from its first
+            // statement on.
+            let symbols = &self.debugger.symbols;
+            let has_breakpoint = self.debugger.get_breakpoints().contains(&pc);
+            if self.is_launched
+                && !has_breakpoint
+                && symbols.is_compiled(pc)
+                && symbols.has_other_line(pc)
+            {
+                self.run = Some(Run::Enter);
+                return None;
+            }
             StopCause::Entry
         } else if self.debugger.get_breakpoints().contains(&pc) {
             return Some(self.describe_stop(StopReason::Breakpoint));
