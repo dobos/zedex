@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1 to 5f-4 (attributes, sections, registers) and 6a to 6e-3 (checked statements, simple steps for calculations, conditions, loops, pointers, arrays, structs, calls, `asm` and function pointers) are written. So lowering is complete, and of the generator the frame and calculations (7a) (2026-12-28).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1 to 5f-4 (attributes, sections, registers) and 6a to 6e-3 (checked statements, simple steps for calculations, conditions, loops, pointers, arrays, structs, calls, `asm` and function pointers) are written. So lowering is complete, and of the generator the frame, calculations and jumps (7a, 7b) (2026-12-28).
 
 ## Way of working
 
@@ -321,10 +321,15 @@ that travels as a `u16`.
 - **Structure:** an instruction is kept as an operation with operands, not as text, for the verifier and the optimizer later. Notes between them show the step.
 - **Addresses in the frame** are calculated: `IX` goes to `HL` through the stack, and `BC` has the distance. This needs `HL`, so in a pair of values the second one is loaded first.
 - **Shifts** by a constant are written out, by a variable they are a loop with `DJNZ`. A 16-bit number of bits above 255 counts as 255.
-- **Missing** is reported as a gap: jumps and comparisons (7b), calls, `*`, `/`, `%`, `asm`, `[register]` (9), copied structs and lists (10).
+- **Comparisons** subtract, `CP B` or `SBC HL,DE`, and a jump asks the flags: `Z`, `NZ`, `C` (smaller) or `NC`. The flags do not know "larger", so `a > b` is `b < a`. The carry only knows numbers without a sign. With a sign, the upper bit of both is
+  inverted first, so -128 to 127 become 0 to 255 in the same order. Not chosen: the flags for sign and overflow, which need two jumps.
+- **A comparison as a value:** `LD A,1`, a jump over `LD A,0` if it is true. `LD` does not change the flags.
+- **Blocks** follow each other in the order of the intermediate code, each with a label if something jumps there. A condition is two jumps, `JP C,.then` and `JP .end`. Leaving out a jump to the next line is the optimizer's work.
+- **Missing** is reported as a gap: calls, `*`, `/`, `%`, `asm`, `[register]` (9), copied structs and lists, `switch` (10).
 - **Open:** `(IX+d)` only reaches 128 bytes, and every temporary value has a place of its own. A function with more is reported. Until step 10, find a way: share places between values that are not needed at the same time, or calculate the address.
 - **Compared with the interpreter** (2026-12-28): 10,240 random functions with 102,400 calls on the emulator, with up to 7 parameters, pointers to variables and arrays in the frame. They also check that `SP`, `IX`, `IY` and other memory stay the same. No
   difference. All five breaks on purpose were found, one of them only by a unit test: the order of two addresses matters for a pointer to a pointer.
+  With comparisons and jumps, 4333 more functions with 51,996 calls: no difference, and three breaks on purpose were found (sides not swapped, a wrong flag, a sign that is not moved).
 
 ## Registers
 
@@ -528,7 +533,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 6e-2 | Operators of structs, `[atreturnaddress]`, `asm`, `[careful]`. Done | `zcc --show intermediate examples/zc/foreign.zc`, `--run "is_in_front()"` |
 | 6e-3 | Function pointers. Done | `zcc --show intermediate examples/zc/pointers.zc`, `--run "calculate(1, 9, 5)"`; `zcc examples/zc/function_types.zc` |
 | 7a | Z80 generator: stack frame, parameters, calculations, memory. Done | `zcc --show instructions examples/zc/instructions.zc` |
-| 7b | Comparisons and jumps | the same with `if` and `while` |
+| 7b | Comparisons and jumps. Done | the same: `count_bits`, `is_between` |
 | 7c | The writer: text for `zasm`, sections, a tape file | first program runs in the emulator |
 | 7d | Random programs on the emulator | compared with the interpreter and GCC |
 | 8 | Table of effects and verifier | a wrong program that is found |

@@ -16,6 +16,16 @@
 //! | 8 bits | `A` | `B` | `A` |
 //! | 16 bits | `HL` | `DE` | `HL` |
 //!
+//! For a comparison, both are subtracted, and a jump asks the flags. The last
+//! step of a block becomes one or two jumps. For `if a < b go to then, else
+//! end`:
+//!
+//! ```text
+//! CP B             A - B, and only the flags keep the result
+//! JP C,.then       A was smaller
+//! JP .end
+//! ```
+//!
 //! `BC` helps with addresses in the frame and counts shifts. Keeping variables
 //! in registers, and leaving out what is not needed, is the work of the
 //! optimizer later.
@@ -24,15 +34,19 @@
 
 use super::frame::Frame;
 use super::instructions::{
-    Code, Instruction, Line, Operand, Operation, RegisterName,
+    Code, Condition, Instruction, Line, Operand, Operation, RegisterName,
 };
 use crate::intermediate::{
-    Calculation, End, Function, NumberType, Parameter, Step, StepKind, Value,
+    Calculation, Comparison, End, Function, NumberType, Parameter, Step,
+    StepKind, Value,
 };
 use crate::lowering::Gap;
 use crate::messages::Place;
 use crate::tree::{BinaryOperation, UnaryOperation};
 use RegisterName::{A, B, BC, D, DE, E, H, HL, IX, L, SP};
+
+/// What changes the sign of a number with 8 bits.
+const SIGN_BIT: i64 = 0x80;
 
 /// A generator writes the instructions of one function.
 struct Generator<'a> {
@@ -88,17 +102,22 @@ pub fn generate_function(function: &Function) -> Result<Code, Gap> {
         labels: 0,
     };
     generator.open_frame();
-    let [block] = &function.blocks[..] else {
-        return Err(build_gap("jumps", function.blocks[0].place));
-    };
-    for step in &block.steps {
+    let ends = function.blocks.iter().map(|block| &block.end);
+    let targets: Vec<usize> = ends.flat_map(End::list_targets).collect();
+    for (index, block) in function.blocks.iter().enumerate() {
+        if targets.contains(&index) {
+            let label = name_block(&block.name);
+            generator.lines.push(Line::Label(label));
+        }
+        for step in &block.steps {
+            generator
+                .generate_step(step)
+                .map_err(|text| build_gap(text, step.place))?;
+        }
         generator
-            .generate_step(step)
-            .map_err(|text| build_gap(text, step.place))?;
+            .generate_end(&block.end, block.place)
+            .map_err(|text| build_gap(text, block.place))?;
     }
-    generator
-        .generate_end(&block.end, block.place)
-        .map_err(|text| build_gap(text, block.place))?;
     Ok(Code {
         name: function.name.clone(),
         lines: generator.lines,
@@ -169,12 +188,46 @@ impl Generator<'_> {
         end: &End,
         place: Place,
     ) -> Result<(), &'static str> {
-        let End::Return(values) = end else {
-            return Err("jumps");
-        };
         let text = self.function.describe_end(end).join(" ");
         self.lines.push(Line::Note(text, Some(place.line)));
-        match (&values[..], self.function.result) {
+        match end {
+            End::Return(values) => self.return_values(values)?,
+            End::Nowhere => {}
+            End::Jump(target) => self.jump(None, *target),
+            End::Branch(comparison, yes, no) => {
+                let condition = self.test_values(*comparison);
+                self.jump(Some(condition), *yes);
+                self.jump(None, *no);
+            }
+            End::Switch(..) => return Err("switch"),
+        }
+        Ok(())
+    }
+
+    /// Go on with another block.
+    ///
+    /// # Arguments
+    /// * `condition` - When to jump, or nothing for always.
+    /// * `target` - The block, by its place on the list of the function.
+    fn jump(&mut self, condition: Option<Condition>, target: usize) {
+        let label = name_block(&self.function.blocks[target].name);
+        let label = Operand::Label(label);
+        match condition {
+            Some(condition) => self
+                .add(Operation::Jump, [Operand::Condition(condition), label]),
+            None => self.add(Operation::Jump, [label]),
+        }
+    }
+
+    /// Go back to the caller.
+    ///
+    /// # Arguments
+    /// * `values` - The results.
+    ///
+    /// # Errors
+    /// Fails with what is missing.
+    fn return_values(&mut self, values: &[Value]) -> Result<(), &'static str> {
+        match (values, self.function.result) {
             ([], _) => {}
             ([value], Some(kind)) if kind.get_size() == 1 => {
                 self.load_byte(A, *value);
@@ -468,7 +521,15 @@ impl Generator<'_> {
             | BinaryOperation::Greater
             | BinaryOperation::GreaterOrEqual
             | BinaryOperation::Equal
-            | BinaryOperation::NotEqual => return Err("comparisons"),
+            | BinaryOperation::NotEqual => {
+                self.calculate_condition(Comparison {
+                    kind,
+                    operation,
+                    left,
+                    right,
+                });
+                return Ok(());
+            }
             BinaryOperation::LogicalAnd | BinaryOperation::LogicalOr => {
                 return Err("this operation");
             }
@@ -499,6 +560,100 @@ impl Generator<'_> {
             }
         }
         Ok(())
+    }
+
+    /// Calculate whether a comparison is true. The result in `A` is 1 or 0.
+    ///
+    /// # Arguments
+    /// * `comparison` - The comparison.
+    ///
+    /// # Details
+    /// `LD` does not change the flags, so `A` can already get the 1 before
+    /// they are asked.
+    fn calculate_condition(&mut self, comparison: Comparison) {
+        let condition = self.test_values(comparison);
+        let known = self.name_label("known");
+        self.load(A, Operand::Number(1));
+        self.add(
+            Operation::JumpNear,
+            [Operand::Condition(condition), Operand::Label(known.clone())],
+        );
+        self.load(A, Operand::Number(0));
+        self.lines.push(Line::Label(known));
+    }
+
+    /// Compare two values, so that the flags know the answer.
+    ///
+    /// # Arguments
+    /// * `comparison` - The comparison.
+    ///
+    /// # Returns
+    /// The condition that is met if it is true.
+    ///
+    /// # Details
+    /// The flags know whether the first value is smaller, but not whether it
+    /// is larger. So `a > b` is `b < a`, and `a <= b` is `b >= a`.
+    fn test_values(&mut self, comparison: Comparison) -> Condition {
+        let Comparison {
+            kind,
+            operation,
+            left,
+            right,
+        } = comparison;
+        let (condition, is_swapped) = match operation {
+            BinaryOperation::Equal => (Condition::Zero, false),
+            BinaryOperation::NotEqual => (Condition::NotZero, false),
+            BinaryOperation::Less => (Condition::Carry, false),
+            BinaryOperation::GreaterOrEqual => (Condition::NoCarry, false),
+            BinaryOperation::Greater => (Condition::Carry, true),
+            BinaryOperation::LessOrEqual => (Condition::NoCarry, true),
+            _ => unreachable!("{operation} is no comparison"),
+        };
+        let (first, second) = match is_swapped {
+            true => (right, left),
+            false => (left, right),
+        };
+        // Which one is smaller depends on the sign, but not whether both are
+        // the same.
+        let has_order =
+            !matches!(condition, Condition::Zero | Condition::NotZero);
+        let has_sign =
+            has_order && matches!(kind, NumberType::I8 | NumberType::I16);
+        if kind.get_size() == 2 {
+            self.load_words(first, second);
+            if has_sign {
+                self.shift_range(H);
+                self.shift_range(D);
+            }
+            self.subtract_words();
+            return condition;
+        }
+        if has_sign {
+            self.load_byte(B, second);
+            self.shift_range(B);
+            self.load_byte(A, first);
+            self.add(Operation::ExclusiveOr, [Operand::Number(SIGN_BIT)]);
+        } else {
+            self.load_byte(A, first);
+            self.load_byte(B, second);
+        }
+        self.add(Operation::Compare, [B.into()]);
+        condition
+    }
+
+    /// Move a number with a sign to where numbers without one are. `A` changes.
+    ///
+    /// # Arguments
+    /// * `register` - The number, or its upper byte.
+    ///
+    /// # Details
+    /// The carry only knows numbers without a sign, where -1 is 255 and so
+    /// larger than 0. With the upper bit inverted, -128 to 127 become 0 to
+    /// 255, and their order is right.
+    fn shift_range(&mut self, register: RegisterName) {
+        self.load(A, register);
+        self.add(Operation::ExclusiveOr, [Operand::Number(SIGN_BIT)]);
+        self.load(register, A);
     }
 
     /// Subtract `DE` from `HL`.
@@ -554,12 +709,12 @@ impl Generator<'_> {
         // DJNZ counts down before it tests. So the loop begins with it, and B
         // has one more.
         let shift = self.name_label("shift");
-        let test = self.name_label("test");
+        let count = self.name_label("count");
         self.add(Operation::Increment, [B.into()]);
-        self.add(Operation::JumpNear, [Operand::Label(test.clone())]);
+        self.add(Operation::JumpNear, [Operand::Label(count.clone())]);
         self.lines.push(Line::Label(shift.clone()));
         self.shift_once(kind, is_left);
-        self.lines.push(Line::Label(test));
+        self.lines.push(Line::Label(count));
         self.add(Operation::CountDown, [Operand::Label(shift)]);
     }
 
@@ -585,7 +740,10 @@ impl Generator<'_> {
         self.add(Operation::Or, [A.into()]);
         self.add(
             Operation::JumpNear,
-            [Operand::Zero, Operand::Label(small.clone())],
+            [
+                Operand::Condition(Condition::Zero),
+                Operand::Label(small.clone()),
+            ],
         );
         self.load(L, Operand::Number(0xFF));
         self.lines.push(Line::Label(small));
@@ -620,7 +778,7 @@ impl Generator<'_> {
     /// Name a label inside of a step.
     ///
     /// # Arguments
-    /// * `word` - What it is for.
+    /// * `word` - What it is for. No block has a name with this word.
     ///
     /// # Returns
     /// The name, such as `shift_1`.
@@ -628,6 +786,17 @@ impl Generator<'_> {
         self.labels += 1;
         format!("{word}_{}", self.labels)
     }
+}
+
+/// Name the label of a block.
+///
+/// # Arguments
+/// * `name` - The name of the block, such as `end.2`.
+///
+/// # Returns
+/// The same with characters that a label can have, `end_2`.
+fn name_block(name: &str) -> String {
+    name.replace(['.', ' '], "_")
 }
 
 #[cfg(test)]

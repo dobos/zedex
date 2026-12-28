@@ -67,6 +67,8 @@ pub enum Operation {
     Or,
     /// `XOR`, always with `A`.
     ExclusiveOr,
+    /// `CP`: subtract from `A`, but only the flags keep the result.
+    Compare,
     /// `CPL`: invert all bits of `A`.
     Complement,
     /// `NEG`: change the sign of `A`.
@@ -79,6 +81,8 @@ pub enum Operation {
     ShiftRightSigned,
     /// `RR`: the same, but the carry comes from the left.
     RotateRight,
+    /// `JP`: go on at a label.
+    Jump,
     /// `JR`: go on at a label nearby.
     JumpNear,
     /// `DJNZ`: subtract 1 from `B`, and go to a label if it is not 0.
@@ -102,8 +106,22 @@ pub enum Operand {
     Address(String, i64),
     /// A label of the same function.
     Label(String),
-    /// The condition that the last result was 0: `Z`.
+    /// When to jump.
+    Condition(Condition),
+}
+
+/// A condition is a question to the flags. Behind a subtraction, they know how
+/// both values compare.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Condition {
+    /// `Z`: the result was 0, so both were the same.
     Zero,
+    /// `NZ`: they were not.
+    NotZero,
+    /// `C`: the first value was smaller, both without a sign.
+    Carry,
+    /// `NC`: it was not.
+    NoCarry,
 }
 
 /// An instruction is one line of machine code.
@@ -154,12 +172,14 @@ impl Display for Operation {
             Self::And => "AND",
             Self::Or => "OR",
             Self::ExclusiveOr => "XOR",
+            Self::Compare => "CP",
             Self::Complement => "CPL",
             Self::Negate => "NEG",
             Self::Increment => "INC",
             Self::ShiftRight => "SRL",
             Self::ShiftRightSigned => "SRA",
             Self::RotateRight => "RR",
+            Self::Jump => "JP",
             Self::JumpNear => "JR",
             Self::CountDown => "DJNZ",
             Self::Return => "RET",
@@ -179,7 +199,14 @@ impl Display for Operand {
                 write!(formatter, "{name}{distance:+}")
             }
             Self::Label(name) => write!(formatter, ".{name}"),
-            Self::Zero => formatter.write_str("Z"),
+            Self::Condition(condition) => {
+                formatter.write_str(match condition {
+                    Condition::Zero => "Z",
+                    Condition::NotZero => "NZ",
+                    Condition::Carry => "C",
+                    Condition::NoCarry => "NC",
+                })
+            }
         }
     }
 }

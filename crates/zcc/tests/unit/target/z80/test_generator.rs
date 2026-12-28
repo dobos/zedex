@@ -186,9 +186,11 @@ fn verify_instructions() {
 fn verify_gaps() {
     for (source, expected) in [
         ("u8 f(u8 a) { return a * 3; }", "*, / and %"),
-        ("bool f(u8 a) { return a < 3; }", "comparisons"),
-        ("void f(u8 a) { if (a < 3) { a++; } }", "jumps"),
-        ("void f() { while (true) {} }", "jumps"),
+        (
+            "void f(u8 a) { switch (a) { case 1: a++; break; \
+             default: break; } }",
+            "switch",
+        ),
         ("void f() { f(); }", "calls"),
         ("void f() { [changes(A)] asm { NOP } }", "asm"),
         ("[naked] void f() { asm { RET } }", "asm"),
@@ -340,8 +342,102 @@ fn verify_example() {
         ("round_down", &[0x5B3C], 0x5B00),
         ("get_mask", &[10], 0x20),
         ("add_all", &[1, 20, 300, 4000], 4321),
+        ("count_bits", &[0xF0F1], 9),
+        ("is_between", &[-3, -5, 5], 1),
+        ("is_between", &[-6, -5, 5], 0),
+        ("find_root", &[200], 14),
     ] {
         let found = run_function(&program, name, arguments);
         assert_eq!(found, expected, "{name}");
     }
+}
+
+/// Verify the jumps of a condition and of a loop.
+#[test]
+fn verify_jumps() {
+    let frame = "PUSH IX; LD IX,0; ADD IX,SP; PUSH AF; ";
+    let end = "LD SP,IX; POP IX; RET";
+    for (source, expected) in [
+        (
+            "void f(u8 a) { if (a < 3) { a = 0; } }",
+            "LD A,(IX-1); LD B,3; CP B; JP C,.then; JP .end; .then:; \
+             LD A,0; LD (IX-1),A; JP .end; .end:; ",
+        ),
+        // The first value that is loaded is the second one of the source.
+        (
+            "void f(u8 a) { while (a > 3) { a--; } }",
+            "JP .test; .body:; LD A,(IX-1); LD B,1; SUB B; LD (IX-1),A; \
+             JP .test; .test:; LD A,3; LD B,(IX-1); CP B; JP C,.body; \
+             JP .end; .end:; ",
+        ),
+    ] {
+        let expected = format!("{frame}{expected}{end}");
+        let found = list_instructions(source);
+        assert_eq!(found, Ok(expected), "{source}");
+    }
+    assert_eq!(
+        list_instructions("void f() { while (true) {} }").as_deref(),
+        Ok("JP .body; .body:; JP .body")
+    );
+}
+
+/// Verify all comparisons with all types, as a value and as a condition.
+#[test]
+fn verify_comparisons() {
+    for (kind, numbers) in [
+        ("u8", &[0, 1, 127, 128, 255][..]),
+        ("i8", &[0, 1, 127, -128, -1]),
+        ("u16", &[0, 1, 255, 256, 32767, 32768, 65535]),
+        ("i16", &[0, 1, 255, 256, 32767, -32768, -1]),
+    ] {
+        for sign in ["<", "<=", ">", ">=", "==", "!="] {
+            let source = format!(
+                "bool value({kind} a, {kind} b) {{ return a {sign} b; }} \
+                 u8 choose({kind} a, {kind} b) \
+                 {{ if (a {sign} b) {{ return 7; }} return 9; }}"
+            );
+            for left in numbers {
+                let calls: Vec<_> =
+                    numbers.iter().map(|right| [*left, *right]).collect();
+                let calls: Vec<(_, &[i64])> = calls
+                    .iter()
+                    .flat_map(|call| {
+                        [("value", &call[..]), ("choose", &call[..])]
+                    })
+                    .collect();
+                verify_results(&source, &calls);
+            }
+        }
+    }
+}
+
+/// Verify loops, also inside of each other, and conditions with `&&` and `||`.
+#[test]
+fn verify_loops() {
+    let source = "u8 count_bits(u16 a) { u8 count = 0; while (a != 0) { \
+            if ((a & 1) != 0) { count++; } a >>= 1; } return count; } \
+        u16 multiply(u8 a, u8 b) { u16 sum = 0; \
+            for (u8 i = 0; i < a; i++) { \
+                for (u8 j = 0; j < b; j++) { sum++; } } return sum; } \
+        u8 skip(u8 a) { u8 n = 0; do { a--; if (a == 5) { continue; } \
+            if (a < 2 || a > 250) { break; } n++; } while (true); \
+            return n; } \
+        bool is_inside(i8 a, i8 b) { return a > -5 && a < 5 && !(b < a); } \
+        i16 get_larger(i16 a, i16 b) { return a > b ? a : b; }";
+    verify_results(
+        source,
+        &[
+            ("count_bits", &[0]),
+            ("count_bits", &[0xFFFF]),
+            ("multiply", &[13, 21]),
+            ("multiply", &[0, 21]),
+            ("skip", &[10]),
+            ("skip", &[1]),
+            ("is_inside", &[4, 4]),
+            ("is_inside", &[4, 3]),
+            ("is_inside", &[-5, 3]),
+            ("get_larger", &[-300, 2]),
+            ("get_larger", &[-300, -301]),
+        ],
+    );
 }

@@ -794,7 +794,7 @@ The generator turns each simple step into Z80 instructions, one at a time: load 
 | Part | Content |
 |---|---|
 | 7a | Frame, parameters, results, calculations; `--show instructions`. Done |
-| 7b | Comparisons and jumps: `if`, `while`, `for` |
+| 7b | Comparisons and jumps: `if`, `while`, `for`. Done |
 | 7c | The writer: text for `zasm`, sections, variables, a tape file |
 | 7d | Random programs on the emulator, compared with the interpreter and GCC |
 
