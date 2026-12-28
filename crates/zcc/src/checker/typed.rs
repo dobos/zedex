@@ -32,7 +32,7 @@ use crate::tree::{BinaryOperation, StepOperation, UnaryOperation};
 
 /// A typed expression is one whose type is known.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Typed {
+pub(crate) struct Typed {
     /// What it is.
     pub kind: TypedKind,
     /// Its type.
@@ -52,7 +52,7 @@ pub(super) struct Typed {
 
 /// A typed kind says how a value comes about.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum TypedKind {
+pub(crate) enum TypedKind {
     /// A number that is known when compiling, also a character or `true`.
     Constant(i64),
     /// A number with a fraction, as it was written.

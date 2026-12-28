@@ -763,7 +763,7 @@ Lowering turns the checked program into *blocks* of simple steps. A step has at 
 | Part | Content |
 |---|---|
 | 6a | The checker keeps the statements of each function with their typed expressions. Done |
-| 6b | Assignments, calculations, `return`; `--show intermediate`; the interpreter for these steps |
+| 6b | Assignments, calculations, `return`; `--show intermediate`; the interpreter for these steps. Done |
 | 6c | `if`, loops, `&&`, `||`, `?:`, `switch`, `goto case` |
 | 6d | Addresses: pointers, arrays, structs; `static` and global variables with their start values |
 | 6e | Calls: `in`, `out`, results, operators of structs, `[atreturnaddress]`, `asm` |

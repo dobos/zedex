@@ -11,6 +11,8 @@
 //!
 //! 5. `checker` finds out what all names mean: types, sizes and constants. It
 //!    uses the sizes of `target`.
+//! 6. `lowering` turns each function into simple steps, the `intermediate`
+//!    code. `interpreter` can run them, for looking and testing.
 //!
 //! `settings` reads the command line, and `messages` has the numbers of all
 //! errors and warnings.
@@ -21,7 +23,10 @@
 pub mod checker;
 pub mod constants;
 pub mod directives;
+pub mod intermediate;
+pub mod interpreter;
 pub mod lexer;
+pub mod lowering;
 pub mod messages;
 pub mod parser;
 pub mod program;

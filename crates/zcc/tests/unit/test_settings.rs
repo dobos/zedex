@@ -30,6 +30,7 @@ fn verify_options() {
             .into(),
         libraries: vec!["lib/one".into(), "lib/two".into()],
         shown_stage: Some(Stage::Tokens),
+        calls: vec![],
     };
     assert_eq!(parse_line(line).unwrap(), expected);
 }
@@ -51,6 +52,15 @@ fn verify_no_defaults() {
     assert_eq!(settings.shown_stage, None);
     let settings = parse_line("game.zc --show names").unwrap();
     assert_eq!(settings.shown_stage, Some(Stage::Names));
+}
+
+/// Verify that several calls can be tried.
+#[test]
+fn verify_calls() {
+    let line = "a.zc --run f(1) --show intermediate --run g()";
+    let settings = parse_line(line).unwrap();
+    assert_eq!(settings.calls, ["f(1)", "g()"]);
+    assert_eq!(settings.shown_stage, Some(Stage::Intermediate));
 }
 
 /// Verify that wrong command lines are found.

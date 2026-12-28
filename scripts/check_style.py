@@ -50,7 +50,7 @@ FUNCTION = re.compile(
     re.DOTALL | re.MULTILINE,
 )
 TEST_CODE = re.compile(
-    r"^ *#\[cfg\(test\)\]\n(?: *#\[path = \"(?P<path>[^\"]*)\"\]\n)? *mod |^ *#\[test\]",
+    r"^ *#\[cfg\(test\)\]\n(?: *#\[path = \"(?P<path>[^\"]*)\"\]\n)? *(?:pub\(crate\) )?mod |^ *#\[test\]",
     re.MULTILINE,
 )
 TYPE = re.compile(

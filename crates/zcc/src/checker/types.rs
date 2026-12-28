@@ -23,7 +23,7 @@ use crate::tree::{
 
 /// A known type is a type whose names are all resolved.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct KnownType {
+pub(crate) struct KnownType {
     /// What it is.
     pub kind: KnownKind,
     /// Whether it can only be read. For an array, its elements say so.
@@ -32,7 +32,7 @@ pub(super) struct KnownType {
 
 /// A known kind says how a known type is built.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum KnownKind {
+pub(crate) enum KnownKind {
     /// No value.
     Void,
     /// `true` or `false`.

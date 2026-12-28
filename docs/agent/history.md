@@ -100,10 +100,11 @@ Four ideas shaped nearly everything:
 | 5e | Is this place reached, does this variable have a value? | 8000 random functions against a second method |
 | 5f | Attributes, sections, registers | Wrong programs for each message |
 | 6a | Statements with their typed expressions, ready for lowering | No statement of the samples gets lost |
+| 6b | Calculations as simple steps, and an interpreter that runs them | 2880 random functions against GCC |
 
 There were pauses for order in between: unit tests moved to directories of their own (D156), and a try to improve the layout of `rustfmt` was given up.
 
 ## Where we are
 
-The compiler understands a program and finds its mistakes, but does not translate it yet. Next: turning it into simple steps, with a small interpreter that runs them (D217); then Z80 code. After that come numbers with a
+The compiler understands a program and finds its mistakes. It has begun to turn it into simple steps, which a small interpreter can run (D217). Next: conditions and loops, addresses, calls; then Z80 code. After that come numbers with a
 fraction, the rest of the hardware, and the ROM, which is what all this is for. See the [roadmap](plan/roadmap.md).

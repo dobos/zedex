@@ -53,7 +53,7 @@ use crate::program::Program;
 use crate::tree::AllowanceKind;
 
 mod attributes;
-mod checked;
+pub(crate) mod checked;
 mod combinations;
 mod conversions;
 mod display;
@@ -66,18 +66,18 @@ mod jumps;
 mod names;
 mod operators;
 mod registers;
-mod scopes;
+pub(crate) mod scopes;
 mod sections;
 mod statements;
-mod typed;
-mod types;
+pub(crate) mod typed;
+pub(crate) mod types;
 mod values;
 
-use checked::CheckedStatement;
+use checked::{CheckedFunction, CheckedStatement};
 use flow::Flow;
 use functions::Signature;
 use jumps::Target;
-use names::Symbol;
+use names::{Symbol, SymbolKind};
 use scopes::{Local, Scopes};
 use sections::{Area, Placement};
 use typed::Typed;
@@ -216,6 +216,40 @@ impl<'a> Checker<'a> {
             checker.check_function(index);
         }
         checker
+    }
+
+    /// List all functions that have a body.
+    ///
+    /// # Returns
+    /// The functions, file by file in the order of the source.
+    pub(crate) fn list_functions(&self) -> Vec<CheckedFunction<'_>> {
+        let symbols = self.symbols.iter().enumerate();
+        let functions = symbols.filter_map(|(index, symbol)| {
+            let SymbolKind::Function(function) = symbol.kind else {
+                return None;
+            };
+            let signature = self.signatures.get(&index)?.as_ref()?;
+            Some(CheckedFunction {
+                name: symbol.name,
+                place: symbol.place,
+                parameters: function.parameters.len(),
+                result: &signature.result.as_ref()?.kind,
+                locals: self.locals.get(&index)?,
+                statements: self.statements.get(&index)?,
+            })
+        });
+        functions.collect()
+    }
+
+    /// Check whether the whole program knows a name.
+    ///
+    /// # Arguments
+    /// * `name` - The name.
+    ///
+    /// # Returns
+    /// True if something outside of functions has it.
+    pub(crate) fn has_symbol(&self, name: &str) -> bool {
+        self.names.contains_key(name)
     }
 
     /// Collect the problems of a file.

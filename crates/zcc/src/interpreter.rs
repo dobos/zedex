@@ -1,0 +1,238 @@
+//! Running intermediate code on this computer.
+//!
+//! This is a machine in software whose instructions are the steps. It has a
+//! table with the values of all variables, and does one step after the other:
+//! read the values, calculate, write the result. So a function can be tried
+//! before there is any code for the Z80, and its result compared with what
+//! the Z80 calculates later.
+//!
+//! It is only a tool for looking and testing (D217). No other stage uses it.
+
+use crate::constants::{calculate_binary, calculate_unary, calculate_value};
+use crate::directives::Definitions;
+use crate::intermediate::{End, Function, NumberType, Step, StepKind, Value};
+use crate::lexer::read_tokens;
+use crate::lowering::Gap;
+use crate::messages::Place;
+use crate::parser::parse_expression;
+use crate::tree::{Argument, BinaryOperation, ExpressionKind};
+
+/// From here on, a shift leaves nothing but the sign.
+const MAXIMUM_SHIFT: i64 = 31;
+
+/// A fault is something that a function did wrong while it ran.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fault {
+    /// Where it is in the source.
+    pub place: Place,
+    /// What went wrong.
+    pub text: String,
+}
+
+/// Run a function.
+///
+/// # Arguments
+/// * `function` - The function.
+/// * `arguments` - The values of its parameters, each with its type already.
+///
+/// # Returns
+/// Its result, or nothing if it has none.
+///
+/// # Errors
+/// Fails if it divides by 0, reads a variable that has no value, or ends
+/// without the result that it should have.
+pub fn run_function(
+    function: &Function,
+    arguments: &[i64],
+) -> Result<Option<i64>, Fault> {
+    let mut machine = Machine {
+        function,
+        values: arguments.iter().copied().map(Some).collect(),
+    };
+    machine.values.resize(function.variables.len(), None);
+    // Without jumps, the first block is the only one that is reached.
+    let block = &function.blocks[0];
+    for step in &block.steps {
+        machine.execute_step(step)?;
+    }
+    match block.end {
+        End::Return(None) if function.result.is_some() => Err(Fault {
+            place: block.place,
+            text: format!("{} ends without a result", function.name),
+        }),
+        End::Return(value) => {
+            let value = value.map(|v| machine.read_value(v, block.place));
+            value.transpose()
+        }
+    }
+}
+
+/// Run a function as `--run` asks for it.
+///
+/// # Arguments
+/// * `text` - A call, such as `mix(1, 6)`.
+/// * `functions` - All functions, or what is missing for them.
+/// * `definitions` - The names that the arguments can use.
+///
+/// # Returns
+/// The result of the function, if it has one.
+///
+/// # Errors
+/// Fails if this is no call, if the function does not exist, has a gap or gets
+/// wrong arguments, or if something goes wrong while it runs.
+pub fn run_call(
+    text: &str,
+    functions: &[Result<Function, Gap>],
+    definitions: &Definitions,
+) -> Result<Option<i64>, String> {
+    let (tokens, problems) = read_tokens(text.as_bytes());
+    if let Some(problem) = problems.first() {
+        return Err(problem.text.clone());
+    }
+    let call = parse_expression(&tokens).map_err(|problem| problem.text)?;
+    let no_call = || "this is no call, as in f(1, 2)".to_string();
+    let ExpressionKind::Call(called, arguments) = &call.kind else {
+        return Err(no_call());
+    };
+    let ExpressionKind::Name(name) = &called.kind else {
+        return Err(no_call());
+    };
+    let mut found = functions.iter().filter(|function| match function {
+        Ok(function) => function.name == *name,
+        Err(gap) => gap.name == *name,
+    });
+    let function = match found.next() {
+        Some(Ok(function)) => function,
+        Some(Err(gap)) => return Err(gap.to_string()),
+        None => return Err(format!("there is no function {name} with code")),
+    };
+    let parameters = &function.variables[..function.parameters];
+    if arguments.len() != parameters.len() {
+        let (expected, count) = (parameters.len(), arguments.len());
+        let unit = if expected == 1 { "" } else { "s" };
+        return Err(format!(
+            "{name} needs {expected} argument{unit}, not {count}"
+        ));
+    }
+    let mut values = Vec::new();
+    for (argument, parameter) in arguments.iter().zip(parameters) {
+        let Argument::Value(argument) = argument else {
+            return Err("only numbers are possible here".to_string());
+        };
+        let find_value = |name: &str| definitions.get(name).copied();
+        let value = calculate_value(argument, &find_value)
+            .map_err(|problem| problem.text)?;
+        if parameter.kind.convert_value(value) != value {
+            let (name, kind) = (&parameter.name, parameter.kind);
+            return Err(format!("{value} does not fit into {kind} {name}"));
+        }
+        values.push(value);
+    }
+    run_function(function, &values)
+        .map_err(|fault| format!("line {}: {}", fault.place.line, fault.text))
+}
+
+/// A machine runs one function.
+struct Machine<'a> {
+    function: &'a Function,
+    /// The value of each variable, if it has one.
+    values: Vec<Option<i64>>,
+}
+
+impl Machine<'_> {
+    /// Execute a step.
+    ///
+    /// # Arguments
+    /// * `step` - The step.
+    ///
+    /// # Errors
+    /// Fails if it has no result.
+    fn execute_step(&mut self, step: &Step) -> Result<(), Fault> {
+        let place = step.place;
+        let kind = self.function.variables[step.target].kind;
+        let result = match step.kind {
+            StepKind::Copy(value) | StepKind::Convert(value) => {
+                self.read_value(value, place)?
+            }
+            StepKind::Unary(operation, value) => {
+                let value = self.read_value(value, place)?;
+                let result = calculate_unary(operation, value);
+                result.ok_or_else(|| Fault {
+                    place,
+                    text: format!("{operation} has no result here"),
+                })?
+            }
+            StepKind::Binary(shared, operation, left, right) => {
+                let left = self.read_value(left, place)?;
+                let right = self.read_value(right, place)?;
+                calculate_step(shared, operation, left, right, place)?
+            }
+        };
+        self.values[step.target] = Some(kind.convert_value(result));
+        Ok(())
+    }
+
+    /// Read a value.
+    ///
+    /// # Arguments
+    /// * `value` - A number or a variable.
+    /// * `place` - Where it is needed.
+    ///
+    /// # Returns
+    /// The number.
+    ///
+    /// # Errors
+    /// Fails if the variable was never written.
+    fn read_value(&self, value: Value, place: Place) -> Result<i64, Fault> {
+        match value {
+            Value::Constant(number) => Ok(number),
+            Value::Variable(index) => self.values[index].ok_or_else(|| Fault {
+                place,
+                text: format!(
+                    "{} has no value yet",
+                    self.function.variables[index].name
+                ),
+            }),
+        }
+    }
+}
+
+/// Calculate an operation with two values.
+///
+/// # Arguments
+/// * `kind` - The type with which it is calculated.
+/// * `operation` - The operation.
+/// * `left` - The first value.
+/// * `right` - The second value.
+/// * `place` - Where it is.
+///
+/// # Returns
+/// The result, with the bits that the type has.
+///
+/// # Errors
+/// Fails for a division by 0.
+fn calculate_step(
+    kind: NumberType,
+    operation: BinaryOperation,
+    left: i64,
+    right: i64,
+    place: Place,
+) -> Result<i64, Fault> {
+    let right = match operation {
+        BinaryOperation::ShiftLeft | BinaryOperation::ShiftRight => {
+            NumberType::U16.convert_value(right).min(MAXIMUM_SHIFT)
+        }
+        _ => right,
+    };
+    match calculate_binary(operation, left, right, place) {
+        Ok(result) => Ok(kind.convert_value(result)),
+        Err(problem) => Err(Fault {
+            place,
+            text: problem.text,
+        }),
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/unit/test_interpreter.rs"]
+mod tests;

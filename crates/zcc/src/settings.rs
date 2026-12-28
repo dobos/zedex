@@ -23,6 +23,8 @@ pub struct Settings {
     pub libraries: Vec<PathBuf>,
     /// The stage whose result is shown.
     pub shown_stage: Option<Stage>,
+    /// Calls from `--run`, which are tried on this computer.
+    pub calls: Vec<String>,
 }
 
 /// A task is what the compiler is asked for.
@@ -43,8 +45,10 @@ pub enum Stage {
     Tree,
     /// The checker: what the names mean.
     Names,
-    /// The checker: the types of all expressions.
+    /// The checker: all statements with their types.
     Types,
+    /// Lowering: the simple steps.
+    Intermediate,
 }
 
 impl Settings {
@@ -64,6 +68,7 @@ impl Settings {
         let mut definitions = Definitions::new();
         let mut libraries = Vec::new();
         let mut shown_stage = None;
+        let mut calls = Vec::new();
         let mut words = arguments.iter();
         while let Some(word) = words.next() {
             // The value of a short option can follow without a space.
@@ -78,6 +83,9 @@ impl Settings {
                 Task::Calculate(take_value("--value")?.to_string())
             } else if word == "--show" {
                 shown_stage = Some(parse_stage(take_value("--show")?)?);
+                continue;
+            } else if word == "--run" {
+                calls.push(take_value("--run")?.to_string());
                 continue;
             } else if word.starts_with("-D") {
                 let (name, value) = parse_definition(take_value("-D")?)?;
@@ -108,6 +116,7 @@ impl Settings {
             definitions,
             libraries,
             shown_stage,
+            calls,
         })
     }
 }
@@ -128,9 +137,11 @@ fn parse_stage(name: &str) -> Result<Stage, UsageError> {
         "tree" => Ok(Stage::Tree),
         "names" => Ok(Stage::Names),
         "types" => Ok(Stage::Types),
+        "intermediate" => Ok(Stage::Intermediate),
         _ => {
             let message = format!(
-                "--show can be tokens, tree, names or types, not {name}"
+                "--show can be tokens, tree, names, types or intermediate, \
+                 not {name}"
             );
             Err(UsageError::new(message))
         }

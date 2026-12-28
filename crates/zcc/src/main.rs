@@ -10,7 +10,10 @@ use terminal::options::report_error;
 use zcc::checker::Checker;
 use zcc::constants::calculate_value;
 use zcc::directives::Definitions;
+use zcc::intermediate::Function;
+use zcc::interpreter::run_call;
 use zcc::lexer::read_tokens;
+use zcc::lowering::{Gap, translate_program};
 use zcc::messages::{MessageKind, Problem, has_errors};
 use zcc::parser::{parse_expression, parse_statements};
 use zcc::program::Program;
@@ -24,8 +27,10 @@ usage: zcc FILE [OPTIONS]
 
   -D NAME[=NUMBER]   define a name for all files; without a number it is 1
   -L DIRECTORY       search here for import <file.zc>; several are possible
-  --show STAGE       show the result of a stage: tokens, tree, names
-                     or types
+  --show STAGE       show the result of a stage: tokens, tree, names, types
+                     or intermediate
+  --run CALL         run a function on this computer and show its result, as
+                     --run \"mix(1, 6)\"; several are possible
   --expression TEXT  show how an expression is understood: with all brackets,
                      and as a tree
   --statement TEXT   the same for one or more statements
@@ -143,7 +148,43 @@ fn compile_file(path: &Path, settings: &Settings) -> ExitCode {
         has_failed |= has_errors(&problems);
         print_problems(&source.path.display().to_string(), &problems);
     }
+    let needs_steps = settings.shown_stage == Some(Stage::Intermediate)
+        || !settings.calls.is_empty();
+    if let Some(checker) = &checker
+        && needs_steps
+        && !has_failed
+    {
+        let functions = translate_program(checker);
+        if settings.shown_stage == Some(Stage::Intermediate) {
+            print!("{}", describe_functions(&functions));
+        }
+        for call in &settings.calls {
+            match run_call(call, &functions, &settings.definitions) {
+                Ok(Some(value)) => println!("{value}"),
+                Ok(None) => println!("no result"),
+                Err(text) => {
+                    eprintln!("zcc: {call}: {text}");
+                    has_failed = true;
+                }
+            }
+        }
+    }
     ExitCode::from(u8::from(has_failed))
+}
+
+/// Describe the steps of all functions.
+///
+/// # Arguments
+/// * `functions` - The functions, or what is missing for them.
+///
+/// # Returns
+/// Several lines, with an empty one between two functions.
+fn describe_functions(functions: &[Result<Function, Gap>]) -> String {
+    let texts = functions.iter().map(|function| match function {
+        Ok(function) => function.to_string(),
+        Err(gap) => format!("{gap}\n"),
+    });
+    texts.collect::<Vec<_>>().join("\n")
 }
 
 /// Show how an expression is understood.

@@ -21,7 +21,7 @@ use crate::messages::{MessageKind, Place};
 
 /// A local is a parameter or a variable of a function.
 #[derive(Clone, Debug)]
-pub(super) struct Local {
+pub(crate) struct Local {
     /// Its name.
     pub name: String,
     /// Where its name is.

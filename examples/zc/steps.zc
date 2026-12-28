@@ -1,0 +1,50 @@
+// Functions for a look at the simple steps:
+//
+//     zcc --show intermediate examples/zc/steps.zc
+//     zcc --run "mix(1, 6)" examples/zc/steps.zc
+
+// Each operation is one step, and what is inside comes first.
+u8 mix(u8 ink, u8 paper) {
+    return paper << 3 | ink;
+}
+
+// The sum of two u8 is widened only where it is written.
+u16 add(u8 first, u8 second) {
+    return (u16)first + second;
+}
+
+// From left to right: the first i is the old one, so it is copied.
+u8 count_twice(u8 i) {
+    return i + i++;
+}
+
+// The value of an assignment is that of its variable.
+u8 share(u8 value) {
+    u8 first, second;
+
+    first = second = value / 2;
+    first += second++;
+    return first * second;
+}
+
+// Two blocks with a variable of the same name, but not of the same type.
+i16 reuse(i8 value) {
+    i16 sum = 0;
+
+    {
+        i8 part = -value;
+        sum += part;
+    }
+    {
+        i16 part = (i16)value * 100;
+        sum -= part;
+    }
+    return sum;
+}
+
+// Conditions come later, but the result of a comparison is a value.
+bool is_between(u8 value, u8 least) {
+    bool is_large = value >= least;
+
+    return is_large & !(value > 200);
+}

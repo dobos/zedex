@@ -14,12 +14,30 @@
 //! A statement with a mistake in it is left out. There was a message then, and
 //! no later stage sees such a program.
 
+use super::scopes::Local;
 use super::typed::Typed;
+use super::types::KnownKind;
 use crate::messages::Place;
+
+/// A checked function is all that the next stage has to know about one.
+pub(crate) struct CheckedFunction<'a> {
+    /// Its name.
+    pub name: &'a str,
+    /// Where its name is.
+    pub place: Place,
+    /// How many of the locals are parameters. They are the first ones.
+    pub parameters: usize,
+    /// The type of its result.
+    pub result: &'a KnownKind,
+    /// All parameters and variables.
+    pub locals: &'a [Local],
+    /// What it does.
+    pub statements: &'a [CheckedStatement],
+}
 
 /// A checked statement is one whose meaning is known.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct CheckedStatement {
+pub(crate) struct CheckedStatement {
     /// What it is.
     pub kind: CheckedKind,
     /// Where it begins.
@@ -28,7 +46,7 @@ pub(super) struct CheckedStatement {
 
 /// A checked kind says what a statement does.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum CheckedKind {
+pub(crate) enum CheckedKind {
     /// Statements that run one after the other.
     Block(Vec<CheckedStatement>),
     /// New variables. Constant numbers are not among them.
@@ -57,7 +75,7 @@ pub(super) enum CheckedKind {
 
 /// A new variable is one that begins to exist.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct NewVariable {
+pub(crate) struct NewVariable {
     /// Its place among the locals of the function.
     pub local: usize,
     /// Whether it is kept when the function has ended. Then its value is
@@ -69,7 +87,7 @@ pub(super) struct NewVariable {
 
 /// A checked branch is a condition with what it decides about.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct CheckedBranch {
+pub(crate) struct CheckedBranch {
     /// When it runs.
     pub condition: Typed,
     /// What runs.
@@ -78,7 +96,7 @@ pub(super) struct CheckedBranch {
 
 /// A checked loop is repeated as long as its condition is true.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct CheckedLoop {
+pub(crate) struct CheckedLoop {
     /// The condition. Without one, it never ends by itself.
     pub condition: Option<Typed>,
     /// Whether the first round needs no condition, as with `do`.
@@ -91,7 +109,7 @@ pub(super) struct CheckedLoop {
 
 /// A checked case is one part of a `switch`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct CheckedCase {
+pub(crate) struct CheckedCase {
     /// The values for which it runs. `default` has none.
     pub values: Vec<i64>,
     /// What runs. Without a jump at its end, the next case follows.
