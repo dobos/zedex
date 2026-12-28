@@ -1,6 +1,8 @@
 //! Tests of the types of expressions.
 
-use crate::checker::tests::{describe_types, list_mistakes, list_numbers};
+use crate::checker::tests::{
+    describe_types, list_mistakes, list_names, list_numbers,
+};
 
 /// Verify the types of all kinds of expressions.
 #[test]
@@ -168,4 +170,51 @@ fn verify_inputs() {
     for body in ["s.x = 1;", "n++;", "q = p;", "s.p = p;", "p = &n;"] {
         assert_eq!(check(body), [(605, 1)], "{body}");
     }
+}
+
+/// Verify the warning about a constant index that is not in its array.
+#[test]
+fn verify_wrong_indexes() {
+    for body in [
+        "a = list[3]; a = list[0]; a = list[a]; a = large[299];",
+        "p = &list[4]; p = &list[SIZE]; p = list + 9;",
+        "p[9] = 1; p[-1] = 1;",
+        "c = \"abc\"[3];",
+        "a = ball.z[1]; p = &ball.z[2];",
+        "a = sizeof(list[9]);",
+    ] {
+        assert_eq!(list_numbers(body), [], "{body}");
+    }
+    for body in [
+        "a = list[4];",
+        "a = list[SIZE];",
+        "a = list[-1];",
+        "list[1000] = 1;",
+        "p = &list[5];",
+        "p = &list[-1];",
+        "p = &ball.z[2 * 2];",
+        "a = *&list[5];",
+        "p = &p[list[4]];",
+        "c = \"abc\"[4];",
+    ] {
+        assert_eq!(list_numbers(body), [1007], "{body}");
+    }
+}
+
+/// Verify casts between conditions and numbers: a number is true if it is not
+/// 0, also if its lower 8 bits are, and true is 1.
+#[test]
+fn verify_condition_casts() {
+    let source = "const u8 A = (u8)true; const u8 B = (u8)(bool)256; \
+                  const i16 C = (i16)(bool)-5; const u8 D = (u8)(bool)0; \
+                  u8 a; bool t; void f() { a = (u8)t; t = (bool)a; }";
+    let names = list_names(source);
+    for name in ["u8 A = 1", "u8 B = 1", "i16 C = 1", "u8 D = 0"] {
+        assert!(
+            names.contains(&format!("const {name}")),
+            "{name}: {names:?}"
+        );
+    }
+    assert_eq!(list_numbers("a = t;"), [603]);
+    assert_eq!(list_numbers("t = a;"), [603]);
 }

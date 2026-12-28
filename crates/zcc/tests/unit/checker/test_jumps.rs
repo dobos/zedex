@@ -46,7 +46,6 @@ fn verify_wrong_switches() {
         ("switch (a) { case b: break; default: break; }", 406),
         ("switch (t) { default: break; }", 601),
         ("switch (p) { default: break; }", 601),
-        ("switch (a + b) { default: break; }", 1002),
         ("switch (a) { default: goto case 9; }", 702),
         ("switch (a) { default: goto case b; }", 406),
         ("goto default;", 703),

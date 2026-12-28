@@ -123,15 +123,21 @@ pub enum MessageKind {
     MixedSigns = 1004,
     /// Statements that never run.
     DeadCode = 1005,
+    /// The same as `LostBits`, where the result is compared.
+    LostComparison = 1006,
+    /// A constant index that is not in its array.
+    WrongIndex = 1007,
 }
 
 /// All warnings, for those who only have the number.
-const WARNINGS: [MessageKind; 5] = [
+const WARNINGS: [MessageKind; 7] = [
     MessageKind::UnknownPragma,
     MessageKind::LostBits,
     MessageKind::WideOperand,
     MessageKind::MixedSigns,
     MessageKind::DeadCode,
+    MessageKind::LostComparison,
+    MessageKind::WrongIndex,
 ];
 
 impl MessageKind {
@@ -159,7 +165,10 @@ impl MessageKind {
     /// # Returns
     /// False for those that also find much that is right.
     pub fn is_usual(self) -> bool {
-        !matches!(self, Self::WideOperand | Self::MixedSigns)
+        !matches!(
+            self,
+            Self::WideOperand | Self::MixedSigns | Self::LostComparison
+        )
     }
 
     /// Find a warning by its number.

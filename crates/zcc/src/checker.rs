@@ -129,6 +129,8 @@ struct Position {
     /// How many parts that are never calculated are around this one. In
     /// `true || 1 / 0 > x`, the right side is such a part.
     skipped: usize,
+    /// Whether the next element is only needed for its address.
+    is_located: bool,
 }
 
 /// A question is what can be asked about a name.

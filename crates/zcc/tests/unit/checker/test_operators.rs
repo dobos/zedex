@@ -101,8 +101,6 @@ fn verify_lost_bits() {
         "a = (a + b) % 10;",
         "a = (a + b) >> 1;",
         "a /= b + 1;",
-        "t = a + 1 > b;",
-        "t = a - b == 0;",
         "t = (bool)(a + b);",
         "a = large[a + b];",
         "a = p[a + b];",
@@ -112,6 +110,61 @@ fn verify_lost_bits() {
     ] {
         assert_eq!(list_numbers(body), [1002], "{body}");
     }
+}
+
+/// Verify the same for comparisons. This warning is off by default.
+#[test]
+fn verify_lost_comparisons() {
+    let check = |body: &str| {
+        let source = format!(
+            "#pragma warning(C1006, on)\nu8 a, b; u16 w; bool t; \
+             void f() {{\n{body}\n}}"
+        );
+        list_mistakes(&source)
+    };
+    for body in [
+        "t = a + 1 > b;",
+        "t = a - b == 0;",
+        "t = w < a + b;",
+        "t = a != -b;",
+        "switch (a + b) { default: break; }",
+    ] {
+        assert_eq!(check(body), [(1006, 3)], "{body}");
+        assert_eq!(list_numbers(body), [], "{body}");
+    }
+    assert_eq!(check("t = (u8)(a + b) > 5;"), []);
+    assert_eq!(check("t = (a & 7) + 1 > b;"), []);
+    // What is calculated in it still counts as such.
+    assert_eq!(check("t = (a + b) / 2 > 5;"), [(1002, 3)]);
+}
+
+/// Verify that a constant with a name counts with its declared type, and
+/// numbers and values of an `enum` with their value.
+#[test]
+fn verify_constant_types() {
+    for (text, expected) in [
+        ("a + WIDE", "u16"),
+        ("a + SIZE", "u8"),
+        ("a + ONE", "u8"),
+        ("a + 5", "u8"),
+        ("s + SIZE", "i16"),
+        ("s + ONE", "i8"),
+        ("a + (ONE + 1)", "u8"),
+    ] {
+        let found = describe_types(text);
+        let start = format!("0 +: {expected};");
+        assert!(found.starts_with(&start), "{text}: {found}");
+    }
+    let source =
+        "u16 w; u8 a; void f() { const u16 LOCAL = 5; a = a + LOCAL; }";
+    assert_eq!(list_mistakes(source), [(603, 1)]);
+    // If the value is known, only it has to fit.
+    let source = "const u16 WIDE = 5; const u16 LARGE = 300; u8 a; u8* p; \
+                  void f() { a = WIDE; a += WIDE; p = LARGE; a <<= WIDE; }";
+    assert_eq!(list_mistakes(source), []);
+    let source = "const u16 WIDE = 5; const u16 LARGE = 300; u8 a;\n\
+                  void f() {\na = a + WIDE;\na = LARGE; }";
+    assert_eq!(list_mistakes(source), [(603, 3), (408, 4)]);
 }
 
 /// Verify the warning about widened operands. It is off by default.

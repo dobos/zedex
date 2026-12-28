@@ -162,9 +162,9 @@ impl Checker<'_> {
         let typed = self.check_expression(value);
         self.follow_checked(typed.as_ref());
         let mut known = None;
-        if let Some(typed) = typed {
+        if let Some(mut typed) = typed {
             if typed.known.is_number() {
-                self.warn_lost_bits(&typed);
+                self.warn_lost_comparison(&mut typed);
                 known = Some(KnownType::new(typed.known.kind));
             } else {
                 let text = format!(

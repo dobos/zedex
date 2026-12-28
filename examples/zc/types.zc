@@ -61,6 +61,11 @@ void convert() {
     target = large;                         // C0603: variables only with a cast
 }
 
+const u16 STEP = 4;
+
+// Comparisons lose bits so often that this warning is off by default.
+#pragma warning(C1006, on)
+
 void calculate() {
     u8 a = 200;
     u8 b = 100;
@@ -71,7 +76,9 @@ void calculate() {
     sum = (a & 15) + 1;                     // never more than 16
     a = a + b;                              // only 8 bits are stored anyway
     a = (a + b) / 2;                        // C1002: 22, not 150
-    if (a + 1 > b) {                        // C1002: 0 follows after 255
+    a = a + STEP;                           // C0603: STEP is u16, so all is
+    a = line[32];                           // C1007: the last one is line[31]
+    if (a + 1 > b) {                        // C1006: 0 follows after 255
         a += b;
     }
     if (a) {                                // C0601: a number is no condition

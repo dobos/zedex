@@ -64,10 +64,11 @@ pub(super) fn list_names(text: &str) -> Vec<String> {
 
 /// What the expressions in the tests of types can use.
 const NAMES: &str = "u8 a, b; i8 s; u16 w; i16 v; char c; bool t; u8[4] list; \
-     u8[300] large; u8* p; const u8* r; void* any; const u8 SIZE = 4; enum { \
-     ONE = 1 } struct Ball { u8 x; u16 y; Ball* next; u8[2] z; } Ball ball; \
-     Ball* place; const Ball still = {1, 2}; const u8[2] TABLE = {1, 2}; \
-     void run() {} u8 get(u8 n) { a = n; return a; } ";
+     u8[300] large; u8* p; const u8* r; void* any; const u8 SIZE = 4; \
+     const u16 WIDE = 5; enum { ONE = 1 } struct Ball { u8 x; u16 y; \
+     Ball* next; u8[2] z; } Ball ball; Ball* place; const Ball still = {1, \
+     2}; const u8[2] TABLE = {1, 2}; void run() {} u8 get(u8 n) { a = n; \
+     return a; } ";
 
 /// Find the types of an expression.
 ///

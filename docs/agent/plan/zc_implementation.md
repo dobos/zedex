@@ -121,10 +121,10 @@ type, both sides of an operator have the same one, each conversion is a part of 
 | `functions.rs` | signatures, calls, the functions behind operators of structs |
 | `evaluation.rs` | constant functions, start values that are stored with the program |
 
-- **Common type (D162, D170):** the list `u8, i8, i16, u16` is gone through until one has all values of both sides; behind `#pragma wide on` it is `i16, u16`. If none has, as for `u16` with `i8`, it is `u16` (D175). A constant only counts with its value.
+- **Common type (D162, D170):** the list `u8, i8, i16, u16` is gone through until one has all values of both sides; behind `#pragma wide on` it is `i16, u16`. If none has, as for `u16` with `i8`, it is `u16` (D175). A number only counts with its value, a named constant with its type (D185).
 - **Lost bits (D163):** each expression has the *range* of its values, as `b & 7` has 0 to 7, and a note whether it was *cut*: whether it can differ from the same
   calculation with 16 bits. `+ - * << & | ^ ~` pass the note on, since their lower 8 bits are right in any case; `& 7` and a cast remove it. A warning comes where the
-  upper bits matter: widening, `/ % >>`, comparisons, an index with more than 8 bits. Calculating with ranges is known as *interval arithmetic*; no source was read.
+  upper bits matter: widening, `/ % >>`, comparisons (a warning of their own, D187), an index with more than 8 bits. Calculating with ranges is known as *interval arithmetic*; no source was read.
 - The two warnings are found while the types are built, not by a rule in a directory of its own (D121): a rule would have to do the same work again. Their levels are applied in one
   place, at the end.
 - **Parts that never run**, as behind `false &&`, are checked for names and types, but a division by 0 is no mistake there.

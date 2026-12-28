@@ -709,14 +709,13 @@ Settled by the owner on 2026-12-28:
 - **`u16` with `i8` or `i16`?** `u16`, as in C (D175). First it was an error (D174), because `large > -1` is never true and `/` and `>>` are wrong for negative numbers.
   For C's way: one rule that C programmers know, and `large + step` gives the right result without a cast. Only the 8 bits of D160 are different from C now.
 
-Chosen while writing the types of expressions, to be confirmed by the owner:
+Chosen while writing the types of expressions, answered by the owner on 2026-12-28:
 
-1. **Named constants count like numbers.** `const u16 SIZE = 5; b + SIZE` stays `u8`.
-2. **`bool` and numbers** become each other with a cast. C# does not allow it at all.
-3. **Comparisons warn about lost bits**, `a + 1 > b`. This is why `game.zc` has some casts.
-4. **`sizeof` of a calculation** is an error, as in C#. C allows it.
-5. **`out` needs a variable of exactly the same type,** as in C#. A conversion of the result would be possible.
-6. **An index that is too large** for its array, `list[9]`, is not reported, even if it is a constant.
+- **Named constants count with their declared type** (D185), other than first written. Who writes `u16` means it.
+- **`bool` and numbers** with a cast (D186). Who writes a cast knows what they want.
+- **Comparisons** warn about lost bits only if asked (D187).
+- **`sizeof` of a calculation** is an error, **`out`** needs exactly the same type (D188).
+- **An index that is too large** gets a warning (D189).
 
 ## Open after step 5e
 
@@ -725,11 +724,27 @@ Settled by the owner on 2026-12-28:
 - **C code without `default`?** Allowed by `#pragma fallthrough on` (D182), since this pragma is there to be more like C.
 - **Values of an `enum` as `char`?** Yes, silently (D183).
 - **`break` behind a `return`** in a case is code that is never reached, so it gets C1005 by default.
+- **Constant conditions,** `if (DEBUG)`, get C1005, too, as in C# (D184). Java leaves this case out. Without a warning: `#if`.
 
 Still to be confirmed:
 
 1. **`switch` needs a number or a `char`.** A `bool` is an error; C# allows it. `if` does the same.
-2. **Constant conditions count:** the body of `if (DEBUG)` with a constant `DEBUG` = `false` gets C1005, as in C#. Java leaves out this one case, so that a constant can switch code on and off. For the same
-   purpose, ZC also has `#if`.
-3. **An `asm` block has to be on every way** to the end of a function to replace the `return`.
-4. **A pragma for C1005?** `#pragma warning(C1005, off)` does it, for all unreachable code in the file.
+2. **An `asm` block has to be on every way** to the end of a function to replace the `return`.
+
+## Plan and questions for step 5f
+
+| Part | Content |
+|---|---|
+| 5f-1 | One list of all attributes: name, where it can stand, its arguments (R46). Errors: unknown, wrong place, twice, wrong arguments |
+| 5f-2 | Sections: which entries exist, their values, one `default`, `variables = NAME`, `use section`, overlaps. Then each function and global variable gets its section |
+| 5f-3 | Registers: the target gets a table with names, sizes and what overlaps. Checked: does the value fit, does nobody else use the register? |
+| 5f-4 | Rules between them: `[after_call]` only with constants and `extern`, what `[naked]` needs, `[at]` together with sections |
+
+Questions, with a proposal for each:
+
+- **F1. A program without any section.** D98 makes it an error. When? Proposal: only when code is generated, so that a library file can be checked alone.
+- **F2. `[at(0x0038)]` at a function with a body.** Proposal: it belongs to the section that has this address. An error if there is none, or if `[section]` names another one.
+- **F3. Entries of a section.** Proposal: `start`, `size` (both required), `default`, `read_only`, `reserve`, `variables`, and `file` as in `zasm`. `bank` and `same_as` come when they are needed.
+- **F4. `IX` and `IY` for parameters.** Question 15 forbids them, R46 allows them. Proposal: only for `extern` and `[naked]` functions, since our own code needs `IX`.
+- **F5. `[naked]` functions.** Proposal: only `asm` blocks in the body, and each parameter needs a `[register]`.
+- **F6. `[no_return]` and `[interrupt]`** (R35, R36, put off). Proposal: `[no_return]` now, since the flow of 5e only has to end the way there. `[interrupt]` with the generator.

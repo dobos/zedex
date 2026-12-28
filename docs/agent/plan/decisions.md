@@ -221,3 +221,9 @@ Move each item to "Settled", with the date, once agreed.
 | D181 | ZC: an `asm` block counts as if it gave a value to every variable, and it may return from the function | 2026-12-28 |
 | D182 | ZC: `#pragma fallthrough on` also allows a `switch` without a `default`, as in C; the other values go on behind it. No pragma of its own. Makes D80 more precise | 2026-12-28 |
 | D183 | ZC: a value of an `enum` becomes a `char` silently, if it is 0 to 255: `case FIRE:`, `key = LEFT;`. Only the value itself; `LEFT + 1` is a number and needs a cast. Makes D159 more precise | 2026-12-28 |
+| D184 | ZC: a warning for code that is never reached also comes behind a constant condition, as in C#: `if (DEBUG)` with `DEBUG` = `false`, and for a `break` behind `return`. No pragma of its own; `#pragma warning(C1005, off)` is enough | 2026-12-28 |
+| D185 | ZC: a named constant counts with its declared type: with `const u16 SIZE = 5`, `b + SIZE` is `u16`. Numbers, `#define` and `enum` values have no type and take that of the other side | 2026-12-28 |
+| D186 | ZC: `bool` and numbers become each other only with a cast: `(bool)x` is `x != 0`, `(u8)flag` is 0 or 1 | 2026-12-28 |
+| D187 | ZC: lost bits in comparisons have a warning of their own, C1006, off by default, because they are very common | 2026-12-28 |
+| D188 | ZC: `sizeof` of a calculation is an error. An `out` argument needs exactly the type of the parameter | 2026-12-28 |
+| D189 | ZC: a constant index outside of its array gets the warning C1007, no error: nobody should think that the program checks indexes | 2026-12-28 |

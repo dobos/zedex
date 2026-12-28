@@ -263,10 +263,14 @@ impl Checker<'_> {
             return None;
         }
         let common = self.find_common_type(&left, &right, place)?;
+        let (mut left, mut right) = (left, right);
         // These use more than the lower 8 bits of their operands.
-        if is_division || operation.is_comparison() {
+        if is_division {
             self.warn_lost_bits(&left);
             self.warn_lost_bits(&right);
+        } else if operation.is_comparison() {
+            self.warn_lost_comparison(&mut left);
+            self.warn_lost_comparison(&mut right);
         }
         if operation.is_comparison() && common == KnownKind::U16 {
             self.warn_mixed_signs(&left, place);
@@ -444,6 +448,26 @@ impl Checker<'_> {
     /// # Arguments
     /// * `value` - The number.
     pub(super) fn warn_lost_bits(&mut self, value: &Typed) {
+        self.warn_cut_value(value, MessageKind::LostBits);
+    }
+
+    /// Warn if a number that is compared has lost bits. This is very common,
+    /// so it has a warning of its own, which is off by default.
+    ///
+    /// # Arguments
+    /// * `value` - The number. It counts as complete afterwards, so that there
+    ///   is no other warning if it is widened.
+    pub(super) fn warn_lost_comparison(&mut self, value: &mut Typed) {
+        self.warn_cut_value(value, MessageKind::LostComparison);
+        value.is_cut = false;
+    }
+
+    /// Warn if a number has lost bits.
+    ///
+    /// # Arguments
+    /// * `value` - The number.
+    /// * `warning` - Which warning it is.
+    fn warn_cut_value(&mut self, value: &Typed, warning: MessageKind) {
         if !value.is_cut {
             return;
         }
@@ -454,7 +478,7 @@ impl Checker<'_> {
              ({wide}) at one operand keeps all bits, ({kind}) around the \
              result says that 8 are enough"
         );
-        self.warn(value.place, MessageKind::LostBits, text);
+        self.warn(value.place, warning, text);
     }
 
     /// Warn if a number can be negative, but is compared without a sign.

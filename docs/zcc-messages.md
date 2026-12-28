@@ -85,7 +85,9 @@ Every message has a number that never changes, even if its text does:
 | Number | Meaning |
 |---|---|
 | `C1001` | A `#pragma` means nothing: it is unknown, or names a warning that does not exist. |
-| `C1002` | Bits may be lost. `u16 sum = x + y;` with two `u8` is calculated with 8 bits, so 200 + 100 is 44. In C it is 300. `(u16)x + y` keeps all bits, `(u8)(x + y)` says that 8 are enough. The same for comparisons, `/`, `%` and `>>` behind such a calculation. |
+| `C1002` | Bits may be lost. `u16 sum = x + y;` with two `u8` is calculated with 8 bits, so 200 + 100 is 44. In C it is 300. `(u16)x + y` keeps all bits, `(u8)(x + y)` says that 8 are enough. The same for `/`, `%` and `>>` behind such a calculation. |
 | `C1003` | Off by default. A value with 8 bits is widened to 16 for a calculation, which is slower. `#pragma warning(C1003, on)` finds these places. A cast says that it is wanted. |
 | `C1004` | Off by default, as `-Wsign-compare` of GCC. A `u16` is compared with a number that can be negative. As in C, both are taken as `u16`, so -1 counts as 65535 and `large > -1` is never true. `#pragma warning(C1004, on)` finds these places. `(u16)step` or `(i16)large` says what is meant. |
 | `C1005` | The program never comes to a statement, because it stands behind a `return`, `break` or an endless loop, or because its condition is a constant. |
+| `C1006` | Off by default. The same as `C1002` for comparisons and `switch`: with `b` = 255, `b + 1 > 9` is false, because `b + 1` is 0. In C it is true. `#pragma warning(C1006, on)` finds these places. |
+| `C1007` | A constant index is not in its array: `list[9]` with `u8[4] list`. The program never checks an index, it would read or write what is behind the array. `&list[4]`, the address behind the last element, is possible. |

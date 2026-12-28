@@ -155,6 +155,8 @@ impl Checker<'_> {
                 None
             }
             Kind::Unary(operation, value) => {
+                self.position.is_located = *operation == UnaryOperation::Locate
+                    && matches!(value.kind, Kind::Element(..));
                 let value = self.type_expression(value)?;
                 match operation {
                     UnaryOperation::Follow => self.build_follow(value, place),
@@ -199,9 +201,12 @@ impl Checker<'_> {
                 Some(build_number(size, place))
             }
             Kind::Element(array, index) => {
+                let is_located = std::mem::take(&mut self.position.is_located);
                 let array = self.type_expression(array);
                 let index = self.type_expression(index);
-                self.build_element(array?, index?, place)
+                let (array, index) = (array?, index?);
+                self.verify_index(&array, &index, is_located);
+                self.build_element(array, index, place)
             }
             Kind::Field(value, name) => {
                 let value = self.type_expression(value)?;
@@ -291,7 +296,10 @@ impl Checker<'_> {
             }
         };
         if let Some(value) = value {
-            return Some(Typed::from_value(value, known.kind, place));
+            // It has a type of its own, other than a number or an enum value.
+            let mut typed = Typed::from_value(value, known.kind, place);
+            typed.is_flexible = false;
+            return Some(typed);
         }
         Some(Typed::new(TypedKind::Name(name.to_string()), known, place))
     }
@@ -748,6 +756,32 @@ impl Checker<'_> {
         let pointer = KnownKind::Pointer(Box::new(value.known.clone()));
         let kind = TypedKind::Unary(UnaryOperation::Locate, Box::new(value));
         Some(Typed::new(kind, KnownType::new(pointer), place))
+    }
+
+    /// Warn if a constant index is not in its array.
+    ///
+    /// # Arguments
+    /// * `array` - The array. Nobody knows how much is behind an address.
+    /// * `index` - The number of the element. Only constants are checked, the
+    ///   running program never checks an index.
+    /// * `is_located` - Whether only its address is needed. The one behind the
+    ///   last element is possible then, as the end of a loop.
+    fn verify_index(&mut self, array: &Typed, index: &Typed, is_located: bool) {
+        let KnownKind::Array(_, Some(count)) = &array.known.kind else {
+            return;
+        };
+        let Some(number) = index.get_value() else {
+            return;
+        };
+        let end = count + i64::from(is_located);
+        if index.known.is_number() && !(0..end).contains(&number) {
+            let text = format!(
+                "this array has the elements 0 to {}, but not {number}; the \
+                 program will not check it",
+                count - 1
+            );
+            self.warn(index.place, MessageKind::WrongIndex, text);
+        }
     }
 
     /// Build an element of an array, or of what a pointer points to.
