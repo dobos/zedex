@@ -135,6 +135,8 @@ pub enum MessageKind {
     MissingPlace = 813,
     /// A program for a tape without a function `main`.
     MissingStart = 814,
+    /// The program has no function for an operator that needs one.
+    MissingOperator = 815,
 
     // Files.
     /// A file that cannot be read.

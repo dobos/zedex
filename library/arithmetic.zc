@@ -1,0 +1,263 @@
+// Multiplication and division. The Z80 has no instructions for them, so zcc
+// calls these functions:
+//
+//     import <arithmetic.zc>;
+//
+//     zcc game.zc -L library ...
+//
+// | Source              | Function                                      |
+// |---------------------|-----------------------------------------------|
+// | a * b               | multiply_u8, multiply_u16, also for i8 and i16 |
+// | a / b, a % b        | divide_u8, divide_i8, divide_u16, divide_i16  |
+//
+// Only the names count, so a program can have its own instead of this file.
+// Functions that nobody uses are left out. A multiplication by a constant
+// needs no function.
+//
+// With a sign, a / b is rounded towards 0, and a % b has the sign of a, as in
+// C: -7 / 2 is -3, and -7 % 2 is -1. Nobody notices a division by 0. The
+// quotient then has 1 in all its bits, and the rest is the first value.
+
+// How it works, with 4 bits, 0101 * 0011. From the upper bit on: double the
+// result, and add the right side if the bit is 1.
+//
+//     bit    result
+//     0      0 * 2       =  0
+//     1      0 * 2 + 3   =  3
+//     0      3 * 2       =  6
+//     1      6 * 2 + 3   = 15
+//
+// The lower bits of the result are the same with and without a sign.
+[naked, changes(AF, C)]
+u8 multiply_u8(
+    [register(A)]
+    u8 left,
+    [register(L)]
+    u8 right
+) {
+    asm {
+        LD C,A
+        XOR A
+        repeat 8
+            ADD A,A
+            SLA C               ; the next bit goes to the carry
+            JR NC,.next
+            ADD A,L
+        .next:
+        end repeat
+        RET
+    }
+}
+
+[naked, changes(AF, C)]
+u16 multiply_u16(
+    [register(HL)]
+    u16 left,
+    [register(DE)]
+    u16 right
+) {
+    asm {
+        LD A,H                  ; first the upper 8 bits of left
+        LD C,L
+        LD HL,0
+        OR A
+        JR Z,.low               ; small numbers need only half of the time
+        repeat 8
+            ADD HL,HL
+            ADD A,A
+            JR NC,.next
+            ADD HL,DE
+        .next:
+        end repeat
+    .low:
+        LD A,C
+        repeat 8
+            ADD HL,HL
+            ADD A,A
+            JR NC,.next
+            ADD HL,DE
+        .next:
+        end repeat
+        RET
+    }
+}
+
+// Division as on paper, but with bits. 1101 / 0011, so 13 / 3:
+//
+//     next bit   rest           3 fits?   quotient
+//     1          1              no        0
+//     1          11   = 3       yes       01       and 0 is left
+//     0          0              no        010
+//     1          01   = 1       no        0100     so 4, and 1 is left
+//
+// The value goes out of C on the left, while the quotient comes in from the
+// right. A has the rest.
+[naked, changes(AF, C)]
+u8 divide_u8(
+    [register(A)]
+    u8 value,
+    [register(L)]
+    u8 divisor,
+    [register(L)]
+    out u8 rest
+) {
+    asm {
+        LD C,A
+        XOR A
+        repeat 8
+            SLA C
+            RLA
+            JR C,.fits          ; the rest has 9 bits, so it is larger
+            CP L
+            JR C,.next
+        .fits:
+            SUB L
+            INC C
+        .next:
+        end repeat
+        LD L,A
+        LD A,C
+        RET
+    }
+}
+
+// D keeps the sign of the rest, E that of the quotient.
+[naked, changes(AF, C, DE)]
+i8 divide_i8(
+    [register(A)]
+    i8 value,
+    [register(L)]
+    i8 divisor,
+    [register(L)]
+    out i8 rest
+) {
+    asm {
+        LD D,A
+        XOR L
+        LD E,A
+        XOR A
+        BIT 7,L
+        JR Z,.is_positive
+        SUB L
+        LD L,A
+    .is_positive:
+        LD A,D
+        OR A
+        JP P,.divide
+        NEG
+    .divide:
+        CALL divide_u8
+        BIT 7,D
+        JR Z,.has_rest
+        LD C,A
+        XOR A
+        SUB L
+        LD L,A
+        LD A,C
+    .has_rest:
+        BIT 7,E
+        RET Z
+        NEG
+        RET
+    }
+}
+
+// The value is in A and C, and the rest in HL.
+[naked, changes(AF, BC)]
+u16 divide_u16(
+    [register(HL)]
+    u16 value,
+    [register(DE)]
+    u16 divisor,
+    [register(DE)]
+    out u16 rest
+) {
+    asm {
+        LD A,H
+        LD C,L
+        LD B,16
+        OR A
+        JR NZ,.start
+        LD A,L                  ; the upper 8 bits are 0 and are left out
+        LD C,H
+        LD B,8
+    .start:
+        LD HL,0
+    .loop:
+        SLA C
+        RLA
+        ADC HL,HL
+        JR C,.is_larger         ; the rest has 17 bits
+        SBC HL,DE
+        JR NC,.fits
+        ADD HL,DE               ; it did not fit, so back
+        DJNZ .loop
+        JR .end
+    .is_larger:
+        OR A
+        SBC HL,DE
+    .fits:
+        INC C
+        DJNZ .loop
+    .end:
+        EX DE,HL
+        LD H,A
+        LD L,C
+        RET
+    }
+}
+
+[naked, changes(AF, BC)]
+i16 divide_i16(
+    [register(HL)]
+    i16 value,
+    [register(DE)]
+    i16 divisor,
+    [register(DE)]
+    out i16 rest
+) {
+    asm {
+        LD A,H
+        XOR D
+        PUSH AF                 ; the sign of the quotient
+        BIT 7,D
+        JR Z,.is_positive
+        XOR A
+        SUB E
+        LD E,A
+        SBC A,A
+        SUB D
+        LD D,A
+    .is_positive:
+        LD A,H
+        OR A
+        PUSH AF                 ; the sign of the rest
+        JP P,.divide
+        XOR A
+        SUB L
+        LD L,A
+        SBC A,A
+        SUB H
+        LD H,A
+    .divide:
+        CALL divide_u16
+        POP AF
+        JP P,.has_rest
+        XOR A
+        SUB E
+        LD E,A
+        SBC A,A
+        SUB D
+        LD D,A
+    .has_rest:
+        POP AF
+        RET P
+        XOR A
+        SUB L
+        LD L,A
+        SBC A,A
+        SUB H
+        LD H,A
+        RET
+    }
+}

@@ -14,6 +14,7 @@ use zcc::interpreter::{Memory, run_call};
 use zcc::lexer::read_tokens;
 use zcc::lowering::{Translation, translate_program};
 use zcc::messages::{MessageKind, Problem, has_errors};
+use zcc::operators::prepare_functions;
 use zcc::parser::{parse_expression, parse_statements};
 use zcc::program::Program;
 use zcc::results::{Failure, write_files};
@@ -220,22 +221,7 @@ fn print_failure(failure: &Failure, translation: &Translation) -> ExitCode {
     match failure {
         Failure::Faults(faults) => {
             for fault in faults {
-                match fault {
-                    Fault::Gap(gap) => eprintln!("zcc: {gap}"),
-                    Fault::Code(mistake) => eprintln!(
-                        "zcc: this is a mistake of the compiler, not of the \
-                         program: {}{}: {}",
-                        mistake.name,
-                        mistake.place.map_or(String::new(), |place| {
-                            format!(", line {}", place.line)
-                        }),
-                        mistake.text
-                    ),
-                    Fault::Mistake(source, problem) => {
-                        let path = translation.paths[*source].display();
-                        eprintln!("{path}:{problem}");
-                    }
-                }
+                eprintln!("{}", describe_fault(fault, translation));
             }
         }
         Failure::Assembler(messages) => {
@@ -247,6 +233,33 @@ fn print_failure(failure: &Failure, translation: &Translation) -> ExitCode {
         Failure::Files(error) => return report_error("zcc", error.as_ref()),
     }
     ExitCode::FAILURE
+}
+
+/// Describe why a program cannot be written.
+///
+/// # Arguments
+/// * `fault` - The reason.
+/// * `translation` - The program.
+///
+/// # Returns
+/// One line for the terminal.
+fn describe_fault(fault: &Fault, translation: &Translation) -> String {
+    match fault {
+        Fault::Gap(gap) => format!("zcc: {gap}"),
+        Fault::Code(mistake) => format!(
+            "zcc: this is a mistake of the compiler, not of the program: \
+             {}{}: {}",
+            mistake.name,
+            mistake.place.map_or(String::new(), |place| {
+                format!(", line {}", place.line)
+            }),
+            mistake.text
+        ),
+        Fault::Mistake(source, problem) => {
+            let path = translation.paths[*source].display();
+            format!("{path}:{problem}")
+        }
+    }
 }
 
 /// Describe the data and the steps of a program.
@@ -288,17 +301,20 @@ fn describe_instructions(
     translation: &Translation,
     has_contents: bool,
 ) -> String {
-    let functions = translation.functions.iter();
-    let functions = functions.map(|function| {
+    let functions = prepare_functions(translation);
+    let functions = functions.iter().map(|function| {
         let code = function.as_ref().map_err(Clone::clone);
         match code.and_then(|function| {
-            generate_function(function).map(|code| (function, code))
+            let code = generate_function(function).map_err(Fault::Gap)?;
+            Ok((function, code))
         }) {
             Ok((function, code)) if has_contents => {
                 describe_contents(function, &code)
             }
             Ok((_, code)) => code.to_string(),
-            Err(gap) => format!("{gap}\n"),
+            Err(fault) => {
+                format!("{}\n", describe_fault(&fault, translation))
+            }
         }
     });
     functions.collect::<Vec<_>>().join("\n")

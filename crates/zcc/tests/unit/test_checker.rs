@@ -27,6 +27,7 @@ pub(super) fn build_program(texts: &[&str]) -> Program {
             path,
             file,
             problems,
+            is_library: false,
         }
     });
     let sources = sources.collect();

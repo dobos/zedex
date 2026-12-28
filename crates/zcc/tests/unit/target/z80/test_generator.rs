@@ -216,7 +216,8 @@ fn verify_instructions() {
 #[test]
 fn verify_gaps() {
     for (source, expected) in [
-        ("u8 f(u8 a) { return a * 3; }", "*, / and %"),
+        ("u8 f(u8 a) { return a * a; }", "* without a function"),
+        ("u8 f(u8 a) { return a / 3; }", "/ and % without a function"),
         (
             "void f(u8 a) { switch (a) { case 1: a++; break; \
              default: break; } }",
@@ -227,7 +228,6 @@ fn verify_gaps() {
             "calls of function pointers",
         ),
         ("void f() { [changes(A)] asm { NOP } }", "asm"),
-        ("[naked] void f() { asm { RET } }", "asm"),
         (
             "struct P { u8 x; } void f(P* p, P* q) { *p = *q; }",
             "structs and \
@@ -296,6 +296,43 @@ fn verify_calculations() {
             verify_results(&source, &calls);
         }
     }
+}
+
+/// Verify products with constants, which consist of additions.
+#[test]
+fn verify_products() {
+    for (kind, factors) in [
+        ("u8", &[0, 1, 2, 3, 10, 128, 255][..]),
+        ("i8", &[0, 1, 3, -1, -7, 127]),
+        ("u16", &[0, 1, 2, 3, 10, 32, 257, 0x8000, 0xFFFF]),
+        ("i16", &[0, 1, 5, -1, -300, 0x7FFF]),
+    ] {
+        for factor in factors {
+            let source = format!(
+                "{kind} left({kind} a) {{ return ({kind}){factor} * a; }} \
+                 {kind} right({kind} a) {{ return a * ({kind}){factor}; }}"
+            );
+            for value in [0, 1, 77, 127] {
+                let calls = [("left", &[value][..]), ("right", &[value])];
+                verify_results(&source, &calls);
+            }
+        }
+    }
+    let source = "u8 f(u8 a) { return a * 10; }";
+    let expected = "LD A,(IX-1); LD B,A; ADD A,A; ADD A,A; ADD A,B; ADD A,A";
+    let found = list_instructions(source).unwrap();
+    assert!(found.contains(expected), "{found}");
+}
+
+/// Verify that nothing is added to a naked function.
+#[test]
+fn verify_naked_functions() {
+    let source = "[naked] u8 f([register(B)] u8 a) {\n    asm {\n\
+                  LD A,B ; the result\n    RET\n    }\n}";
+    assert_eq!(
+        list_instructions(source).as_deref(),
+        Ok("LD A,B ; the result; RET")
+    );
 }
 
 /// Verify shifts by constants and by variables, also by more bits than there

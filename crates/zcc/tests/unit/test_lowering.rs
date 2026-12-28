@@ -34,6 +34,7 @@ pub(crate) fn translate_file(text: &str) -> Translation {
         path,
         file,
         problems,
+        is_library: false,
     };
     let program = Program {
         sources: vec![source],

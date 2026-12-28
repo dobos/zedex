@@ -96,7 +96,7 @@ A single result needs no attribute if it is in `A` (8 bits) or `HL` (16 bits):
 In another register, `returns` names it. It stands with the attributes of the function and does not collide with them:
 
     [at(0x1F1A), returns(BC), changes(AF, DE, HL)]
-    extern u16 count_used_memory();
+    extern i16 get_negative_free_memory();
 
 A second result is an `out` parameter:
 

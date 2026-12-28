@@ -1,0 +1,65 @@
+//! Tests of operators that become calls.
+
+use super::*;
+use crate::lowering::tests::translate_file;
+
+/// The heads of all functions, without what they do.
+const FUNCTIONS: &str = "extern u8 multiply_u8(u8 a, u8 b); \
+    extern u16 multiply_u16(u16 a, u16 b); \
+    extern u8 divide_u8(u8 a, u8 b, out u8 c); \
+    extern i8 divide_i8(i8 a, i8 b, out i8 c); \
+    extern u16 divide_u16(u16 a, u16 b, out u16 c); \
+    extern i16 divide_i16(i16 a, i16 b, out i16 c); ";
+
+/// Verify which function each operator calls.
+#[test]
+fn verify_calls() {
+    for (kind, operator, expected) in [
+        ("u8", "*", "t1 = call multiply_u8(a, b)"),
+        ("i8", "*", "t1 = call multiply_u8(a, b)"),
+        ("u16", "*", "t1 = call multiply_u16(a, b)"),
+        ("i16", "*", "t1 = call multiply_u16(a, b)"),
+        ("u8", "/", "t1, - = call divide_u8(a, b)"),
+        ("i8", "%", "-, t1 = call divide_i8(a, b)"),
+        ("u16", "%", "-, t1 = call divide_u16(a, b)"),
+        ("i16", "/", "t1, - = call divide_i16(a, b)"),
+        // These stay as they are.
+        ("u8", "+", "t1 = a + b"),
+    ] {
+        let source = format!(
+            "{FUNCTIONS} {kind} f({kind} a, {kind} b) \
+             {{ return a {operator} b; }}"
+        );
+        let functions = prepare_functions(&translate_file(&source));
+        let function = functions[0].as_ref().unwrap();
+        let step = &function.blocks[0].steps[0];
+        assert_eq!(function.describe_step(step), expected, "{source}");
+    }
+}
+
+/// Verify the messages if there is no function that fits.
+#[test]
+fn verify_missing() {
+    for (source, expected) in [
+        ("u8 f(u8 a) { return a * 3; }", ""),
+        (
+            "u8 f(u8 a) { return a * a; }",
+            "* needs the function multiply_u8; import <arithmetic.zc>; has \
+             it, with the option -L library",
+        ),
+        (
+            "u8 f(u8 a) { return a % 3; } u8 divide_u8(u8 a, u8 b) \
+             { return a; }",
+            "% needs the function divide_u8 with other types: \
+             u8 divide_u8(u8, u8, out u8)",
+        ),
+    ] {
+        let functions = prepare_functions(&translate_file(source));
+        let text = match &functions[0] {
+            Ok(_) => "",
+            Err(Fault::Mistake(0, problem)) => &problem.text,
+            Err(fault) => panic!("{fault:?}"),
+        };
+        assert_eq!(text, expected, "{source}");
+    }
+}

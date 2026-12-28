@@ -14,9 +14,9 @@
 //! 6. `lowering` turns each function into simple steps, the `intermediate`
 //!    code. `interpreter` can run them, for looking and testing.
 //!
-//! 7. `target` turns the steps into instructions of the processor, for now
-//!    only those of functions without calls. `liveness` tells it which values
-//!    are needed at the same time.
+//! 7. `operators` replaces what the processor cannot calculate by calls, and
+//!    `target` turns the steps into its instructions. `liveness` tells it which
+//!    values are needed at the same time.
 //! 8. `results` lets `zasm` assemble them, and writes a tape or other files.
 //!
 //! `settings` reads the command line, and `messages` has the numbers of all
@@ -34,6 +34,7 @@ pub mod lexer;
 pub mod liveness;
 pub mod lowering;
 pub mod messages;
+pub mod operators;
 pub mod parser;
 pub mod program;
 pub mod results;

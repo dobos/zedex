@@ -37,7 +37,7 @@ const FIRST_STACK_ARGUMENT: i64 = 4;
 const REACH: std::ops::RangeInclusive<i64> = -128..=127;
 
 /// A frame says where all variables of a function are, as distances from `IX`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Frame {
     /// The lowest byte of each variable.
     pub variables: Vec<i64>,

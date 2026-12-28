@@ -31,8 +31,8 @@ void main() {
     print_at(1, 4, "Hello from ZC!");
 
     // One result in BC.
-    print_at(4, 0, "Free memory: ");
-    print_word((u16)-count_used_memory());
+    print_at(4, 0, "Free for BASIC: ");
+    print_word(count_free_basic_memory());
 
     // Two results, in DE and BC.
     find_next_line(basic_program, out size);

@@ -49,7 +49,13 @@ fn run_example(path: &str) -> Debugger {
     let tape = directory.join(format!("{name}.tap"));
     let tape_name = tape.to_str().unwrap();
     let source = format!("{PROJECT}/examples/{path}.zc");
-    let (status, text) = run_zcc(&[&source, "--tap", tape_name]);
+    let (status, text) = run_zcc(&[
+        &source,
+        "--tap",
+        tape_name,
+        "-L",
+        &format!("{PROJECT}/library"),
+    ]);
     assert_eq!(status, Some(0), "{text}");
 
     let rom = fs::read(format!("{PROJECT}/third_party/spectrum-roms/48.rom"))
@@ -139,7 +145,7 @@ fn verify_text() {
     }
     // What is free changes with the stack, so only its range is known.
     let text = read_line(machine, &rom, 4);
-    let free = text.strip_prefix("Free memory: ").expect(&text);
+    let free = text.strip_prefix("Free for BASIC: ").expect(&text);
     let free: u16 = free.parse().unwrap();
     assert!((8000..10_000).contains(&free), "{free}");
     // The line that was drawn, 156 points above the lowest one of 175.
@@ -147,6 +153,30 @@ fn verify_text() {
         let expected = if (4..18).contains(&column) { 0xFF } else { 0 };
         assert_eq!(machine.peek_memory(0x4340 + column), expected);
     }
+}
+
+/// Verify calculations with the functions of the library.
+#[test]
+fn verify_numbers() {
+    let debugger = run_example("spectrum48/zc/numbers");
+    let machine = debugger.get_machine();
+    let rom: Vec<u8> = (0..0x4000).map(|at| machine.peek_memory(at)).collect();
+    for row in 1..=7 {
+        let numbers = (1..=7).map(|column| format!("{:2}", row * column));
+        let expected = numbers.collect::<Vec<_>>().join(" ");
+        assert_eq!(read_line(machine, &rom, row - 1), expected);
+    }
+    // A number can begin on one line and end on the next one.
+    let primes = (8..11).map(|row| {
+        let line = read_line(machine, &rom, row);
+        format!("{line:<32}")
+    });
+    let primes = primes.collect::<String>();
+    let is_prime = |n: &u32| *n > 1 && !(2..*n).any(|d| n.is_multiple_of(d));
+    let expected = (0..100).filter(is_prime).map(|n| n.to_string());
+    let expected: Vec<_> = expected.collect();
+    assert_eq!(primes.split_whitespace().collect::<Vec<_>>(), expected);
+    assert_eq!(read_line(machine, &rom, 12), "-12345 / 7 = -1763");
 }
 
 /// Verify that the first program draws its stripes and returns to BASIC.

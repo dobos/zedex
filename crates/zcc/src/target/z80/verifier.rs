@@ -131,6 +131,10 @@ pub fn verify_code(
     function: &Function,
     code: &Code,
 ) -> Result<(), CodeMistake> {
+    // What the programmer writes is not a matter of the generator.
+    if function.is_naked {
+        return Ok(());
+    }
     let (_, mistake) = Verifier::follow_code(function, code, false);
     mistake.map_or(Ok(()), Err)
 }
@@ -145,6 +149,9 @@ pub fn verify_code(
 /// The code with a comment behind each instruction, and claims that are not
 /// true below.
 pub fn describe_contents(function: &Function, code: &Code) -> String {
+    if function.is_naked {
+        return code.to_string();
+    }
     let (states, mistake) = Verifier::follow_code(function, code, true);
     let mut text = format!("{}:\n", code.name);
     for (line, state) in code.lines.iter().zip(states) {
@@ -216,6 +223,10 @@ impl<'a> Verifier<'a> {
         for (index, line) in self.code.lines.iter().enumerate() {
             match line {
                 Line::Note(_, place) => self.place = place.or(self.place),
+                Line::Assembly(..) => {
+                    self.report("nobody knows what this asm does".into());
+                    state = None;
+                }
                 Line::Label(name) => {
                     if let Some(state) = &state {
                         self.enter_label(name, state);

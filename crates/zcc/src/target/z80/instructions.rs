@@ -156,6 +156,8 @@ pub enum Line {
     Instruction(Instruction),
     /// What the generator believes here.
     Claim(Claim),
+    /// A line of an `asm` block, with its number in the source.
+    Assembly(String, usize),
 }
 
 /// A claim is something that the generator believes, for the `verifier`. The
@@ -284,6 +286,7 @@ impl Display for Line {
                 write!(formatter, "    {instruction}")
             }
             Self::Claim(claim) => write!(formatter, "    ; {claim:?}"),
+            Self::Assembly(text, _) => write!(formatter, "{text}"),
         }
     }
 }

@@ -143,7 +143,7 @@ fn verify_pointers() {
         ),
         (
             "h = (u16)(w - &h);",
-            "t1 = w - &h; t2 = t1 / 2; t3 = (u16)t2; store u16 t3 at &h",
+            "t1 = w - &h; t2 = t1 >> 1; t3 = (u16)t2; store u16 t3 at &h",
         ),
         ("bool c = p == a;", "c = p == &a"),
         ("q[1] = p;", "store u16 p at &q + 2"),

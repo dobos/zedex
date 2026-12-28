@@ -107,7 +107,9 @@ fn write_file(name: &str, text: &str) -> PathBuf {
 /// # Returns
 /// The steps of all functions.
 fn translate_file(path: &Path) -> Translation {
-    let program = Program::read(path, &Definitions::new(), &[]).unwrap();
+    let library = concat!(env!("CARGO_MANIFEST_DIR"), "/../../library");
+    let libraries = [PathBuf::from(library)];
+    let program = Program::read(path, &Definitions::new(), &libraries).unwrap();
     let checker = Checker::check(&program);
     let problems = checker.collect_problems(0);
     let mut errors = problems.iter().filter(|found| !found.kind.is_warning());
@@ -168,8 +170,11 @@ fn generate_code(
     steps: &mut Translation,
     change: fn(String) -> String,
 ) -> MachineCode {
+    let operators = &steps.operators;
     steps.functions.retain(|function| {
-        let gap = generate_function(function.as_ref().unwrap()).err();
+        let function = function.as_ref().unwrap();
+        let prepared = operators.prepare_function(function).unwrap();
+        let gap = generate_function(&prepared).err();
         // Anything else that is missing would be a mistake of the test.
         gap.inspect(|gap| assert!(gap.text.contains("128"), "{}", gap.text))
             .is_none()

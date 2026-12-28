@@ -53,7 +53,9 @@ fn list_faults(source: &str) -> Vec<(usize, String)> {
         Fault::Gap(gap) => (gap.place.line, gap.text.to_string()),
         Fault::Code(mistake) => panic!("{mistake:?}"),
         Fault::Mistake(source, problem) => {
-            assert_eq!((source, problem.kind), (0, MessageKind::MissingPlace));
+            let kinds =
+                [MessageKind::MissingPlace, MessageKind::MissingOperator];
+            assert!(source == 0 && kinds.contains(&problem.kind));
             (problem.place.line, problem.text)
         }
     });

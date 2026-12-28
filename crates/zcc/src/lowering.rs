@@ -44,7 +44,7 @@ mod data;
 mod structures;
 mod variables;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display, Formatter};
 use std::path::PathBuf;
 
@@ -61,6 +61,7 @@ use crate::intermediate::{
     StepKind, Value, Variable,
 };
 use crate::messages::Place;
+use crate::operators::Operators;
 use crate::tree::{BinaryOperation, Direction, StepOperation, UnaryOperation};
 use addresses::{Destination, MemoryUse};
 use blocks::Blocks;
@@ -106,6 +107,11 @@ pub struct Translation {
     pub sections: Vec<Section>,
     /// The paths of all files, seen from the current directory.
     pub paths: Vec<PathBuf>,
+    /// The files that belong to a library, by their places on this list. What
+    /// nobody uses of them is left out.
+    pub libraries: BTreeSet<usize>,
+    /// The functions that calculate for operators.
+    pub operators: Operators,
     /// The variables outside of functions, for the debugger.
     pub variables: Vec<SourceVariable>,
     /// The types of all variables, for the debugger.
@@ -151,6 +157,8 @@ pub fn translate_program(checker: &Checker) -> Translation {
         external_functions: checker.list_external_functions(),
         sections: checker.list_sections(),
         paths: checker.list_paths(),
+        libraries: checker.list_libraries(),
+        operators: Operators::find(checker),
         variables,
         types: describer.types,
     }

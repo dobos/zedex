@@ -1,0 +1,79 @@
+// Calculations with *, / and %:
+//
+//     zcc examples/spectrum48/zc/numbers.zc -L library --tap target/numbers.tap
+//
+// It prints a table of products, the prime numbers below 100, and a number
+// that it takes apart into its digits itself. Then it returns to BASIC.
+
+import <arithmetic.zc>;
+import "original_rom.zc";
+
+// Beside BASIC, a program can have this part of the memory; see
+// ../../zc/instructions.zc.
+section PROGRAM {
+    start = 0x8000;
+    size = 0x7F58;
+    default;
+}
+
+const u8 SCREEN = 2;
+const char NEW_LINE = '\n';
+const u8 SIZE = 7;
+
+// Two variables, so this calls multiply_u8.
+void print_table() {
+    for (u8 row = 1; row <= SIZE; row++) {
+        for (u8 column = 1; column <= SIZE; column++) {
+            u8 product = row * column;
+
+            if (product < 10) {
+                print_character(' ');
+            }
+            print_number(product);
+            print_character(' ');
+        }
+        print_character(NEW_LINE);
+    }
+}
+
+// A number is prime if no smaller one divides it without a rest.
+bool is_prime(u8 number) {
+    for (u8 divisor = 2; divisor * divisor <= number; divisor++) {
+        if (number % divisor == 0) {
+            return false;
+        }
+    }
+    return number > 1;
+}
+
+// The last digit is the rest of a division by 10. The others come before it,
+// so the function calls itself for them first.
+void print_digits(i16 number) {
+    if (number < 0) {
+        print_character('-');
+        number = -number;
+    }
+    if (number >= 10) {
+        print_digits(number / 10);
+    }
+    print_character((char)('0' + (u8)(number % 10)));
+}
+
+void main() {
+    i16 number = -12345;
+
+    clear_screen();
+    open_stream(SCREEN);
+    print_table();
+    print_character(NEW_LINE);
+    for (u8 candidate = 0; candidate < 100; candidate++) {
+        if (is_prime(candidate)) {
+            print_number(candidate);
+            print_character(' ');
+        }
+    }
+    print("\n\n");
+    print_digits(number);
+    print(" / 7 = ");
+    print_digits(number / SIZE);
+}

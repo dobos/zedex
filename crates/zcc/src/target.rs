@@ -15,7 +15,7 @@ pub const MEMORY_SIZE: i64 = 1 << (8 * POINTER_SIZE);
 
 mod z80;
 
-pub use z80::generator::generate_function;
+pub use z80::generator::{generate_function, is_function_needed};
 pub use z80::instructions::Code;
 pub use z80::verifier::{CodeMistake, describe_contents, verify_code};
 pub use z80::writer::{Fault, find_start, write_program};

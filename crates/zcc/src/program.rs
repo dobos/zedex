@@ -48,6 +48,9 @@ pub struct Source {
     pub file: File,
     /// All its mistakes and warnings, in the order of the source.
     pub problems: Vec<Problem>,
+    /// Whether it belongs to a library: it was found with `<...>`, or a file
+    /// of a library imports it.
+    pub is_library: bool,
 }
 
 /// A reader looks for files and reads them.
@@ -85,7 +88,7 @@ impl Program {
             known: BTreeSet::new(),
             sources: vec![],
         };
-        reader.add_file(path)?;
+        reader.add_file(path, false)?;
         let mut index = 0;
         while index < reader.sources.len() {
             reader.add_imports(index);
@@ -124,10 +127,11 @@ impl Reader<'_> {
     ///
     /// # Arguments
     /// * `path` - The file.
+    /// * `is_library` - Whether it belongs to a library.
     ///
     /// # Errors
     /// Fails if it cannot be read.
-    fn add_file(&mut self, path: &Path) -> io::Result<()> {
+    fn add_file(&mut self, path: &Path, is_library: bool) -> io::Result<()> {
         if !self.known.insert(fs::canonicalize(path)?) {
             return Ok(());
         }
@@ -143,6 +147,7 @@ impl Reader<'_> {
             path: path.to_path_buf(),
             file,
             problems,
+            is_library,
         });
         Ok(())
     }
@@ -155,9 +160,10 @@ impl Reader<'_> {
         let path = self.sources[index].path.clone();
         let directory = path.parent().unwrap_or(Path::new(""));
         let imports = self.sources[index].file.imports.clone();
+        let is_library = self.sources[index].is_library;
         let mut problems = Vec::new();
         for import in &imports {
-            let result = self.add_import(directory, import);
+            let result = self.add_import(directory, import, is_library);
             if let Err(problem) = result {
                 problems.push(problem);
             }
@@ -172,6 +178,7 @@ impl Reader<'_> {
     /// # Arguments
     /// * `directory` - Where the file is that imports it.
     /// * `import` - The import.
+    /// * `is_library` - Whether that file belongs to a library.
     ///
     /// # Errors
     /// Fails if there is no such file, or if it cannot be read.
@@ -179,6 +186,7 @@ impl Reader<'_> {
         &mut self,
         directory: &Path,
         import: &Import,
+        is_library: bool,
     ) -> Result<(), Problem> {
         let name = String::from_utf8_lossy(&import.path);
         let place = import.place;
@@ -198,7 +206,8 @@ impl Reader<'_> {
             let kind = MessageKind::MissingFile;
             return Err(Problem::new(place, kind, text));
         };
-        self.add_file(&path).map_err(|error| {
+        let is_library = is_library || import.is_library;
+        self.add_file(&path, is_library).map_err(|error| {
             Problem::new(
                 place,
                 MessageKind::UnreadableFile,

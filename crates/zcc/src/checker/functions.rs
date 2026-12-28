@@ -100,10 +100,20 @@ impl Checker<'_> {
     /// # Returns
     /// The parameters in the order of the source.
     pub(crate) fn list_parameters(&self, name: &str) -> &[KnownParameter] {
-        let index = self.find_symbol(name).map(|(index, _)| index);
-        let signature = index.and_then(|index| self.signatures.get(&index));
-        let signature = signature.and_then(Option::as_ref);
+        let signature = self.get_signature(name);
         signature.map_or(&[], |signature| &signature.parameters)
+    }
+
+    /// Find what a call has to know about a function.
+    ///
+    /// # Arguments
+    /// * `name` - The function.
+    ///
+    /// # Returns
+    /// Its types. Nothing if there is no such function.
+    pub(crate) fn get_signature(&self, name: &str) -> Option<&Signature> {
+        let (index, _) = self.find_symbol(name)?;
+        self.signatures.get(&index)?.as_ref()
     }
 
     /// Check whether a function never comes back.

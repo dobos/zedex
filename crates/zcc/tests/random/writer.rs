@@ -148,8 +148,8 @@ struct HelperParameter {
 /// A writer has the function that is written now.
 struct FunctionWriter<'a> {
     random: &'a mut RandomSource,
-    /// Also what cannot be compiled for the Z80 yet: `* / %` and `switch`.
-    has_all: bool,
+    /// Whether there is `switch`, which cannot be compiled for the Z80 yet.
+    has_switch: bool,
     /// Numbers for new names.
     names: usize,
     result: &'static str,
@@ -164,15 +164,16 @@ struct FunctionWriter<'a> {
 ///
 /// # Arguments
 /// * `seed` - Each seed has its own program.
-/// * `has_all` - Also with what cannot be compiled for the Z80 yet.
+/// * `has_switch` - Also with what cannot be compiled for the Z80 yet.
 ///
 /// # Returns
 /// The program.
-pub fn write_program(seed: u64, has_all: bool) -> RandomProgram {
+pub fn write_program(seed: u64, has_switch: bool) -> RandomProgram {
     let mut random = RandomSource::new(seed);
     let is_wide = seed % 2 == 1;
     let mut zc = String::from(
         "#pragma fallthrough on\n#pragma unreturned on\n\
+         import <arithmetic.zc>;\n\
          section TEST { start = 0x4000; size = 0xB000; default; }\n",
     );
     if is_wide {
@@ -190,7 +191,7 @@ pub fn write_program(seed: u64, has_all: bool) -> RandomProgram {
         let writer = FunctionWriter {
             result: helper.result,
             random: &mut random,
-            has_all,
+            has_switch,
             names: 0,
             helpers: known,
             variables: vec![],
@@ -231,7 +232,7 @@ pub fn write_program(seed: u64, has_all: bool) -> RandomProgram {
         let writer = FunctionWriter {
             result: random.select(&KINDS),
             random: &mut random,
-            has_all,
+            has_switch,
             names: 0,
             helpers: helpers.clone(),
             variables: vec![],
@@ -661,7 +662,7 @@ impl FunctionWriter<'_> {
                 28..34 => self.write_array(),
                 34..50 if depth > 0 => self.write_if(inner, surroundings),
                 50..66 if depth > 0 => self.write_loop(inner),
-                66..76 if depth > 0 && self.has_all => {
+                66..76 if depth > 0 && self.has_switch => {
                     self.write_switch(inner, surroundings);
                 }
                 76..84 => self.write_exit(surroundings),
@@ -925,12 +926,8 @@ impl FunctionWriter<'_> {
         let value = self.build_value(inner, false);
         match choice {
             0..40 => {
-                let operators: &[&str] = if self.has_all {
-                    &["+", "-", "&", "|", "^", "*", "/", "%"]
-                } else {
-                    &["+", "-", "&", "|", "^"]
-                };
-                let operator = self.random.select(operators);
+                let operators = ["+", "-", "&", "|", "^", "*", "/", "%"];
+                let operator = self.random.select(&operators);
                 let is_division = ["/", "%"].contains(&operator);
                 let mut second = self.build_value(inner, !is_division);
                 if is_division {
@@ -1029,12 +1026,8 @@ impl FunctionWriter<'_> {
                 c: format!("ASSIGN({text}, {kind}, {c})"),
             };
         }
-        let operators: &[&str] = if self.has_all {
-            &["+", "-", "&", "|", "^", "*"]
-        } else {
-            &["+", "-", "&", "|", "^"]
-        };
-        let operator = self.random.select(operators);
+        let operators = ["+", "-", "&", "|", "^", "*"];
+        let operator = self.random.select(&operators);
         Pair {
             zc: format!("({text} {operator}= ({kind})({zc}))"),
             c: format!("CHANGE({text}, {operator}, {kind}, {c})"),

@@ -326,7 +326,7 @@ that travels as a `u16`.
   inverted first, so -128 to 127 become 0 to 255 in the same order. Not chosen: the flags for sign and overflow, which need two jumps.
 - **A comparison as a value:** `LD A,1`, a jump over `LD A,0` if it is true. `LD` does not change the flags.
 - **Blocks** follow each other in the order of the intermediate code, each with a label if something jumps there. A condition is two jumps, `JP C,.then` and `JP .end`. Leaving out a jump to the next line is the optimizer's work.
-- **Missing** is reported as a gap: `*`, `/`, `%`, `asm`, `[interrupt]`, `[atreturnaddress]`, calls of function pointers, the second set of registers and halves of `IX` and `IY` in attributes (9c), more results than registers, copied structs and lists, `switch` (10).
+- **Missing** is reported as a gap: `asm` in functions that are not `[naked]`, `[interrupt]`, `[atreturnaddress]`, calls of function pointers, the second set of registers and halves of `IX` and `IY` in attributes (9c), more results than registers, copied structs and lists, `switch` (10).
 - **Places are shared (7d).** `(IX+d)` only reaches 128 bytes, and with a place for each temporary value, 77 of 480 random functions needed more. Now values that are never needed at the same time share a place. All 800 functions of the same kind fit. An access costs the same as before.
   - *Which are needed at the same time?* `liveness.rs` goes backwards through each block. Reading a value begins its need, writing it ends it. What the next blocks need at their start is needed at the end of this one; because of loops, this is repeated until nothing changes. Whatever is needed while a value is written is in conflict with it. Registers need the same answer (step 11).
   - *Who gets which place?* In the order of the list, each value takes the highest place without a conflict. This is simple, not always the best.
@@ -399,6 +399,63 @@ that travels as a `u16`.
 - **`[changes]`** only matters for `IX` and `IY` now. With step 11, it also says which variables can stay in their registers.
 - **`IY` and interrupts:** the interrupt routine of the ROM expects its own `IY`. A routine that gets another one needs `DI` in the program.
 - **Tested** (2026-12-28): half of the called functions in the random programs have registers at random. Three runs with 60 programs each on the emulator and one against GCC: no difference. Routines written by hand in assembly check that the values are really in these registers, and `examples/spectrum48/zc/text.zc` uses the ROM. Six breaks on purpose: five are found, two of them only with new tests. The sixth, the lower byte of an address in the upper half of a pair, is in code that lowering never needs at present.
+
+### `*`, `/` and `%` (9c-1)
+
+The Z80 has no instruction for them. `operators.rs` replaces them by calls of functions with fixed names (D128), after lowering and before the generator:
+
+| Step | Call |
+|---|---|
+| `t = a * b` | `multiply_u8` or `multiply_u16`, also for `i8` and `i16`: the lower bits of a product are the same with and without a sign |
+| `t = a / b` | `t, - = call divide_u16(a, b)`; the rest is not needed |
+| `t = a % b` | `-, t = call divide_u16(a, b)`; the quotient is not needed |
+
+- **Why there?** The interpreter still sees the operators, and is the measure for everything behind it. The generator only sees calls, which it can do already.
+- **Where do the functions come from?** `import <arithmetic.zc>;` with `-L library`, a file in ZC with `[naked]` functions. A program can have its own instead. Without one, `C0815` says what to import.
+- **Only what is used:** functions of a library are written as `optional proc`, and `zasm` leaves out those that nobody names, also in `asm`. A file is one of a library if it was found with `<...>`, or if a file of a library imports it.
+- **A product with a constant** needs no function. `a * 10` is `((a * 2) * 2 + a) * 2`, four additions with 8 bits. Indexes of arrays are such products. The difference of two pointers is a shift if the size is a power of 2.
+- **`[naked]` functions:** the text of their `asm` goes to `zasm` line by line, with the number of each line for the debugger. The verifier leaves them out.
+
+**The algorithms** are explained in the file. Both are what one does on paper, with bits; textbook knowledge, no source was read. The loops with 8 bits are written out, because `DJNZ` would cost 13 T in each round.
+
+| Function | Average | Bytes |
+|---|---|---|
+| `multiply_u8` | 206 T | 51 |
+| `multiply_u16` | 443 T | 90 |
+| `divide_u8` | 308 T | 85 |
+| `divide_i8` | 437 T | 35, and `divide_u8` |
+| `divide_u16` | 1127 T | 40 |
+| `divide_i16` | 1282 T | 47, and `divide_u16` |
+
+Measured with all pairs of bytes, and with 60,000 pairs of words of which two thirds have a small value on one side.
+
+**The same without assembly** (asked by the owner, 2026-12-28): `examples/zc/pure/arithmetic.zc` has the same algorithms in plain ZC. `-L examples/zc/pure` takes them instead. This is a measure for the optimizer:
+
+| Function | Pure ZC | By hand | Factor | Bytes, pure / by hand |
+|---|---|---|---|---|
+| `multiply_u8` | 2838 T | 206 T | 13.8 | 111 / 51 |
+| `multiply_u16` | 7667 T | 443 T | 17.3 | 203 / 90 |
+| `divide_u8` | 5026 T | 308 T | 16.3 | 187 / 85 |
+| `divide_i8` | 6105 T | 437 T | 14.0 | 257 / 35 |
+| `divide_u16` | 13224 T | 1127 T | 11.7 | 333 / 40 |
+| `divide_i16` | 14830 T | 1282 T | 11.6 | 387 / 47 |
+
+One round of `multiply_u8` takes 322 T on average, of which 218 T are `LD` with `(IX+d)`. With all four variables in registers, the same loop could be `ADD A,A`, `BIT 7,C`, `JR Z`, `ADD A,L`, `SLA C`, `DJNZ`: 45 T, so about 400 T in total. What is left then is the carry, which ZC does not know, and the loop that is written out by hand.
+
+The owner keeps both versions, to see what the optimizer makes of the pure one (2026-12-28). Proposed order, not confirmed yet, with `multiply_u8` measured after each step:
+
+1. Small repairs: no jump to the next line, no value that is stored and loaded again at once, `SUB 1` instead of loading `B` first.
+2. Variables in registers.
+3. Instructions of the Z80 for special cases: `DJNZ`, `BIT`.
+
+- **Division by 0** is not noticed: the quotient has 1 in all bits, and the rest is the first value.
+- **Tested** (2026-12-28): `crates/zcc/tests/arithmetic.rs` compares all functions with Rust, for all 65,536 pairs with 8 bits. The random programs now use `*`, `/` and `%` on the emulator, too.
+
+Questions for the owner:
+
+1. One function for `/` and `%`, called `divide_u16`, with the rest as `out`? It is my choice, because the division finds both anyway. The other way: `remainder_u16` as a function of its own.
+2. What should a division by 0 do? C# throws an exception. A check costs about 11 T for each division with 8 bits.
+3. For the optimizer (step 11): `x / 8` and `x % 8` of numbers without a sign as shift and `AND`; `a / b` and `a % b` together with one call; `(u16)a * b` of two bytes with 8 rounds instead of 16.
 
 ## Registers
 
@@ -640,7 +697,8 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 8b | The verifier. Done | `zcc --show contents examples/zc/instructions.zc` |
 | 9a | Calls between functions: arguments, several results, recursion. Done | `zcc examples/zc/triangles.zc --tap FILE`; `draw_triangle` with `--show instructions` |
 | 9b | `[register]`, `[returns]`, `[stack]`, `[changes]`: routines of the ROM. Done | `zcc examples/spectrum48/zc/text.zc --tap FILE`: text on the screen |
-| 9c | `*`, `/`, `%`; `asm`; function pointers; `[atreturnaddress]`; `[interrupt]`; the second set of registers. The order is open | `calls.zc`, `pointers.zc` |
+| 9c-1 | `*`, `/`, `%`, with `library/arithmetic.zc`; `[naked]` functions. Done | `zcc examples/spectrum48/zc/numbers.zc -L library --tap FILE` |
+| 9c-2 | `asm` in other functions; function pointers; `[atreturnaddress]`; `[interrupt]`; the second set of registers. The order is open | `calls.zc`, `pointers.zc` |
 | 10 | Pointers, arrays, structs, `switch`, sections | the samples run |
 | 11 | Optimizations one by one, registers first | code before and after |
 

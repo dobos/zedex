@@ -700,13 +700,15 @@ impl Translator<'_> {
             return Ok(bytes);
         }
         let bytes = self.add_calculation(kind, bytes);
-        let size = Value::Constant(size);
-        Ok(Calculation::Binary(
-            kind,
-            BinaryOperation::Divide,
-            bytes,
-            size,
-        ))
+        // Nothing is left over, so bits can go away without rounding.
+        let (operation, number) = if size.count_ones() == 1 {
+            let bits = i64::from(size.trailing_zeros());
+            (BinaryOperation::ShiftRight, bits)
+        } else {
+            (BinaryOperation::Divide, size)
+        };
+        let number = Value::Constant(number);
+        Ok(Calculation::Binary(kind, operation, bytes, number))
     }
 
     /// Get how far a pointer moves if it is changed by 1.

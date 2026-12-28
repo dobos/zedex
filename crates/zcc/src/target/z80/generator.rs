@@ -79,6 +79,29 @@ struct Test {
     work: usize,
 }
 
+/// Check whether an operator has to be a call of a function.
+///
+/// # Arguments
+/// * `operation` - The operator.
+/// * `left` - The first value.
+/// * `right` - The second value.
+///
+/// # Returns
+/// True if the Z80 cannot do it with a few instructions. It has none for `*`,
+/// `/` and `%`, but a product with a constant consists of additions.
+pub fn is_function_needed(
+    operation: BinaryOperation,
+    left: Value,
+    right: Value,
+) -> bool {
+    let is_constant = |value| matches!(value, Value::Constant(_));
+    match operation {
+        BinaryOperation::Multiply => !is_constant(left) && !is_constant(right),
+        BinaryOperation::Divide | BinaryOperation::Remainder => true,
+        _ => false,
+    }
+}
+
 /// Generate the instructions of a function.
 ///
 /// # Arguments
@@ -101,9 +124,10 @@ pub fn generate_function(function: &Function) -> Result<Code, Gap> {
         place,
     };
     let mut parameters = function.parameters.iter();
-    let text = if function.is_naked {
-        Some("asm")
-    } else if function.is_interrupt {
+    if function.is_naked {
+        return generate_naked(function);
+    }
+    let text = if function.is_interrupt {
         Some("[interrupt]")
     } else if parameters.any(|p| matches!(p, Parameter::Bytes(_))) {
         Some("structs that are passed as copies")
@@ -144,6 +168,42 @@ pub fn generate_function(function: &Function) -> Result<Code, Gap> {
         name: function.name.clone(),
         lines: generator.lines,
         frame: generator.frame,
+    })
+}
+
+/// Generate a function that has only `asm` blocks. Nothing is added to them,
+/// so there is no frame.
+///
+/// # Arguments
+/// * `function` - The function.
+///
+/// # Returns
+/// Its code.
+///
+/// # Errors
+/// Fails if there is anything else, which the checker reports already.
+fn generate_naked(function: &Function) -> Result<Code, Gap> {
+    let mut lines = vec![];
+    for step in function.blocks.iter().flat_map(|block| &block.steps) {
+        let StepKind::Assembly(_, text) = &step.kind else {
+            return Err(Gap {
+                name: function.name.clone(),
+                text: "a naked function with other statements",
+                place: step.place,
+            });
+        };
+        let text = String::from_utf8_lossy(text);
+        for (index, line) in text.lines().enumerate() {
+            if !line.trim().is_empty() {
+                let number = step.place.line + index;
+                lines.push(Line::Assembly(line.trim_end().into(), number));
+            }
+        }
+    }
+    Ok(Code {
+        name: function.name.clone(),
+        lines,
+        frame: Frame::default(),
     })
 }
 
@@ -924,9 +984,12 @@ impl Generator<'_> {
                 self.shift_value(kind, is_left, left, right);
                 return Ok(());
             }
-            BinaryOperation::Multiply
-            | BinaryOperation::Divide
-            | BinaryOperation::Remainder => return Err("*, / and %"),
+            BinaryOperation::Multiply => {
+                return self.calculate_product(kind, left, right);
+            }
+            BinaryOperation::Divide | BinaryOperation::Remainder => {
+                return Err("/ and % without a function");
+            }
             BinaryOperation::Less
             | BinaryOperation::LessOrEqual
             | BinaryOperation::Greater
@@ -971,6 +1034,79 @@ impl Generator<'_> {
                     self.add(instruction, [other.into()]);
                     self.load(half, A);
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// Multiply a value by a constant.
+    ///
+    /// # Arguments
+    /// * `kind` - The type that it is calculated with.
+    /// * `left` - The first value.
+    /// * `right` - The second value. One of them is a constant.
+    ///
+    /// # Errors
+    /// Fails if none is one.
+    ///
+    /// # Details
+    /// The constant is read from its highest bit on. For each further bit, the
+    /// result is doubled, and the value is added if the bit is 1. For
+    /// `a * 10`, which is `1010`:
+    ///
+    /// ```text
+    /// LD A,(IX-1)      1       a
+    /// LD B,A
+    /// ADD A,A          10      a * 2
+    /// ADD A,A          101     a * 4
+    /// ADD A,B                  a * 5
+    /// ADD A,A          1010    a * 10
+    /// ```
+    fn calculate_product(
+        &mut self,
+        kind: NumberType,
+        left: Value,
+        right: Value,
+    ) -> Result<(), &'static str> {
+        let (value, factor) = match (left, right) {
+            (value, Value::Constant(factor))
+            | (Value::Constant(factor), value) => (value, factor),
+            _ => return Err("* without a function"),
+        };
+        let is_byte = kind.get_size() == 1;
+        let unsigned = if is_byte {
+            NumberType::U8
+        } else {
+            NumberType::U16
+        };
+        // Without the highest bit, which is the value itself.
+        let factor = unsigned.convert_value(factor);
+        let Some(highest) = factor.checked_ilog2() else {
+            let register = if is_byte { A } else { HL };
+            self.load(register, Operand::Number(0));
+            return Ok(());
+        };
+        let is_twice = factor.count_ones() > 1;
+        if is_byte {
+            self.load_byte(A, value);
+            self.assert_content(A, value);
+            if is_twice {
+                self.load(B, A);
+            }
+        } else {
+            self.load_word(HL, value);
+            self.assert_content(HL, value);
+            if is_twice {
+                self.load(D, H);
+                self.load(E, L);
+            }
+        }
+        let (result, other) = if is_byte { (A, B) } else { (HL, DE) };
+        for bit in (0..highest).rev() {
+            self.add(Operation::Add, [result.into(), result.into()]);
+            if factor >> bit & 1 == 1 {
+                self.assert_content(other, value);
+                self.add(Operation::Add, [result.into(), other.into()]);
             }
         }
         Ok(())

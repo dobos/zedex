@@ -91,6 +91,7 @@ Every message has a number that never changes, even if its text does:
 | `C0812` | A `[naked]` function has something that needs code from the compiler: a statement or variable outside of `asm` blocks, or a parameter without `[register]`. |
 | `C0813` | Something needs a place in memory, but nothing says where it is: there is no section for a function, a variable or a text, or a function or variable that is `extern` has no `[at(0x...)]`. This is only reported when `zcc` writes a program, not when it checks a file. |
 | `C0814` | A tape needs a function `main`, where the program starts. |
+| `C0815` | The Z80 has no instruction for `*`, `/` and `%`, and the program has no function for it, such as `multiply_u16`. `import <arithmetic.zc>;` has all of them, with `-L library`. This is only reported when `zcc` writes a program. |
 
 ## Files
 

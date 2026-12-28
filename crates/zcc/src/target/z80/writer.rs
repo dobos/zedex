@@ -46,6 +46,7 @@ use crate::intermediate::{
 };
 use crate::lowering::{Gap, Translation};
 use crate::messages::{MessageKind, Place, Problem};
+use crate::operators::prepare_functions;
 
 /// How many bytes one line of data has.
 const LINE_SIZE: usize = 16;
@@ -66,6 +67,8 @@ pub enum Fault {
 /// A writer has a program and collects what is wrong with it.
 struct Writer<'a> {
     program: &'a Translation,
+    /// Its functions, as the generator can use them.
+    functions: &'a [Result<Function, Fault>],
     /// The code of the functions that can be generated.
     codes: Vec<(&'a Function, Code)>,
     /// All data that are complete.
@@ -95,8 +98,10 @@ pub fn write_program(
     program: &Translation,
     has_variables: bool,
 ) -> Result<String, Vec<Fault>> {
+    let functions = prepare_functions(program);
     let mut writer = Writer {
         program,
+        functions: &functions,
         codes: vec![],
         data: vec![],
         names: BTreeMap::new(),
@@ -135,11 +140,11 @@ impl<'a> Writer<'a> {
                 Err(gap) => self.faults.push(Fault::Gap(gap.clone())),
             }
         }
-        for function in &self.program.functions {
+        for function in self.functions {
             let function = match function {
                 Ok(function) => function,
-                Err(gap) => {
-                    self.faults.push(Fault::Gap(gap.clone()));
+                Err(fault) => {
+                    self.faults.push(fault.clone());
                     continue;
                 }
             };
@@ -339,7 +344,11 @@ impl<'a> Writer<'a> {
         let name = &self.names[&*function.name];
         let path = &self.program.paths[function.location.source];
         let path = write_path(&find_whole_path(path));
-        let mut text = format!("\nproc {name}\n");
+        // zasm leaves this out if nobody uses it.
+        let is_library =
+            self.program.libraries.contains(&function.location.source);
+        let start = if is_library { "optional proc" } else { "proc" };
+        let mut text = format!("\n{start} {name}\n");
         let mut current = None;
         let mut go_to_line = |line: usize| {
             // The same line is not repeated.
@@ -356,6 +365,7 @@ impl<'a> Writer<'a> {
             match &mut line {
                 // These were for the verifier.
                 Line::Claim(_) => continue,
+                Line::Assembly(_, number) => text += &go_to_line(*number),
                 Line::Note(_, Some(place)) => {
                     text += &go_to_line(place.line);
                     let new = self.find_homes(function, code, *place);

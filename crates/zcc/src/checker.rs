@@ -44,7 +44,7 @@
 //! After a mistake, there is no answer either, but everything that needs it
 //! stays silent. So one mistake gives one message.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use crate::intermediate::ExternalFunction;
@@ -278,6 +278,16 @@ impl<'a> Checker<'a> {
     pub(crate) fn list_paths(&self) -> Vec<PathBuf> {
         let sources = self.program.sources.iter();
         sources.map(|source| source.path.clone()).collect()
+    }
+
+    /// List the files that belong to a library.
+    ///
+    /// # Returns
+    /// Their places on the list of all files.
+    pub(crate) fn list_libraries(&self) -> BTreeSet<usize> {
+        let sources = self.program.sources.iter().enumerate();
+        let sources = sources.filter(|(_, source)| source.is_library);
+        sources.map(|(index, _)| index).collect()
     }
 
     /// List all variables outside of functions that have a place in memory.
