@@ -17,6 +17,7 @@ use zcc::messages::{MessageKind, Problem, has_errors};
 use zcc::parser::{parse_expression, parse_statements};
 use zcc::program::Program;
 use zcc::settings::{Settings, Stage, Task};
+use zcc::target::generate_function;
 
 const USAGE: &str = "\
 usage: zcc FILE [OPTIONS]
@@ -26,8 +27,8 @@ usage: zcc FILE [OPTIONS]
 
   -D NAME[=NUMBER]   define a name for all files; without a number it is 1
   -L DIRECTORY       search here for import <file.zc>; several are possible
-  --show STAGE       show the result of a stage: tokens, tree, names, types
-                     or intermediate
+  --show STAGE       show the result of a stage: tokens, tree, names, types,
+                     intermediate or instructions
   --run CALL         run a function on this computer and show its result, as
                      --run \"mix(1, 6)\"; several are possible. They
                      run one after the other with the same global variables
@@ -148,8 +149,10 @@ fn compile_file(path: &Path, settings: &Settings) -> ExitCode {
         has_failed |= has_errors(&problems);
         print_problems(&source.path.display().to_string(), &problems);
     }
-    let needs_steps = settings.shown_stage == Some(Stage::Intermediate)
-        || !settings.calls.is_empty();
+    let needs_steps = matches!(
+        settings.shown_stage,
+        Some(Stage::Intermediate | Stage::Instructions)
+    ) || !settings.calls.is_empty();
     if let Some(checker) = &checker
         && needs_steps
         && !has_failed
@@ -157,6 +160,9 @@ fn compile_file(path: &Path, settings: &Settings) -> ExitCode {
         let translation = translate_program(checker);
         if settings.shown_stage == Some(Stage::Intermediate) {
             print!("{}", describe_translation(&translation));
+        }
+        if settings.shown_stage == Some(Stage::Instructions) {
+            print!("{}", describe_instructions(&translation));
         }
         let mut memory = Memory::new(&translation);
         let definitions = &settings.definitions;
@@ -204,6 +210,26 @@ fn describe_translation(translation: &Translation) -> String {
         texts.insert(0, data.collect());
     }
     texts.join("\n")
+}
+
+/// Describe the instructions of a program.
+///
+/// # Arguments
+/// * `translation` - The program in simple steps.
+///
+/// # Returns
+/// Several lines for each function, with an empty one between two of them. A
+/// gap has one line.
+fn describe_instructions(translation: &Translation) -> String {
+    let functions = translation.functions.iter();
+    let functions = functions.map(|function| {
+        let code = function.as_ref().map_err(Clone::clone);
+        match code.and_then(generate_function) {
+            Ok(code) => code.to_string(),
+            Err(gap) => format!("{gap}\n"),
+        }
+    });
+    functions.collect::<Vec<_>>().join("\n")
 }
 
 /// Show how an expression is understood.

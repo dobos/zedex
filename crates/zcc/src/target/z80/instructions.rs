@@ -1,0 +1,216 @@
+//! Z80 instructions, as the generator writes them.
+//!
+//! An instruction is an operation with up to two operands, in the order of
+//! the assembler: in `LD A,(IX-3)`, the first one is changed. They are kept in
+//! parts and not as text, so that later stages can ask what an instruction
+//! does.
+//!
+//! Between them are labels and *notes*. A note is a comment, which says which
+//! step the instructions behind it belong to.
+
+use std::fmt::{self, Display, Formatter};
+
+/// How many columns a note has before the line of the source.
+const LINE_COLUMN: usize = 39;
+
+/// A register name says which register an operand is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegisterName {
+    /// 8 bits, where most calculations are.
+    A,
+    /// 8 bits.
+    B,
+    /// 8 bits.
+    C,
+    /// 8 bits.
+    D,
+    /// 8 bits.
+    E,
+    /// 8 bits.
+    H,
+    /// 8 bits.
+    L,
+    /// `A` and the flags.
+    AF,
+    /// `B` and `C`.
+    BC,
+    /// `D` and `E`.
+    DE,
+    /// `H` and `L`, where calculations with 16 bits are.
+    HL,
+    /// The address of the stack frame.
+    IX,
+    /// The address of the stack.
+    SP,
+}
+
+/// An operation says what an instruction does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Operation {
+    /// `LD`: the first operand gets the value of the second one.
+    Load,
+    /// `EX`: both change places.
+    Exchange,
+    /// `PUSH`: a register goes to the stack.
+    Push,
+    /// `POP`: a register comes from the stack.
+    Pop,
+    /// `ADD`
+    Add,
+    /// `SUB`, always from `A`.
+    Subtract,
+    /// `SBC`: subtract, and also the carry.
+    SubtractWithCarry,
+    /// `AND`, always with `A`.
+    And,
+    /// `OR`, always with `A`.
+    Or,
+    /// `XOR`, always with `A`.
+    ExclusiveOr,
+    /// `CPL`: invert all bits of `A`.
+    Complement,
+    /// `NEG`: change the sign of `A`.
+    Negate,
+    /// `INC`: add 1.
+    Increment,
+    /// `SRL`: all bits go to the right, and a 0 comes from the left.
+    ShiftRight,
+    /// `SRA`: the same, but the sign stays.
+    ShiftRightSigned,
+    /// `RR`: the same, but the carry comes from the left.
+    RotateRight,
+    /// `JR`: go on at a label nearby.
+    JumpNear,
+    /// `DJNZ`: subtract 1 from `B`, and go to a label if it is not 0.
+    CountDown,
+    /// `RET`: go back to the caller.
+    Return,
+}
+
+/// An operand is what an instruction works with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Operand {
+    /// A register.
+    Register(RegisterName),
+    /// What is in memory where a register points to: `(HL)`.
+    Pointed(RegisterName),
+    /// What is in the stack frame, so far from `IX`: `(IX-3)`.
+    Frame(i64),
+    /// A number.
+    Number(i64),
+    /// The address of something with a name, and so many bytes behind it.
+    Address(String, i64),
+    /// A label of the same function.
+    Label(String),
+    /// The condition that the last result was 0: `Z`.
+    Zero,
+}
+
+/// An instruction is one line of machine code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Instruction {
+    /// What it does.
+    pub operation: Operation,
+    /// With what.
+    pub operands: Vec<Operand>,
+}
+
+/// A line is one line of the code of a function.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Line {
+    /// A place that jumps lead to.
+    Label(String),
+    /// A comment, with the line of the source if it belongs to one.
+    Note(String, Option<usize>),
+    /// An instruction.
+    Instruction(Instruction),
+}
+
+/// Code is a function in instructions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Code {
+    /// The name of the function.
+    pub name: String,
+    /// Its lines.
+    pub lines: Vec<Line>,
+}
+
+impl From<RegisterName> for Operand {
+    fn from(name: RegisterName) -> Self {
+        Self::Register(name)
+    }
+}
+
+impl Display for Operation {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Load => "LD",
+            Self::Exchange => "EX",
+            Self::Push => "PUSH",
+            Self::Pop => "POP",
+            Self::Add => "ADD",
+            Self::Subtract => "SUB",
+            Self::SubtractWithCarry => "SBC",
+            Self::And => "AND",
+            Self::Or => "OR",
+            Self::ExclusiveOr => "XOR",
+            Self::Complement => "CPL",
+            Self::Negate => "NEG",
+            Self::Increment => "INC",
+            Self::ShiftRight => "SRL",
+            Self::ShiftRightSigned => "SRA",
+            Self::RotateRight => "RR",
+            Self::JumpNear => "JR",
+            Self::CountDown => "DJNZ",
+            Self::Return => "RET",
+        })
+    }
+}
+
+impl Display for Operand {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Register(name) => write!(formatter, "{name:?}"),
+            Self::Pointed(name) => write!(formatter, "({name:?})"),
+            Self::Frame(distance) => write!(formatter, "(IX{distance:+})"),
+            Self::Number(number) => write!(formatter, "{number}"),
+            Self::Address(name, 0) => write!(formatter, "{name}"),
+            Self::Address(name, distance) => {
+                write!(formatter, "{name}{distance:+}")
+            }
+            Self::Label(name) => write!(formatter, ".{name}"),
+            Self::Zero => formatter.write_str("Z"),
+        }
+    }
+}
+
+impl Display for Instruction {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}", self.operation)?;
+        for (index, operand) in self.operands.iter().enumerate() {
+            let sign = if index == 0 { ' ' } else { ',' };
+            write!(formatter, "{sign}{operand}")?;
+        }
+        Ok(())
+    }
+}
+
+impl Display for Code {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        writeln!(formatter, "{}:", self.name)?;
+        for line in &self.lines {
+            match line {
+                Line::Label(name) => writeln!(formatter, ".{name}:")?,
+                Line::Note(text, None) => writeln!(formatter, "    ; {text}")?,
+                Line::Note(text, Some(line)) => writeln!(
+                    formatter,
+                    "    ; {text:<LINE_COLUMN$} line {line}"
+                )?,
+                Line::Instruction(instruction) => {
+                    writeln!(formatter, "    {instruction}")?;
+                }
+            }
+        }
+        Ok(())
+    }
+}

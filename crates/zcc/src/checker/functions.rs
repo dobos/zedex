@@ -24,7 +24,7 @@ use super::{Checker, Question};
 use crate::messages::{MessageKind, Place};
 use crate::tree::{
     Argument, BinaryOperation, Direction, Expression, ExpressionKind, Function,
-    StatementKind, UnaryOperation,
+    Parameter, StatementKind, UnaryOperation,
 };
 
 /// A signature is what a call has to know about a function.
@@ -604,6 +604,25 @@ pub(super) fn get_returned_value(function: &Function) -> Option<&Expression> {
         },
         _ => None,
     }
+}
+
+/// Check whether attributes say how a function is called.
+///
+/// # Arguments
+/// * `function` - The function.
+///
+/// # Returns
+/// True if they say where something travels, or that the hardware calls it.
+pub(super) fn has_convention(function: &Function) -> bool {
+    let attributes = &function.attributes;
+    let has_place = |parameter: &Parameter| {
+        ["register", "stack"]
+            .iter()
+            .any(|name| find_attribute(&parameter.attributes, name).is_some())
+    };
+    find_attribute(attributes, "returns").is_some()
+        || find_attribute(attributes, "interrupt").is_some()
+        || function.parameters.iter().any(has_place)
 }
 
 #[cfg(test)]

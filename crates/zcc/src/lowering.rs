@@ -263,6 +263,7 @@ impl<'a> Translator<'a> {
         Ok(Function {
             name: source.name.to_string(),
             is_naked: source.is_naked,
+            has_convention: source.has_convention,
             result,
             parameters,
             variables: translator.variables,

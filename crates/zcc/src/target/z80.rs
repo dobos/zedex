@@ -1,4 +1,4 @@
-//! The registers of the Z80.
+//! The Z80: its registers, and in `generator` the way to its instructions.
 //!
 //! ```text
 //! A F   B C   D E   H L      8 bits each, AF BC DE HL together 16
@@ -10,6 +10,10 @@
 //! them, `[returns(CARRY)]`.
 //!
 //! The underscore of the second set is an apostrophe in assembly: `AF'`.
+
+pub mod frame;
+pub mod generator;
+pub mod instructions;
 
 use super::{Register, Usage, Width};
 

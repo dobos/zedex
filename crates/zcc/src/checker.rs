@@ -77,7 +77,7 @@ mod values;
 
 use checked::{CheckedFunction, CheckedStatement, CheckedVariable};
 use flow::Flow;
-use functions::Signature;
+use functions::{Signature, has_convention};
 use jumps::Target;
 use names::{Symbol, SymbolKind};
 use scopes::{Local, Scopes};
@@ -239,6 +239,7 @@ impl<'a> Checker<'a> {
                 place: symbol.place,
                 parameters: function.parameters.len(),
                 is_naked: self.has_attribute(index, "naked"),
+                has_convention: has_convention(function),
                 changes: list_changes(&function.attributes),
                 result: &signature.result.as_ref()?.kind,
                 locals: self.locals.get(&index)?,

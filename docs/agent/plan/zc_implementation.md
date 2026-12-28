@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1 to 5f-4 (attributes, sections, registers) and 6a to 6e-3 (checked statements, simple steps for calculations, conditions, loops, pointers, arrays, structs, calls, `asm` and function pointers) are written. So lowering is complete (2026-12-28).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) and 5f-1 to 5f-4 (attributes, sections, registers) and 6a to 6e-3 (checked statements, simple steps for calculations, conditions, loops, pointers, arrays, structs, calls, `asm` and function pointers) are written. So lowering is complete, and of the generator the frame and calculations (7a) (2026-12-28).
 
 ## Way of working
 
@@ -303,6 +303,7 @@ that travels as a `u16`.
 
 - **The type** `function u8 Operation(u8, u8);` is kept like a function without code. A variable of this type is an address with 2 bytes. The name of a function is a constant address, so a `const` table of functions is data: `constant OPERATIONS, 6 bytes: &add, &subtract, ...`.
 - **Does a function fit?** The content is compared, not the name: result, number of parameters, and for each its type, `in` or `out`, and its place. Two types with the same content fit each other.
+- **As in C** (D231), `&on_key` is the same as `on_key`, and `*handler` the same as `handler`, but only a value. The checker drops both, so lowering never sees them.
 - **Promises** can only get stronger. `[changes(AF, BC)]` in the type: the function may change less, not more. A function without `[changes]` does not fit, since nobody promised anything. The same with `[noreturn]`: a type that has it needs a function that has it.
 - **The call** is `t5 = call *t4(left, right)`: `call` as before, with a value instead of a name.
 - **Order:** the pointer is calculated before the arguments, as in C#. In `p(1, (p = same) == same ? 1 : 2)`, the old `p` is called, so it is saved: `t1 = p`, and later `call *t1(1, t2)`.
@@ -310,6 +311,20 @@ that travels as a `u16`.
 - **The interpreter** gives each function an address. A call of 0 stops with `this calls the address 0`; at any other address without a function, it says so.
 - **Compared with GCC** (2026-12-28): the random functions for calls also got tables, arguments, fields and variables with pointers. No difference in 11,760 functions. A break on purpose, the pointer that is not saved, was not found at first: all pointers that
   changed were global, and those are loaded before the arguments anyway. With a local pointer, it is found in every run.
+
+## Generator
+
+`target/z80`: `instructions` (what an instruction is), `frame` (where the variables are), `generator` (steps become instructions). Textbook knowledge; no source was read.
+
+- **One step at a time:** load the values, calculate, store the result. Nothing stays in a register between two steps, so no step has to know the others. With 8 bits, the values are in `A` and `B`, with 16 in `HL` and `DE`.
+- **The frame** is on the stack, and `IX` has its address. A function first pushes the registers with its arguments, so these are the first variables, then it reserves the rest. `LD SP,IX` drops all at once. A function without variables has no frame.
+- **Structure:** an instruction is kept as an operation with operands, not as text, for the verifier and the optimizer later. Notes between them show the step.
+- **Addresses in the frame** are calculated: `IX` goes to `HL` through the stack, and `BC` has the distance. This needs `HL`, so in a pair of values the second one is loaded first.
+- **Shifts** by a constant are written out, by a variable they are a loop with `DJNZ`. A 16-bit number of bits above 255 counts as 255.
+- **Missing** is reported as a gap: jumps and comparisons (7b), calls, `*`, `/`, `%`, `asm`, `[register]` (9), copied structs and lists (10).
+- **Open:** `(IX+d)` only reaches 128 bytes, and every temporary value has a place of its own. A function with more is reported. Until step 10, find a way: share places between values that are not needed at the same time, or calculate the address.
+- **Compared with the interpreter** (2026-12-28): 10,240 random functions with 102,400 calls on the emulator, with up to 7 parameters, pointers to variables and arrays in the frame. They also check that `SP`, `IX`, `IY` and other memory stay the same. No
+  difference. All five breaks on purpose were found, one of them only by a unit test: the order of two addresses matters for a pointer to a pointer.
 
 ## Registers
 
@@ -512,7 +527,10 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 6e-1 | Calls: arguments, results, structs. Done | `zcc --show intermediate examples/zc/calls.zc`, `--run "add_digits(1234)"` |
 | 6e-2 | Operators of structs, `[atreturnaddress]`, `asm`, `[careful]`. Done | `zcc --show intermediate examples/zc/foreign.zc`, `--run "is_in_front()"` |
 | 6e-3 | Function pointers. Done | `zcc --show intermediate examples/zc/pointers.zc`, `--run "calculate(1, 9, 5)"`; `zcc examples/zc/function_types.zc` |
-| 7 | Z80 generator for `u8`, `u16`, `if`, `while`, and the writer | first program runs in the emulator |
+| 7a | Z80 generator: stack frame, parameters, calculations, memory. Done | `zcc --show instructions examples/zc/instructions.zc` |
+| 7b | Comparisons and jumps | the same with `if` and `while` |
+| 7c | The writer: text for `zasm`, sections, a tape file | first program runs in the emulator |
+| 7d | Random programs on the emulator | compared with the interpreter and GCC |
 | 8 | Table of effects and verifier | a wrong program that is found |
 | 9 | Functions, `[register]`, ROM routines, `asm` | text on the screen |
 | 10 | Pointers, arrays, structs, `switch`, sections | the samples run |

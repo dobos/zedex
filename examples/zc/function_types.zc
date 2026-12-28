@@ -93,8 +93,9 @@ u8 forget_brackets() {
     return reader();
 }
 
-// C allows both, here there is only one way to write it.
+// C has a second way to write both. It means the same.
 void write_as_in_C() {
-    handler = &on_key;                      // C0601: without &
-    (*handler)(5);                          // C0601: without *
+    handler = &on_key;
+    (*handler)(5);
+    *handler = on_key;                      // C0403: only a value
 }

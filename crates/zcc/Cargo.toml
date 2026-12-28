@@ -10,5 +10,10 @@ path = "src/main.rs"
 [dependencies]
 terminal = { path = "../terminal" }
 
+# Only the tests run what the compiler writes.
+[dev-dependencies]
+assembler = { path = "../assembler" }
+emulator = { path = "../emulator" }
+
 [lints]
 workspace = true

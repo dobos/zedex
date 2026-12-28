@@ -1,0 +1,55 @@
+// Functions for a look at the instructions of the Z80:
+//
+//     zcc --show instructions examples/zc/instructions.zc
+//
+// Not everything is possible yet. Conditions and loops follow in step 7b.
+
+// All memory that a program can have beside BASIC. Below are the variables of
+// the ROM (from 0x5C00), the BASIC program and the stack. The loader moves the
+// stack below 0x8000 with CLEAR. The 168 bytes from 0xFF58 are the characters
+// that the user of BASIC can draw.
+section PROGRAM {
+    start = 0x8000;
+    size = 0x7F58;
+    default;
+}
+
+// Two bytes come in A and L. A shift by a constant needs no loop.
+u8 mix(u8 ink, u8 paper) {
+    return paper << 3 | ink;
+}
+
+// The upper byte of a u8 is 0, that of an i8 is its sign.
+u16 move(u16 place, u8 right, i8 down) {
+    return place + right + (u16)down;
+}
+
+// There is no AND with 16 bits, so it is done in two halves.
+u16 round_down(u16 address) {
+    return address & 0xFF00;
+}
+
+// Here the shift is a loop.
+u8 get_mask(u8 column) {
+    return 0x80 >> (column & 7);
+}
+
+// Three words fit into HL, DE and BC. The fourth comes on the stack.
+u16 add_all(u16 first, u16 second, u16 third, u16 fourth) {
+    return first + second + third + fourth;
+}
+
+// Memory is read and written at the address in HL.
+[at(0x5800)]
+extern u8 corner;
+
+void paint(u8 colour) {
+    corner = colour;
+}
+
+void swap(u8* first, u8* second) {
+    u8 old = *first;
+
+    *first = *second;
+    *second = old;
+}

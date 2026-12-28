@@ -61,6 +61,9 @@ fn verify_calls() {
     let settings = parse_line(line).unwrap();
     assert_eq!(settings.calls, ["f(1)", "g()"]);
     assert_eq!(settings.shown_stage, Some(Stage::Intermediate));
+    let words = ["a.zc", "--show", "instructions"].map(String::from);
+    let settings = Settings::parse(&words).unwrap();
+    assert_eq!(settings.shown_stage, Some(Stage::Instructions));
 }
 
 /// Verify that wrong command lines are found.

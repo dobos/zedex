@@ -138,6 +138,9 @@ pub struct Function {
     /// Whether it has nothing but `asm` steps. Nothing may be added to it, not
     /// even the way back.
     pub is_naked: bool,
+    /// Whether the source says how it is called: where something travels, or
+    /// that the hardware calls it.
+    pub has_convention: bool,
     /// The type of its result, or nothing for `void`.
     pub result: Option<NumberType>,
     /// What it gets and gives back, in the order of the source.
@@ -390,7 +393,7 @@ impl Function {
     ///
     /// # Returns
     /// Its text, such as `t1 = a + 5`.
-    fn describe_step(&self, step: &Step) -> String {
+    pub(crate) fn describe_step(&self, step: &Step) -> String {
         let (target, calculation) = match &step.kind {
             StepKind::Calculate(target, calculation) => {
                 (&self.variables[*target], *calculation)
@@ -506,7 +509,7 @@ impl Function {
     ///
     /// # Returns
     /// Its text. A `switch` has several lines.
-    fn describe_end(&self, end: &End) -> Vec<String> {
+    pub(crate) fn describe_end(&self, end: &End) -> Vec<String> {
         let get_name = |block: &usize| &self.blocks[*block].name;
         vec![match end {
             End::Return(values) if values.is_empty() => "return".to_string(),

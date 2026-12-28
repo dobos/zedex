@@ -1,0 +1,347 @@
+//! Tests of the generator.
+//!
+//! Most of them assemble the code, run it on the emulator, and compare the
+//! result with that of the interpreter.
+
+use std::path::Path;
+
+use assembler::assembler::assemble;
+use emulator::cpu::Cpu;
+use emulator::flat_memory::FlatMemory;
+
+use super::*;
+use crate::directives::Definitions;
+use crate::interpreter::{Memory, run_call};
+use crate::lowering::Translation;
+use crate::lowering::tests::translate_file;
+
+/// Where the code of the tests begins.
+const START: u16 = 0x8000;
+/// Where the stack begins.
+const STACK: u16 = 0x7000;
+/// Where a function comes back to.
+const RETURN_ADDRESS: u16 = 0x1000;
+/// What `IX` and `IY` have before a call, and also afterwards.
+const KEPT: u16 = 0x1234;
+/// How many instructions a function can have.
+const MAXIMUM_STEPS: usize = 100_000;
+
+/// Generate the code of the only function in a source.
+///
+/// # Arguments
+/// * `source` - The source.
+///
+/// # Returns
+/// The instructions with a semicolon between them, without notes.
+///
+/// # Errors
+/// Fails with what is missing.
+fn list_instructions(source: &str) -> Result<String, &'static str> {
+    let program = translate_file(source);
+    let function = program.functions[0].as_ref().unwrap();
+    let code = generate_function(function).map_err(|gap| gap.text)?;
+    let text = code.to_string();
+    let lines = text.lines().skip(1).map(str::trim);
+    let lines = lines.filter(|line| !line.starts_with(';'));
+    Ok(lines.collect::<Vec<_>>().join("; "))
+}
+
+/// Assemble a program.
+///
+/// # Arguments
+/// * `program` - The program. All its functions can be generated.
+/// * `name` - The function that will be called.
+///
+/// # Returns
+/// The machine code, and the address of the function.
+fn assemble_program(program: &Translation, name: &str) -> (Vec<u8>, u16) {
+    let mut text = format!("section TEST, start={START}, size=0x4000\n");
+    for function in &program.functions {
+        let code = generate_function(function.as_ref().unwrap()).unwrap();
+        text += &code.to_string();
+    }
+    for data in &program.data {
+        let data = data.as_ref().unwrap();
+        text += &match data.address {
+            Some(address) => format!("{} equ {address}\n", data.name),
+            None => format!("{}: space {}\n", data.name, data.size),
+        };
+    }
+    let read_file = |_: &Path| Ok(text.clone().into_bytes());
+    let result = assemble(Path::new("test.asm"), &read_file);
+    let result = result.unwrap_or_else(|errors| panic!("{errors:?}\n{text}"));
+    let address = result.names[name].value;
+    let address = u16::try_from(address).unwrap();
+    (result.image.unwrap().bytes, address)
+}
+
+/// Run a function on the emulator.
+///
+/// # Arguments
+/// * `program` - The program.
+/// * `name` - The function.
+/// * `arguments` - What it gets, in the order of the source.
+///
+/// # Returns
+/// The result. It is 0 for `void`.
+fn run_function(program: &Translation, name: &str, arguments: &[i64]) -> i64 {
+    let mut functions = program.functions.iter().flatten();
+    let function = functions.find(|function| function.name == name).unwrap();
+    let (code, address) = assemble_program(program, name);
+    let mut memory = FlatMemory::new();
+    memory.load_bytes(START, &code);
+    let mut cpu = Cpu::new();
+    let registers = &mut cpu.registers;
+    // The same rule as in the generator, written in another way.
+    let mut words = vec![];
+    let mut has_byte = false;
+    for (variable, value) in function.variables.iter().zip(arguments) {
+        if variable.kind.get_size() == 1 && !has_byte {
+            registers.a = *value as u8;
+            has_byte = true;
+        } else {
+            words.push(*value as u16);
+        }
+    }
+    for (index, word) in words.iter().take(3).enumerate() {
+        match index {
+            0 => registers.set_hl(*word),
+            1 => registers.set_de(*word),
+            _ => registers.set_bc(*word),
+        }
+    }
+    let mut stack = RETURN_ADDRESS.to_le_bytes().to_vec();
+    stack.extend(words.iter().skip(3).flat_map(|word| word.to_le_bytes()));
+    memory.load_bytes(STACK, &stack);
+    registers.pc = address;
+    registers.sp = STACK;
+    registers.ix = KEPT;
+    registers.iy = KEPT;
+    for _ in 0..MAXIMUM_STEPS {
+        if cpu.registers.pc == RETURN_ADDRESS {
+            break;
+        }
+        cpu.step(&mut memory);
+    }
+    let registers = &cpu.registers;
+    assert_eq!(registers.pc, RETURN_ADDRESS, "{name} does not come back");
+    assert_eq!(registers.sp, STACK + 2, "{name} changes SP");
+    assert_eq!((registers.ix, registers.iy), (KEPT, KEPT), "{name}");
+    let kind = function.result;
+    kind.map_or(0, |kind| match kind.get_size() {
+        1 => kind.convert_value(registers.a.into()),
+        _ => kind.convert_value(registers.get_hl().into()),
+    })
+}
+
+/// Verify that functions calculate the same as in the interpreter.
+///
+/// # Arguments
+/// * `source` - The program.
+/// * `calls` - Names of functions, and what they get.
+fn verify_results(source: &str, calls: &[(&str, &[i64])]) {
+    let program = translate_file(source);
+    for (name, arguments) in calls {
+        let texts: Vec<_> = arguments.iter().map(i64::to_string).collect();
+        let call = format!("{name}({})", texts.join(", "));
+        let mut memory = Memory::new(&program);
+        let expected =
+            run_call(&call, &program, &Definitions::new(), &mut memory);
+        let expected = expected.unwrap().first().copied().unwrap_or(0);
+        let found = run_function(&program, name, arguments);
+        assert_eq!(found, expected, "{call} in {source}");
+    }
+}
+
+/// Verify the instructions of whole functions.
+#[test]
+fn verify_instructions() {
+    for (source, expected) in [
+        ("void f() {}", "RET"),
+        ("u8 f() { return 5; }", "LD A,5; RET"),
+        ("i16 f() { return -2; }", "LD HL,65534; RET"),
+        (
+            "u8 f(u8 a) { return a; }",
+            "PUSH IX; LD IX,0; ADD IX,SP; PUSH AF; LD A,(IX-1); LD SP,IX; \
+             POP IX; RET",
+        ),
+        (
+            "void f(u16 a) { a++; }",
+            "PUSH IX; LD IX,0; ADD IX,SP; PUSH HL; LD DE,1; LD L,(IX-2); \
+             LD H,(IX-1); ADD HL,DE; LD (IX-2),L; LD (IX-1),H; LD SP,IX; \
+             POP IX; RET",
+        ),
+        (
+            "u8 g; void f(u8 a) { g = a; }",
+            "PUSH IX; LD IX,0; ADD IX,SP; PUSH AF; LD A,(IX-1); LD HL,g; \
+             LD (HL),A; LD SP,IX; POP IX; RET",
+        ),
+    ] {
+        assert_eq!(list_instructions(source).as_deref(), Ok(expected));
+    }
+}
+
+/// Verify what is reported as missing.
+#[test]
+fn verify_gaps() {
+    for (source, expected) in [
+        ("u8 f(u8 a) { return a * 3; }", "*, / and %"),
+        ("bool f(u8 a) { return a < 3; }", "comparisons"),
+        ("void f(u8 a) { if (a < 3) { a++; } }", "jumps"),
+        ("void f() { while (true) {} }", "jumps"),
+        ("void f() { f(); }", "calls"),
+        ("void f() { [changes(A)] asm { NOP } }", "asm"),
+        ("[naked] void f() { asm { RET } }", "asm"),
+        (
+            "struct P { u8 x; } void f(P* p, P* q) { *p = *q; }",
+            "structs and \
+          lists",
+        ),
+        (
+            "void f(out u8 a) { a = 1; }",
+            "structs and out parameters of \
+          functions",
+        ),
+        (
+            "void f([register(B)] u8 a) {}",
+            "registers that the source names",
+        ),
+        (
+            "[returns(B)] u8 f() { return 1; }",
+            "registers that the source \
+          names",
+        ),
+        ("[interrupt] void f() {}", "registers that the source names"),
+    ] {
+        assert_eq!(list_instructions(source), Err(expected), "{source}");
+    }
+}
+
+/// Verify calculations with 8 and with 16 bits.
+#[test]
+fn verify_calculations() {
+    for kind in ["u8", "i8", "u16", "i16"] {
+        let numbers: &[i64] = match kind {
+            "u8" => &[0, 1, 127, 128, 255],
+            "i8" => &[0, 1, 127, -128, -1],
+            "u16" => &[0, 1, 255, 256, 32768, 65535],
+            _ => &[0, 1, 255, 256, -32768, -1],
+        };
+        for sign in ["+", "-", "&", "|", "^"] {
+            let source = format!(
+                "{kind} run({kind} a, {kind} b) {{ return a {sign} b; }}"
+            );
+            for left in numbers {
+                let calls: Vec<_> =
+                    numbers.iter().map(|right| [*left, *right]).collect();
+                let calls: Vec<(_, &[i64])> =
+                    calls.iter().map(|call| ("run", &call[..])).collect();
+                verify_results(&source, &calls);
+            }
+        }
+        let source = format!(
+            "{kind} negate({kind} a) {{ return ({kind})-a; }} \
+             {kind} invert({kind} a) {{ return ({kind})~a; }} \
+             u8 cut({kind} a) {{ return (u8)a; }} \
+             i16 widen({kind} a) {{ return (i16)a; }}"
+        );
+        for name in ["negate", "invert", "cut", "widen"] {
+            let calls: Vec<_> = numbers.iter().map(|n| [*n]).collect();
+            let calls: Vec<(_, &[i64])> =
+                calls.iter().map(|call| (name, &call[..])).collect();
+            verify_results(&source, &calls);
+        }
+    }
+}
+
+/// Verify shifts by constants and by variables, also by more bits than there
+/// are.
+#[test]
+fn verify_shifts() {
+    for (kind, value) in
+        [("u8", 0xA5), ("i8", -91), ("u16", 0xA5C3), ("i16", -23101)]
+    {
+        for sign in ["<<", ">>"] {
+            for count in [0, 1, 7, 8, 15] {
+                let source = format!(
+                    "{kind} run({kind} a) {{ return a {sign} {count}; }}"
+                );
+                verify_results(&source, &[("run", &[value])]);
+            }
+            for (other, counts) in [
+                ("u8", [0, 1, 7, 9, 255]),
+                ("i8", [0, 1, 7, -1, -128]),
+                ("u16", [0, 3, 255, 256, 0xFF00]),
+            ] {
+                let source = format!(
+                    "{kind} run({kind} a, {other} n) {{ return a {sign} n; }}"
+                );
+                for count in counts {
+                    verify_results(&source, &[("run", &[value, count])]);
+                }
+            }
+        }
+    }
+}
+
+/// Verify loading and storing at addresses, also in the frame.
+#[test]
+fn verify_memory() {
+    let source = "u8 small; u16 large; u8[3] list; \
+        u8 change(u8 a) { u8* p = &a; *p += 5; return a; } \
+        u16 pass(u16 a) { large = a; u16* p = &large; *p = *p + 1; \
+            return large; } \
+        u8 pick(u8 i, u8 a) { list[i] = a; list[0] = 7; \
+            return list[i] + list[0]; } \
+        u8 keep(u8 i, u8 a) { u8[3] m; m[2] = 1; m[i] = a; \
+            return m[2] ^ m[i]; } \
+        u8 far(u8 a) { u8[300] m; m[0] = 1; m[299] = a; small = m[299]; \
+            return small + m[0]; } \
+        u16 chain(u16 a) { u16* p = &a; u16** q = &p; **q = 9; return a; }";
+    verify_results(
+        source,
+        &[
+            ("change", &[250]),
+            ("change", &[255]),
+            ("pass", &[0x12FF]),
+            ("pick", &[2, 0x34]),
+            ("pick", &[0, 0x34]),
+            ("keep", &[0, 0xCD]),
+            ("keep", &[2, 0xCD]),
+            ("far", &[77]),
+            ("chain", &[3]),
+        ],
+    );
+}
+
+/// Verify arguments that do not fit into registers.
+#[test]
+fn verify_arguments() {
+    let source = "u16 run(u8 a, u8 b, u16 c, u8 d, u8 e, u16 g, i8 h) \
+        { return (u16)a + ((u16)b << 1) + (c << 2) + ((u16)d << 3) \
+            + ((u16)e << 4) + (g << 5) + ((u16)h << 6); }";
+    verify_results(
+        source,
+        &[
+            ("run", &[1, 2, 3, 4, 5, 6, 7]),
+            ("run", &[255, 254, 65535, 253, 252, 65533, -1]),
+        ],
+    );
+}
+
+/// Verify the example for instructions.
+#[test]
+fn verify_example() {
+    let source = include_str!("../../../../../../examples/zc/instructions.zc");
+    let program = translate_file(source);
+    for (name, arguments, expected) in [
+        ("mix", &[1, 6][..], 49),
+        ("move", &[0x4000, 31, -1], 0x401E),
+        ("round_down", &[0x5B3C], 0x5B00),
+        ("get_mask", &[10], 0x20),
+        ("add_all", &[1, 20, 300, 4000], 4321),
+    ] {
+        let found = run_function(&program, name, arguments);
+        assert_eq!(found, expected, "{name}");
+    }
+}

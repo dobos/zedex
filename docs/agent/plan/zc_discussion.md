@@ -235,7 +235,7 @@ where this does not work, there is `#elif`.
 The owner (2026-12-28): B or C, as A looks strange. B is preferred, but not with the word `delegate`: in C#, a delegate can have variables of its surroundings with it
 (a closure), and ours never will. So `function void Handler(u8 key);`, then `Handler handler = on_key;` and `handler(5);`. The names of the parameters are optional there (D227).
 A pointer can be empty (D229), and its type can have the attributes of a function (D230). Written in step 6e-3.
-Open: should `handler = &on_key;` and `(*handler)(5);` be allowed, too? C has both, and they would make its code easier to convert. Now they are errors, and the message says how to write it.
+As in C, `handler = &on_key;` and `(*handler)(5);` are possible, too (D231).
 With the whole type in front:
 - A: `void(u8)* handler;`, the declaration of the function without its name, and `*`. An array of them: `void(u8)*[8] handlers;`.
 - B*: `delegate void Handler(u8 key);` as in C#: a type with a name, then `Handler handler;`. Its parameters can have attributes such as
@@ -433,7 +433,7 @@ of C without `default` gets an empty one when it is converted.
 | 2, expressions | none |
 | 6, lowering | none |
 | 7 to 9, Z80 | 19 (`inline`), 22 (full section), 23 (stack on tape), 25 and 26 (`asm`) |
-| any step | 12 (32 bits), 33 (command line) |
+| any step | 12 (32 bits) |
 | later | 13, R42 and phase 5b (floating point), R12 (relocation), R27 (banks), 27 to 34 (library, streams, command line) |
 
 Put off on purpose, without a step:
@@ -656,7 +656,7 @@ also numbers to text and back, clearing and scrolling, keys, sound, tape. Not: e
 
 ## Round 8: command line and first version
 
-**33. Command line.** Status: open
+**33. Command line.** **A, `zcc` calls `zasm` itself (D232).**
 - A*: `zcc game.zc -o game.tap` runs `zasm` itself; `-S` stops after the assembly. Options like GCC: `-O`, `-W`, `-D`, `-I`.
 - B: `zcc` only writes assembly; the user calls `zasm`.
 
@@ -786,3 +786,23 @@ Questions:
 - **G6. When does a function write a result that is a struct?** Settled: at the very end, when it has read all that it needs. So `x = multiply(x, y)` needs no second place, although `x` is argument and result (R44 had a temporary place here).
   At each `return`, the compiler takes care of it. For `extern` and `[naked]` functions, it expects the same; `[careful]` makes a copy (D228).
   Independent of that, there is a copy if an `out` value of the call is stored in memory, `s = f(out s.x)`. The warning, C1009, only comes where argument and result can be at the same place, and the pragma counts where the function is declared, not where it is called.
+
+## Plan and questions for step 7
+
+The generator turns each simple step into Z80 instructions, one at a time: load the values from the stack frame, calculate, store the result. Nothing stays in a register between two steps. Proposal, 2026-12-28:
+
+| Part | Content |
+|---|---|
+| 7a | Frame, parameters, results, calculations; `--show instructions`. Done |
+| 7b | Comparisons and jumps: `if`, `while`, `for` |
+| 7c | The writer: text for `zasm`, sections, variables, a tape file |
+| 7d | Random programs on the emulator, compared with the interpreter and GCC |
+
+Measured with `count_bits` (parameter in `HL`, one loop), translated by hand with these rules: 115 bytes, and 7208 T for `0xFFFF`. Written by a person: 17 bytes, 905 T. Both are right for all 65,536 numbers.
+
+Questions, all settled:
+
+- **H1. Command line** (33). `zcc` calls `zasm` as a library, with the same options (D232).
+- **H2. Addresses already in step 7?** Yes (D233).
+- **H3. What happens at the end of `main`?** It returns to BASIC, whose memory has to stay intact (D234).
+- **H4. Names that `zasm` does not allow.** The writer puts a `_` behind them (D235).

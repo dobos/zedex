@@ -49,6 +49,8 @@ pub enum Stage {
     Types,
     /// Lowering: the simple steps.
     Intermediate,
+    /// The generator: the instructions of the processor.
+    Instructions,
 }
 
 impl Settings {
@@ -138,10 +140,11 @@ fn parse_stage(name: &str) -> Result<Stage, UsageError> {
         "names" => Ok(Stage::Names),
         "types" => Ok(Stage::Types),
         "intermediate" => Ok(Stage::Intermediate),
+        "instructions" => Ok(Stage::Instructions),
         _ => {
             let message = format!(
-                "--show can be tokens, tree, names, types or intermediate, \
-                 not {name}"
+                "--show can be tokens, tree, names, types, intermediate or \
+                 instructions, not {name}"
             );
             Err(UsageError::new(message))
         }

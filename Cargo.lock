@@ -394,6 +394,8 @@ dependencies = [
 name = "zcc"
 version = "0.1.0"
 dependencies = [
+ "assembler",
+ "emulator",
  "terminal",
 ]
 

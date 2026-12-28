@@ -52,6 +52,10 @@ fn verify_correct_uses() {
         "h(1); hs[1](2); s.h(3); hp = &h; (*hp)(4); hp[0](5); pick()(7);",
         "x = g(); o(out x, 2); o(out, 2);",
         "h = s.h; hs[0] = on; s = { 1, on }; H[2] m = { on, 0 }; m[1](1);",
+        // As in C.
+        "h = &on; h = *on; h = &*on; hs[0] = &on; y = h == &on;",
+        "(*h)(1); (**h)(1); (*on)(1); (&on)(1); (*hs[1])(2); (*s.h)(3);",
+        "hp = &h; h = *hp; h = *h; static H k = &on; k(1);",
         "w = sizeof(H) + sizeof(h) + sizeof(hs);",
     ] {
         assert_eq!(list_messages(body), [""; 0], "{body}");
@@ -108,8 +112,7 @@ fn verify_differences() {
     }
 }
 
-/// Verify that messages help with the way C writes it, and with brackets that
-/// were forgotten.
+/// Verify that messages help with brackets that were forgotten.
 #[test]
 fn verify_help() {
     let missing = "the name alone is the address of the function, a call has \
@@ -118,8 +121,7 @@ fn verify_help() {
         ("x = get;", missing),
         ("if (ready) {}", missing),
         ("x = 1 + get;", missing),
-        ("h = &on;", "is its address already, without &"),
-        ("(*h)(1);", "is called without *, as in handler(5)"),
+        ("if (&ready) {}", missing),
     ] {
         let messages = list_messages(body);
         assert_eq!(messages.len(), 1, "{body}");
@@ -137,6 +139,11 @@ fn verify_wrong_uses() {
         ("h(300);", 408),
         ("on = h;", 403),
         ("h++;", 601),
+        ("*h = on;", 403),
+        ("*on = h;", 403),
+        ("h = &on16;", 601),
+        ("(*h)();", 606),
+        ("h = &pick();", 601),
         ("h = h + 1;", 601),
         ("y = h < on;", 601),
         ("y = !h;", 601),

@@ -31,6 +31,9 @@ pub(crate) struct CheckedFunction<'a> {
     pub result: &'a KnownKind,
     /// Whether it has nothing but its `asm` blocks.
     pub is_naked: bool,
+    /// Whether an attribute says how it is called: `[register]`, `[stack]`,
+    /// `[returns]` or `[interrupt]`.
+    pub has_convention: bool,
     /// The registers that all `asm` blocks without a list change, if they are
     /// listed.
     pub changes: Option<Vec<String>>,

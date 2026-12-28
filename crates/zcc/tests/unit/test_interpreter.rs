@@ -255,6 +255,9 @@ fn verify_pointers() {
         u8 local() { H[2] u = { h, off }; u[1](7); return sum(); } \
         u8 old(F p) { return p((p = same) == same ? 1 : 2); } \
         u8 save() { return old(add); } \
+        u8 follow(F p) { return (*p)((p = &same) == same ? 1 : 2); } \
+        u8 convert() { h = &on; (*h)(3); (*hs[1])(4); \
+            return (*add)(sum()) + follow(&add); } \
         void lose() { H t = (H)(&s); t(1); }";
     for (call, expected) in [
         ("table()", "56"),
@@ -264,6 +267,7 @@ fn verify_pointers() {
         ("choose(false)", "18"),
         ("local()", "17"),
         ("save()", "11"),
+        ("convert()", "55"),
         ("lose()", "line 1: there is no function at s"),
     ] {
         assert_eq!(run_text(source, call), expected, "{call}");

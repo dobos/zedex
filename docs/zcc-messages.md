@@ -55,7 +55,7 @@ Every message has a number that never changes, even if its text does:
 
 | Number | Meaning |
 |---|---|
-| `C0601` | A type is not possible here, such as a variable of type `void`, a number as a condition, or `*` in front of a number. Also a function that does not fit the type of a function pointer; the message says why. The name of a function without brackets is its address, not a call, and needs no `&`. |
+| `C0601` | A type is not possible here, such as a variable of type `void`, a number as a condition, or `*` in front of a number. Also a function that does not fit the type of a function pointer; the message says why. The name of a function without brackets is its address, not a call. |
 | `C0602` | The size of an array is missing or impossible, a struct has no fields, something is larger than the memory, or a list has more values than there is room for. |
 | `C0603` | A value would only fit with a cast: `u8 a = b;` with a `u16`, a number where a `char` or `bool` is needed (a value of an `enum` can be a `char`), `const u8*` as `u8*`, a `u16` as a function pointer. |
 | `C0604` | No type has all values of both sides, because a constant needs more than 16 bits, as in `a + 0x10000`, or for constants such as `-1` and `40000` in `? :`. A `u16` with a signed number is no error: it is calculated with `u16`, as in C. |

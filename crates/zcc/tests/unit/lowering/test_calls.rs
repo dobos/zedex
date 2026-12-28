@@ -334,6 +334,10 @@ fn verify_pointers() {
             "u8 f() { return pick(1)(2, 3); }",
             "u8 f(); t1 = call pick(1); t2 = call *t1(2, 3); return t2",
         ),
+        (
+            "u8 f(F p) { p = &get; return (*p)(1, 2); }",
+            "u8 f(u16 p); p = &get; t1 = call *p(1, 2); return t1",
+        ),
         // Nobody knows what the function reads, so the result is copied.
         (
             "void f(M m) { s = m(s); }",

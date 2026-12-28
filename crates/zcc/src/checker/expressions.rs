@@ -705,13 +705,12 @@ impl Checker<'_> {
     /// The expression, or nothing after a mistake.
     fn build_follow(&mut self, value: Typed, place: Place) -> Option<Typed> {
         let value = convert_array(value);
+        if let KnownKind::Function(_) = value.known.kind {
+            return Some(follow_function(value));
+        }
         let KnownKind::Pointer(target) = &value.known.kind else {
-            let mut text =
+            let text =
                 format!("an address is needed here, not {}", value.known);
-            if let KnownKind::Function(_) = value.known.kind {
-                text += "; a function pointer is called without *, as in \
-                         handler(5)";
-            }
             self.report(place, MessageKind::WrongType, text);
             return None;
         };
@@ -751,13 +750,14 @@ impl Checker<'_> {
     /// # Returns
     /// The address, or nothing after a mistake.
     fn build_locate(&mut self, value: Typed, place: Place) -> Option<Typed> {
+        // The name of a function is its address already. As in C, both ways to
+        // write it mean the same.
+        if let TypedKind::Function(_) = value.kind {
+            return Some(value);
+        }
         if !value.is_in_memory() {
-            let text = if let TypedKind::Function(_) = value.kind {
-                "the name of a function is its address already, without &"
-            } else {
-                "only something in memory has an address, not a number or a \
-                 calculation"
-            };
+            let text = "only something in memory has an address, not a \
+                        number or a calculation";
             self.report(place, MessageKind::WrongType, text.to_string());
             return None;
         }
@@ -1064,6 +1064,22 @@ fn build_text(text: &[u8], place: Place) -> Typed {
     let kind = KnownKind::Array(Box::new(element), Some(count));
     let text = TypedKind::Text(text.to_vec());
     Typed::new(text, KnownType::new(kind), place)
+}
+
+/// Build the function that a pointer leads to, as in `(*handler)(5)`.
+///
+/// # Arguments
+/// * `value` - The pointer, or the name of a function.
+///
+/// # Returns
+/// The same address, as in C. It is only a value: `*handler = on_key` does not
+/// change the pointer.
+fn follow_function(value: Typed) -> Typed {
+    if let TypedKind::Function(_) = value.kind {
+        return value;
+    }
+    let (known, place) = (value.known.clone(), value.place);
+    Typed::new(TypedKind::Convert(Box::new(value)), known, place)
 }
 
 #[cfg(test)]

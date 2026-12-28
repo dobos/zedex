@@ -51,6 +51,7 @@ pub(super) fn translate_variable(
         parameters: 0,
         result: &KnownKind::Void,
         is_naked: false,
+        has_convention: false,
         changes: None,
         locals: &[],
         statements: &[],

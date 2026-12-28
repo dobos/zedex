@@ -1,7 +1,7 @@
 //! What the general part of the compiler has to know about the processor.
 //!
-//! Sizes, and which registers there are. The list of a certain processor is in
-//! a module of its own, `z80`. The rest follows with the generator.
+//! Sizes, which registers there are, and how a function becomes code. All that
+//! belongs to a certain processor is in a module of its own, `z80`.
 
 /// How many bytes an address has.
 pub const POINTER_SIZE: i64 = 2;
@@ -15,6 +15,8 @@ pub const MEMORY_SIZE: i64 = 1 << (8 * POINTER_SIZE);
 
 mod z80;
 
+pub use z80::generator::generate_function;
+pub use z80::instructions::Code;
 pub use z80::{RESULT_REGISTERS, find_register, list_registers};
 
 /// Split a number into bytes, in the order in which they are in memory.

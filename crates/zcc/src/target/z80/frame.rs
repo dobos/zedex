@@ -1,0 +1,143 @@
+//! The stack frame: where the variables of a function are.
+//!
+//! Each call of a function gets some bytes on the stack, and `IX` has their
+//! address while the function runs. For `u8 f(u16 value)` with a local
+//! `u8 count`:
+//!
+//! ```text
+//! IX+4       arguments that did not fit into registers
+//! IX+2       the return address
+//! IX+0       IX of the caller
+//! IX-2       value, which came in HL
+//! IX-3       count     <- SP
+//! ```
+//!
+//! Arguments come in registers (D38): the first byte in `A`, all others in
+//! `HL`, `DE` and `BC`, in this order. A byte uses the lower half. What is left
+//! is on the stack, one word for each.
+//!
+//! A function begins with pushing these registers, so they are the first
+//! variables of the frame. `A` can only be pushed together with the flags,
+//! which costs one byte that nobody uses.
+
+use super::instructions::RegisterName;
+use crate::intermediate::{Function, Parameter};
+
+/// Where the first argument on the stack is.
+const FIRST_STACK_ARGUMENT: i64 = 4;
+
+/// How far a variable can be from `IX`. An instruction has one byte with a
+/// sign for the distance.
+const REACH: std::ops::RangeInclusive<i64> = -128..=127;
+
+/// A frame says where all variables of a function are, as distances from `IX`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Frame {
+    /// The lowest byte of each variable.
+    pub variables: Vec<i64>,
+    /// The first byte of each item, or nothing if it is not in the frame.
+    pub items: Vec<Option<i64>>,
+    /// The registers with arguments, in the order in which they are pushed.
+    pub pushed: Vec<RegisterName>,
+    /// How many bytes there are below them.
+    pub reserved: i64,
+}
+
+impl Frame {
+    /// Build the frame of a function.
+    ///
+    /// # Arguments
+    /// * `function` - The function. All its parameters are values.
+    ///
+    /// # Returns
+    /// The frame. Nothing if a variable would be too far away.
+    pub fn build(function: &Function) -> Option<Self> {
+        let mut places = vec![None; function.variables.len()];
+        let mut pushed = Vec::new();
+        let mut words =
+            [RegisterName::HL, RegisterName::DE, RegisterName::BC].into_iter();
+        let mut is_a_free = true;
+        let mut above = FIRST_STACK_ARGUMENT;
+        let mut below = 0;
+        for parameter in &function.parameters {
+            let Parameter::Input(variable) = *parameter else {
+                continue;
+            };
+            let size = function.variables[variable].kind.get_size();
+            let place = if size == 1 && is_a_free {
+                is_a_free = false;
+                pushed.push(RegisterName::AF);
+                below -= 2;
+                // A is the upper half.
+                below + 1
+            } else if let Some(register) = words.next() {
+                pushed.push(register);
+                below -= 2;
+                below
+            } else {
+                above += 2;
+                above - 2
+            };
+            places[variable] = Some(place);
+        }
+        let end = below;
+        let variables = places.iter().zip(&function.variables);
+        let variables = variables.map(|(place, variable)| {
+            place.unwrap_or_else(|| {
+                below -= variable.kind.get_size();
+                below
+            })
+        });
+        let variables: Vec<i64> = variables.collect();
+        let last = above - 1;
+        if !REACH.contains(&below) || !REACH.contains(&last) {
+            return None;
+        }
+        // Their addresses are calculated, so they can be far away.
+        let items = function.items.iter().map(|item| {
+            item.is_local.then(|| {
+                below -= item.size;
+                below
+            })
+        });
+        let items = items.collect();
+        Some(Self {
+            variables,
+            items,
+            pushed,
+            reserved: end - below,
+        })
+    }
+
+    /// Check whether the function needs no frame.
+    ///
+    /// # Returns
+    /// True if it has no variables at all.
+    pub fn is_empty(&self) -> bool {
+        self.variables.is_empty() && self.reserved == 0
+    }
+
+    /// Describe where all variables are.
+    ///
+    /// # Arguments
+    /// * `function` - The function of this frame.
+    ///
+    /// # Returns
+    /// The text, such as `value at IX-2, count at IX-3`.
+    pub fn describe(&self, function: &Function) -> String {
+        let variables = function.variables.iter().zip(&self.variables);
+        let variables = variables.map(|(variable, place)| {
+            format!("{} at IX{place:+}", variable.name)
+        });
+        let items = function.items.iter().zip(&self.items);
+        // A parameter whose address is taken has both: it is copied there.
+        let items = items.filter_map(|(item, place)| {
+            place.map(|place| format!("{} in memory at IX{place:+}", item.name))
+        });
+        variables.chain(items).collect::<Vec<_>>().join(", ")
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/target/z80/test_frame.rs"]
+mod tests;
