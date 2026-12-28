@@ -23,6 +23,9 @@ const SENTENCES: usize = 10_000;
 /// taken.
 const LEVELS: usize = 32;
 
+/// Words that only have a meaning behind `#pragma`.
+const PRAGMA_WORDS: [&str; 3] = ["warning", "widen", "on"];
+
 /// Words of the lexer that only have a meaning later.
 const RESERVED_WORDS: [&str; 3] = ["u32", "i32", "f4"];
 
@@ -481,7 +484,9 @@ fn verify_words() {
             |found: Problem| found.kind == MessageKind::UnknownDirective;
         assert!(!problems.any(is_unknown), "{word}");
     }
-    words.retain(|word| !lines.contains(word) && word != "warning");
+    words.retain(|word| {
+        !lines.contains(word) && !PRAGMA_WORDS.contains(&word.as_str())
+    });
     let rules: BTreeSet<String> = grammar.rules.keys().cloned().collect();
     assert_eq!(names, rules);
 

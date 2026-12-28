@@ -41,8 +41,10 @@ pub enum Stage {
     Tokens,
     /// The parser.
     Tree,
-    /// The checker.
+    /// The checker: what the names mean.
     Names,
+    /// The checker: the types of all expressions.
+    Types,
 }
 
 impl Settings {
@@ -125,9 +127,11 @@ fn parse_stage(name: &str) -> Result<Stage, UsageError> {
         "tokens" => Ok(Stage::Tokens),
         "tree" => Ok(Stage::Tree),
         "names" => Ok(Stage::Names),
+        "types" => Ok(Stage::Types),
         _ => {
-            let message =
-                format!("--show can be tokens, tree or names, not {name}");
+            let message = format!(
+                "--show can be tokens, tree, names or types, not {name}"
+            );
             Err(UsageError::new(message))
         }
     }

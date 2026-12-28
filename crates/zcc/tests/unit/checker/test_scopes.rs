@@ -53,8 +53,7 @@ fn verify_unknown_names() {
         "switch (p) { case 1: u8 a; break; default: break; }\n take(a);",
         "switch (p) { case\na: u8 a; break; default: break; }",
         "goto case\na;",
-        "return\na;",
-        "take(take(out\na));",
+        "take(get(out\na));",
         "take(\na[1].b->c);",
     ] {
         let found = check_body(body);

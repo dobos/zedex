@@ -4,6 +4,7 @@ use std::env;
 use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
+use std::thread;
 
 use terminal::options::report_error;
 use zcc::checker::Checker;
@@ -23,21 +24,45 @@ usage: zcc FILE [OPTIONS]
 
   -D NAME[=NUMBER]   define a name for all files; without a number it is 1
   -L DIRECTORY       search here for import <file.zc>; several are possible
-  --show STAGE       show the result of a stage: tokens, tree or names
+  --show STAGE       show the result of a stage: tokens, tree, names
+                     or types
   --expression TEXT  show how an expression is understood: with all brackets,
                      and as a tree
   --statement TEXT   the same for one or more statements
   --value TEXT       calculate an expression, as #define and #if do
 
-For files, zcc looks for mistakes in the syntax and in names, also in all
-imported files. import \"file.zc\" is searched beside the file that has
+For files, zcc looks for mistakes in the syntax, in names and in types, also
+in all imported files. import \"file.zc\" is searched beside the file that has
 the import. --show tokens only shows the main file.";
+
+/// How many bytes the stack can have. The compiler calls itself for each part
+/// of an expression, so a very long one needs much. The system only provides
+/// what is really used.
+const STACK_SIZE: usize = 256 * 1024 * 1024;
+
+/// Start the compiler with a large stack.
+///
+/// # Returns
+/// 0 on success, 1 for errors in the program and 2 for a wrong command line.
+fn main() -> ExitCode {
+    let builder = thread::Builder::new().stack_size(STACK_SIZE);
+    let result = builder.spawn(run_compiler).map(|thread| thread.join());
+    match result {
+        Ok(Ok(code)) => code,
+        // The message of a mistake in the compiler was printed already.
+        Ok(Err(_)) => ExitCode::FAILURE,
+        Err(error) => {
+            eprintln!("zcc: cannot start: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
 
 /// Run the compiler.
 ///
 /// # Returns
 /// 0 on success, 1 for errors in the program and 2 for a wrong command line.
-fn main() -> ExitCode {
+fn run_compiler() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
     match arguments.first().map(String::as_str) {
         Some("--help") => {
@@ -103,6 +128,11 @@ fn compile_file(path: &Path, settings: &Settings) -> ExitCode {
         && let Some(checker) = &checker
     {
         print!("{}", checker.draw_names());
+    }
+    if settings.shown_stage == Some(Stage::Types)
+        && let Some(checker) = &checker
+    {
+        print!("{}", checker.draw_types());
     }
     let mut has_failed = false;
     for (index, source) in program.sources.iter().enumerate() {

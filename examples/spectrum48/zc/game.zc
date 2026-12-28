@@ -66,7 +66,7 @@ void draw_ball() {
 void draw_bat(u8 colour) {
     u8 column;
 
-    for (column = bat; column < bat + BAT_WIDTH; column++) {
+    for (column = bat; column < (u8)(bat + BAT_WIDTH); column++) {
         colours[BAT_ROW][column] = colour;
     }
 }
@@ -79,9 +79,11 @@ void start_ball(Ball* new_ball) {
 }
 
 // A pointer: the function changes the original, and "&" shows it at the call.
+// The steps have a sign, the place has none. Adding 255 is the same as adding
+// -1, so the casts are right.
 void move_ball(Ball* moving) {
-    moving->x += moving->step_x;
-    moving->y += moving->step_y;
+    moving->x += (u8)moving->step_x;
+    moving->y += (u8)moving->step_y;
     if (moving->x < 4 || moving->x > 244) {
         moving->step_x = -moving->step_x;
     }
@@ -93,7 +95,8 @@ void move_ball(Ball* moving) {
 bool is_on_bat() {
     u8 column = ball.x >> 3;                // the ball covers two columns
 
-    return column + 1 >= bat && column < bat + BAT_WIDTH;
+    // The casts say that the sums fit into 8 bits.
+    return (u8)(column + 1) >= bat && column < (u8)(bat + BAT_WIDTH);
 }
 
 void move_bat() {

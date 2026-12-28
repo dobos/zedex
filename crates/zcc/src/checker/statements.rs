@@ -11,13 +11,15 @@
 //! No other place can declare a name. Behind `if` or a loop without braces, a
 //! declaration is a mistake that the parser finds.
 
-use super::Checker;
 use super::names::SymbolKind;
 use super::scopes::Local;
+use super::types::KnownKind;
 use super::values::is_constant_number;
+use super::{Checker, Position};
+use crate::messages::{MessageKind, Place};
 use crate::tree::{
-    Branch, Case, Direction, ForLoop, Function, Statement, StatementKind,
-    Storage, Variables,
+    Branch, Case, Direction, Expression, ForLoop, Function, Statement,
+    StatementKind, Storage, Variables,
 };
 
 impl Checker<'_> {
@@ -30,15 +32,19 @@ impl Checker<'_> {
         let SymbolKind::Function(function) = symbol.kind else {
             return;
         };
-        self.source = symbol.source;
-        self.is_in_function = true;
-        self.scopes.begin();
+        self.position = Position {
+            source: symbol.source,
+            is_in_function: true,
+            symbol: Some(index),
+            result: self.find_signature(index).and_then(|found| found.result),
+            ..Position::default()
+        };
+        self.position.scopes.begin();
         self.add_parameters(function);
         self.check_body(function.body.as_deref().unwrap_or_default());
-        self.scopes.end();
+        self.position.scopes.end();
         self.report_unknown_names();
-        self.is_in_function = false;
-        let scopes = std::mem::take(&mut self.scopes);
+        let scopes = std::mem::take(&mut self.position.scopes);
         self.locals.insert(index, scopes.into_locals());
     }
 
@@ -46,7 +52,7 @@ impl Checker<'_> {
     ///
     /// # Arguments
     /// * `function` - The function.
-    fn add_parameters(&mut self, function: &Function) {
+    pub(super) fn add_parameters(&mut self, function: &Function) {
         for parameter in &function.parameters {
             let known = self.resolve_type(&parameter.wanted);
             let local = Local {
@@ -75,11 +81,11 @@ impl Checker<'_> {
     /// # Arguments
     /// * `statements` - The statements.
     fn check_body(&mut self, statements: &[Statement]) {
-        self.scopes.begin();
+        self.position.scopes.begin();
         for statement in statements {
             self.check_statement(statement);
         }
-        self.scopes.end();
+        self.position.scopes.end();
     }
 
     /// Check one statement.
@@ -92,30 +98,59 @@ impl Checker<'_> {
             StatementKind::Variables(variables) => {
                 self.check_variables(variables);
             }
-            StatementKind::Action(value)
-            | StatementKind::Return(Some(value))
-            | StatementKind::Goto(Some(value)) => self.check_expression(value),
+            StatementKind::Action(value) | StatementKind::Goto(Some(value)) => {
+                self.check_expression(value);
+            }
+            StatementKind::Return(value) => {
+                self.check_return(value.as_ref(), statement.place);
+            }
             StatementKind::If(branches, otherwise) => {
                 self.check_branches(branches, otherwise.as_deref());
             }
             StatementKind::While(condition, body) => {
-                self.check_expression(condition);
+                self.check_condition(condition);
                 self.check_statement(body);
             }
             StatementKind::DoWhile(body, condition) => {
                 self.check_statement(body);
-                self.check_expression(condition);
+                self.check_condition(condition);
             }
             StatementKind::For(parts) => self.check_for(parts),
             StatementKind::Switch(value, cases) => {
                 self.check_expression(value);
                 self.check_cases(cases);
             }
-            StatementKind::Return(None)
-            | StatementKind::Goto(None)
+            StatementKind::Goto(None)
             | StatementKind::Break
             | StatementKind::Continue
             | StatementKind::Assembly(..) => {}
+        }
+    }
+
+    /// Check a `return`.
+    ///
+    /// # Arguments
+    /// * `value` - The value behind it, if there is one.
+    /// * `place` - Where it is.
+    fn check_return(&mut self, value: Option<&Expression>, place: Place) {
+        let result = self.position.result.clone();
+        let is_void = result.as_ref().map(|r| r.kind == KnownKind::Void);
+        let text = match (value, is_void) {
+            (Some(value), Some(false)) => {
+                // The result is known here.
+                if let Some(result) = &result {
+                    self.check_expression_for(value, result);
+                }
+                return;
+            }
+            (Some(value), _) => {
+                self.check_lost_expression(value);
+                "a void function has no result, so return stands alone"
+            }
+            (None, _) => "the function has a result, so return needs a value",
+        };
+        if is_void == Some(value.is_some()) {
+            self.report(place, MessageKind::WrongType, text.to_string());
         }
     }
 
@@ -130,7 +165,7 @@ impl Checker<'_> {
         otherwise: Option<&Statement>,
     ) {
         for branch in branches {
-            self.check_expression(&branch.condition);
+            self.check_condition(&branch.condition);
             self.check_statement(&branch.body);
         }
         if let Some(body) = otherwise {
@@ -143,19 +178,19 @@ impl Checker<'_> {
     /// # Arguments
     /// * `parts` - All its parts.
     fn check_for(&mut self, parts: &ForLoop) {
-        self.scopes.begin();
+        self.position.scopes.begin();
         for statement in &parts.start {
             self.check_statement(statement);
         }
         if let Some(condition) = &parts.condition {
-            self.check_expression(condition);
+            self.check_condition(condition);
         }
         // They run behind the body, but do not know its variables.
         for step in &parts.steps {
             self.check_statement(step);
         }
         self.check_statement(&parts.body);
-        self.scopes.end();
+        self.position.scopes.end();
     }
 
     /// Check all cases of a `switch`.
@@ -164,7 +199,7 @@ impl Checker<'_> {
     /// * `cases` - The cases. A name is known from its declaration to the last
     ///   one of them.
     fn check_cases(&mut self, cases: &[Case]) {
-        self.scopes.begin();
+        self.position.scopes.begin();
         for case in cases {
             for value in &case.values {
                 self.check_expression(value);
@@ -173,7 +208,7 @@ impl Checker<'_> {
                 self.check_statement(statement);
             }
         }
-        self.scopes.end();
+        self.position.scopes.end();
     }
 
     /// Check a declaration of local variables, and add their names.
@@ -197,8 +232,12 @@ impl Checker<'_> {
             if let Some(expression) = &variable.value {
                 if let Some(known) = number {
                     value = self.calculate_for(expression, known);
+                } else if storage == Storage::Static {
+                    self.check_stored_value(expression, known.as_ref());
+                } else if let Some(known) = &known {
+                    self.check_expression_for(expression, known);
                 } else {
-                    self.check_expression(expression);
+                    self.check_lost_expression(expression);
                 }
             }
             let is_read_only = known.as_ref().is_some_and(|k| k.is_read_only());

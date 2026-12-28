@@ -393,14 +393,14 @@ impl Parser<'_> {
             return Err(self.report_unexpected(";"));
         };
         let token = &self.tokens[before];
-        self.add_problem(Problem {
-            place: token.place,
-            kind: MessageKind::MissingSemicolon,
-            text: format!(
+        self.add_problem(Problem::new(
+            token.place,
+            MessageKind::MissingSemicolon,
+            format!(
                 "a ; is missing behind {}",
                 super::describe_token(&token.kind)
             ),
-        });
+        ));
         Ok(())
     }
 
@@ -499,11 +499,11 @@ impl Parser<'_> {
     /// # Arguments
     /// * `open` - Index of its `{`.
     fn report_open_block(&mut self, open: usize) {
-        self.add_problem(Problem {
-            place: self.tokens[open].place,
-            kind: MessageKind::OpenBlock,
-            text: "this { has no }".to_string(),
-        });
+        self.add_problem(Problem::new(
+            self.tokens[open].place,
+            MessageKind::OpenBlock,
+            "this { has no }".to_string(),
+        ));
     }
 
     /// Parse the entries of a struct or section, up to the `}`.

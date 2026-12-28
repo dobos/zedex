@@ -102,7 +102,7 @@ impl Checker<'_> {
     /// program. The new one counts all the same.
     pub(super) fn add_local(&mut self, local: Local) {
         let name = &local.name;
-        if self.scopes.find(name).is_none()
+        if self.position.scopes.find(name).is_none()
             && let Some((index, symbol)) = self.find_symbol(name)
         {
             let text = format!(
@@ -122,16 +122,19 @@ impl Checker<'_> {
     /// * `local` - The local.
     pub(super) fn add_free_local(&mut self, mut local: Local) {
         let name = &local.name;
-        if let Some(first) = self.scopes.find(name) {
+        if let Some(first) = self.position.scopes.find(name) {
             let text = format!(
                 "{name} is declared already, in line {}",
                 first.place.line
             );
             self.report(local.place, MessageKind::TakenName, text);
         }
-        local.depth = self.scopes.heights.len();
-        self.scopes.known.push(self.scopes.all.len());
-        self.scopes.all.push(local);
+        local.depth = self.position.scopes.heights.len();
+        self.position
+            .scopes
+            .known
+            .push(self.position.scopes.all.len());
+        self.position.scopes.all.push(local);
     }
 }
 

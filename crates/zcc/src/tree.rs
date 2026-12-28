@@ -25,7 +25,7 @@
 
 use crate::messages::{MessageKind, Place, Problem};
 
-mod display;
+pub(crate) mod display;
 
 /// A file is one source, without those that it imports.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,6 +38,9 @@ pub struct File {
     pub declarations: Vec<Declaration>,
     /// All `#pragma warning`, in the order of the source.
     pub levels: Vec<LevelChange>,
+    /// Where `#pragma widen on` is. Behind it, numbers with 8 bits are
+    /// calculated with 16, as in C.
+    pub wide_start: Option<Place>,
     /// What is suspicious, but no error. In a program, all problems are kept
     /// beside the file.
     pub warnings: Vec<Problem>,

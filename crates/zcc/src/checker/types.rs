@@ -13,7 +13,7 @@
 use std::fmt::{self, Display, Formatter};
 
 use super::names::SymbolKind;
-use super::{Checker, Question};
+use super::{Checker, Position, Question};
 use crate::messages::{MessageKind, Place};
 use crate::target::{MAXIMUM_SIZE, POINTER_SIZE};
 use crate::tree::{
@@ -52,6 +52,9 @@ pub(super) enum KnownKind {
     Pointer(Box<KnownType>),
     /// Several of the same type, and how many. Nothing if that is open.
     Array(Box<KnownType>, Option<i64>),
+    /// A number with a fraction, as `1.5`. It is no type of the language: only
+    /// a struct such as `f5` can hold it.
+    Fraction,
 }
 
 /// A layout says how a struct looks in memory.
@@ -91,7 +94,7 @@ impl KnownType {
     ///
     /// # Returns
     /// The type. For an array, its elements are constant.
-    fn to_constant(&self) -> Self {
+    pub fn to_constant(&self) -> Self {
         let kind = match &self.kind {
             KnownKind::Array(element, count) => {
                 KnownKind::Array(Box::new(element.to_constant()), *count)
@@ -112,6 +115,41 @@ impl KnownType {
             KnownKind::Array(element, _) => element.is_read_only(),
             _ => self.is_constant,
         }
+    }
+
+    /// Check whether this is a number.
+    ///
+    /// # Returns
+    /// True for all types with which the compiler calculates, also `char`.
+    pub fn is_number(&self) -> bool {
+        !self.is_condition() && self.get_range().is_some()
+    }
+
+    /// Check whether this is `bool`.
+    ///
+    /// # Returns
+    /// True for a condition.
+    pub fn is_condition(&self) -> bool {
+        self.kind == KnownKind::Bool
+    }
+
+    /// Check whether this is an address.
+    ///
+    /// # Returns
+    /// True for a pointer. An array is none, even if it becomes one easily.
+    pub fn is_pointer(&self) -> bool {
+        matches!(self.kind, KnownKind::Pointer(_))
+    }
+
+    /// Check whether a value fits into one byte.
+    ///
+    /// # Returns
+    /// True for `u8` and the like, false for 16 bits and everything else.
+    pub fn has_8_bits(&self) -> bool {
+        matches!(
+            self.kind,
+            KnownKind::Bool | KnownKind::Char | KnownKind::U8 | KnownKind::I8
+        )
     }
 
     /// Get the values that the type can have.
@@ -137,7 +175,10 @@ impl Checker<'_> {
     /// * `index` - The symbol.
     pub(super) fn resolve_symbol(&mut self, index: usize) {
         let symbol = self.symbols[index];
-        self.source = symbol.source;
+        self.position = Position {
+            source: symbol.source,
+            ..Position::default()
+        };
         match symbol.kind {
             SymbolKind::Function(function) => self.resolve_function(function),
             SymbolKind::Variable(variables, variable) => {
@@ -150,7 +191,8 @@ impl Checker<'_> {
                 if self.is_number_constant(index) {
                     self.find_symbol_value(index);
                 } else if let Some(value) = &variable.value {
-                    self.check_expression(value);
+                    self.position.symbol = Some(index);
+                    self.check_stored_value(value, known.as_ref());
                 }
             }
             SymbolKind::EnumValue(..) => {
@@ -398,6 +440,7 @@ impl Checker<'_> {
                 self.report_open_array(place);
                 None
             }
+            KnownKind::Fraction => None,
             KnownKind::Array(element, Some(count)) => {
                 let size = self.measure_type(element, place)? * count;
                 self.verify_size(size, place)
@@ -541,10 +584,17 @@ impl Display for KnownType {
             KnownKind::U16 => "u16",
             KnownKind::I16 => "i16",
             KnownKind::Structure(name) => name,
+            KnownKind::Fraction => "a number with a fraction",
             KnownKind::Pointer(_) | KnownKind::Array(..) => "",
         };
         let word = if element.is_constant { "const " } else { "" };
         write!(formatter, "{word}{name}{sizes}")
+    }
+}
+
+impl Display for KnownKind {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        KnownType::new(self.clone()).fmt(formatter)
     }
 }
 

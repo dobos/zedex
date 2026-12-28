@@ -12,15 +12,18 @@ const NAMES: &str = "const u8 SIZE = 4; enum { ZERO, ONE, NINE = 9, TEN } \
 fn verify_values() {
     for (value, expected) in [
         ("SIZE * 2 + TEN", "u16 A = 18"),
-        ("ONE == 1 && ZERO == 0", "u16 A = 1"),
+        ("(u16)(ONE == 1 && ZERO == 0)", "u16 A = 1"),
         ("SIZE > 3 ? 7 : 1 / 0", "u16 A = 7"),
         ("SIZE < 3 ? 1 / 0 : 8", "u16 A = 8"),
         ("(u8)~0x0F", "u16 A = 240"),
         ("(i8)200 + 60", "u16 A = 4"),
         ("(i16)0xFFFF + 2", "u16 A = 1"),
         ("(u16)-1", "u16 A = 65535"),
-        ("(bool)5", "u16 A = 1"),
+        ("(u16)(bool)5", "u16 A = 1"),
         ("(char)321", "u16 A = 65"),
+        ("'A' + 1", "u16 A = 66"),
+        ("(u8)200 + 100", "u16 A = 300"),
+        ("true || 1 / 0 > 1 ? 3 : 4", "u16 A = 3"),
         ("200 * 300 - 200 * 299", "u16 A = 200"),
         ("sizeof(Ball)", "u16 A = 9"),
         ("sizeof(ball)", "u16 A = 9"),
@@ -50,14 +53,16 @@ fn verify_values() {
 fn verify_wrong_values() {
     for (value, number) in [
         ("a", 406),
-        ("SIZE + a", 406),
+        ("(u16)SIZE + a", 406),
         ("T[0]", 406),
         ("e", 406),
-        ("f", 406),
+        ("f", 503),
         ("f()", 406),
-        ("&a", 406),
-        ("1.5", 406),
-        ("\"a\"", 406),
+        ("(u16)&a", 406),
+        ("&a", 603),
+        ("1.5", 601),
+        ("\"a\"", 603),
+        ("true", 603),
         ("a = 1", 406),
         ("sizeof(1 + 1)", 406),
         ("1 / ZERO", 407),
@@ -80,8 +85,9 @@ fn verify_wrong_values() {
         ("sizeof(open)", 602),
     ] {
         let source = format!(
-            "u8 a; const u8[2] T = {{1, 2}}; extern const u8 e; u8 f() {{}} \
-             {NAMES}\nconst u16 A = {value};\nconst u16 B = A; u8[A] c;"
+            "u8 a; const u8[2] T = {{1, 2}}; extern const u8 e; u8 f() \
+             {{ a = 1; return a; }} {NAMES}\nconst u16 A = {value};\n\
+             const u16 B = A; u8[A] c;"
         );
         assert_eq!(list_mistakes(&source), [(number, 2)], "{value}");
     }
@@ -92,8 +98,6 @@ fn verify_wrong_values() {
 #[test]
 fn verify_ranges() {
     for (name, least, largest) in [
-        ("bool", 0, 1),
-        ("char", 0, 255),
         ("u8", 0, 255),
         ("i8", -128, 127),
         ("u16", 0, 65535),

@@ -694,3 +694,21 @@ or from `HL`, puts them into the registers of the ROM routine and calls it. ZC d
 
 So no ROM address is out of reach. What we do not have is the content of their library: BASIC variables and lines, printer, joysticks, recognizing
 the machine, Interface 1, esxDOS, other disk systems, ULAplus, sprites, `printf`. That is for the library (questions 27 to 32).
+
+## Open after step 5d
+
+Chosen while writing the types of expressions, to be confirmed by the owner. All follow C# where it has a rule.
+
+1. **`u8` with a constant from 256 on.** By D162 the next type is `u16`, so `b - 1000` with a `u8` is `u16`: 64595 for `b` = 59. In C it is -941. `/`, `>>` and comparisons
+   then have another result, without a warning.
+   - A: leave it. `offset = x + 300` stays a `u16`, which is what addresses need.
+   - B*: the same type, but the warning C1002 if a subtraction can become less than 0 after an 8-bit value was widened to `u16`.
+   - C: `i16` before `u16`. Then `u16 offset = x + 300` needs a cast.
+2. **Named constants count like numbers.** `const u16 SIZE = 5; b + SIZE` stays `u8`.
+3. **0 is no address without a cast:** `p = (u8*)0`. C# has `null`, which we do not have.
+4. **`bool` and numbers** become each other with a cast. C# does not allow it at all.
+5. **Comparisons warn about lost bits**, `a + 1 > b`. This is why `game.zc` has some casts.
+6. **`sizeof` of a calculation** is an error, as in C#. C allows it.
+7. **`out` needs a variable of exactly the same type,** as in C#. A conversion of the result would be possible.
+8. **`char` changes with `++`, but `c += 1` needs `(char)1`,** as in C#.
+9. **An index that is too large** for its array, `list[9]`, is not reported, even if it is a constant.

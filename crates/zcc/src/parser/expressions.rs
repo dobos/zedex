@@ -162,12 +162,12 @@ impl Parser<'_> {
             self.parse_more_operators(first, LEAST_STRENGTH)?;
         let place = self.find_place();
         if self.find_entry(&ASSIGNMENTS).is_some() {
-            return Err(Problem {
+            return Err(Problem::new(
                 place,
-                kind: MessageKind::WrongAssignment,
-                text: "nothing can be assigned to a calculation; == compares"
+                MessageKind::WrongAssignment,
+                "nothing can be assigned to a calculation; == compares"
                     .to_string(),
-            });
+            ));
         }
         if self.take_sign(Sign::Question) {
             let yes = self.parse_expression()?;
@@ -518,11 +518,11 @@ impl Parser<'_> {
         if self.depth <= super::MAXIMUM_DEPTH {
             return Ok(());
         }
-        Err(Problem {
-            place: self.find_place(),
-            kind: MessageKind::DeepNesting,
-            text: "too many brackets or blocks are inside each other; split it"
+        Err(Problem::new(
+            self.find_place(),
+            MessageKind::DeepNesting,
+            "too many brackets or blocks are inside each other; split it"
                 .to_string(),
-        })
+        ))
     }
 }

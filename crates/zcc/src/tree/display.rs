@@ -20,7 +20,7 @@ mod files;
 mod statements;
 
 /// A node is a part of a drawing: a line of text with others below it.
-struct Node {
+pub(crate) struct Node {
     label: String,
     children: Vec<Node>,
 }
@@ -53,13 +53,25 @@ impl Node {
         }
     }
 
+    /// Create a node whose parts are drawn already.
+    ///
+    /// # Arguments
+    /// * `label` - Its own text.
+    /// * `children` - The nodes below it.
+    ///
+    /// # Returns
+    /// The node.
+    pub(crate) fn from_label(label: String, children: Vec<Node>) -> Self {
+        Self { label, children }
+    }
+
     /// Draw the node and everything below it.
     ///
     /// # Arguments
     /// * `first` - What stands in front of its own line.
     /// * `others` - What stands in front of the lines below it.
     /// * `text` - Where the lines are added.
-    fn draw(&self, first: &str, others: &str, text: &mut String) {
+    pub(crate) fn draw(&self, first: &str, others: &str, text: &mut String) {
         text.push_str(first);
         text.push_str(&self.label);
         text.push('\n');
@@ -241,7 +253,7 @@ impl StepOperation {
     ///
     /// # Returns
     /// What stands in front of the value, and what behind it.
-    fn get_signs(self) -> (&'static str, &'static str) {
+    pub(crate) fn get_signs(self) -> (&'static str, &'static str) {
         match self {
             Self::IncrementBefore => ("++", ""),
             Self::DecrementBefore => ("--", ""),

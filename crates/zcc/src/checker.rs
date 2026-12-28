@@ -8,8 +8,13 @@
 //!    declarations does not matter.
 //! 2. `types` and `values` find the type of each name, the size of each
 //!    struct and the value of each constant.
-//! 3. `statements` and `expressions` go through all functions. The local
-//!    variables come and go with their blocks, which `scopes` keeps track of.
+//! 3. `statements` goes through all functions. The local variables come and go
+//!    with their blocks, which `scopes` keeps track of.
+//!
+//! `expressions` finds the type of each expression, with the rules of
+//! `operators` and `conversions`. It builds a new tree, see `typed`, which has
+//! every conversion as a part of its own. `evaluation` calculates such a tree
+//! if its value has to be known now.
 //!
 //! In round 2, one thing can need another one that has not had its turn:
 //!
@@ -34,19 +39,29 @@
 
 use std::collections::BTreeMap;
 
-use crate::messages::{MessageKind, Place, Problem, combine_problems};
+use crate::messages::{
+    MessageKind, Place, Problem, apply_levels, combine_problems,
+};
 use crate::program::Program;
 
+mod conversions;
 mod display;
+mod drawing;
+mod evaluation;
 mod expressions;
+mod functions;
 mod names;
+mod operators;
 mod scopes;
 mod statements;
+mod typed;
 mod types;
 mod values;
 
+use functions::Signature;
 use names::Symbol;
 use scopes::{Local, Scopes};
+use typed::Typed;
 use types::{KnownType, Layout};
 
 /// How many names can wait for each other. Only constants that are declared in
@@ -67,21 +82,41 @@ pub struct Checker<'a> {
     types: BTreeMap<usize, Option<KnownType>>,
     values: BTreeMap<usize, Option<i64>>,
     layouts: BTreeMap<usize, Option<Layout>>,
+    signatures: BTreeMap<usize, Option<Signature>>,
+    bodies: BTreeMap<usize, Option<Typed>>,
     /// All parameters and local variables of each function.
     locals: BTreeMap<usize, Vec<Local>>,
 
     /// What is worked out at the moment. Each needs the one behind it.
     path: Vec<Step>,
-    /// The file that is checked at the moment.
-    source: usize,
-    /// The local names that are known at the moment.
-    scopes: Scopes,
-    /// Whether a function is checked at the moment.
-    is_in_function: bool,
-    /// Unknown names in the function so far, with their places.
-    unknown: Vec<(String, Place)>,
+    /// What is checked at the moment.
+    position: Position,
+    /// All expressions with their types, for each function or variable.
+    trees: BTreeMap<usize, Vec<Typed>>,
+    /// How many calls of constant functions the current calculation has.
+    calls: usize,
     /// The mistakes in each file.
     problems: Vec<Vec<Problem>>,
+}
+
+/// A position is all that depends on where the checker is.
+#[derive(Default)]
+struct Position {
+    /// The file.
+    source: usize,
+    /// The local names that are known here.
+    scopes: Scopes,
+    /// Whether this is inside of a function.
+    is_in_function: bool,
+    /// The function or variable whose expressions are kept, if they are.
+    symbol: Option<usize>,
+    /// The type of the result of the function, if it has no mistake.
+    result: Option<KnownType>,
+    /// Unknown names in the function so far, with their places.
+    unknown: Vec<(String, Place)>,
+    /// How many parts that are never calculated are around this one. In
+    /// `true || 1 / 0 > x`, the right side is such a part.
+    skipped: usize,
 }
 
 /// A question is what can be asked about a name.
@@ -93,14 +128,18 @@ enum Question {
     Value,
     /// Where are the fields of the struct?
     Layout,
+    /// Which types do the parameters and the result have?
+    Signature,
+    /// What does the function calculate, if it is a constant function?
+    Body,
 }
 
 /// A step is a question that is worked out.
 struct Step {
     question: Question,
     symbol: usize,
-    /// The file that was checked before.
-    old_source: usize,
+    /// Where the checker was before.
+    old_position: Position,
 }
 
 impl<'a> Checker<'a> {
@@ -120,12 +159,13 @@ impl<'a> Checker<'a> {
             types: BTreeMap::new(),
             values: BTreeMap::new(),
             layouts: BTreeMap::new(),
+            signatures: BTreeMap::new(),
+            bodies: BTreeMap::new(),
             locals: BTreeMap::new(),
             path: vec![],
-            source: 0,
-            scopes: Scopes::default(),
-            is_in_function: false,
-            unknown: vec![],
+            position: Position::default(),
+            trees: BTreeMap::new(),
+            calls: 0,
             problems: vec![vec![]; program.sources.len()],
         };
         checker.collect_names();
@@ -147,7 +187,9 @@ impl<'a> Checker<'a> {
     /// Those of all stages, in the order of the source.
     pub fn collect_problems(&self, source: usize) -> Vec<Problem> {
         let earlier = self.program.sources[source].problems.clone();
-        combine_problems(earlier, self.problems[source].clone())
+        let levels = &self.program.sources[source].file.levels;
+        let found = apply_levels(self.problems[source].clone(), levels);
+        combine_problems(earlier, found)
     }
 
     /// Report a mistake in the current file. The same one is only noted once.
@@ -157,10 +199,22 @@ impl<'a> Checker<'a> {
     /// * `kind` - Which kind of mistake it is.
     /// * `text` - What is wrong.
     fn report(&mut self, place: Place, kind: MessageKind, text: String) {
-        let problem = Problem { place, kind, text };
-        let problems = &mut self.problems[self.source];
+        let problem = Problem::new(place, kind, text);
+        let problems = &mut self.problems[self.position.source];
         if !problems.contains(&problem) {
             problems.push(problem);
+        }
+    }
+
+    /// Report a warning in the current file. Its level is applied later.
+    ///
+    /// # Arguments
+    /// * `place` - Where it is.
+    /// * `kind` - Which warning it is.
+    /// * `text` - What is suspicious.
+    fn warn(&mut self, place: Place, kind: MessageKind, text: String) {
+        if self.position.skipped == 0 {
+            self.report(place, kind, text);
         }
     }
 
@@ -192,24 +246,32 @@ impl<'a> Checker<'a> {
                 "{name} is needed at the end of a chain of {MAXIMUM_STEPS} \
                  names; declare it before those that need it"
             );
-            let old_source = std::mem::replace(&mut self.source, source);
+            let old_source =
+                std::mem::replace(&mut self.position.source, source);
             self.report(place, MessageKind::DeepNesting, text);
-            self.source = old_source;
+            self.position.source = old_source;
             return false;
         }
         self.path.push(Step {
             question,
             symbol,
-            old_source: self.source,
+            old_position: Position::default(),
         });
-        self.source = self.symbols[symbol].source;
+        let position = Position {
+            source: self.symbols[symbol].source,
+            ..Position::default()
+        };
+        let old_position = std::mem::replace(&mut self.position, position);
+        if let Some(step) = self.path.last_mut() {
+            step.old_position = old_position;
+        }
         true
     }
 
     /// End what `begin_step` began, and go back to the file before it.
     fn end_step(&mut self) {
         if let Some(step) = self.path.pop() {
-            self.source = step.old_source;
+            self.position = step.old_position;
         }
     }
 
@@ -239,9 +301,9 @@ impl<'a> Checker<'a> {
             text += "; a pointer to a struct is possible";
         }
         let (source, place) = (first.source, first.place);
-        let old_source = std::mem::replace(&mut self.source, source);
+        let old_source = std::mem::replace(&mut self.position.source, source);
         self.report(place, MessageKind::Circle, text);
-        self.source = old_source;
+        self.position.source = old_source;
     }
 }
 

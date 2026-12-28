@@ -182,7 +182,7 @@ impl<'a> Lexer<'a> {
         text: impl Into<String>,
     ) {
         let text = text.into();
-        self.problems.push(Problem { place, kind, text });
+        self.problems.push(Problem::new(place, kind, text));
     }
 
     /// Add a token.

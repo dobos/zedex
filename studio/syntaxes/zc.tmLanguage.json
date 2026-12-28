@@ -52,7 +52,7 @@
           "end": "(?<!\\\\)$",
           "patterns": [
             {
-              "match": "\\G\\s*(warning)\\b",
+              "match": "\\G\\s*(warning|widen)\\b",
               "captures": {
                 "1": {
                   "name": "support.function.pragma.zedex-zc"
@@ -60,7 +60,7 @@
               }
             },
             {
-              "match": "\\b(?:error|on|off|default)\\b(?=\\s*\\))",
+              "match": "\\b(?:error|on|off|default)\\b(?=\\s*\\))|(?<=\\bwiden\\s)\\s*on\\b",
               "name": "constant.language.level.zedex-zc"
             },
             {

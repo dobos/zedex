@@ -6,6 +6,8 @@
 
 use std::fmt;
 
+use crate::tree::{Level, LevelChange};
+
 /// The first number of the warnings.
 const FIRST_WARNING: u16 = 1000;
 
@@ -81,6 +83,14 @@ pub enum MessageKind {
     WrongType = 601,
     /// An array or struct without a size, or with an impossible one.
     WrongSize = 602,
+    /// A value of one type where another one is needed, without a cast.
+    MissingCast = 603,
+    /// Two numbers in one calculation, but no type has all values of both.
+    NoCommonType = 604,
+    /// Changing something that can only be read.
+    ReadOnly = 605,
+    /// Arguments that do not fit the parameters.
+    WrongArguments = 606,
 
     // Files.
     /// A file that cannot be read.
@@ -91,10 +101,18 @@ pub enum MessageKind {
     // Warnings.
     /// A `#pragma` that means nothing.
     UnknownPragma = 1001,
+    /// A result with 8 bits, used where C would have more.
+    LostBits = 1002,
+    /// An operand that is widened to 16 bits without a cast.
+    WideOperand = 1003,
 }
 
 /// All warnings, for those who only have the number.
-const WARNINGS: [MessageKind; 1] = [MessageKind::UnknownPragma];
+const WARNINGS: [MessageKind; 3] = [
+    MessageKind::UnknownPragma,
+    MessageKind::LostBits,
+    MessageKind::WideOperand,
+];
 
 impl MessageKind {
     /// Check whether the program can be compiled in spite of the mistake.
@@ -114,6 +132,14 @@ impl MessageKind {
     /// True for a warning, even if it does not exist. False for an error.
     pub fn is_warning_number(number: u16) -> bool {
         number >= FIRST_WARNING
+    }
+
+    /// Check whether a warning is shown if nothing is said about it.
+    ///
+    /// # Returns
+    /// False for those that only help with fast code.
+    pub fn is_usual(self) -> bool {
+        self != Self::WideOperand
     }
 
     /// Find a warning by its number.
@@ -147,7 +173,38 @@ impl fmt::Display for MessageKind {
 /// # Returns
 /// False if there are only warnings, or nothing.
 pub fn has_errors(problems: &[Problem]) -> bool {
-    problems.iter().any(|problem| !problem.kind.is_warning())
+    problems.iter().any(Problem::is_error)
+}
+
+/// Apply the levels of a file to its warnings.
+///
+/// # Arguments
+/// * `problems` - All problems of the file.
+/// * `levels` - All `#pragma warning` in it, in the order of the source.
+///
+/// # Returns
+/// The problems without the warnings that are off. Those with the level
+/// `error` are errors.
+pub fn apply_levels(
+    problems: Vec<Problem>,
+    levels: &[LevelChange],
+) -> Vec<Problem> {
+    let get_position = |place: Place| (place.line, place.column);
+    let apply = |mut problem: Problem| {
+        let mut earlier = levels.iter().rev().filter(|change| {
+            change.kind == problem.kind
+                && get_position(change.place) <= get_position(problem.place)
+        });
+        let level = earlier.next().map_or(Level::Default, |c| c.level);
+        let is_shown = match level {
+            Level::Error | Level::On => true,
+            Level::Off => false,
+            Level::Default => problem.is_error() || problem.kind.is_usual(),
+        };
+        problem.is_raised |= level == Level::Error;
+        is_shown.then_some(problem)
+    };
+    problems.into_iter().filter_map(apply).collect()
 }
 
 /// Combine the problems that two stages found in the same file.
@@ -191,10 +248,43 @@ pub struct Problem {
     pub kind: MessageKind,
     /// What is wrong, for people.
     pub text: String,
+    /// Whether it is a warning that a `#pragma` made an error.
+    pub is_raised: bool,
+}
+
+impl Problem {
+    /// Describe a mistake.
+    ///
+    /// # Arguments
+    /// * `place` - Where it is.
+    /// * `kind` - Which kind of mistake it is.
+    /// * `text` - What is wrong.
+    ///
+    /// # Returns
+    /// The problem.
+    pub fn new(place: Place, kind: MessageKind, text: String) -> Self {
+        Self {
+            place,
+            kind,
+            text,
+            is_raised: false,
+        }
+    }
+
+    /// Check whether the program cannot be compiled because of it.
+    ///
+    /// # Returns
+    /// False for a warning, unless a `#pragma` made it an error.
+    pub fn is_error(&self) -> bool {
+        self.is_raised || !self.kind.is_warning()
+    }
 }
 
 impl fmt::Display for Problem {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}: {}: {}", self.place, self.kind, self.text)
+        let word = if self.is_error() { "error" } else { "warning" };
+        let number = self.kind as u16;
+        let text = &self.text;
+        write!(formatter, "{}: {word} C{number:04}: {text}", self.place)
     }
 }

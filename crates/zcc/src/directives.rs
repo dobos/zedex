@@ -59,6 +59,8 @@ pub struct Directives {
     is_complete: bool,
     /// All `#pragma warning`, in the order of the source.
     pub levels: Vec<LevelChange>,
+    /// The first `#pragma widen on`.
+    pub wide_start: Option<Place>,
     /// All mistakes in these lines.
     pub problems: Vec<Problem>,
 }
@@ -252,11 +254,11 @@ impl Reader<'_> {
             let Some(place) = open.place else {
                 continue;
             };
-            self.found.problems.push(Problem {
+            self.found.problems.push(Problem::new(
                 place,
-                kind: MessageKind::OpenCondition,
-                text: "this condition has no #endif".to_string(),
-            });
+                MessageKind::OpenCondition,
+                "this condition has no #endif".to_string(),
+            ));
         }
     }
 
@@ -373,11 +375,11 @@ impl Reader<'_> {
         }
         self.add_branch(outer, is_possible && is_true, place.line);
         if had_else {
-            return Err(Problem {
+            return Err(Problem::new(
                 place,
-                kind: MessageKind::WrongCondition,
-                text: format!("this #{word} stands behind an #else"),
-            });
+                MessageKind::WrongCondition,
+                format!("this #{word} stands behind an #else"),
+            ));
         }
         result.map(drop)
     }
@@ -485,15 +487,15 @@ impl Reader<'_> {
             && token.place.line == first.place.line
             && token.place.column == first.place.column + name.len()
         {
-            return Err(Problem {
-                place: token.place,
-                kind: MessageKind::UnexpectedToken,
-                text: format!(
+            return Err(Problem::new(
+                token.place,
+                MessageKind::UnexpectedToken,
+                format!(
                     "#define has no parameters, it is only a number; use an \
                      inline function, or a space behind {name} if the ( \
                      belongs to the value"
                 ),
-            });
+            ));
         }
         let is_used = self.is_used();
         let result = if value.is_empty() {
@@ -505,11 +507,11 @@ impl Reader<'_> {
             return result.map(drop);
         }
         if let Some(old) = self.found.names.get(name) {
-            return Err(Problem {
-                place: first.place,
-                kind: MessageKind::TakenName,
-                text: format!("{name} is defined already, {}", old.describe()),
-            });
+            return Err(Problem::new(
+                first.place,
+                MessageKind::TakenName,
+                format!("{name} is defined already, {}", old.describe()),
+            ));
         }
         let definition = Definition {
             value: *result.as_ref().unwrap_or(&DEFAULT_VALUE),
@@ -533,14 +535,26 @@ impl Reader<'_> {
         place: Place,
         rest: &[Token],
     ) -> Result<(), Problem> {
-        let warn = |place, text: String| Problem {
-            place,
-            kind: MessageKind::UnknownPragma,
-            text,
+        let warn = |place, text: String| {
+            Problem::new(place, MessageKind::UnknownPragma, text)
         };
-        let is_warning = matches!(rest.first(), Some(token)
-            if token.kind == TokenKind::Name("warning".to_string()));
-        if !is_warning {
+        let has_word = |index: usize, word: &str| {
+            rest.get(index).is_some_and(|token| {
+                token.kind == TokenKind::Name(word.to_string())
+            })
+        };
+        if has_word(0, "widen") {
+            if rest.len() != 2 || !has_word(1, "on") {
+                let text = "this pragma looks like #pragma widen on";
+                let kind = MessageKind::UnexpectedToken;
+                return Err(Problem::new(place, kind, text.to_string()));
+            }
+            if self.is_used() {
+                self.found.wide_start.get_or_insert(place);
+            }
+            return Ok(());
+        }
+        if !has_word(0, "warning") {
             let text = "this pragma is unknown and has no effect";
             return Err(warn(place, text.to_string()));
         }
@@ -570,11 +584,11 @@ impl Reader<'_> {
             return Err(report_wrong_pragma(place));
         };
         if !MessageKind::is_warning_number(value) {
-            return Err(Problem {
+            return Err(Problem::new(
                 place,
-                kind: MessageKind::UnexpectedToken,
-                text: format!("{number} is an error, which always counts"),
-            });
+                MessageKind::UnexpectedToken,
+                format!("{number} is an error, which always counts"),
+            ));
         }
         let Some(kind) = MessageKind::find_warning(value) else {
             let text = format!("there is no warning {number}");
@@ -619,11 +633,11 @@ impl Reader<'_> {
     /// The problem.
     fn report_no_condition(&mut self, word: &str, place: Place) -> Problem {
         self.found.is_complete = false;
-        Problem {
+        Problem::new(
             place,
-            kind: MessageKind::WrongCondition,
-            text: format!("this #{word} has no #if in front of it"),
-        }
+            MessageKind::WrongCondition,
+            format!("this #{word} has no #if in front of it"),
+        )
     }
 }
 
@@ -682,11 +696,11 @@ fn verify_line_end(word: &str, rest: &[Token]) -> Result<(), Problem> {
     } else {
         format!("the line has to end here, #{word} needs nothing more")
     };
-    Err(Problem {
-        place: token.place,
-        kind: MessageKind::UnexpectedToken,
+    Err(Problem::new(
+        token.place,
+        MessageKind::UnexpectedToken,
         text,
-    })
+    ))
 }
 
 /// Describe the mistake that something is missing behind a word.
@@ -699,11 +713,11 @@ fn verify_line_end(word: &str, rest: &[Token]) -> Result<(), Problem> {
 /// # Returns
 /// The problem.
 fn report_missing(expected: &str, word: &str, place: Place) -> Problem {
-    Problem {
+    Problem::new(
         place,
-        kind: MessageKind::UnexpectedToken,
-        text: format!("{expected} is expected behind #{word}"),
-    }
+        MessageKind::UnexpectedToken,
+        format!("{expected} is expected behind #{word}"),
+    )
 }
 
 /// Describe a `#pragma warning` that cannot be understood.
@@ -714,13 +728,13 @@ fn report_missing(expected: &str, word: &str, place: Place) -> Problem {
 /// # Returns
 /// The problem.
 fn report_wrong_pragma(place: Place) -> Problem {
-    Problem {
+    Problem::new(
         place,
-        kind: MessageKind::UnexpectedToken,
-        text: "this pragma looks like #pragma warning(C1001, off), with \
+        MessageKind::UnexpectedToken,
+        "this pragma looks like #pragma warning(C1001, off), with \
                error, on, off or default"
             .to_string(),
-    }
+    )
 }
 
 /// Describe a word behind `#` that does not exist.
@@ -739,11 +753,11 @@ fn report_unknown_word(word: &str, place: Place) -> Problem {
         "undef" => "; a name keeps its value up to the end of the file",
         _ => "",
     };
-    Problem {
+    Problem::new(
         place,
-        kind: MessageKind::UnknownDirective,
-        text: format!("there is no #{word}{help}"),
-    }
+        MessageKind::UnknownDirective,
+        format!("there is no #{word}{help}"),
+    )
 }
 
 #[cfg(test)]

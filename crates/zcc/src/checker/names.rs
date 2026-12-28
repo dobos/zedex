@@ -66,14 +66,6 @@ impl SymbolKind<'_> {
             Self::Section => "a section",
         }
     }
-
-    /// Check whether the symbol is a type.
-    ///
-    /// # Returns
-    /// True for `struct` and `typedef`.
-    pub fn is_type(self) -> bool {
-        matches!(self, Self::Structure(_) | Self::Alias(_))
-    }
 }
 
 impl<'a> Checker<'a> {
@@ -81,7 +73,7 @@ impl<'a> Checker<'a> {
     pub(super) fn collect_names(&mut self) {
         let program: &'a Program = self.program;
         for (source, file) in program.sources.iter().enumerate() {
-            self.source = source;
+            self.position.source = source;
             for declaration in &file.file.declarations {
                 self.add_declaration(declaration);
             }
@@ -142,7 +134,7 @@ impl<'a> Checker<'a> {
         let index = self.symbols.len();
         self.symbols.push(Symbol {
             name,
-            source: self.source,
+            source: self.position.source,
             place,
             kind,
         });
@@ -173,7 +165,7 @@ impl<'a> Checker<'a> {
     /// Words such as `in line 5`, or with the file if it is another one.
     pub(super) fn locate_symbol(&self, index: usize) -> String {
         let symbol = &self.symbols[index];
-        if symbol.source == self.source {
+        if symbol.source == self.position.source {
             return format!("in line {}", symbol.place.line);
         }
         let path = self.program.sources[symbol.source].path.display();

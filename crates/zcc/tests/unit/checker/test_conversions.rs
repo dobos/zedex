@@ -1,0 +1,147 @@
+//! Tests of conversions, silent ones and casts.
+
+use crate::checker::tests::{describe_types, list_mistakes, list_numbers};
+
+/// The variables of each type, as in the tests of expressions.
+const VARIABLES: [(&str, &str); 6] = [
+    ("u8", "a"),
+    ("i8", "s"),
+    ("u16", "w"),
+    ("i16", "v"),
+    ("char", "c"),
+    ("bool", "t"),
+];
+
+/// Verify which types become another one silently: those whose values all fit.
+/// With a cast, all do.
+#[test]
+fn verify_numbers() {
+    let silent = [
+        "u8 u16", "u8 i16", "i8 i16", "char u8", "char u16", "char i16",
+    ];
+    for (from, value) in VARIABLES {
+        for (to, target) in VARIABLES {
+            let is_silent =
+                from == to || silent.contains(&&*format!("{from} {to}"));
+            let found = list_numbers(&format!("{target} = {value};"));
+            let expected: &[u16] = if is_silent { &[] } else { &[603] };
+            assert_eq!(found, expected, "{from} to {to}");
+            let found = list_numbers(&format!("{target} = ({to}){value};"));
+            assert_eq!(found, [], "({to}) {from}");
+        }
+    }
+}
+
+/// Verify conversions of constants: only the value counts.
+#[test]
+fn verify_constants() {
+    for (body, number) in [
+        ("a = 255;", 0),
+        ("a = 256;", 408),
+        ("s = 127;", 0),
+        ("s = 128;", 408),
+        ("s = SIZE;", 0),
+        ("s = (u8)5;", 0),
+        ("a = (u16)5;", 0),
+        ("a = (u8)300;", 0),
+        ("c = 65;", 603),
+        ("c = (char)65;", 0),
+        ("t = 1;", 603),
+        ("c += 1;", 603),
+        ("a = t ? 1 : 2;", 0),
+        ("s = t ? 1 : -2;", 0),
+        ("s = t ? 1 : 200;", 603),
+    ] {
+        let expected = if number == 0 { vec![] } else { vec![number] };
+        assert_eq!(list_numbers(body), expected, "{body}");
+    }
+}
+
+/// Verify conversions of addresses.
+#[test]
+fn verify_addresses() {
+    for (body, number) in [
+        ("p = r;", 603),
+        ("p = (u8*)r;", 0),
+        ("p = any;", 603),
+        ("p = (u8*)any;", 0),
+        ("p = place;", 603),
+        ("p = (u8*)place;", 0),
+        ("p = 0;", 603),
+        ("p = (u8*)0;", 0),
+        ("p = (u8*)w;", 0),
+        ("p = (u8*)a;", 0),
+        ("w = p;", 603),
+        ("w = (u16)p;", 0),
+        ("w = (u16)list;", 0),
+        ("a = (u8)p;", 601),
+        ("t = (bool)p;", 601),
+        ("any = r;", 603),
+        ("p = TABLE;", 603),
+        ("r = TABLE;", 0),
+        ("p = \"abc\";", 603),
+        ("const char* m = \"abc\";", 0),
+        ("p = ball;", 601),
+        ("p = (u8*)ball;", 601),
+        ("ball = (Ball)1;", 601),
+        ("a = (u8)ball;", 601),
+        ("(u8)a = 1;", 403),
+    ] {
+        let expected = if number == 0 { vec![] } else { vec![number] };
+        assert_eq!(list_numbers(body), expected, "{body}");
+    }
+}
+
+/// Verify that a cast is a part of its own and has the right values.
+#[test]
+fn verify_casts() {
+    for (text, expected) in [
+        ("(u8)300", "0 44: u8"),
+        ("(i8)200", "0 -56: i8"),
+        ("(u8)w", "0 convert: u8; 1 w: u16"),
+        ("(u8)a", "0 convert: u8; 1 a: u8"),
+        ("(const u8)a", "0 convert: u8; 1 a: u8"),
+        ("(u16)p", "0 convert: u16; 1 p: u8*"),
+    ] {
+        assert_eq!(describe_types(text), expected, "{text}");
+    }
+}
+
+/// Verify conversions between numbers and a struct of a library.
+#[test]
+fn verify_structures() {
+    let check = |body: &str| {
+        let source = format!(
+            "struct n {{ u8[5] b; }} n x, y; u8 a; u16 w; i8 s; i16 v; n \
+             convert_u16_to_n(u16 a1) {{ return x; }} u16 \
+             convert_n_to_u16(in n a1) {{ return w; }} n add_n(in n p, in n q) \
+             {{ return p; }}\nvoid f() {{ {body} }}\nconst n HALF = 0.5; n[2] \
+             both = {{ 1, -2.5 }};"
+        );
+        let found = list_mistakes(&source).into_iter();
+        found.map(|(number, _)| number).collect::<Vec<_>>()
+    };
+    for (body, number) in [
+        ("x = w;", 0),
+        ("x = a;", 0),
+        ("x = 5;", 0),
+        ("x = -5;", 0),
+        ("x = 1.5;", 0),
+        ("x = -1.5;", 0),
+        ("x += 1.5;", 0),
+        ("x += a;", 0),
+        ("x = x + 1.5 + a;", 0),
+        ("x = s;", 601),
+        ("x = v;", 601),
+        ("w = x;", 603),
+        ("w = (u16)x;", 0),
+        ("a = (u8)x;", 0),
+        ("s = (i8)x;", 601),
+        ("x = 1.5 + 2;", 601),
+        ("x = a + a;", 1002),
+        ("x = w + a * a;", 1002),
+    ] {
+        let expected = if number == 0 { vec![] } else { vec![number] };
+        assert_eq!(check(body), expected, "{body}");
+    }
+}

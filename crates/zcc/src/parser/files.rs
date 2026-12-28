@@ -50,6 +50,7 @@ impl Parser<'_> {
             section,
             declarations: self.parse_declarations(),
             levels: std::mem::take(&mut self.directives.levels),
+            wide_start: self.directives.wide_start,
             warnings: vec![],
         }
     }

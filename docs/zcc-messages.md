@@ -38,8 +38,8 @@ Every message has a number that never changes, even if its text does:
 | `C0404` | Brackets, signs or blocks are nested more than 64 times, or more than 100 constants in reverse order need each other. |
 | `C0405` | A statement only calculates a value, as `x == 5;`, `x;` or `*p++;`. For an assignment write `=`, for a call `f();`. |
 | `C0406` | A number has to be known when compiling, but something in its calculation is not: a variable, a call, an array. For `#define`, `#if` and `#elif`, also `? :`, `sizeof` and casts are not possible. |
-| `C0407` | A calculation has no result: it divides by 0, shifts by less than 0 or more than 63 bits, or does not fit into 64 bits. |
-| `C0408` | A constant does not fit into its type, as in `const u8 SIZE = 300;`. |
+| `C0407` | A calculation has no result: it divides by 0, shifts by less than 0 or too many bits (more than 15 for a variable, 63 between constants), or does not fit into 64 bits. Or a constant function does not come to an end. |
+| `C0408` | A constant does not fit into its type, as in `const u8 SIZE = 300;` or `lives = -1;`. |
 | `C0409` | A `const` has no start value, or an `extern` variable has one. |
 
 ## Names
@@ -55,8 +55,12 @@ Every message has a number that never changes, even if its text does:
 
 | Number | Meaning |
 |---|---|
-| `C0601` | A type is not possible here, such as a variable of type `void`. |
-| `C0602` | The size of an array is missing or impossible, a struct has no fields, or something is larger than the memory. |
+| `C0601` | A type is not possible here, such as a variable of type `void`, a number as a condition, or `*` in front of a number. |
+| `C0602` | The size of an array is missing or impossible, a struct has no fields, something is larger than the memory, or a list has more values than there is room for. |
+| `C0603` | A value would only fit with a cast: `u8 a = b;` with a `u16`, a number where a `char` or `bool` is needed, `const u8*` as `u8*`. |
+| `C0604` | No type has all values of both sides, as for `u16` with `i8`. One side needs a cast. |
+| `C0605` | Something is changed that can only be read: a constant, what is behind a `const u8*`, or an `in` parameter. |
+| `C0606` | The arguments of a call do not fit: too many or too few, or `out` is missing, too much, or at a variable of another type. |
 
 ## Files
 
@@ -70,3 +74,5 @@ Every message has a number that never changes, even if its text does:
 | Number | Meaning |
 |---|---|
 | `C1001` | A `#pragma` means nothing: it is unknown, or names a warning that does not exist. |
+| `C1002` | Bits may be lost. `u16 sum = x + y;` with two `u8` is calculated with 8 bits, so 200 + 100 is 44. In C it is 300. `(u16)x + y` keeps all bits, `(u8)(x + y)` says that 8 are enough. The same for comparisons, `/`, `%` and `>>` behind such a calculation. |
+| `C1003` | Off by default. A value with 8 bits is widened to 16 for a calculation, which is slower. `#pragma warning(C1003, on)` finds these places. A cast says that it is wanted. |

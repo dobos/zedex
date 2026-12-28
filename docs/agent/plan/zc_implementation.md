@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5c (names, types of declarations, constants) are written (2026-12-27).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5d (names, types, constants, expressions) are written (2026-12-27).
 
 ## Way of working
 
@@ -19,7 +19,7 @@ no instruction and no address.
     crates/zcc/src/
         lexer, words, parser    text -> tokens -> tree
         directives              lines with #: which names are numbers, which parts are used
-        constants               calculates numbers: for #define and #if, and for the checker
+        constants               calculates numbers: for #define and #if; the checker uses its operations
         checker                 names and types, see below
         lowering                tree -> simple steps (intermediate code)
         optimizer/              rules for every processor, on the intermediate code
@@ -94,22 +94,49 @@ Three rounds over the whole program, only if it has no syntax error:
 |---|---|---|
 | 1 | `checker/names.rs` | one list of everything outside of functions, from all files |
 | 2 | `checker/types.rs`, `checker/values.rs` | types, places of fields, sizes, values of constants |
-| 3 | `checker/statements.rs`, `checker/expressions.rs`, `checker/scopes.rs` | local variables, and whether every name is known |
+| 3 | `checker/statements.rs`, `checker/expressions.rs`, `checker/scopes.rs` | local variables, whether every name is known, and the type of every expression |
 
 - **Any order of declarations (D82):** in round 2, an answer is worked out when somebody asks for it, and kept. What is being worked out is on a path; if it is asked for
   again, that is a circle. This is a *depth-first search*, textbook knowledge; no source was read.
 - **Type, value and layout** are three separate questions about a name. So a struct can have a pointer to itself, and `const u16 A = sizeof(A);` is no circle.
-- At most 100 names can wait for each other, so that no source uses up the stack. Only constants in reverse order need many. Not limited: a single expression with
-  thousands of operators; about 10000 end the compiler without a message.
+- At most 100 names can wait for each other, so that no source uses up the stack. Only constants in reverse order need many. A single expression has no
+  limit, but the compiler has a stack of 256 MB for it: 10000 operators are possible, 100000 end it without a useful message.
 - **Local names are a stack**: at the end of a block, all that came since its beginning are taken away. Textbook knowledge. Only braces, the head of a
   `for` and functions begin a block (D166).
 - **One mistake, one message:** what could not be worked out is noted as "no answer", and all that needs it stays silent.
-- `calculate_expression` of `constants` is shared with `#define`. The caller brings its `Surroundings`: what a name stands for, and whether `sizeof` and casts are possible.
+- The operations of `constants` are shared with `#define`. What needs types, such as `sizeof` and casts, only exists in the checker.
 - **Compared with GCC** (2026-12-27): sizes of structs and values of constants of about 80 random programs with `g++` (structs without gaps), and with `gcc` which names are unknown in
   700 random programs with blocks and loops, 37764 names. No difference.
 
-**Not yet:** types of expressions, and so whether the value of a `const` fits its *type* and not only its range (5d); constant functions (D99), because their parameters are calculated with 8 or 16
-bits (5d); `sizeof` of a calculation (5d); names in attributes and sections (5f); names in `asm` blocks (step 9).
+### Expressions
+
+`checker/expressions.rs` goes from the leaves up and builds a second tree, `checker/typed.rs`. The first says what was written, the second what happens: every part has a
+type, both sides of an operator have the same one, each conversion is a part of its own, `ball->x` is `(*ball).x`, and an operator between structs is a call. Lowering
+(step 6) only needs this tree. `--show types` draws it.
+
+| Module | Content |
+|---|---|
+| `operators.rs` | which type a calculation has, and where bits are lost |
+| `conversions.rs` | what is silent, what needs a cast, lists for arrays and structs |
+| `functions.rs` | signatures, calls, the functions behind operators of structs |
+| `evaluation.rs` | constant functions, start values that are stored with the program |
+
+- **Common type (D162):** the list `u8, i8, u16, i16` is gone through until one has all values of both sides; behind `#pragma widen on` it is `i16, u16`. A constant only counts with its value.
+- **Lost bits (D163):** each expression has the *range* of its values, as `b & 7` has 0 to 7, and a note whether it was *cut*: whether it can differ from the same
+  calculation with 16 bits. `+ - * << & | ^ ~` pass the note on, since their lower 8 bits are right in any case; `& 7` and a cast remove it. A warning comes where the
+  upper bits matter: widening, `/ % >>`, comparisons, an index with more than 8 bits. Calculating with ranges is known as *interval arithmetic*; no source was read.
+- The two warnings are found while the types are built, not by a rule in a directory of its own (D121): a rule would have to do the same work again. Their levels are applied in one
+  place, at the end.
+- **Parts that never run**, as behind `false &&`, are checked for names and types, but a division by 0 is no mistake there.
+- **Constant functions (D99):** the typed tree of the `return` is calculated with the values of the arguments. Each step has the type of the running program and loses the same bits.
+  At most 64 calls inside of each other and 100000 in all, so that it always ends. A mistake is reported at the first call: `f: g: this divides by 0`.
+- **Compared with GCC** (2026-12-27): random constant functions with 6 parameters, 16 calls for each, against templates in C++ that calculate like C with an `int` of 16 bits.
+  5880 functions: 4119 without a warning had the same results as C, 889 with a warning had others, 174 had a warning and the same results, 698 were refused because no type
+  fits. No function differed without a warning. Half of the programs had `#pragma widen on`; there, everything was as in C. One known difference is left
+  out, see "Open after step 5d" in [zc_discussion](zc_discussion.md). 9000 samples with exchanged words did not make the compiler crash.
+
+**Not yet:** `case` values, what follows after a `case`, places of `break`, `out` parameters without a value, a missing `return` (5e); names in attributes and sections (5f); names in `asm` blocks (step 9);
+the bytes of a constant such as `0.5` for `f5` (phase 5b).
 
 ## Registers
 
@@ -227,8 +254,7 @@ Settled: `#define NAME EXPRESSION` is a number, not text.
 - The calculation is the same as in `expression.rs` of `zasm`; the tree is a different one, as ZC has types.
 
 What *must* be known when compiling, such as array sizes, `#if`, `case` and start values of `const`, uses only operators,
-constants and `sizeof`, at every level. Everything else is calculated by the program at `-O0`. Calls of `inline` functions
-with constants are an optimization, so they cannot stand where a constant is required.
+constants, `sizeof` and constant functions (D99), at every level. Everything else is calculated by the program at `-O0`.
 
 ## Warnings and pragmas
 
@@ -299,8 +325,8 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 5a | Names of the whole program; `char` and the reserved words. Done | `zcc --show names examples/spectrum48/zc/game.zc` |
 | 5b | Types, sizes, constants. Done | the same, and `examples/zc/names.zc` |
 | 5c | Local names. Done | the same |
-| 5d | Types of expressions, conversions, warnings, `#pragma widen`, constant functions | error messages with place |
-| 5e | Statements and calls: conditions, arguments, `out`, `return`, `switch` | the same |
+| 5d | Types of expressions, conversions, warnings, `#pragma widen`, constant functions; also conditions, arguments and values of `return`. Done | `zcc --show types examples/zc/types.zc` |
+| 5e | Statements: `switch`, places of `break` and `continue`, `out` without a value, missing `return` | error messages with place |
 | 5f | Attributes and sections | the same |
 | 6 | Lowering | `--show intermediate` |
 | 7 | Z80 generator for `u8`, `u16`, `if`, `while`, and the writer | first program runs in the emulator |

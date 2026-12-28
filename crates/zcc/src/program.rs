@@ -26,7 +26,9 @@ use std::path::{Path, PathBuf};
 
 use crate::directives::Definitions;
 use crate::lexer::read_tokens;
-use crate::messages::{MessageKind, Problem, combine_problems, has_errors};
+use crate::messages::{
+    MessageKind, Problem, apply_levels, combine_problems, has_errors,
+};
 use crate::parser::parse_partly;
 use crate::tree::{File, Import};
 
@@ -136,6 +138,7 @@ impl Reader<'_> {
         if problems.is_empty() {
             problems = found;
         }
+        let problems = apply_levels(problems, &file.levels);
         self.sources.push(Source {
             path: path.to_path_buf(),
             file,
@@ -193,12 +196,14 @@ impl Reader<'_> {
         let Some(path) = found else {
             let text = self.describe_missing(import, &name, other.is_some());
             let kind = MessageKind::MissingFile;
-            return Err(Problem { place, kind, text });
+            return Err(Problem::new(place, kind, text));
         };
-        self.add_file(&path).map_err(|error| Problem {
-            place,
-            kind: MessageKind::UnreadableFile,
-            text: format!("cannot read {}: {error}", path.display()),
+        self.add_file(&path).map_err(|error| {
+            Problem::new(
+                place,
+                MessageKind::UnreadableFile,
+                format!("cannot read {}: {error}", path.display()),
+            )
         })
     }
 

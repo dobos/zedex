@@ -23,6 +23,9 @@ impl File {
         for change in &self.levels {
             head += &format!("{change}\n");
         }
+        if self.wide_start.is_some() {
+            head += "#pragma widen on\n";
+        }
         for import in &self.imports {
             head += &format!("{import}\n");
         }
@@ -74,6 +77,9 @@ impl Display for File {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         for change in &self.levels {
             writeln!(formatter, "{change}")?;
+        }
+        if self.wide_start.is_some() {
+            writeln!(formatter, "#pragma widen on")?;
         }
         for import in &self.imports {
             writeln!(formatter, "{import}")?;

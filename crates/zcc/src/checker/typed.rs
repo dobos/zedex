@@ -1,0 +1,181 @@
+//! Expressions with their types.
+//!
+//! The tree of the parser says what was written, this one says what happens.
+//! For `u16 a = b + 1`, where `b` is a `u8`:
+//!
+//! ```text
+//! convert: u16
+//! └─ +: u8
+//!    ├─ b: u8
+//!    └─ 1: u8
+//! ```
+//!
+//! - Each part has a type, and both sides of an operator have the same one.
+//! - Each conversion is a part of its own, silent ones and casts alike.
+//! - Constants are numbers, and `ball->x` is `(*ball).x`.
+//! - An operator between structs is a call of its function.
+//!
+//! Beside the type, three facts are noted, which only the checker needs:
+//!
+//! - The *range* of a number: `b & 7` has 0 to 7, whatever `b` is.
+//! - Whether it is *flexible*: `5` has no type of its own, it takes that of
+//!   the other side.
+//! - Whether it is *cut*: `b + 1` can be 256, but only 8 bits are left. In C,
+//!   it would be 256. As long as only the lower 8 bits are used, this makes no
+//!   difference. Where it does, there is a warning.
+
+use super::types::{KnownKind, KnownType};
+use crate::messages::Place;
+use crate::tree::{BinaryOperation, StepOperation, UnaryOperation};
+
+/// A typed expression is one whose type is known.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Typed {
+    /// What it is.
+    pub kind: TypedKind,
+    /// Its type.
+    pub known: KnownType,
+    /// Where it is in the source. For an operation, where its sign is.
+    pub place: Place,
+    /// The least and the largest value that it can have. Both are 0 if it is
+    /// no number.
+    pub range: (i64, i64),
+    /// Whether it takes the type of the other side.
+    pub is_flexible: bool,
+    /// Whether it can differ from the same calculation with 16 bits.
+    pub is_cut: bool,
+}
+
+/// A typed kind says how a value comes about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum TypedKind {
+    /// A number that is known when compiling, also a character or `true`.
+    Constant(i64),
+    /// A number with a fraction, as it was written.
+    Fraction(String),
+    /// A text. A 0 follows in memory.
+    Text(Vec<u8>),
+    /// A variable or parameter.
+    Name(String),
+    /// The values of an array or struct. If there are too few, 0 follows.
+    List(Vec<Typed>),
+    /// An operation with one value.
+    Unary(UnaryOperation, Box<Typed>),
+    /// An operation with two values.
+    Binary(BinaryOperation, Box<Typed>, Box<Typed>),
+    /// The second value is stored in the first one. With an operation, it is
+    /// first calculated with the old value.
+    Assign(Option<BinaryOperation>, Box<Typed>, Box<Typed>),
+    /// A variable changes by 1, a pointer by one element.
+    Step(StepOperation, Box<Typed>),
+    /// One of two values.
+    Conditional(Box<Typed>, Box<Typed>, Box<Typed>),
+    /// The same value with another type.
+    Convert(Box<Typed>),
+    /// An element of an array, or of what a pointer points to.
+    Element(Box<Typed>, Box<Typed>),
+    /// A field of a struct.
+    Field(Box<Typed>, String),
+    /// A call of a function of the program.
+    Call(String, Vec<Typed>),
+    /// `out` alone, a result that is not needed.
+    IgnoredResult,
+}
+
+impl Typed {
+    /// Build an expression with all values that its type has.
+    ///
+    /// # Arguments
+    /// * `kind` - What it is.
+    /// * `known` - Its type.
+    /// * `place` - Where it is.
+    ///
+    /// # Returns
+    /// The expression, neither flexible nor cut.
+    pub fn new(kind: TypedKind, known: KnownType, place: Place) -> Self {
+        let range = known.get_range().unwrap_or((0, 0));
+        Self {
+            kind,
+            known,
+            place,
+            range,
+            is_flexible: false,
+            is_cut: false,
+        }
+    }
+
+    /// Build a constant that takes the type of the other side.
+    ///
+    /// # Arguments
+    /// * `value` - The value.
+    /// * `kind` - Its type if there is no other side.
+    /// * `place` - Where it is.
+    ///
+    /// # Returns
+    /// The expression.
+    pub fn from_value(value: i64, kind: KnownKind, place: Place) -> Self {
+        let kind_of_value = TypedKind::Constant(value);
+        let mut typed = Self::new(kind_of_value, KnownType::new(kind), place);
+        typed.range = (value, value);
+        typed.is_flexible = true;
+        typed
+    }
+
+    /// Get the value of a constant.
+    ///
+    /// # Returns
+    /// The value, or nothing if it is something else.
+    pub fn get_value(&self) -> Option<i64> {
+        match self.kind {
+            TypedKind::Constant(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// Get the values that count when a type is chosen for it.
+    ///
+    /// # Returns
+    /// The real ones if it is flexible, otherwise all of its type.
+    pub fn get_wanted_range(&self) -> (i64, i64) {
+        if self.is_flexible {
+            self.range
+        } else {
+            self.known.get_range().unwrap_or(self.range)
+        }
+    }
+
+    /// Check whether it is something in memory.
+    ///
+    /// # Returns
+    /// True for what can have an address, or stand in front of a `=` if it is
+    /// no constant.
+    pub fn is_in_memory(&self) -> bool {
+        match &self.kind {
+            TypedKind::Name(_) => true,
+            TypedKind::Unary(UnaryOperation::Follow, _) => true,
+            TypedKind::Element(array, _) => {
+                matches!(array.known.kind, KnownKind::Pointer(_))
+                    || array.is_in_memory()
+            }
+            TypedKind::Field(value, _) => value.is_in_memory(),
+            _ => false,
+        }
+    }
+
+    /// Find the variable that it is a part of.
+    ///
+    /// # Returns
+    /// Its name. Nothing if a pointer leads to it.
+    pub fn find_variable(&self) -> Option<&str> {
+        match &self.kind {
+            TypedKind::Name(name) => Some(name),
+            TypedKind::Field(value, _) => value.find_variable(),
+            TypedKind::Element(array, _)
+                if matches!(array.known.kind, KnownKind::Array(..)) =>
+            {
+                array.find_variable()
+            }
+            _ => None,
+        }
+    }
+}

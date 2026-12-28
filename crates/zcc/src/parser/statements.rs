@@ -249,10 +249,6 @@ impl Parser<'_> {
             }
             _ => "this calculates a value and does nothing with it",
         };
-        Problem {
-            place,
-            kind: MessageKind::UnusedValue,
-            text: text.to_string(),
-        }
+        Problem::new(place, MessageKind::UnusedValue, text.to_string())
     }
 }

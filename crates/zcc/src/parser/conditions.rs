@@ -58,14 +58,14 @@ impl Parser<'_> {
         while let Some(TokenKind::Directive(word)) = self.peek(0) {
             if self.directives.has_ended(open, self.position) {
                 let line = self.find_place().line;
-                return Err(Problem {
-                    place: self.tokens[open].place,
-                    kind: MessageKind::CrossedCondition,
-                    text: format!(
+                return Err(Problem::new(
+                    self.tokens[open].place,
+                    MessageKind::CrossedCondition,
+                    format!(
                         "this {{ has no }} in front of the #{word} in line \
                          {line}; a condition needs whole blocks"
                     ),
-                });
+                ));
             }
             self.take_directive();
         }
@@ -103,13 +103,13 @@ impl Parser<'_> {
     pub(super) fn verify_whole_conditions(&mut self, start: usize, end: &str) {
         let line = self.directives.find_open_line(start, self.position);
         if let Some(line) = line {
-            self.add_problem(Problem {
-                place: self.find_place(),
-                kind: MessageKind::CrossedCondition,
-                text: format!(
+            self.add_problem(Problem::new(
+                self.find_place(),
+                MessageKind::CrossedCondition,
+                format!(
                     "the condition in line {line} has to end in front of {end}"
                 ),
-            });
+            ));
         }
     }
 
@@ -146,14 +146,14 @@ impl Parser<'_> {
         let place = self.find_place();
         if !definition.is_known(self.position) {
             let place_text = definition.describe();
-            return Err(Problem {
+            return Err(Problem::new(
                 place,
-                kind: MessageKind::UnknownName,
-                text: format!(
+                MessageKind::UnknownName,
+                format!(
                     "{name} is only defined later, {place_text}; a #define \
                      counts from its line on"
                 ),
-            });
+            ));
         }
         // -5 is an operation, as if it were written here.
         let value = definition.value;
@@ -180,15 +180,15 @@ impl Parser<'_> {
             && self.is_used()
             && let Some(definition) = self.directives.get_definition(name)
         {
-            return Err(Problem {
-                place: self.find_place(),
-                kind: MessageKind::TakenName,
-                text: format!(
+            return Err(Problem::new(
+                self.find_place(),
+                MessageKind::TakenName,
+                format!(
                     "{name} cannot be the name of something else, it is a \
                      number, defined {}",
                     definition.describe()
                 ),
-            });
+            ));
         }
         self.take_required_name()
     }

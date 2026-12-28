@@ -1,0 +1,458 @@
+//! Calls of functions.
+//!
+//! A call needs the *signature* of the function: the types of its parameters
+//! and of its result. The function can stand anywhere, so the signature is
+//! worked out when somebody asks for it, as all other answers.
+//!
+//! The compiler calls some functions itself, by a fixed name (D128). For two
+//! structs of type `f5`:
+//!
+//! | Source | Call |
+//! |---|---|
+//! | `a + b`, also `- * /` | `add_f5(a, b)`, `subtract_ multiply_ divide_` |
+//! | `-a` | `negate_f5(a)` |
+//! | `a == b`, `a != b` | `is_equal_f5(a, b)`, and `!` for the second |
+//! | `a < b`, `a > b` | `is_less_f5(a, b)`, `is_less_f5(b, a)` |
+//! | `a >= b`, `a <= b` | the same two with `!` |
+
+use super::conversions::name_conversion;
+use super::names::SymbolKind;
+use super::typed::{Typed, TypedKind};
+use super::types::{KnownKind, KnownType};
+use super::{Checker, Question};
+use crate::messages::{MessageKind, Place};
+use crate::tree::{
+    Argument, BinaryOperation, Direction, Expression, ExpressionKind, Function,
+    StatementKind, UnaryOperation,
+};
+
+/// A signature is what a call has to know about a function.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Signature {
+    /// What it takes, in the order of the source.
+    pub parameters: Vec<KnownParameter>,
+    /// The type of its result. Nothing if there is a mistake in it.
+    pub result: Option<KnownType>,
+}
+
+/// A known parameter is a parameter with its type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct KnownParameter {
+    /// Its name.
+    pub name: String,
+    /// What it means.
+    pub direction: Direction,
+    /// Its type. Nothing if there is a mistake in it.
+    pub known: Option<KnownType>,
+}
+
+impl Checker<'_> {
+    /// Find the signature of a function.
+    ///
+    /// # Arguments
+    /// * `index` - Its symbol.
+    ///
+    /// # Returns
+    /// The signature. Nothing if it is no function, or needs itself.
+    pub(super) fn find_signature(&mut self, index: usize) -> Option<Signature> {
+        if let Some(answer) = self.signatures.get(&index) {
+            return answer.clone();
+        }
+        let SymbolKind::Function(function) = self.symbols[index].kind else {
+            return None;
+        };
+        if !self.begin_step(Question::Signature, index) {
+            return None;
+        }
+        let parameters = function.parameters.iter();
+        let parameters = parameters.map(|parameter| KnownParameter {
+            name: parameter.name.clone(),
+            direction: parameter.direction,
+            known: self.resolve_type(&parameter.wanted),
+        });
+        let parameters = parameters.collect();
+        let result = self.resolve_type(&function.result);
+        self.end_step();
+        let answer = Some(Signature { parameters, result });
+        self.signatures.insert(index, answer.clone());
+        answer
+    }
+
+    /// Find the value that a constant function returns, with its types.
+    ///
+    /// # Arguments
+    /// * `index` - Its symbol.
+    ///
+    /// # Returns
+    /// The value, in which the parameters are names. Nothing after a mistake,
+    /// or if it is no constant function.
+    pub(super) fn find_body(&mut self, index: usize) -> Option<Typed> {
+        if let Some(answer) = self.bodies.get(&index) {
+            return answer.clone();
+        }
+        let SymbolKind::Function(function) = self.symbols[index].kind else {
+            return None;
+        };
+        let value = get_returned_value(function)?;
+        let result = self.find_signature(index)?.result;
+        if !self.begin_step(Question::Body, index) {
+            return None;
+        }
+        self.position.is_in_function = true;
+        self.position.scopes.begin();
+        self.add_parameters(function);
+        let answer = result.and_then(|result| self.type_for(value, &result));
+        self.report_unknown_names();
+        self.end_step();
+        self.bodies.insert(index, answer.clone());
+        answer
+    }
+
+    /// Find the types of a call.
+    ///
+    /// # Arguments
+    /// * `function` - What is called.
+    /// * `arguments` - What is passed to it.
+    /// * `place` - Where the call is.
+    ///
+    /// # Returns
+    /// The call, or nothing after a mistake.
+    pub(super) fn type_call(
+        &mut self,
+        function: &Expression,
+        arguments: &[Argument],
+        place: Place,
+    ) -> Option<Typed> {
+        let called = self.find_called(function);
+        let signature = called
+            .as_ref()
+            .and_then(|(index, _)| self.find_signature(*index));
+        let (Some((_, name)), Some(signature)) = (called, signature) else {
+            self.type_lost_arguments(arguments);
+            return None;
+        };
+        let expected = signature.parameters.len();
+        if arguments.len() != expected {
+            let unit = if expected == 1 { "" } else { "s" };
+            let text = format!(
+                "{name} needs {expected} argument{unit}, not {}",
+                arguments.len()
+            );
+            self.report(place, MessageKind::WrongArguments, text);
+            self.type_lost_arguments(arguments);
+            return None;
+        }
+        let mut values = Vec::new();
+        for (argument, parameter) in arguments.iter().zip(&signature.parameters)
+        {
+            values.push(self.type_argument(argument, parameter, place));
+        }
+        let values: Option<Vec<_>> = values.into_iter().collect();
+        let kind = TypedKind::Call(name, values?);
+        let result = KnownType::new(signature.result?.kind);
+        Some(Typed::new(kind, result, place))
+    }
+
+    /// Find the function that is called.
+    ///
+    /// # Arguments
+    /// * `function` - What stands in front of the brackets.
+    ///
+    /// # Returns
+    /// Its symbol and name, or nothing after a mistake.
+    fn find_called(
+        &mut self,
+        function: &Expression,
+    ) -> Option<(usize, String)> {
+        let place = function.place;
+        let ExpressionKind::Name(name) = &function.kind else {
+            self.type_expression(function);
+            let text = "only the name of a function can be called".to_string();
+            self.report(place, MessageKind::WrongName, text);
+            return None;
+        };
+        let found = if self.position.scopes.find(name).is_some() {
+            "a variable"
+        } else {
+            match self.find_symbol(name) {
+                None => {
+                    self.position.unknown.push((name.clone(), place));
+                    return None;
+                }
+                Some((index, symbol)) => match symbol.kind {
+                    SymbolKind::Function(_) => {
+                        return Some((index, name.clone()));
+                    }
+                    kind => kind.describe(),
+                },
+            }
+        };
+        let text = format!("{name} is {found}, not a function");
+        self.report(place, MessageKind::WrongName, text);
+        None
+    }
+
+    /// Find the types in arguments that belong to a mistake.
+    ///
+    /// # Arguments
+    /// * `arguments` - The arguments.
+    fn type_lost_arguments(&mut self, arguments: &[Argument]) {
+        for argument in arguments {
+            if let Argument::Value(value) | Argument::Result(value) = argument {
+                self.type_lost_expression(value);
+            }
+        }
+    }
+
+    /// Find the types of an argument, and convert it for its parameter.
+    ///
+    /// # Arguments
+    /// * `argument` - The argument.
+    /// * `parameter` - The parameter.
+    /// * `place` - Where the call is.
+    ///
+    /// # Returns
+    /// The argument, or nothing after a mistake.
+    fn type_argument(
+        &mut self,
+        argument: &Argument,
+        parameter: &KnownParameter,
+        place: Place,
+    ) -> Option<Typed> {
+        let name = &parameter.name;
+        let is_result = parameter.direction == Direction::Out;
+        match (argument, &parameter.known) {
+            (Argument::Value(value), _) if is_result => {
+                self.type_lost_expression(value);
+                let text = format!(
+                    "{name} is a result, so write out in front of the variable"
+                );
+                self.report(value.place, MessageKind::WrongArguments, text);
+                None
+            }
+            (Argument::Result(value), _) if !is_result => {
+                self.type_lost_expression(value);
+                let text =
+                    format!("{name} is no result, so out is not possible here");
+                self.report(value.place, MessageKind::WrongArguments, text);
+                None
+            }
+            (Argument::IgnoredResult, _) if !is_result => {
+                let text = format!("the value for {name} is missing");
+                self.report(place, MessageKind::WrongArguments, text);
+                None
+            }
+            (Argument::Value(value) | Argument::Result(value), None) => {
+                self.type_lost_expression(value);
+                None
+            }
+            (Argument::IgnoredResult, known) => {
+                let known = KnownType::new(known.as_ref()?.kind.clone());
+                Some(Typed::new(TypedKind::IgnoredResult, known, place))
+            }
+            (Argument::Value(value), Some(known)) => {
+                self.type_for(value, known)
+            }
+            (Argument::Result(value), Some(known)) => {
+                let target = self.type_expression(value)?;
+                self.verify_target(&target)?;
+                if target.known.kind == known.kind {
+                    return Some(target);
+                }
+                let text = format!(
+                    "{name} is {known}, so the variable for it has to be, \
+                     too, not {}",
+                    target.known
+                );
+                self.report(value.place, MessageKind::WrongArguments, text);
+                None
+            }
+        }
+    }
+
+    /// Build an operation with a struct on at least one side.
+    ///
+    /// # Arguments
+    /// * `operation` - The operation.
+    /// * `left` - The value in front of its sign.
+    /// * `right` - The value behind it.
+    /// * `place` - Where the sign is.
+    ///
+    /// # Returns
+    /// The call of its function, or nothing after a mistake.
+    pub(super) fn build_struct_operation(
+        &mut self,
+        operation: BinaryOperation,
+        left: Typed,
+        right: Typed,
+        place: Place,
+    ) -> Option<Typed> {
+        use BinaryOperation as Operation;
+        // The function, whether the sides are swapped, and whether ! follows.
+        let (prefix, is_swapped, is_inverted) = match operation {
+            Operation::Add => ("add", false, false),
+            Operation::Subtract => ("subtract", false, false),
+            Operation::Multiply => ("multiply", false, false),
+            Operation::Divide => ("divide", false, false),
+            Operation::Equal => ("is_equal", false, false),
+            Operation::NotEqual => ("is_equal", false, true),
+            Operation::Less => ("is_less", false, false),
+            Operation::Greater => ("is_less", true, false),
+            Operation::LessOrEqual => ("is_less", true, true),
+            Operation::GreaterOrEqual => ("is_less", false, true),
+            _ => {
+                self.report_operands(operation, &left, &right, place);
+                return None;
+            }
+        };
+        let is_left = matches!(left.known.kind, KnownKind::Structure(_));
+        let known = if is_left { &left.known } else { &right.known };
+        let known = KnownType::new(known.kind.clone());
+        let KnownKind::Structure(name) = &known.kind else {
+            return None;
+        };
+        if !self.can_become(&left.known, &known)
+            || !self.can_become(&right.known, &known)
+        {
+            self.report_operands(operation, &left, &right, place);
+            return None;
+        }
+        let left = self.convert(left, &known)?;
+        let right = self.convert(right, &known)?;
+        let values = if is_swapped {
+            vec![right, left]
+        } else {
+            vec![left, right]
+        };
+        let call = self.build_struct_call(prefix, name, values, place)?;
+        if !is_inverted {
+            return Some(call);
+        }
+        let known = call.known.clone();
+        let kind = TypedKind::Unary(UnaryOperation::Not, Box::new(call));
+        Some(Typed::new(kind, known, place))
+    }
+
+    /// Build the call of the function for an operator between structs.
+    ///
+    /// # Arguments
+    /// * `prefix` - What its name begins with, such as `add`.
+    /// * `name` - The struct.
+    /// * `values` - The operands, all with this type.
+    /// * `place` - Where the sign is.
+    ///
+    /// # Returns
+    /// The call, or nothing if there is no such function, which is reported.
+    pub(super) fn build_struct_call(
+        &mut self,
+        prefix: &str,
+        name: &str,
+        values: Vec<Typed>,
+        place: Place,
+    ) -> Option<Typed> {
+        let function = format!("{prefix}_{name}");
+        let structure = KnownKind::Structure(name.to_string());
+        let result = if prefix.starts_with("is_") {
+            KnownKind::Bool
+        } else {
+            structure.clone()
+        };
+        let kinds = vec![structure; values.len()];
+        self.build_fixed_call(&function, values, &kinds, &result, place)
+    }
+
+    /// Build the call of a function that converts a value.
+    ///
+    /// # Arguments
+    /// * `value` - The value.
+    /// * `wanted` - The type that it gets.
+    /// * `place` - Where the conversion is.
+    ///
+    /// # Returns
+    /// The call, or nothing after a mistake.
+    pub(super) fn build_conversion(
+        &mut self,
+        value: Typed,
+        wanted: &KnownKind,
+        place: Place,
+    ) -> Option<Typed> {
+        let kinds = [value.known.kind.clone()];
+        let function = name_conversion(&kinds[0], wanted);
+        self.build_fixed_call(&function, vec![value], &kinds, wanted, place)
+    }
+
+    /// Build the call of a function that the compiler finds by its name.
+    ///
+    /// # Arguments
+    /// * `function` - Its name.
+    /// * `values` - The arguments.
+    /// * `kinds` - The types that its parameters need.
+    /// * `result` - The type that its result needs.
+    /// * `place` - Where it is needed.
+    ///
+    /// # Returns
+    /// The call. Nothing if there is no such function, or if its types are
+    /// others, which is reported.
+    fn build_fixed_call(
+        &mut self,
+        function: &str,
+        values: Vec<Typed>,
+        kinds: &[KnownKind],
+        result: &KnownKind,
+        place: Place,
+    ) -> Option<Typed> {
+        let found = self.find_symbol(function);
+        let Some((index, SymbolKind::Function(_))) =
+            found.map(|(index, symbol)| (index, symbol.kind))
+        else {
+            let text = format!("this needs a function {function}");
+            self.report(place, MessageKind::WrongType, text);
+            return None;
+        };
+        let signature = self.find_signature(index)?;
+        let is_right = signature.parameters.len() == kinds.len()
+            && signature.parameters.iter().zip(kinds).all(|(found, kind)| {
+                found.direction != Direction::Out
+                    && found.known.as_ref().is_none_or(|k| k.kind == *kind)
+            })
+            && signature.result.as_ref().is_none_or(|k| k.kind == *result);
+        if !is_right {
+            let kinds: Vec<_> = kinds.iter().map(ToString::to_string).collect();
+            let text = format!(
+                "this needs {result} {function}({}), but the function with \
+                 this name has other types",
+                kinds.join(", ")
+            );
+            self.report(place, MessageKind::WrongArguments, text);
+            return None;
+        }
+        let kind = TypedKind::Call(function.to_string(), values);
+        Some(Typed::new(kind, KnownType::new(result.clone()), place))
+    }
+}
+
+/// Get the value that a constant function returns.
+///
+/// # Arguments
+/// * `function` - Any function.
+///
+/// # Returns
+/// The expression, or nothing if this is not a single `return` with a value,
+/// or if there are further results.
+pub(super) fn get_returned_value(function: &Function) -> Option<&Expression> {
+    let mut parameters = function.parameters.iter();
+    if parameters.any(|parameter| parameter.direction == Direction::Out) {
+        return None;
+    }
+    match function.body.as_deref()? {
+        [statement] => match &statement.kind {
+            StatementKind::Return(value) => value.as_ref(),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/checker/test_functions.rs"]
+mod tests;

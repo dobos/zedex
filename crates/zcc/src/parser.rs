@@ -295,11 +295,11 @@ impl<'a> Parser<'a> {
     /// # Returns
     /// The problem.
     fn report_text(&self, text: &str) -> Problem {
-        Problem {
-            place: self.find_place(),
-            kind: MessageKind::UnexpectedToken,
-            text: text.to_string(),
-        }
+        Problem::new(
+            self.find_place(),
+            MessageKind::UnexpectedToken,
+            text.to_string(),
+        )
     }
 
     /// Describe the mistake that the next token is a wrong one.
@@ -326,7 +326,7 @@ impl<'a> Parser<'a> {
             None => format!("{expected} is expected at the end"),
         };
         let kind = MessageKind::UnexpectedToken;
-        Problem { place, kind, text }
+        Problem::new(place, kind, text)
     }
 }
 

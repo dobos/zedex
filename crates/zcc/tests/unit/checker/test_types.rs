@@ -10,7 +10,7 @@ fn verify_types() {
         ("u8[2][3] a;", "variable u8[2][3] a"),
         ("u8*[2]* a;", "variable u8*[2]* a"),
         ("const void* a;", "variable const void* a"),
-        ("u8* const a = 0;", "const u8* const a"),
+        ("u8* const a = (u8*)0;", "const u8* const a"),
         ("const u8*[2] a;", "variable const u8*[2] a"),
         ("const u8[2] a = {1, 2};", "const u8[2] a"),
         ("u8[] a = {1, 2, 3};", "variable u8[3] a"),
@@ -20,7 +20,7 @@ fn verify_types() {
         ("T a; typedef u8* T;", "variable u8* a"),
         ("T[2] a; typedef u8[3] T;", "variable u8[2][3] a"),
         ("const T a = {}; typedef u8[3] T;", "const u8[3] a"),
-        ("const T a = 1; typedef u8* T;", "const u8* const a"),
+        ("const T a = (T)1; typedef u8* T;", "const u8* const a"),
         ("const T* a; typedef u8[3] T;", "variable const u8[3]* a"),
     ] {
         assert_eq!(list_names(source)[0], expected, "{source}");

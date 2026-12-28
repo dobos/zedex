@@ -107,11 +107,11 @@ impl Parser<'_> {
         self.depth -= 1;
         if let StatementKind::Variables(_) = body.kind {
             let text = "a variable alone would end at once; it needs a block";
-            return Err(Problem {
-                place: body.place,
-                kind: MessageKind::UnexpectedToken,
-                text: text.to_string(),
-            });
+            return Err(Problem::new(
+                body.place,
+                MessageKind::UnexpectedToken,
+                text.to_string(),
+            ));
         }
         Ok(Box::new(body))
     }

@@ -1,0 +1,84 @@
+// Types of expressions: what is silent, what needs a cast, and where bits can
+// be lost. Behind each mistake is its number. To see how zcc understands the
+// expressions, with all conversions:
+//
+//     zcc --show types examples/zc/types.zc
+
+struct Ball {
+    u8 x, y;
+    i8 step;
+}
+
+// A function with a single return can stand where a constant is needed.
+u8 mix_colours(u8 ink, u8 paper) {
+    return paper << 3 | ink;
+}
+
+u16 calculate_factorial(u8 n) {
+    return n < 2 ? 1 : n * calculate_factorial(n - 1);
+}
+
+const u8 COLOUR = mix_colours(1, 6);        // 49
+const u16 FACTORIAL = calculate_factorial(7);
+
+// Start values are stored with the program, addresses are possible.
+u8[32] line;
+u8* line_end = &line[31];
+Ball[2] balls = { { 10, 20, -1 }, { 30 } }; // the others are 0
+u8 copied = line[0];                        // C0406: only known when it runs
+
+bool find_ball(in Ball ball, const char* name, out u8 place) {
+    ball.x = 0;                             // C0605: in can only be read
+    place = ball.x;
+    return *name == 'a';
+}
+
+void convert() {
+    u8 small = 200;
+    i8 step = -5;
+    u16 large = small;                      // every u8 fits into u16
+    char letter = 'A';
+
+    small = large;                          // C0603: not every u16 fits
+    small = (u8)large;
+    small = 300;                            // C0408: a constant that never fits
+    small = letter + 1;                     // a character is a number,
+    letter = letter + 1;                    // C0603: but not the other way
+    letter = (char)(letter + 1);
+    large = large + step;                   // C0604: no type has -5 and 60000
+    large = large + (u16)step;              // the same as - 5
+
+    const u8* source = line;
+    u8* target = source;                    // C0603: could change a constant
+    *source = 1;                            // C0605: a constant for this pointer
+    target = line_end - 1;
+}
+
+void calculate() {
+    u8 a = 200;
+    u8 b = 100;
+
+    u16 sum = a + b;                        // C1002: 44, not 300
+    sum = (u16)a + b;                       // 300
+    sum = (u8)(a + b);                      // 44, and it is wanted
+    sum = (a & 15) + 1;                     // never more than 16
+    a = a + b;                              // only 8 bits are stored anyway
+    a = (a + b) / 2;                        // C1002: 22, not 150
+    if (a + 1 > b) {                        // C1002: 0 follows after 255
+        a += b;
+    }
+    if (a) {                                // C0601: a number is no condition
+        a = 0;
+    }
+}
+
+void call() {
+    u8 place;
+    u16 wide;
+
+    find_ball(balls[0], "a", out place);
+    find_ball(balls[1], "b", out);          // the place is not needed
+    find_ball(balls[0], "a", place);        // C0606: out is missing
+    find_ball(balls[0], "a", out wide);     // C0606: not the same type
+    find_ball(balls[0], "a");               // C0606: too few
+}

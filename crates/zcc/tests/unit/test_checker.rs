@@ -62,6 +62,51 @@ pub(super) fn list_names(text: &str) -> Vec<String> {
     lines.map(|words| words.join(" ")).collect()
 }
 
+/// What the expressions in the tests of types can use.
+const NAMES: &str = "u8 a, b; i8 s; u16 w; i16 v; char c; bool t; u8[4] list; \
+     u8[300] large; u8* p; const u8* r; void* any; const u8 SIZE = 4; enum { \
+     ONE = 1 } struct Ball { u8 x; u16 y; Ball* next; u8[2] z; } Ball ball; \
+     Ball* place; const Ball still = {1, 2}; const u8[2] TABLE = {1, 2}; \
+     void run() {} u8 get(u8 n) { a = n; return a; } ";
+
+/// Find the types of an expression.
+///
+/// # Arguments
+/// * `text` - The expression.
+///
+/// # Returns
+/// Its tree in one line, `+(a: u8, 1: u8): u8`.
+pub(super) fn describe_types(text: &str) -> String {
+    // The place does not have to fit, a mistake about it changes nothing.
+    let source = format!("{NAMES} void f() {{ while ({text}) {{}} }}");
+    let program = build_program(&[&source]);
+    let checker = Checker::check(&program);
+    let index = checker.names["f"];
+    let trees = checker.trees.get(&index);
+    let tree = trees.and_then(|trees| trees.last());
+    tree.map_or("?".to_string(), |tree| {
+        let lines = tree.draw_tree();
+        let lines = lines.lines().map(|line| {
+            let label = line.trim_start_matches(['│', '├', '└', '─', ' ']);
+            let depth = (line.chars().count() - label.chars().count()) / 3;
+            format!("{depth} {label}")
+        });
+        lines.collect::<Vec<_>>().join("; ")
+    })
+}
+
+/// List the mistakes in statements.
+///
+/// # Arguments
+/// * `body` - The statements.
+///
+/// # Returns
+/// Their numbers.
+pub(super) fn list_numbers(body: &str) -> Vec<u16> {
+    let found = list_mistakes(&format!("{NAMES} void f() {{ {body} }}"));
+    found.into_iter().map(|(number, _)| number).collect()
+}
+
 /// Verify that files see the names of each other in any order, and that a
 /// mistake is noted in the file where it is.
 #[test]
