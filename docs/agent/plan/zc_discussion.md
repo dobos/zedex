@@ -427,9 +427,8 @@ of C without `default` gets an empty one when it is converted.
 | Step | Questions |
 |---|---|
 | 2, expressions | none |
-| 5, checker | flags and second set of registers, see the end of step 5f |
 | 6, lowering | none |
-| 7 to 9, Z80 | 19 (`inline`), 22 (full section), 23 (stack on tape), 25 and 26 (`asm`), meaning of `[changes]` at a function with `asm` |
+| 7 to 9, Z80 | 19 (`inline`), 22 (full section), 23 (stack on tape), 25 and 26 (`asm`) |
 | any step | 12 (32 bits), R33 (function pointers), 33 (command line) |
 | later | 13, R42 and phase 5b (floating point), R12 (relocation), R27 (banks), 27 to 34 (library, streams, command line) |
 
@@ -754,9 +753,25 @@ Questions:
 
 Sections are written (5f-2), with `[noreturn]` and the general rules of `[interrupt]`, and so are registers (5f-3) and the rules between attributes (5f-4, D208 to D210).
 
-Open:
+- **Flags and the second set of registers.** Settled: only at `extern` and `[naked]` functions (D213).
+- **`[changes]` at a normal function with `asm`.** Settled: it stands for its `asm` blocks without a list of their own (D214).
 
-- **Flags and the second set of registers** are, like `IX`, only possible at `extern` and `[naked]` functions. Chosen while writing 5f-3, to be confirmed.
-  For it: no instruction uses `BC'` directly, only `EXX` and `EX AF,AF'` exchange them (4 T each), and nearly every calculation changes the flags. Allowing it later breaks no
-  program, forbidding it later would.
-- **What `[changes]` at a normal function with `asm` means.** Proposal: it stands for its `asm` blocks that have no list of their own. Needed in step 9.
+## Plan and questions for step 6
+
+Lowering turns the checked program into *blocks* of simple steps. A step has at most one operation; only the last one of a block jumps. Proposal, 2026-12-28:
+
+| Part | Content |
+|---|---|
+| 6a | The checker keeps the statements of each function with their typed expressions. Today it only keeps a flat list of expressions, which does not say what belongs to which `if` |
+| 6b | Assignments, calculations, `return`; `--show intermediate`; the interpreter for these steps |
+| 6c | `if`, loops, `&&`, `||`, `?:`, `switch`, `goto case` |
+| 6d | Addresses: pointers, arrays, structs; `static` and global variables with their start values |
+| 6e | Calls: `in`, `out`, results, operators of structs, `[atreturnaddress]`, `asm` |
+
+Questions:
+
+- **G1. An interpreter for the steps?** Proposal: yes. Random programs can be compared with GCC before there is any Z80 code, and the generator later with the interpreter. A mistake then
+  belongs to one stage. It is a tool for tests and not needed to compile. Calls of the ROM and `asm` cannot run in it.
+- **G2. Where is the condition of a loop?** Proposal: behind the body, with one jump to it at the beginning. Each round then has one jump instead of two (10 T less), for the same number of bytes.
+  Against: `-O0` should have no shortcuts for speed (toolchain). But neither way is simpler than the other.
+- **G3. `switch`** stays one step with a list of values and blocks. Proposal: the target chooses between comparisons and a table of addresses, since only it knows the costs.

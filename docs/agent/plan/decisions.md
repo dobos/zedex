@@ -250,3 +250,5 @@ Move each item to "Settled", with the date, once agreed.
 | D210 | ZC: `[changes]` stands at `extern` and `[naked]` functions, at `asm` blocks, and at functions that contain an `asm` block. Anywhere else it is an error, since the compiler knows what its own code changes | 2026-12-28 |
 | D211 | ZC: a `switch` needs no `default` if there is a case for every value, as `true` and `false` | 2026-12-28 |
 | D212 | ZC: `[after_call]` is now `[atreturnaddress]` (D127, D209): the argument stands where the return address of the call points. It says how the routine finds it, and has no underscore, like all other attributes. Not chosen: `aftercall`; `returnaddress`, which reads as if the argument were the address; `atreturn`, which sounds like a result | 2026-12-28 |
+| D213 | ZC: flags and the second set of registers are only possible at `extern` and `[naked]` functions, like `IX` (D196). No instruction calculates with the second set, and nearly every calculation changes the flags. Allowing it later breaks no program | 2026-12-28 |
+| D214 | ZC: `[changes]` at a normal function stands for all its `asm` blocks without a list of their own | 2026-12-28 |
