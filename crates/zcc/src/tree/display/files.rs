@@ -8,8 +8,8 @@ use std::fmt::{self, Display, Formatter};
 use super::declarations::{build_attribute_nodes, write_attributes};
 use super::{Node, write_list};
 use crate::tree::{
-    Alias, Field, File, Import, Level, LevelChange, NamedValue, Section,
-    Structure, UsedSection,
+    Alias, Allowance, Field, File, Import, Level, LevelChange, NamedValue,
+    Section, Structure, UsedSection,
 };
 
 impl File {
@@ -23,8 +23,8 @@ impl File {
         for change in &self.levels {
             head += &format!("{change}\n");
         }
-        if self.wide_start.is_some() {
-            head += "#pragma wide on\n";
+        for allowance in &self.allowances {
+            head += &format!("{allowance}\n");
         }
         for import in &self.imports {
             head += &format!("{import}\n");
@@ -73,13 +73,19 @@ pub(super) fn build_structure_node(structure: &Structure) -> Node {
     }
 }
 
+impl Display for Allowance {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(formatter, "#pragma {} on", self.kind.get_word())
+    }
+}
+
 impl Display for File {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         for change in &self.levels {
             writeln!(formatter, "{change}")?;
         }
-        if self.wide_start.is_some() {
-            writeln!(formatter, "#pragma wide on")?;
+        for allowance in &self.allowances {
+            writeln!(formatter, "{allowance}")?;
         }
         for import in &self.imports {
             writeln!(formatter, "{import}")?;

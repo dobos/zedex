@@ -60,10 +60,16 @@ impl Checker<'_> {
     ///
     /// # Arguments
     /// * `expression` - The condition of an `if` or a loop.
-    pub(super) fn check_condition(&mut self, expression: &Expression) {
-        if let Some(typed) = self.check_expression(expression) {
-            self.verify_condition(&typed, "a condition");
-        }
+    ///
+    /// # Returns
+    /// The condition with its types, or nothing after a mistake.
+    pub(super) fn check_condition(
+        &mut self,
+        expression: &Expression,
+    ) -> Option<Typed> {
+        let typed = self.check_expression(expression)?;
+        self.verify_condition(&typed, "a condition")?;
+        Some(typed)
     }
 
     /// Check an expression without a known type for it, after a mistake.
@@ -261,7 +267,9 @@ impl Checker<'_> {
             match symbol.kind {
                 SymbolKind::EnumValue(..) => {
                     let value = self.find_symbol_value(index)?;
-                    return Some(build_number(value, place));
+                    let mut typed = build_number(value, place);
+                    typed.is_enum_value = true;
+                    return Some(typed);
                 }
                 SymbolKind::Variable(..) => {
                     let known = self.find_type(index)?;
@@ -359,6 +367,7 @@ impl Checker<'_> {
             // Constants are exact, so they need no common type.
             return Some(if choice == 0 { no } else { yes });
         }
+        let is_enum_value = yes.is_enum_value && no.is_enum_value;
         let (yes, no, kind) = self.combine_values(yes, no, place)?;
         if let Some(choice) = choice {
             let chosen = if choice == 0 { no } else { yes };
@@ -375,6 +384,7 @@ impl Checker<'_> {
         typed.range = range;
         typed.is_cut = is_cut;
         typed.is_flexible = is_flexible;
+        typed.is_enum_value = is_enum_value;
         Some(typed)
     }
 
@@ -397,6 +407,17 @@ impl Checker<'_> {
         self.verify_value(&no)?;
         let (yes, no) = (convert_array(yes), convert_array(no));
         let (yes, no) = self.convert_compared(yes, no)?;
+        // Beside a character, a value of an enum is one, too.
+        let is_character = |typed: &Typed| typed.known.kind == KnownKind::Char;
+        let has_character = is_character(&yes) || is_character(&no);
+        let mut convert_enum_value = |typed: Typed| {
+            if has_character && typed.is_enum_value {
+                return self.convert_number(typed, &KnownKind::Char);
+            }
+            Some(typed)
+        };
+        let yes = convert_enum_value(yes)?;
+        let no = convert_enum_value(no)?;
         let is_number = yes.known.is_number() && no.known.is_number();
         let is_flexible = yes.is_flexible || no.is_flexible;
         let kind = match (&yes.known.kind, &no.known.kind) {
@@ -945,9 +966,14 @@ impl Checker<'_> {
     /// # Details
     /// At the end of a function, all its variables are known. So the message
     /// can say whether there is one with this name at another place.
+    ///
+    /// The steps of a `for` are checked behind its body, but the first place in
+    /// the source is reported.
     pub(super) fn report_unknown_names(&mut self) {
         let mut reported: Vec<String> = Vec::new();
-        for (name, place) in std::mem::take(&mut self.position.unknown) {
+        let mut unknown = std::mem::take(&mut self.position.unknown);
+        unknown.sort_by_key(|(_, place)| (place.line, place.column));
+        for (name, place) in unknown {
             if reported.contains(&name) {
                 continue;
             }

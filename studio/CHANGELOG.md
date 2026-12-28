@@ -1,5 +1,9 @@
 # Changes
 
+## 0.6.4
+
+- ZC: colours for `#pragma fallthrough on`, `unreturned on` and `unassigned on`.
+
 ## 0.6.3
 
 - ZC: colours for `#pragma wide on`.

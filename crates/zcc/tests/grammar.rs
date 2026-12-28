@@ -24,7 +24,14 @@ const SENTENCES: usize = 10_000;
 const LEVELS: usize = 32;
 
 /// Words that only have a meaning behind `#pragma`.
-const PRAGMA_WORDS: [&str; 3] = ["warning", "wide", "on"];
+const PRAGMA_WORDS: [&str; 6] = [
+    "warning",
+    "wide",
+    "fallthrough",
+    "unreturned",
+    "unassigned",
+    "on",
+];
 
 /// Words of the lexer that only have a meaning later.
 const RESERVED_WORDS: [&str; 3] = ["u32", "i32", "f4"];

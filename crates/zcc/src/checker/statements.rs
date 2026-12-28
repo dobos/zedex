@@ -18,8 +18,8 @@ use super::values::is_constant_number;
 use super::{Checker, Position};
 use crate::messages::{MessageKind, Place};
 use crate::tree::{
-    Branch, Case, Direction, Expression, ForLoop, Function, Statement,
-    StatementKind, Storage, Variables,
+    Branch, Direction, Expression, ForLoop, Function, Statement, StatementKind,
+    Storage, Variables,
 };
 
 impl Checker<'_> {
@@ -42,6 +42,9 @@ impl Checker<'_> {
         self.position.scopes.begin();
         self.add_parameters(function);
         self.check_body(function.body.as_deref().unwrap_or_default());
+        if function.body.is_some() {
+            self.verify_end(&function.name, function.place);
+        }
         self.position.scopes.end();
         self.report_unknown_names();
         let scopes = std::mem::take(&mut self.position.scopes);
@@ -92,14 +95,19 @@ impl Checker<'_> {
     ///
     /// # Arguments
     /// * `statement` - The statement.
-    fn check_statement(&mut self, statement: &Statement) {
+    pub(super) fn check_statement(&mut self, statement: &Statement) {
+        // For a block, the first statement in it is the better place.
+        if !matches!(statement.kind, StatementKind::Block(_)) {
+            self.verify_reached(statement.place);
+        }
         match &statement.kind {
             StatementKind::Block(statements) => self.check_body(statements),
             StatementKind::Variables(variables) => {
                 self.check_variables(variables);
             }
-            StatementKind::Action(value) | StatementKind::Goto(Some(value)) => {
-                self.check_expression(value);
+            StatementKind::Action(value) => {
+                let typed = self.check_expression(value);
+                self.follow_checked(typed.as_ref());
             }
             StatementKind::Return(value) => {
                 self.check_return(value.as_ref(), statement.place);
@@ -108,22 +116,28 @@ impl Checker<'_> {
                 self.check_branches(branches, otherwise.as_deref());
             }
             StatementKind::While(condition, body) => {
-                self.check_condition(condition);
-                self.check_statement(body);
+                self.check_loop(Some(condition), body, &[]);
             }
             StatementKind::DoWhile(body, condition) => {
+                self.begin_loop();
                 self.check_statement(body);
-                self.check_condition(condition);
+                let target = self.end_target();
+                self.combine_flow(target.continues);
+                let condition = self.check_condition(condition);
+                let (_, end) =
+                    self.follow_checked_condition(condition.as_ref());
+                self.position.flow = end.combine(target.breaks);
             }
             StatementKind::For(parts) => self.check_for(parts),
             StatementKind::Switch(value, cases) => {
-                self.check_expression(value);
-                self.check_cases(cases);
+                self.check_switch(value, cases, statement.place);
             }
-            StatementKind::Goto(None)
-            | StatementKind::Break
-            | StatementKind::Continue
-            | StatementKind::Assembly(..) => {}
+            StatementKind::Goto(value) => {
+                self.check_goto(value.as_ref(), statement.place);
+            }
+            StatementKind::Break => self.check_jump(true, statement.place),
+            StatementKind::Continue => self.check_jump(false, statement.place),
+            StatementKind::Assembly(..) => self.follow_assembly(),
         }
     }
 
@@ -133,18 +147,31 @@ impl Checker<'_> {
     /// * `value` - The value behind it, if there is one.
     /// * `place` - Where it is.
     fn check_return(&mut self, value: Option<&Expression>, place: Place) {
+        self.check_result(value, place);
+        self.verify_results(Some(place));
+        self.leave_flow();
+    }
+
+    /// Check the value of a `return`.
+    ///
+    /// # Arguments
+    /// * `value` - The value, if there is one.
+    /// * `place` - Where the `return` is.
+    fn check_result(&mut self, value: Option<&Expression>, place: Place) {
         let result = self.position.result.clone();
         let is_void = result.as_ref().map(|r| r.kind == KnownKind::Void);
         let text = match (value, is_void) {
             (Some(value), Some(false)) => {
                 // The result is known here.
                 if let Some(result) = &result {
-                    self.check_expression_for(value, result);
+                    let typed = self.check_expression_for(value, result);
+                    self.follow_checked(typed.as_ref());
                 }
                 return;
             }
             (Some(value), _) => {
                 self.check_lost_expression(value);
+                self.follow_checked(None);
                 "a void function has no result, so return stands alone"
             }
             (None, _) => "the function has a result, so return needs a value",
@@ -164,13 +191,18 @@ impl Checker<'_> {
         branches: &[Branch],
         otherwise: Option<&Statement>,
     ) {
+        let mut end = self.get_closed_flow();
         for branch in branches {
-            self.check_condition(&branch.condition);
+            let condition = self.check_condition(&branch.condition);
+            let (yes, no) = self.follow_checked_condition(condition.as_ref());
+            self.position.flow = yes;
             self.check_statement(&branch.body);
+            end = end.combine(self.exchange_flow(no));
         }
         if let Some(body) = otherwise {
             self.check_statement(body);
         }
+        self.combine_flow(end);
     }
 
     /// Check a `for` loop.
@@ -182,33 +214,41 @@ impl Checker<'_> {
         for statement in &parts.start {
             self.check_statement(statement);
         }
-        if let Some(condition) = &parts.condition {
-            self.check_condition(condition);
-        }
-        // They run behind the body, but do not know its variables.
-        for step in &parts.steps {
-            self.check_statement(step);
-        }
-        self.check_statement(&parts.body);
+        let condition = parts.condition.as_ref();
+        self.check_loop(condition, &parts.body, &parts.steps);
         self.position.scopes.end();
     }
 
-    /// Check all cases of a `switch`.
+    /// Check a loop with its condition in front.
     ///
     /// # Arguments
-    /// * `cases` - The cases. A name is known from its declaration to the last
-    ///   one of them.
-    fn check_cases(&mut self, cases: &[Case]) {
-        self.position.scopes.begin();
-        for case in cases {
-            for value in &case.values {
-                self.check_expression(value);
+    /// * `condition` - The condition. Without one, it is always true.
+    /// * `body` - What is repeated.
+    /// * `steps` - What runs behind the body. It does not know its variables.
+    fn check_loop(
+        &mut self,
+        condition: Option<&Expression>,
+        body: &Statement,
+        steps: &[Statement],
+    ) {
+        let end = match condition {
+            Some(condition) => {
+                let condition = self.check_condition(condition);
+                let (yes, no) =
+                    self.follow_checked_condition(condition.as_ref());
+                self.position.flow = yes;
+                no
             }
-            for statement in &case.statements {
-                self.check_statement(statement);
-            }
+            None => self.get_closed_flow(),
+        };
+        self.begin_loop();
+        self.check_statement(body);
+        let target = self.end_target();
+        self.combine_flow(target.continues);
+        for step in steps {
+            self.check_statement(step);
         }
-        self.position.scopes.end();
+        self.position.flow = end.combine(target.breaks);
     }
 
     /// Check a declaration of local variables, and add their names.
@@ -235,9 +275,11 @@ impl Checker<'_> {
                 } else if storage == Storage::Static {
                     self.check_stored_value(expression, known.as_ref());
                 } else if let Some(known) = &known {
-                    self.check_expression_for(expression, known);
+                    let typed = self.check_expression_for(expression, known);
+                    self.follow_checked(typed.as_ref());
                 } else {
                     self.check_lost_expression(expression);
+                    self.follow_checked(None);
                 }
             }
             let is_read_only = known.as_ref().is_some_and(|k| k.is_read_only());
@@ -256,6 +298,9 @@ impl Checker<'_> {
                 value,
                 depth: 0,
             });
+            if variable.value.is_some() {
+                self.assign_local(&variable.name);
+            }
         }
     }
 }

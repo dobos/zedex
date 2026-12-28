@@ -717,3 +717,19 @@ Chosen while writing the types of expressions, to be confirmed by the owner:
 4. **`sizeof` of a calculation** is an error, as in C#. C allows it.
 5. **`out` needs a variable of exactly the same type,** as in C#. A conversion of the result would be possible.
 6. **An index that is too large** for its array, `list[9]`, is not reported, even if it is a constant.
+
+## Open after step 5e
+
+Settled by the owner on 2026-12-28:
+
+- **C code without `default`?** Allowed by `#pragma fallthrough on` (D182), since this pragma is there to be more like C.
+- **Values of an `enum` as `char`?** Yes, silently (D183).
+- **`break` behind a `return`** in a case is code that is never reached, so it gets C1005 by default.
+
+Still to be confirmed:
+
+1. **`switch` needs a number or a `char`.** A `bool` is an error; C# allows it. `if` does the same.
+2. **Constant conditions count:** the body of `if (DEBUG)` with a constant `DEBUG` = `false` gets C1005, as in C#. Java leaves out this one case, so that a constant can switch code on and off. For the same
+   purpose, ZC also has `#if`.
+3. **An `asm` block has to be on every way** to the end of a function to replace the `return`.
+4. **A pragma for C1005?** `#pragma warning(C1005, off)` does it, for all unreachable code in the file.

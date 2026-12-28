@@ -172,6 +172,9 @@ fn verify_wrong_lines() {
             1,
         ),
         ("#pragma warning(C1001)", MessageKind::UnexpectedToken, 1),
+        ("#pragma unassigned", MessageKind::UnexpectedToken, 1),
+        ("#pragma fallthrough off", MessageKind::UnexpectedToken, 1),
+        ("#pragma returned on", MessageKind::UnknownPragma, 1),
     ] {
         assert_eq!(find_mistakes(line), [(kind, 1, column)], "{line}");
     }

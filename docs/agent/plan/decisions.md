@@ -215,3 +215,9 @@ Move each item to "Settled", with the date, once agreed.
 | D175 | ZC: `u16` with `i8` or `i16` is calculated with `u16`, as in C: -1 becomes 65535. No cast, no warning. Also for constants (`w + -1`) and for `w += s`. Replaces D174 and this part of D162 | 2026-12-28 |
 | D176 | ZC: D170, D171 and D173 confirmed: widening as in C, so signed first; constants as addresses; a cast is needed even if the values are known to fit. `c += 1` and `c++` for a `char`: yes (D172) | 2026-12-28 |
 | D177 | ZC: warning C1004, off by default, for comparisons of `u16` with a number that can be negative, as `-Wsign-compare` of GCC. Only comparisons, not `/`, `%`, `>>` or `? :` | 2026-12-28 |
+| D178 | ZC: which code is reached and which variables have a value is checked as in C#: a case that runs into the next one, a function that can end without its result, and a variable or `out` parameter that may have no value are errors. Arrays and structs are not followed | 2026-12-28 |
+| D179 | ZC: `#pragma fallthrough on`, `#pragma unreturned on` and `#pragma unassigned on` allow what C allows, each for one of the errors of D178. Like `wide`, one word each, only `on`, from their line to the end of the file | 2026-12-28 |
+| D180 | ZC: code that is never reached gets the warning C1005, on by default | 2026-12-28 |
+| D181 | ZC: an `asm` block counts as if it gave a value to every variable, and it may return from the function | 2026-12-28 |
+| D182 | ZC: `#pragma fallthrough on` also allows a `switch` without a `default`, as in C; the other values go on behind it. No pragma of its own. Makes D80 more precise | 2026-12-28 |
+| D183 | ZC: a value of an `enum` becomes a `char` silently, if it is 0 to 255: `case FIRE:`, `key = LEFT;`. Only the value itself; `LEFT + 1` is a number and needs a cast. Makes D159 more precise | 2026-12-28 |

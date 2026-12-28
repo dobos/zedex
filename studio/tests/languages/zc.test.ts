@@ -221,6 +221,11 @@ test("lines with # end with their line", async () => {
             "#pragma=directive wide=support.function.pragma " +
                 "on=constant.language.level",
         ],
+        [
+            "#pragma unassigned on",
+            "#pragma=directive unassigned=support.function.pragma " +
+                "on=constant.language.level",
+        ],
     ]);
 });
 

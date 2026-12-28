@@ -3,7 +3,8 @@
 use crate::checker::tests::{list_mistakes, list_names};
 
 /// What the functions in these tests can use.
-const NAMES: &str = "bool get(out u8 r) { return true; } u8 take(u8 v) {}";
+const NAMES: &str = "bool get(out u8 r) { r = 1; return true; } u8 take(u8 v) \
+                     { return v; }";
 
 /// Check the body of a function.
 ///
@@ -46,13 +47,14 @@ fn verify_unknown_names() {
         "{ u8 a; }\n take(a);",
         "for (u8 a = 0; a < 2; a++) {}\n take(a);",
         "for (;; take(\na)) { u8 a; }",
+        "for (;; take(\na)) {\n take(a); }",
         "while (get(out\na)) {}",
         "do { u8 a; } while (\na > 1);",
         "if (p == 1) { u8 a; } else\n take(a);",
         "switch (p) { case 1: { u8 a; break; } default:\n a = 1; break; }",
         "switch (p) { case 1: u8 a; break; default: break; }\n take(a);",
         "switch (p) { case\na: u8 a; break; default: break; }",
-        "goto case\na;",
+        "switch (p) { default: goto case\na; }",
         "take(get(out\na));",
         "take(\na[1].b->c);",
     ] {
@@ -87,7 +89,7 @@ fn verify_hidden_names() {
 /// Verify the list of local names with their types.
 #[test]
 fn verify_list() {
-    let source = "void f(in S a, out u8 b) { static u8 c; const u8 D = \
+    let source = "void f(in S a, out u8 b) { b = 1; static u8 c; const u8 D = \
                   sizeof(a); { u8[D] e; } } struct S { u16 x; }";
     let expected = [
         "function void f",

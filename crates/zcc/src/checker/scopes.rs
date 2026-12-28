@@ -67,8 +67,38 @@ impl Scopes {
     /// # Returns
     /// The local, or nothing if there is none.
     pub fn find(&self, name: &str) -> Option<&Local> {
-        let mut locals = self.known.iter().rev().map(|index| &self.all[*index]);
-        locals.find(|local| local.name == name)
+        self.find_with_index(name).map(|(_, local)| local)
+    }
+
+    /// Find a local that is known here, with its place in the function.
+    ///
+    /// # Arguments
+    /// * `name` - Its name.
+    ///
+    /// # Returns
+    /// How many are declared in front of it, and the local. Nothing if there
+    /// is none.
+    pub fn find_with_index(&self, name: &str) -> Option<(usize, &Local)> {
+        let mut locals = self.known.iter().rev();
+        let index = locals.find(|index| self.all[**index].name == name)?;
+        Some((*index, &self.all[*index]))
+    }
+
+    /// Get the places of all locals that are known here.
+    ///
+    /// # Returns
+    /// The places in the function, in the order of the source.
+    pub fn get_known(&self) -> Vec<usize> {
+        self.known.clone()
+    }
+
+    /// List all locals that are known here.
+    ///
+    /// # Returns
+    /// The locals with their places in the function.
+    pub fn list_known(&self) -> Vec<(usize, &Local)> {
+        let known = self.known.iter();
+        known.map(|index| (*index, &self.all[*index])).collect()
     }
 
     /// Find a local anywhere in the function.

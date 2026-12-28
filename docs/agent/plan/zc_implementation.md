@@ -1,7 +1,7 @@
 # Implementation of ZC
 
 How `zcc` is built. The language is in [zc_compiler](zc_compiler.md), open questions in [zc_discussion](zc_discussion.md).
-Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5d (names, types, constants, expressions) are written (2026-12-27).
+Rules for the code of all stages are in "Compiler internals" of [toolchain](toolchain.md). Status: steps 1 to 4 (lexer, parser, lines with `#`, `import`) and 5a to 5e (names, types, constants, expressions, statements) are written (2026-12-28).
 
 ## Way of working
 
@@ -134,7 +134,27 @@ type, both sides of an operator have the same one, each conversion is a part of 
   3920 functions: 3131 without a warning had the same results as C, 631 with a warning had others, 158 had a warning and the same results. None was refused, and none
   differed without a warning. Half of the programs had `#pragma wide on`; there, everything was as in C. 9000 samples with exchanged words did not make the compiler crash.
 
-**Not yet:** `case` values, what follows after a `case`, places of `break`, `out` parameters without a value, a missing `return` (5e); names in attributes and sections (5f); names in `asm` blocks (step 9);
+### Statements
+
+| Module | Content |
+|---|---|
+| `statements.rs` | goes through a function in the order in which it runs |
+| `jumps.rs` | `switch`, `break`, `continue`, `goto`: a stack of open loops and `switch` statements |
+| `flow.rs` | whether a place is reached, and which variables surely have a value there |
+
+- **Flow:** the checker carries one record along: is this place reached, and which variables have a value on *every* way to it? Where two ways meet, only what both
+  have stays. A way that ends in `return`, `break`, `continue` or `goto` does not count. The rules are those of C#, *reachability* and *definite assignment*; the
+  method is textbook knowledge (*data-flow analysis*), no source was read.
+- **One pass is enough**, also for loops: a second round has at least the values of the first, so it can find nothing new. This works because ZC has no
+  free `goto`. `goto case` goes to a case that begins with what is known in front of all cases, and the jump knows at least as much.
+- **Conditions have two ends**: behind `a && read(out x)`, `x` has a value only if the whole is true.
+- The steps of a `for` are checked behind its body, since a `continue` in the body leads to them. They do not see the names of the body.
+- **One mistake, one message:** a variable is reported once and then counts as set. One warning for each region that is never reached. After an error in an
+  expression, all variables count as set.
+- **Compared with a second method** (2026-12-28): 8000 random functions, each also as a graph of single steps, solved by repeating until nothing changes. About 9600 open cases,
+  4300 missing returns, 21900 variables and 34000 unreachable places. No difference. With a deliberate mistake in the graph, the comparison found it.
+
+**Not yet:** names in attributes and sections (5f); names in `asm` blocks (step 9);
 the bytes of a constant such as `0.5` for `f5` (phase 5b).
 
 ## Registers
@@ -325,7 +345,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 5b | Types, sizes, constants. Done | the same, and `examples/zc/names.zc` |
 | 5c | Local names. Done | the same |
 | 5d | Types of expressions, conversions, warnings, `#pragma wide`, constant functions; also conditions, arguments and values of `return`. Done | `zcc --show types examples/zc/types.zc` |
-| 5e | Statements: `switch`, places of `break` and `continue`, `out` without a value, missing `return` | error messages with place |
+| 5e | Statements: `switch`, places of jumps, code that is never reached, missing `return`, variables without a value; three pragmas. Done | `zcc examples/zc/statements.zc` |
 | 5f | Attributes and sections | the same |
 | 6 | Lowering | `--show intermediate` |
 | 7 | Z80 generator for `u8`, `u16`, `if`, `while`, and the writer | first program runs in the emulator |

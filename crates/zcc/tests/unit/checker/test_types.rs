@@ -56,7 +56,7 @@ fn verify_wrong_types() {
         ("void[2] a;", 601),
         ("struct S { void a; }", 601),
         ("void f(void* a, void b) {}", 601),
-        ("u8[2] f() {}", 601),
+        ("u8[2] f() { while (true) {} }", 601),
         ("void f() { void a; }", 601),
         ("u16 a = sizeof(void); const u16 B = sizeof(void);", 601),
         ("u8[] a;", 602),

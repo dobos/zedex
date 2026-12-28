@@ -11,6 +11,9 @@
 //! 3. `statements` goes through all functions. The local variables come and go
 //!    with their blocks, which `scopes` keeps track of.
 //!
+//! `flow` knows which places the program reaches, and what has a value there.
+//! `jumps` checks `switch` and the statements that jump.
+//!
 //! `expressions` finds the type of each expression, with the rules of
 //! `operators` and `conversions`. It builds a new tree, see `typed`, which has
 //! every conversion as a part of its own. `evaluation` calculates such a tree
@@ -43,13 +46,16 @@ use crate::messages::{
     MessageKind, Place, Problem, apply_levels, combine_problems,
 };
 use crate::program::Program;
+use crate::tree::AllowanceKind;
 
 mod conversions;
 mod display;
 mod drawing;
 mod evaluation;
 mod expressions;
+mod flow;
 mod functions;
+mod jumps;
 mod names;
 mod operators;
 mod scopes;
@@ -58,7 +64,9 @@ mod typed;
 mod types;
 mod values;
 
+use flow::Flow;
 use functions::Signature;
+use jumps::Target;
 use names::Symbol;
 use scopes::{Local, Scopes};
 use typed::Typed;
@@ -114,6 +122,10 @@ struct Position {
     result: Option<KnownType>,
     /// Unknown names in the function so far, with their places.
     unknown: Vec<(String, Place)>,
+    /// What is known here: whether it is reached, and what has a value.
+    flow: Flow,
+    /// The loops and `switch` statements around this. The last one is inside.
+    targets: Vec<Target>,
     /// How many parts that are never calculated are around this one. In
     /// `true || 1 / 0 > x`, the right side is such a part.
     skipped: usize,
@@ -216,6 +228,19 @@ impl<'a> Checker<'a> {
         if self.position.skipped == 0 {
             self.report(place, kind, text);
         }
+    }
+
+    /// Check whether a pragma of the current file allows something.
+    ///
+    /// # Arguments
+    /// * `kind` - What it is.
+    /// * `place` - Where it is needed.
+    ///
+    /// # Returns
+    /// True behind the pragma.
+    fn is_allowed(&self, kind: AllowanceKind, place: Place) -> bool {
+        let source = &self.program.sources[self.position.source];
+        source.file.is_allowed(kind, place)
     }
 
     /// Begin to work out an answer.

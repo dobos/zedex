@@ -17,7 +17,8 @@ use super::{Checker, Position, Question};
 use crate::messages::{MessageKind, Place};
 use crate::target::{MAXIMUM_SIZE, POINTER_SIZE};
 use crate::tree::{
-    Expression, ExpressionKind, Function, Storage, Structure, Type, TypeKind,
+    Direction, Expression, ExpressionKind, Function, Storage, Structure, Type,
+    TypeKind,
 };
 
 /// A known type is a type whose names are all resolved.
@@ -238,6 +239,17 @@ impl Checker<'_> {
                 && !matches!(known.kind, KnownKind::Array(_, None))
             {
                 self.measure_type(&known, place);
+                let is_single = !matches!(
+                    known.kind,
+                    KnownKind::Structure(_) | KnownKind::Array(..)
+                );
+                if parameter.direction == Direction::Out && !is_single {
+                    let text = format!(
+                        "an out parameter is a single value, not {known}; for \
+                         more, a pointer is possible"
+                    );
+                    self.report(place, MessageKind::WrongType, text);
+                }
             }
         }
     }

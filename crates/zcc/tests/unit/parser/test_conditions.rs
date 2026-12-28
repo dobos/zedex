@@ -265,6 +265,16 @@ fn verify_pragmas() {
     assert_eq!(file.to_string(), "#pragma warning(C1001, off)\nu8 a;\n");
     let tree = file.draw_tree();
     assert!(tree.starts_with("#pragma warning(C1001, off)\n"), "{tree}");
+    // Only the first of each kind counts, and none that is left out.
+    let source = b"#if 0\n#pragma wide on\n#endif\n#pragma unreturned on\n\
+                   #pragma unreturned on\n#pragma fallthrough on\n\
+                   #pragma unassigned on\nu8 a;";
+    let (tokens, _) = read_tokens(source);
+    let file = parse_file(&tokens, &Definitions::new()).unwrap();
+    let expected = "#pragma unreturned on\n#pragma fallthrough on\n\
+                    #pragma unassigned on\n";
+    assert!(file.to_string().starts_with(expected), "{file}");
+    assert!(file.draw_tree().starts_with(expected));
 }
 
 /// Verify that statements alone can have conditions, too.

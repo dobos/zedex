@@ -167,7 +167,7 @@ case           = ( "case" expression { "," expression } | "default" ) ":"
 - `a * b;` declares a pointer `b`, as in C. As a multiplication it would do nothing.
 - `else if` is no word of its own: the `body` behind `else` is another `if`. An `else` belongs to the nearest `if`.
 - A `local` cannot be the `body` of an `if` or a loop, as in C#. It would end at once.
-- Every `case` with statements ends with `break`, `continue`, `return` or `goto`. An empty one shares those of the next.
+- Every `case` with statements ends with `break`, `continue`, `return` or `goto`. An empty one shares those of the next. A `default` is required. `#pragma fallthrough on` allows both.
 
 ## Lines with `#`
 
@@ -175,7 +175,8 @@ They decide which text is compiled. Each begins and ends with its line, without 
 
 ```ebnf
 define         = "#define" CONSTANT [ constant ] LINE_END ;
-pragma         = "#pragma" ( "warning" "(" WARNING "," LEVEL ")" | "wide" "on" ) LINE_END ;
+pragma         = "#pragma" ( "warning" "(" WARNING "," LEVEL ")"
+                 | ( "wide" | "fallthrough" | "unreturned" | "unassigned" ) "on" ) LINE_END ;
 condition      = ( "#if" constant | "#ifdef" CONSTANT ) LINE_END ITEMS
                  { "#elif" constant LINE_END ITEMS }
                  [ "#else" LINE_END ITEMS ]
@@ -201,6 +202,9 @@ constant_value = { "-" | "~" | "!" } ( NUMBER | CHARACTER | "true" | "false"
 | `#else`, `#endif` | the other part, and the end |
 | `#pragma warning(NUMBER, LEVEL)` | from here to the end of the file: `error`, `on`, `off` or `default` |
 | `#pragma wide on` | from here to the end of the file, `u8` and `i8` are calculated with 16 bits, as in C |
+| `#pragma fallthrough on` | the same for: a `case` can run into the next one, and the `default` can be missing |
+| `#pragma unreturned on` | a function with a result can end without a `return` |
+| `#pragma unassigned on` | a variable can be read before it has a value |
 
 - `#define` is a number, not a text: after `#define SIZE 2 + 3`, `SIZE * 2` is 10. It counts from its line to the end of the file. Nothing else in this file can have the name.
 - A `constant` is calculated with 64 bits and a sign.

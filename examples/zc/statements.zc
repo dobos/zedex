@@ -1,0 +1,113 @@
+// Statements: where the program goes, and which variables have a value there.
+// Behind each mistake is its number. Four of the rules are stricter than in C;
+// for a file that comes from C, a pragma at the top switches them off:
+//
+//     #pragma fallthrough on              // a case can run into the next one,
+//                                         // and the default can be missing
+//     #pragma unreturned on               // the return can be missing
+//     #pragma unassigned on               // variables can have no value
+//     #pragma warning(C1005, off)         // code that never runs
+
+enum { LEFT = 'o', RIGHT = 'p', FIRE = ' ' }
+
+const bool DEBUG = false;
+
+u8 x, lives;
+
+bool read_key(out char key) {
+    key = 'o';
+    return true;
+}
+
+void move(char key) {
+    switch (key) {
+        case LEFT:                          // C0704: a break is missing
+            x--;
+        case RIGHT:
+            x++;
+            break;
+        case 'q', 'Q':                      // two values, and an empty case
+        case 'x':
+            goto default;
+        case FIRE:
+            goto case 'r';                  // C0702: there is no such case
+        case 'Q':                           // C0701: it is above already
+            break;
+        default:
+            return;
+    }
+    switch (lives) {                        // C0702: without a default
+        case 256:                           // C0408: no u8 has this value
+            break;
+    }
+    continue;                               // C0703: no loop is around it
+}
+
+// Each way through the function has to end with a value.
+u8 sign(i8 value) {                         // C0705: nothing for 0
+    if (value < 0) {
+        return 1;
+    } else if (value > 0) {
+        return 2;
+    }
+}
+
+u8 wait_for_key() {
+    while (true) {                          // only the return ends this loop
+        char key;
+        if (read_key(out key) && key != ' ') {
+            return key;
+        }
+    }
+}
+
+// A result has to be set on each way, too.
+bool divide(u8 a, u8 b, out u8 result) {
+    if (b == 0) {
+        return false;                       // C0706: result has no value
+    }
+    result = a / b;
+    return true;
+}
+
+void assign(u8 count) {
+    u8 a, b, c, d;
+
+    if (count > 5) {
+        a = 1;
+        b = 1;
+    } else {
+        a = 2;
+    }
+    x = a;                                  // set on both ways
+    x = b;                                  // C0706: only on one
+
+    for (u8 i = 0; i < count; i++) {
+        c = i;
+    }
+    x = c;                                  // C0706: with count = 0, never set
+
+    do {
+        d = x;
+    } while (d > 9);
+    x = d;                                  // this body runs at least once
+
+    char key;
+    if (count > 1 && read_key(out key)) {
+        move(key);                          // both sides of && were calculated
+    }
+    move(key);                              // C0706: but not always
+}
+
+void stop() {
+    if (DEBUG) {
+        lives = 9;                          // C1005: DEBUG is always false
+    }
+    while (true) {
+        if (lives == 0) {
+            break;
+            lives = 3;                      // C1005: behind a break
+        }
+        lives--;
+    }
+}

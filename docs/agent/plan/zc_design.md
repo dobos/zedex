@@ -19,6 +19,7 @@ reason for the change.
 | Decision | Reason | Not chosen |
 |---|---|---|
 | `u8`, `i8`, `u16`, `i16` (D81) | Short, the size is visible, and it matters on this processor | `char`, `int`: long for unsigned types, unclear sign. `byte`, `int` as in C#: the most familiar name would be the slowest type |
+| A value of an `enum` becomes a `char` silently (D183) | Names for keys are common: `enum { LEFT = 'o' }` and `case LEFT:`. Whoever writes the name does not confuse it with a number | A cast for each; an `enum` with a type |
 | `char` as in C#, with 1 byte (D159) | A character is not a number: `print_char(5)` and `print_char('5')` cannot be confused. Costs nothing when the program runs | `char` as a small number, as in C; only `u8` |
 | The whole type in front: `u8[32] line` (D74) | Type and name are not mixed; as in C# | `u8 line[32]` of C |
 | No `union`, bit fields, comma operator | Bitwise operators do the work of bit fields | |
@@ -57,7 +58,10 @@ need each other, is an error.
 | Every case has to end with `break`, `continue`, `return` or `goto` (D122) | The compiler then finds each place where C code runs into the next case | |
 | `goto case 2;`, `goto default;`, without a test (D122) | Names its target, so the order of cases does not matter. Does what C does when it runs into the next case | `fallthrough;`, `continue`; other uses of `goto` |
 | Empty `case 1:` shares the code of the next one (D118) | As in C and C# | An empty case that does nothing: needs `{}` |
-| `default` is required (D80) | One has to think about all other values | |
+| `default` is required (D80), except behind `#pragma fallthrough on` (D182) | One has to think about all other values. C code often has none | A pragma of its own |
+| A missing `return` and a variable without a value are errors, as in C# (D178). Code that never runs: a warning (D180) | Such mistakes show up late and far from their cause, above all without a debugger. The compiler can follow all ways through a function | Warnings, as in C |
+| `#pragma fallthrough on`, `unreturned on`, `unassigned on` for a whole file (D179) | C code can be taken over without changing it, while our own files stay strict | One pragma for all; `off`, to switch within a file |
+| An `asm` block counts as setting everything, and may return (D181) | The compiler does not know what it does. A false error could not be avoided there | Reading the block, once there is the table of effects |
 | Variables anywhere in a block and in `for`; no hiding of outer names (D103, D110, D142) | Modern, and little work: the compiler reads the whole function before it gives out registers and stack | Only at the start of functions or blocks |
 | A name ends with the braces in which it is declared; one from the head of a `for` with the loop, a parameter with its function (D166) | One rule without exceptions, also for `switch`, as in C and C# | Each `case` as a block of its own |
 | `out key` only with a variable that exists (D168) | Otherwise a call could declare names in the middle of a condition, and each statement would need a rule for how long they live | `out u8 key` as in C# |

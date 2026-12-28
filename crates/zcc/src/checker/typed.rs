@@ -15,11 +15,13 @@
 //! - Constants are numbers, and `ball->x` is `(*ball).x`.
 //! - An operator between structs is a call of its function.
 //!
-//! Beside the type, three facts are noted, which only the checker needs:
+//! Beside the type, four facts are noted, which only the checker needs:
 //!
 //! - The *range* of a number: `b & 7` has 0 to 7, whatever `b` is.
 //! - Whether it is *flexible*: `5` has no type of its own, it takes that of
 //!   the other side.
+//! - Whether it is a value of an `enum`, as it is written. `FIRE` also becomes
+//!   a `char`, but `FIRE + 1` is a number like any other.
 //! - Whether it is *cut*: `b + 1` can be 256, but only 8 bits are left. In C,
 //!   it would be 256. As long as only the lower 8 bits are used, this makes no
 //!   difference. Where it does, there is a warning.
@@ -42,6 +44,8 @@ pub(super) struct Typed {
     pub range: (i64, i64),
     /// Whether it takes the type of the other side.
     pub is_flexible: bool,
+    /// Whether it is a value of an `enum`, which also becomes a `char`.
+    pub is_enum_value: bool,
     /// Whether it can differ from the same calculation with 16 bits.
     pub is_cut: bool,
 }
@@ -100,6 +104,7 @@ impl Typed {
             place,
             range,
             is_flexible: false,
+            is_enum_value: false,
             is_cut: false,
         }
     }

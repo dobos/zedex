@@ -92,6 +92,20 @@ pub enum MessageKind {
     /// Arguments that do not fit the parameters.
     WrongArguments = 606,
 
+    // Statements.
+    /// Two cases for the same value.
+    RepeatedCase = 701,
+    /// A `switch` without `default`, or a `goto` to a case that is not there.
+    MissingCase = 702,
+    /// A `break`, `continue` or `goto` where nothing is around it.
+    WrongJump = 703,
+    /// A case that runs into the next one.
+    OpenCase = 704,
+    /// A function with a result that can end without one.
+    MissingReturn = 705,
+    /// A variable that is read, or a result, without a value.
+    UnassignedVariable = 706,
+
     // Files.
     /// A file that cannot be read.
     UnreadableFile = 901,
@@ -107,14 +121,17 @@ pub enum MessageKind {
     WideOperand = 1003,
     /// A negative number that is compared as if it had no sign.
     MixedSigns = 1004,
+    /// Statements that never run.
+    DeadCode = 1005,
 }
 
 /// All warnings, for those who only have the number.
-const WARNINGS: [MessageKind; 4] = [
+const WARNINGS: [MessageKind; 5] = [
     MessageKind::UnknownPragma,
     MessageKind::LostBits,
     MessageKind::WideOperand,
     MessageKind::MixedSigns,
+    MessageKind::DeadCode,
 ];
 
 impl MessageKind {

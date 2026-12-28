@@ -6,7 +6,8 @@
 //! |---|---|
 //! | a number | a number type that has all values of the old one |
 //! | a constant | any number type that has this value |
-//! | `char` | the same as `u8`, but nothing becomes a `char` |
+//! | `char` | the same as `u8` |
+//! | a value of an `enum` | `char`, if it is 0 to 255. No other number does |
 //! | `u8*` | `const u8*`, `void*` |
 //! | a constant from 0 to 65535 | any address, `u8* screen = 0x4000;` |
 //! | an array, a text | the address of its first element |
@@ -211,6 +212,9 @@ impl Checker<'_> {
             }
             KnownKind::Char if value.known.kind == KnownKind::Char => {
                 Some(store(value))
+            }
+            KnownKind::Char if value.is_enum_value => {
+                self.convert_number(value, &KnownKind::Char)
             }
             KnownKind::U8 | KnownKind::I8 | KnownKind::U16 | KnownKind::I16
                 if is_number =>
@@ -538,6 +542,7 @@ fn has_address(kind: &KnownKind) -> bool {
 fn store(value: Typed) -> Typed {
     Typed {
         is_flexible: false,
+        is_enum_value: false,
         is_cut: false,
         ..value
     }

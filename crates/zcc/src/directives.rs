@@ -35,7 +35,7 @@ use crate::constants::calculate_value;
 use crate::lexer::{Token, TokenKind};
 use crate::messages::{MessageKind, Place, Problem};
 use crate::parser::parse_expression;
-use crate::tree::{Level, LevelChange};
+use crate::tree::{Allowance, AllowanceKind, Level, LevelChange};
 use crate::words::{Keyword, Sign};
 
 /// The value of a name that is defined without one, also with `-D`.
@@ -59,8 +59,8 @@ pub struct Directives {
     is_complete: bool,
     /// All `#pragma warning`, in the order of the source.
     pub levels: Vec<LevelChange>,
-    /// The first `#pragma wide on`.
-    pub wide_start: Option<Place>,
+    /// The first `#pragma wide on` and the like of each kind.
+    pub allowances: Vec<Allowance>,
     /// All mistakes in these lines.
     pub problems: Vec<Problem>,
 }
@@ -543,14 +543,17 @@ impl Reader<'_> {
                 token.kind == TokenKind::Name(word.to_string())
             })
         };
-        if has_word(0, "wide") {
+        let mut allowances = AllowanceKind::ALL.into_iter();
+        if let Some(kind) = allowances.find(|k| has_word(0, k.get_word())) {
             if rest.len() != 2 || !has_word(1, "on") {
-                let text = "this pragma looks like #pragma wide on";
+                let word = kind.get_word();
+                let text = format!("this pragma looks like #pragma {word} on");
                 let kind = MessageKind::UnexpectedToken;
-                return Err(Problem::new(place, kind, text.to_string()));
+                return Err(Problem::new(place, kind, text));
             }
-            if self.is_used() {
-                self.found.wide_start.get_or_insert(place);
+            let mut earlier = self.found.allowances.iter();
+            if self.is_used() && !earlier.any(|found| found.kind == kind) {
+                self.found.allowances.push(Allowance { kind, place });
             }
             return Ok(());
         }

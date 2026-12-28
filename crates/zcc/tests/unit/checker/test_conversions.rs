@@ -32,6 +32,49 @@ fn verify_numbers() {
     }
 }
 
+/// Verify that the values of an `enum` also become characters, but nothing
+/// that is calculated with them.
+#[test]
+fn verify_enum_values() {
+    let check = |body: &str| {
+        let source = format!(
+            "enum {{ LEFT = 'o', FIRE = ' ', BIG = 300, LOW = -1 }} char c; \
+             u8 a; i8 s; bool t; const u8 KEY = LEFT; const char FIRST = LEFT; \
+             char[2] keys = {{ LEFT, FIRE }}; extern void print(char c); \
+             char get() {{ return FIRE; }} void f() {{ {body} }}"
+        );
+        let found = list_mistakes(&source).into_iter();
+        found.map(|(number, _)| number).collect::<Vec<_>>()
+    };
+    for body in [
+        "c = LEFT; a = LEFT; c = (LEFT);",
+        "print(FIRE);",
+        "t = c == LEFT; t = LEFT < c;",
+        "c = t ? LEFT : FIRE; a = t ? LEFT : FIRE;",
+        "c = t ? LEFT : 'x'; c = t ? c : FIRE; c = true ? LEFT : FIRE;",
+        "switch (c) { case LEFT, FIRE: break; case 'x': goto case LEFT; \
+         default: break; }",
+        "switch (c) { case FIRST: break; default: break; }",
+    ] {
+        assert_eq!(check(body), [], "{body}");
+    }
+    for (body, number) in [
+        ("c = LEFT + 1;", 603),
+        ("c = -LOW;", 603),
+        ("c = KEY;", 603),
+        ("c = t ? LEFT : 65;", 603),
+        ("c = t ? LEFT : a;", 603),
+        ("c = BIG;", 408),
+        ("c = LOW;", 408),
+        ("c = t ? c : BIG;", 408),
+        ("c = t ? LEFT : BIG;", 603),
+        ("switch (c) { case ' ', FIRE: break; default: break; }", 701),
+        ("switch (c) { case BIG: break; default: break; }", 408),
+    ] {
+        assert_eq!(check(body), [number], "{body}");
+    }
+}
+
 /// Verify conversions of constants: only the value counts.
 #[test]
 fn verify_constants() {

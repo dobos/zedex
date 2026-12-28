@@ -19,7 +19,7 @@ VERBS = set(
     assign begin build calculate call cast change check close collect combine
     compile complement complete compute connect convert copy correct count create
     debug decode decrement delete describe detach disassemble discard draw dump edit
-    eject encode end enter evaluate exchange execute explain fetch fill find finish
+    eject encode end enter evaluate exchange execute explain fetch fill find finish follow
     format get go handle hold increment input insert jump leave list load locate
     manage match measure name notice notify observe open output pack parse peek
     place play poke pop prepare press print propose push quit read receive record

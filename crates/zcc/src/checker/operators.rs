@@ -36,7 +36,7 @@ use super::types::{KnownKind, KnownType};
 use super::values::calculate_cast;
 use crate::constants::{calculate_binary, calculate_unary};
 use crate::messages::{MessageKind, Place, Problem};
-use crate::tree::{BinaryOperation, UnaryOperation};
+use crate::tree::{AllowanceKind, BinaryOperation, UnaryOperation};
 
 /// The types for a calculation, from the best to the most expensive one.
 pub(super) const TYPES: [KnownKind; 4] =
@@ -373,8 +373,7 @@ impl Checker<'_> {
     /// # Returns
     /// True behind `#pragma wide on`.
     fn is_widened(&self, place: Place) -> bool {
-        let file = &self.program.sources[self.position.source].file;
-        file.wide_start.is_some_and(|start| start.line < place.line)
+        self.is_allowed(AllowanceKind::Wide, place)
     }
 
     /// Convert an operand to the type of the calculation.

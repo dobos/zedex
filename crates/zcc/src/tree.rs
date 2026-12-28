@@ -38,12 +38,74 @@ pub struct File {
     pub declarations: Vec<Declaration>,
     /// All `#pragma warning`, in the order of the source.
     pub levels: Vec<LevelChange>,
-    /// Where `#pragma wide on` is. Behind it, numbers with 8 bits are
-    /// calculated with 16, as in C.
-    pub wide_start: Option<Place>,
+    /// All pragmas such as `#pragma wide on`, in the order of the source.
+    pub allowances: Vec<Allowance>,
     /// What is suspicious, but no error. In a program, all problems are kept
     /// beside the file.
     pub warnings: Vec<Problem>,
+}
+
+impl File {
+    /// Check whether a pragma allows something.
+    ///
+    /// # Arguments
+    /// * `kind` - What it is.
+    /// * `place` - Where it is needed.
+    ///
+    /// # Returns
+    /// True behind the pragma, to the end of the file.
+    pub fn is_allowed(&self, kind: AllowanceKind, place: Place) -> bool {
+        self.allowances.iter().any(|allowance| {
+            allowance.kind == kind && allowance.place.line < place.line
+        })
+    }
+}
+
+/// An allowance is a line such as `#pragma wide on`. From there on, a file can
+/// do something as in C where ZC is stricter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Allowance {
+    /// What is allowed.
+    pub kind: AllowanceKind,
+    /// Where the line is.
+    pub place: Place,
+}
+
+/// An allowance kind says what a file can do as in C.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AllowanceKind {
+    /// `wide`: numbers with 8 bits are calculated with 16.
+    Wide,
+    /// `fallthrough`: a case can run into the next one, and the `default` can
+    /// be missing.
+    Fallthrough,
+    /// `unreturned`: a function can end without its result.
+    Unreturned,
+    /// `unassigned`: a variable can be read before it has a value.
+    Unassigned,
+}
+
+impl AllowanceKind {
+    /// All of them.
+    pub const ALL: [Self; 4] = [
+        Self::Wide,
+        Self::Fallthrough,
+        Self::Unreturned,
+        Self::Unassigned,
+    ];
+
+    /// Get the word behind `#pragma`.
+    ///
+    /// # Returns
+    /// The word.
+    pub fn get_word(self) -> &'static str {
+        match self {
+            Self::Wide => "wide",
+            Self::Fallthrough => "fallthrough",
+            Self::Unreturned => "unreturned",
+            Self::Unassigned => "unassigned",
+        }
+    }
 }
 
 /// A level change is a `#pragma warning(C1001, off)`. It counts from there to
