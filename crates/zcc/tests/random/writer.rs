@@ -131,6 +131,8 @@ struct Surroundings {
 struct Helper {
     name: String,
     result: &'static str,
+    /// Where the result travels, such as `[returns(BC)]`, or an empty text.
+    attribute: String,
     parameters: Vec<HelperParameter>,
 }
 
@@ -139,6 +141,8 @@ struct Helper {
 struct HelperParameter {
     kind: &'static str,
     is_output: bool,
+    /// Where it travels, such as `[register(D)]`, or an empty text.
+    attribute: String,
 }
 
 /// A writer has the function that is written now.
@@ -277,13 +281,73 @@ fn select_helper(random: &mut RandomSource, index: usize) -> Helper {
             let kind = random.select(&KINDS);
             let last = parameters.len() as i64;
             let place = random.select_number(0, last) as usize;
-            parameters.insert(place, HelperParameter { kind, is_output });
+            let attribute = String::new();
+            let parameter = HelperParameter {
+                kind,
+                is_output,
+                attribute,
+            };
+            parameters.insert(place, parameter);
         }
     }
-    Helper {
+    let mut helper = Helper {
         name: format!("help{index}"),
         result: random.select(&KINDS),
+        attribute: String::new(),
         parameters,
+    };
+    // Every second one is called in the usual way.
+    if index % 2 == 1 {
+        select_registers(random, &mut helper);
+    }
+    helper
+}
+
+/// Select registers for some of the values that travel. ZC has the same rules
+/// for all functions, so this only appears in ZC.
+///
+/// # Arguments
+/// * `random` - The random numbers.
+/// * `helper` - The function. Its attributes are written.
+fn select_registers(random: &mut RandomSource, helper: &mut Helper) {
+    let mut select = |kind: &str, taken: &mut String| {
+        let names: &[&str] = match get_size(kind) {
+            1 => &["A", "B", "C", "D", "E", "H", "L"],
+            _ => &["BC", "DE", "HL"],
+        };
+        let name = random.select(names);
+        let is_taken = name.chars().any(|letter| taken.contains(letter));
+        if is_taken || random.select_number(0, 1) == 0 {
+            return None;
+        }
+        *taken += name;
+        Some(name)
+    };
+    let (mut inputs, mut outputs) = (String::new(), String::new());
+    if let Some(name) = select(helper.result, &mut outputs) {
+        helper.attribute = format!("[returns({name})] ");
+    } else {
+        outputs += match get_size(helper.result) {
+            1 => "A",
+            _ => "HL",
+        };
+    }
+    for parameter in &mut helper.parameters {
+        let taken = if parameter.is_output {
+            &mut outputs
+        } else {
+            &mut inputs
+        };
+        if let Some(name) = select(parameter.kind, taken) {
+            parameter.attribute = format!("[register({name})] ");
+        }
+    }
+    let mut inputs = helper.parameters.iter_mut();
+    let first = inputs.find(|p| !p.is_output && p.attribute.is_empty());
+    if let Some(parameter) = first
+        && random.select_number(0, 3) == 0
+    {
+        parameter.attribute = "[stack] ".into();
     }
 }
 
@@ -398,19 +462,25 @@ impl FunctionWriter<'_> {
         for (index, parameter) in helper.parameters.iter().enumerate() {
             let kind = parameter.kind;
             let text = format!("p{index}");
+            let attribute = &parameter.attribute;
             if parameter.is_output {
-                zc.push(format!("out {kind} {text}"));
+                zc.push(format!("{attribute}out {kind} {text}"));
                 c.push(format!("{kind}& {text}"));
                 outputs.push(Variable { text, kind });
             } else {
-                zc.push(format!("{kind} {text}"));
+                zc.push(format!("{attribute}{kind} {text}"));
                 c.push(format!("{kind} {text}"));
                 inputs.push(Variable { text, kind });
             }
         }
-        let Helper { name, result, .. } = helper;
+        let Helper {
+            name,
+            result,
+            attribute,
+            ..
+        } = helper;
         self.add(
-            &format!("{result} {name}({}) {{\n", zc.join(", ")),
+            &format!("{attribute}{result} {name}({}) {{\n", zc.join(", ")),
             &format!("{result} {name}({}) {{\n", c.join(", ")),
         );
         self.variables = inputs;

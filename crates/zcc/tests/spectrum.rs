@@ -39,15 +39,16 @@ fn run_zcc(arguments: &[&str]) -> (Option<i32>, String) {
 /// two lowest lines of the screen for that.
 ///
 /// # Arguments
-/// * `name` - The name of the example, without its ending.
+/// * `path` - The example in the directory `examples`, without its ending.
 ///
 /// # Returns
 /// The debugger with the machine.
-fn run_example(name: &str) -> Debugger {
+fn run_example(path: &str) -> Debugger {
     let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let name = path.replace('/', "_");
     let tape = directory.join(format!("{name}.tap"));
     let tape_name = tape.to_str().unwrap();
-    let source = format!("{PROJECT}/examples/zc/{name}.zc");
+    let source = format!("{PROJECT}/examples/{path}.zc");
     let (status, text) = run_zcc(&[&source, "--tap", tape_name]);
     assert_eq!(status, Some(0), "{text}");
 
@@ -66,7 +67,7 @@ fn run_example(name: &str) -> Debugger {
         .run(&mut debugger, &[&command], &mut is_pausing)
         .unwrap();
     debugger.run(Goal::Endless, &mut is_pausing);
-    assert_eq!(read_last_line(debugger.get_machine(), &rom), "0 OK, 10:3");
+    assert_eq!(read_line(debugger.get_machine(), &rom, 23), "0 OK, 10:3");
     debugger
 }
 
@@ -94,7 +95,7 @@ fn list_triangles() -> Vec<[bool; 256]> {
 /// Verify that functions can call each other, themselves and the ROM.
 #[test]
 fn verify_triangles() {
-    let debugger = run_example("triangles");
+    let debugger = run_example("zc/triangles");
     let machine = debugger.get_machine();
     let triangles = list_triangles();
     // The two lowest lines of text belong to BASIC.
@@ -115,10 +116,43 @@ fn verify_triangles() {
     }
 }
 
+/// Verify routines of the ROM with values in many registers.
+#[test]
+fn verify_text() {
+    let debugger = run_example("spectrum48/zc/text");
+    let machine = debugger.get_machine();
+    let rom: Vec<u8> = (0..0x4000).map(|at| machine.peek_memory(at)).collect();
+    let peek_word = |address: u16| {
+        let bytes = [address, address + 1].map(|at| machine.peek_memory(at));
+        u16::from_le_bytes(bytes)
+    };
+    // A line of BASIC begins with its number and the length of the rest.
+    let size = peek_word(peek_word(0x5C53) + 2) + 4;
+    let lines = [
+        (1, "    Hello from ZC!".to_string()),
+        (5, format!("First line of BASIC: {size} bytes")),
+        (7, "Powers of 2:".to_string()),
+        (8, "1 2 4 8 16 32 64 128 256 512".to_string()),
+    ];
+    for (row, expected) in lines {
+        assert_eq!(read_line(machine, &rom, row), expected);
+    }
+    // What is free changes with the stack, so only its range is known.
+    let text = read_line(machine, &rom, 4);
+    let free = text.strip_prefix("Free memory: ").expect(&text);
+    let free: u16 = free.parse().unwrap();
+    assert!((8000..10_000).contains(&free), "{free}");
+    // The line that was drawn, 156 points above the lowest one of 175.
+    for column in 0..32 {
+        let expected = if (4..18).contains(&column) { 0xFF } else { 0 };
+        assert_eq!(machine.peek_memory(0x4340 + column), expected);
+    }
+}
+
 /// Verify that the first program draws its stripes and returns to BASIC.
 #[test]
 fn verify_colours() {
-    let debugger = run_example("colours");
+    let debugger = run_example("zc/colours");
     let machine = debugger.get_machine();
     for index in 0..22 * 32 {
         let (line, column) = (index / 32, index % 32);
@@ -196,17 +230,19 @@ fn verify_debugger() {
     }
 }
 
-/// Read the last line of the screen by comparing it with the font of the ROM.
+/// Read a line of the screen by comparing it with the font of the ROM.
 ///
 /// # Arguments
 /// * `machine` - The machine.
 /// * `rom` - Its ROM.
+/// * `row` - The line, 0 to 23.
 ///
 /// # Returns
 /// The text without spaces at its end. Unknown patterns become `?`.
-fn read_last_line(machine: &Machine, rom: &[u8]) -> String {
+fn read_line(machine: &Machine, rom: &[u8], row: u16) -> String {
+    let start = 0x4000 + (row / 8) * 0x800 + (row % 8) * 32;
     let read_character = |column: u16| {
-        let lines = (0..8).map(|line| 0x50E0 + column + line * 0x100);
+        let lines = (0..8).map(|line| start + column + line * 0x100);
         let pattern: Vec<u8> =
             lines.map(|address| machine.peek_memory(address)).collect();
         let code = rom[0x3D00..].chunks(8).position(|font| font == pattern);

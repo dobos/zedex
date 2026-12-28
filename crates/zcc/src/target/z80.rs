@@ -70,10 +70,6 @@ const REGISTERS: [Register; 39] = [
     build_empty("AF_", Usage::Listed, (A | F) << SECOND),
 ];
 
-/// What every function gives back as it was, unless `[changes]` says that it
-/// does not.
-pub const KEPT_REGISTERS: [&str; 2] = ["IX", "IY"];
-
 /// Where a result is that has no `[returns]`: one with 8 bits, and one with
 /// 16.
 pub const RESULT_REGISTERS: [&str; 2] = ["A", "HL"];

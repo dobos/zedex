@@ -24,8 +24,8 @@
 //! 4. Behind a label, only that is known which is the same on all ways to it.
 //!    A loop comes back to its label, so all is repeated until nothing changes.
 //!
-//! A call changes all registers but `IX` and `IY`, and also what was pushed
-//! for it.
+//! What a call changes, the generator says, from `[changes]` or for all
+//! functions. Also gone is what was pushed for it.
 //!
 //! It also follows `SP`. So it knows if something is stored below the stack,
 //! where an interrupt would destroy it, and if a function comes back with
@@ -39,7 +39,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use assembler::effects::{
-    self, CARRY, IXH, IXL, IYH, IYL, MEMORY, ZERO, find_effects,
+    self, CARRY, IXH, IXL, IYH, IYL, MEMORY, PARITY, SIGN, ZERO, find_effects,
 };
 
 use super::instructions::{
@@ -101,9 +101,8 @@ struct State {
     facts: BTreeMap<Location, BTreeSet<Fact>>,
     /// Where `SP` is, from `IX`.
     stack: i64,
-    /// Where the frame ends. What is pushed below it belongs to the function
-    /// that is called next.
-    bottom: i64,
+    /// How many bytes on the stack belong to the function that is called next.
+    taken: i64,
 }
 
 /// A verifier follows the code of one function.
@@ -186,7 +185,9 @@ impl<'a> Verifier<'a> {
         let mut verifier = Self {
             function,
             code,
-            changes: code.lines.iter().map(find_changes).collect(),
+            changes: (0..code.lines.len())
+                .map(|index| find_changes(&code.lines, index))
+                .collect(),
             labels: BTreeMap::new(),
             mistake: None,
             place: None,
@@ -322,6 +323,7 @@ impl<'a> Verifier<'a> {
                 }
             }
             Claim::Unreachable => return None,
+            Claim::Calls(size, _) => state.taken = *size,
         }
         Some(state)
     }
@@ -474,7 +476,7 @@ impl State {
         Self {
             facts,
             stack: START_OF_STACK,
-            bottom: code.frame.get_bottom(),
+            taken: 0,
         }
     }
 
@@ -603,7 +605,13 @@ impl State {
             // The return address is taken from the stack.
             (Operation::Return, _) => is_stack_known = true,
             (Operation::Exchange, [first, second]) => {
-                let first = list_locations(first).into_iter();
+                let first = match first {
+                    Operand::Pointed(RegisterName::SP) => {
+                        list_locations(&Operand::Frame(stack))
+                    }
+                    _ => list_locations(first),
+                };
+                let first = first.into_iter();
                 for (first, second) in first.zip(list_locations(second)) {
                     new.push((first, self.get_facts(second)));
                     new.push((second, self.get_facts(first)));
@@ -620,9 +628,9 @@ impl State {
             }
             (Operation::Call, _) => {
                 // It can change its arguments on the stack.
-                let bottom = self.bottom;
+                let end = stack + std::mem::take(&mut self.taken);
                 self.facts.retain(|location, _| match location {
-                    Location::Frame(place) => *place >= bottom,
+                    Location::Frame(place) => *place >= end,
                     Location::Part(_) => true,
                 });
                 is_stack_known = true;
@@ -676,7 +684,10 @@ impl State {
             changes & MEMORY == 0
                 || matches!(
                     instruction.operation,
-                    Operation::Load | Operation::Push | Operation::Call
+                    Operation::Load
+                        | Operation::Push
+                        | Operation::Exchange
+                        | Operation::Call
                 )
         );
         Ok(())
@@ -878,17 +889,25 @@ impl State {
 /// Find what a line of the code changes.
 ///
 /// # Arguments
-/// * `line` - The line.
+/// * `lines` - All lines.
+/// * `index` - The place of the line.
 ///
 /// # Returns
 /// The parts, 0 for anything but an instruction.
 ///
 /// # Errors
-/// Fails if the Z80 has no such instruction.
-fn find_changes(line: &Line) -> Result<u64, String> {
-    let Line::Instruction(instruction) = line else {
+/// Fails if the Z80 has no such instruction, or if nobody knows what a called
+/// function changes.
+fn find_changes(lines: &[Line], index: usize) -> Result<u64, String> {
+    let Line::Instruction(instruction) = &lines[index] else {
         return Ok(0);
     };
+    if instruction.operation == Operation::Call {
+        return match index.checked_sub(1).map(|index| &lines[index]) {
+            Some(Line::Claim(Claim::Calls(_, changes))) => Ok(*changes),
+            _ => Err("nobody knows what this function changes".into()),
+        };
+    }
     // The writer changes names that zasm does not allow. Here, a number does,
     // too.
     let mut plain = instruction.clone();
@@ -898,10 +917,6 @@ fn find_changes(line: &Line) -> Result<u64, String> {
         }
     }
     let effects = find_effects(&plain.to_string());
-    if instruction.operation == Operation::Call {
-        // Every function can change all but these.
-        return Ok(!(IXH | IXL | IYH | IYL | effects::SP));
-    }
     effects.map(|e| e.changes).map_err(|problem| problem.text)
 }
 
@@ -930,10 +945,13 @@ fn list_locations(operand: &Operand) -> Vec<Location> {
             R::DE => &[effects::E, effects::D],
             R::HL => &[effects::L, effects::H],
             R::IX => &[IXL, IXH],
+            R::IY => &[IYL, IYH],
             R::SP => &[],
         },
         Operand::Condition(Condition::Zero | Condition::NotZero) => &[ZERO],
         Operand::Condition(Condition::Carry | Condition::NoCarry) => &[CARRY],
+        Operand::Condition(Condition::Sign) => &[SIGN],
+        Operand::Condition(Condition::ParityEven) => &[PARITY],
         Operand::Frame(place) => {
             return vec![Location::Frame(*place), Location::Frame(place + 1)];
         }

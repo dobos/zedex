@@ -27,6 +27,27 @@ const KEPT: u16 = 0x1234;
 /// How many instructions a function can have.
 const MAXIMUM_STEPS: usize = 100_000;
 
+/// Routines in assembly for functions that are `extern`.
+const ROUTINES: [(&str, &str); 6] = [
+    ("invert_carry", "CCF\nRET"),
+    // What comes in a flag goes out in the same one.
+    ("keep_flags", "RET"),
+    ("add_indexes", "PUSH IY\nPOP BC\nADD IX,BC\nLD IY,0\nRET"),
+    // BC = HL + BC, D = A + what is on the stack
+    (
+        "add_mixed",
+        "ADD HL,BC\nLD B,H\nLD C,L\nPOP HL\nPOP DE\nPUSH DE\nPUSH HL\n\
+         ADD A,E\nLD D,A\nRET",
+    ),
+    // Results everywhere: A, HL, DE, BC, IX and the carry.
+    (
+        "fill_all",
+        "LD A,1\nLD HL,2\nLD DE,3\nLD BC,4\nLD IX,5\nLD IY,6\nSCF\nRET",
+    ),
+    // The arguments were in B, C, H and the carry.
+    ("join_halves", "LD A,B\nADC A,C\nLD L,A\nRET"),
+];
+
 /// Generate the code of the only function in a source.
 ///
 /// # Arguments
@@ -63,6 +84,12 @@ fn assemble_program(program: &Translation, name: &str) -> (Vec<u8>, u16) {
         let verified = verify_code(function, &code);
         assert!(verified.is_ok(), "{verified:?} in\n{code}");
         text += &code.to_string();
+    }
+    for (name, routine) in ROUTINES {
+        let mut functions = program.external_functions.iter();
+        if functions.any(|function| function.name == name) {
+            text += &format!("{name}:\n{routine}\n");
+        }
     }
     for data in &program.data {
         let data = data.as_ref().unwrap();
@@ -211,13 +238,13 @@ fn verify_gaps() {
             "structs that are passed as copies",
         ),
         (
-            "void f() { g(1); } extern void g([register(B)] u8 a);",
-            "registers that the source names",
+            "void f() { g(1); } extern void g([register(B_)] u8 a);",
+            "the second set of registers, and halves of IX and IY",
         ),
-        // It would destroy the address of the frame.
         (
-            "void f() { g(); } [changes(IX)] extern void g();",
-            "registers that the source names",
+            "void f() { g(true, true); } extern void g( \
+             [register(CARRY)] bool a, [register(ZERO)] bool b);",
+            "arguments in several flags",
         ),
         (
             "void f() { g(1); } extern void g([atreturnaddress] u8 a);",
@@ -228,16 +255,7 @@ fn verify_gaps() {
              { a = 1; b = 1; c = 1; d = 1; }",
             "more results than registers",
         ),
-        (
-            "void f([register(B)] u8 a) {}",
-            "registers that the source names",
-        ),
-        (
-            "[returns(B)] u8 f() { return 1; }",
-            "registers that the source \
-          names",
-        ),
-        ("[interrupt] void f() {}", "registers that the source names"),
+        ("[interrupt] void f() {}", "[interrupt]"),
     ] {
         assert_eq!(list_instructions(source), Err(expected), "{source}");
     }
@@ -387,6 +405,157 @@ fn verify_call_instructions() {
             .map(|line| line.to_string().trim().to_string())
             .collect();
         assert_eq!(lines.join("; "), expected, "{source}");
+    }
+}
+
+/// Verify the instructions of calls with registers from the source.
+#[test]
+fn verify_named_instructions() {
+    for (source, expected) in [
+        // The routine keeps all other registers.
+        (
+            "void f() { g('A'); } \
+             [changes(AF)] extern void g([register(A)] char a);",
+            "LD A,65; CALL g; RET",
+        ),
+        (
+            "void f() { g(1, 2); } \
+             extern void g([register(C)] u8 x, [register(B)] u8 y);",
+            "LD C,1; LD B,2; CALL g; RET",
+        ),
+        // The function has a frame, or its caller has one.
+        (
+            "void f() { g(); } [changes(IX)] extern void g();",
+            "PUSH IX; CALL g; POP IX; RET",
+        ),
+        (
+            "void f() { g(9); } extern void g([register(IY)] u16 a);",
+            "PUSH IY; LD HL,9; PUSH HL; POP IY; CALL g; POP IY; RET",
+        ),
+        // A carry comes first, because LD does not change it.
+        (
+            "void f() { g(7, true); } extern void g([register(A)] u8 a, \
+             [register(CARRY)] bool b);",
+            "LD A,1; SRL A; LD A,7; CALL g; RET",
+        ),
+        (
+            "[returns(DE)] u16 f([register(B)] u8 a, [register(C)] u8 b) \
+             { return 5; }",
+            "PUSH IX; LD IX,0; ADD IX,SP; PUSH BC; LD DE,5; LD SP,IX; \
+             POP IX; RET",
+        ),
+        (
+            "bool f() { return g(); } [returns(CARRY)] extern bool g();",
+            "PUSH IX; LD IX,0; ADD IX,SP; LD HL,-1; ADD HL,SP; LD SP,HL; \
+             CALL g; LD A,1; JR C,.known_1; LD A,0; LD (IX-1),A; \
+             LD A,(IX-1); LD SP,IX; POP IX; RET",
+        ),
+    ] {
+        let program = translate_file(source);
+        let function = program.functions[0].as_ref().unwrap();
+        let code = generate_function(function).unwrap();
+        assert_eq!(verify_code(function, &code), Ok(()), "{code}");
+        let lines = code.lines.iter();
+        let lines = lines.filter(|line| matches!(line, Line::Instruction(_)));
+        let lines: Vec<_> = lines
+            .map(|line| line.to_string().trim().to_string())
+            .collect();
+        assert_eq!(lines.join("; "), expected, "{source}");
+    }
+}
+
+/// Verify routines that take and return values in all kinds of places. The
+/// interpreter cannot run them, so the results are given here.
+#[test]
+fn verify_routines() {
+    for (source, calls) in [
+        (
+            "u8 run(u8 a) { return invert_carry(a == 1) ? 10 : 20; } \
+             [returns(CARRY), changes(AF)] extern bool invert_carry( \
+             [register(CARRY)] bool a);",
+            &[(&[1][..], 20), (&[0], 10)][..],
+        ),
+        (
+            "u16 run(u16 a, u16 b) { u16 c = add_indexes(a, b); \
+             return c + a; } \
+             [returns(IX)] extern u16 add_indexes([register(IX)] u16 a, \
+             [register(IY)] u16 b);",
+            &[(&[0x1234, 0x0F0F], 0x3377)],
+        ),
+        (
+            "u16 run(u8 a, u8 b, u16 c, u8 d, u8 e) { u8 g; \
+             u16 h = add_mixed(a, b, c, d, e, out g); \
+             return h ^ (u16)g << 4; } \
+             [returns(BC)] extern u16 add_mixed([register(B)] u8 a, \
+             [register(C)] u8 b, u16 c, [stack] u8 d, u8 e, \
+             [register(D)] out u8 g);",
+            &[(&[0x12, 0x34, 0x0101, 5, 6], 0x1335 ^ 0xB0)],
+        ),
+        (
+            "u16 run(u16 n) { u16 b; u16 c; u16 d; u16 e; bool g; \
+             u8 a = fill_all(n, out b, out c, out d, out e, out g); \
+             return a + (b << 1) + (c << 2) + (d << 3) + (e << 4) \
+             + (g ? 0x100 : 0) + n; } \
+             [changes(AF, BC, DE, HL, IX, IY)] \
+             extern u8 fill_all([stack] u16 n, [register(HL)] out u16 b, \
+             [register(DE)] out u16 c, [register(BC)] out u16 d, \
+             [register(IX)] out u16 e, [register(CARRY)] out bool g);",
+            &[(&[0x1000], 0x1000 + 1 + 4 + 12 + 32 + 80 + 0x100)],
+        ),
+        (
+            "u16 run(u8 a, u8 b, u8 c, bool d) \
+             { return join_halves(a, b, c, d); } \
+             extern u16 join_halves([register(B)] u8 a, [register(C)] u8 b, \
+             [register(H)] u8 c, [register(CARRY)] bool d);",
+            &[(&[1, 2, 3, 0], 0x303), (&[1, 2, 3, 1], 0x304)],
+        ),
+        // Now IY has a result, and IX only changes.
+        (
+            "u16 run(u16 n) { return n + fill_all(); } \
+             [returns(IY), changes(AF, BC, DE, HL, IX)] \
+             extern u16 fill_all();",
+            &[(&[0x1000], 0x1006)],
+        ),
+        // Both halves of a pair have a value of their own.
+        (
+            "u16 run(u8 a, u8 b, u8 c, u8 d) { return join(a, b, c, d); } \
+             u16 join([register(B)] u8 a, [register(C)] u8 b, \
+             [register(H)] u8 c, [register(D)] u8 d) { return \
+             ((u16)a << 12) + ((u16)b << 8) + ((u16)c << 4) + d; }",
+            &[(&[1, 2, 3, 4], 0x1234)],
+        ),
+        // The lower byte of an address, in the upper half of a pair.
+        (
+            "u8 run(u8 a) { return invert(&a, (u8)(u16)&a); } \
+             u8 invert(u8* p, [register(D)] u8 low) \
+             { return (u8)(u16)p - low + *p; }",
+            &[(&[77], 77)],
+        ),
+        // Addresses in the frame need HL and BC before the others get them.
+        (
+            "u16 run(u8 a, u16 b) { u8 c = change(3, &a, &b); \
+             return b + a + c; } \
+             [returns(E)] u8 change([register(C)] u8 n, \
+             [register(DE)] u8* p, u16* q) \
+             { *p += n; *q += 256; return *p; }",
+            &[(&[5, 0x1000], 0x1110)],
+        ),
+    ] {
+        let program = translate_file(source);
+        for (arguments, expected) in calls {
+            let found = run_function(&program, "run", arguments);
+            assert_eq!(found, *expected, "{arguments:?} in {source}");
+        }
+    }
+    for flag in ["CARRY", "ZERO", "SIGN", "PARITY"] {
+        let source = format!(
+            "u8 run(u8 a) {{ return keep_flags(a == 1, 9) ? 10 : 20; }} \
+             [returns({flag})] extern bool keep_flags( \
+             [register({flag})] bool a, [register(A)] u8 b);"
+        );
+        let program = translate_file(&source);
+        assert_eq!(run_function(&program, "run", &[1]), 10, "{flag}");
+        assert_eq!(run_function(&program, "run", &[0]), 20, "{flag}");
     }
 }
 

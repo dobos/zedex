@@ -18,14 +18,16 @@
 use super::attributes::find_attribute;
 use super::conversions::name_conversion;
 use super::names::SymbolKind;
+use super::registers::find_name;
 use super::typed::{CallForm, Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
 use super::{Checker, Question};
+use crate::intermediate::{Convention, Route};
 use crate::messages::{MessageKind, Place};
-use crate::target::{KEPT_REGISTERS, find_register};
+use crate::target::{Register, find_register};
 use crate::tree::{
-    Argument, BinaryOperation, Direction, Expression, ExpressionKind, Function,
-    Parameter, StatementKind, UnaryOperation,
+    Argument, Attribute, BinaryOperation, Direction, Expression,
+    ExpressionKind, Function, StatementKind, UnaryOperation,
 };
 
 /// A signature is what a call has to know about a function.
@@ -133,35 +135,54 @@ impl Checker<'_> {
         function.body.is_none() || self.has_attribute(index, "naked")
     }
 
-    /// Check whether a function is not called in the usual way.
+    /// Find out what the source says about the calls of a function.
     ///
     /// # Arguments
     /// * `name` - The function, or a type of function pointers.
     ///
     /// # Returns
-    /// True if the source says where something travels, or if it changes
-    /// registers that all others keep.
-    pub(crate) fn is_called_specially(&self, name: &str) -> bool {
-        let Some((_, symbol)) = self.find_symbol(name) else {
-            return false;
+    /// How everything travels, and what changes.
+    pub(crate) fn find_convention(&self, name: &str) -> Convention {
+        let mut convention = Convention::default();
+        let Some((index, symbol)) = self.find_symbol(name) else {
+            return convention;
         };
         let (SymbolKind::Function(function)
         | SymbolKind::FunctionType(function)) = symbol.kind
         else {
-            return false;
+            return convention;
         };
+        let signature = self.signatures.get(&index).and_then(Option::as_ref);
+        let result = signature.and_then(|known| known.result.as_ref());
+        match result.map(|known| &known.kind) {
+            None | Some(KnownKind::Void) => {}
+            // The address of the place for it is the first argument.
+            Some(KnownKind::Structure(_)) => {
+                convention.arguments.push(Route::Usual);
+            }
+            Some(_) => {
+                let route = find_route(&function.attributes, "returns");
+                convention.results.push(route);
+            }
+        }
+        for parameter in &function.parameters {
+            let attributes = &parameter.attributes;
+            if find_attribute(attributes, "atreturnaddress").is_some() {
+                continue;
+            }
+            let route = find_route(attributes, "register");
+            if parameter.direction == Direction::Out {
+                convention.results.push(route);
+            } else {
+                convention.arguments.push(route);
+            }
+        }
         let changes = find_attribute(&function.attributes, "changes");
-        let values = changes.iter().flat_map(|changes| &changes.values);
-        let mut changed = values.filter_map(|value| match &value.kind {
-            ExpressionKind::Name(name) => find_register(name),
-            _ => None,
+        convention.changes = changes.map(|changes| {
+            let values = changes.values.iter();
+            values.filter_map(find_named_register).collect()
         });
-        has_convention(function)
-            || changed.any(|register| {
-                let kept = KEPT_REGISTERS.iter().copied();
-                kept.filter_map(find_register)
-                    .any(|kept| kept.has_common_part(register))
-            })
+        convention
     }
 
     /// Check whether a function needs a place of its own for its result.
@@ -638,23 +659,39 @@ pub(super) fn get_returned_value(function: &Function) -> Option<&Expression> {
     }
 }
 
-/// Check whether attributes say how a function is called.
+/// Find out how a value travels.
 ///
 /// # Arguments
-/// * `function` - The function.
+/// * `attributes` - The attributes of a parameter, or of a function for its
+///   result.
+/// * `name` - The attribute with the register.
 ///
 /// # Returns
-/// True if they say where something travels, or that the hardware calls it.
-pub(super) fn has_convention(function: &Function) -> bool {
-    let attributes = &function.attributes;
-    let has_place = |parameter: &Parameter| {
-        ["register", "stack"]
-            .iter()
-            .any(|name| find_attribute(&parameter.attributes, name).is_some())
+/// The route.
+fn find_route(attributes: &[Attribute], name: &str) -> Route {
+    if let Some(register) =
+        find_name(attributes, name).and_then(find_named_register)
+    {
+        Route::Register(register)
+    } else if find_attribute(attributes, "stack").is_some() {
+        Route::Stack
+    } else {
+        Route::Usual
+    }
+}
+
+/// Find the register that a value of an attribute names.
+///
+/// # Arguments
+/// * `value` - The value.
+///
+/// # Returns
+/// The register. Nothing if there is none, which was reported already.
+fn find_named_register(value: &Expression) -> Option<&'static Register> {
+    let ExpressionKind::Name(name) = &value.kind else {
+        return None;
     };
-    find_attribute(attributes, "returns").is_some()
-        || find_attribute(attributes, "interrupt").is_some()
-        || function.parameters.iter().any(has_place)
+    find_register(name)
 }
 
 #[cfg(test)]

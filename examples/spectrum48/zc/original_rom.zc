@@ -27,6 +27,23 @@ extern void print_number(
     u16 number
 );
 
+// Put a number on the stack of the calculator.
+[at(0x2D2B)]
+extern void push_number(
+    [register(BC)]
+    u16 number
+);
+
+// Print the number on top of the stack of the calculator, and remove it.
+[at(0x2DE3)]
+extern void print_pushed_number();
+
+// Print 0 to 65535. This is slower than print_number.
+void print_word(u16 number) {
+    push_number(number);
+    print_pushed_number();
+}
+
 [at(0x0D6B)]
 extern void clear_screen();
 

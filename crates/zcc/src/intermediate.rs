@@ -39,6 +39,7 @@
 use std::fmt::{self, Display, Formatter};
 
 use crate::messages::Place;
+use crate::target::Register;
 use crate::tree::{BinaryOperation, UnaryOperation};
 
 /// How many columns a step has before the line of the source.
@@ -198,9 +199,10 @@ pub struct Function {
     /// Whether it has nothing but `asm` steps. Nothing may be added to it, not
     /// even the way back.
     pub is_naked: bool,
-    /// Whether the source says how it is called: where something travels, or
-    /// that the hardware calls it.
-    pub has_convention: bool,
+    /// Whether the hardware calls it.
+    pub is_interrupt: bool,
+    /// What the source says about its calls.
+    pub convention: Convention,
     /// The type of its result, or nothing for `void`.
     pub result: Option<NumberType>,
     /// What it gets and gives back, in the order of the source.
@@ -460,12 +462,34 @@ pub struct Call {
     pub results: Vec<Option<usize>>,
     /// The type of each result, also of those that are not needed.
     pub result_types: Vec<NumberType>,
-    /// Whether the source says where something travels, or that the function
-    /// changes what others keep.
-    pub has_convention: bool,
+    /// What the source says about calls of this function.
+    pub convention: Convention,
     /// What stands in the program directly behind the call, where the return
     /// address points. Nothing can come between them.
     pub trailing: Vec<DataPart>,
+}
+
+/// A convention is what the source says about the calls of a function.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Convention {
+    /// How each argument travels, in the order of `Call::arguments`.
+    pub arguments: Vec<Route>,
+    /// How each result travels, in the order of `End::Return`.
+    pub results: Vec<Route>,
+    /// The registers that change, beside those with results. Nothing if the
+    /// source does not list them.
+    pub changes: Option<Vec<&'static Register>>,
+}
+
+/// A route says how a value travels between a function and its caller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Route {
+    /// The target decides.
+    Usual,
+    /// In this register.
+    Register(&'static Register),
+    /// On the stack.
+    Stack,
 }
 
 /// A called says which function a call runs.

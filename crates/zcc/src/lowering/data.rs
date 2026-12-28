@@ -23,7 +23,7 @@ use crate::checker::checked::{CheckedFunction, CheckedVariable, NewVariable};
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
-    ADDRESS_TYPE, Data, DataKind, DataPart, Location, Value,
+    ADDRESS_TYPE, Convention, Data, DataKind, DataPart, Location, Value,
 };
 
 /// What is missing for a start value that is not one address and a distance.
@@ -54,7 +54,8 @@ pub(super) fn translate_variable(
         parameters: 0,
         result: &KnownKind::Void,
         is_naked: false,
-        has_convention: false,
+        is_interrupt: false,
+        convention: Convention::default(),
         changes: None,
         locals: &[],
         statements: &[],

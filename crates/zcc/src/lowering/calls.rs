@@ -264,7 +264,7 @@ impl Translator<'_> {
             argument_types,
             results,
             result_types,
-            has_convention: checker.is_called_specially(name),
+            convention: checker.find_convention(name),
             trailing,
         }));
         for (destination, result) in moves {

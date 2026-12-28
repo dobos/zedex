@@ -326,7 +326,7 @@ that travels as a `u16`.
   inverted first, so -128 to 127 become 0 to 255 in the same order. Not chosen: the flags for sign and overflow, which need two jumps.
 - **A comparison as a value:** `LD A,1`, a jump over `LD A,0` if it is true. `LD` does not change the flags.
 - **Blocks** follow each other in the order of the intermediate code, each with a label if something jumps there. A condition is two jumps, `JP C,.then` and `JP .end`. Leaving out a jump to the next line is the optimizer's work.
-- **Missing** is reported as a gap: `*`, `/`, `%`, `asm`, `[register]`, `[returns]`, `[changes]` with `IX` or `IY`, `[atreturnaddress]`, calls of function pointers (9b and later), more results than registers, copied structs and lists, `switch` (10).
+- **Missing** is reported as a gap: `*`, `/`, `%`, `asm`, `[interrupt]`, `[atreturnaddress]`, calls of function pointers, the second set of registers and halves of `IX` and `IY` in attributes (9c), more results than registers, copied structs and lists, `switch` (10).
 - **Places are shared (7d).** `(IX+d)` only reaches 128 bytes, and with a place for each temporary value, 77 of 480 random functions needed more. Now values that are never needed at the same time share a place. All 800 functions of the same kind fit. An access costs the same as before.
   - *Which are needed at the same time?* `liveness.rs` goes backwards through each block. Reading a value begins its need, writing it ends it. What the next blocks need at their start is needed at the end of this one; because of loops, this is repeated until nothing changes. Whatever is needed while a value is written is in conflict with it. Registers need the same answer (step 11).
   - *Who gets which place?* In the order of the list, each value takes the highest place without a conflict. This is simple, not always the best.
@@ -360,9 +360,45 @@ that travels as a `u16`.
 - **Nothing has to be saved around a call,** because nothing is in a register between two steps. This changes with step 11.
 - **Recursion** needs nothing special: each call has its own frame.
 - **Routines of the ROM** without special attributes, such as `clear_screen()`, are called the same way.
-- **The verifier** forgets all registers at a `CALL`, except `IX`, `IY` and `SP`.
+- **The verifier** forgets what the called function changes. The generator says it in a claim before each `CALL`.
 - **Tested** (2026-12-28): the random programs have six more functions that call each other, with up to 7 arguments and 2 further results. Five runs with 60 programs each on the emulator and two against GCC: no difference. Breaks on purpose: a wrong order on the stack was found as a difference, arguments that stay on the stack and a result that is lost by the verifier. The random calls pass no pointers, so addresses in the wrong registers were only found by a unit test.
 - **The program** `examples/zc/triangles.zc` draws triangles in triangles by recursion. `crates/zcc/tests/spectrum.rs` compares its points with another rule for the same picture.
+
+### Registers from the source (9b)
+
+`[register]`, `[returns]`, `[stack]` and `[changes]`, for `extern` functions and for our own. The checker finds the *route* of each value (`Convention` in `intermediate.rs`), and `convention.rs` makes a *slot* of it: a register, a flag or the stack.
+
+- **Named ones first,** then the usual rule for all others with what is left. With `u16 x, [register(L)] u8 c`, `x` cannot be in `HL`, so it is in `DE`. Nobody gets the other half of a named register.
+- **The order of loading.** Each value has to survive until the `CALL`:
+
+| | What | Why here |
+|---|---|---|
+| 1 | save `IX` and `IY` if the function changes them, returns or takes something in them | our variables are at `IX`, those of the ROM at `IY` |
+| 2 | arguments on the stack | they need `HL` |
+| 3 | addresses in the frame | they need `HL` and `BC`; they wait on the stack until all are there |
+| 4 | a flag, such as `CARRY` | it goes through `A`, and nothing behind it changes a flag |
+| 5 | all simple values, with `LD` | each needs only its own register |
+| 6 | `IX`, `IY` | from here, the frame is out of reach |
+
+- **After the call,** the same backwards, and first only instructions that change nothing but their target. A result in `IX` changes places with the saved one, `EX (SP),IX`, and is taken from the stack later. Flags come last: `LD A,1`, a jump, `LD A,0`.
+- **A `bool` in a flag:** true sets it. `ZERO` is `Z`, `SIGN` is `M`, `PARITY` is `PE`.
+
+*Example:* `is_loaded = load_block(0xFF, true, address, size)`, with `A`, `CARRY`, `IX`, `DE` and `[returns(CARRY)]`:
+
+    PUSH IX
+    HL = address, PUSH HL
+    LD A,1 / SRL A              the carry is set
+    LD A,255
+    DE = size
+    POP IX
+    CALL load_block
+    POP IX
+    LD A,1 / JR C,.known / LD A,0
+    is_loaded = A
+
+- **`[changes]`** only matters for `IX` and `IY` now. With step 11, it also says which variables can stay in their registers.
+- **`IY` and interrupts:** the interrupt routine of the ROM expects its own `IY`. A routine that gets another one needs `DI` in the program.
+- **Tested** (2026-12-28): half of the called functions in the random programs have registers at random. Three runs with 60 programs each on the emulator and one against GCC: no difference. Routines written by hand in assembly check that the values are really in these registers, and `examples/spectrum48/zc/text.zc` uses the ROM. Six breaks on purpose: five are found, two of them only with new tests. The sixth, the lower byte of an address in the upper half of a pair, is in code that lowering never needs at present.
 
 ## Registers
 
@@ -603,8 +639,8 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 8a | Table of effects, compared with the emulator. Done | `cargo test -p assembler --test effects` |
 | 8b | The verifier. Done | `zcc --show contents examples/zc/instructions.zc` |
 | 9a | Calls between functions: arguments, several results, recursion. Done | `zcc examples/zc/triangles.zc --tap FILE`; `draw_triangle` with `--show instructions` |
-| 9b | `[register]`, `[returns]`, `[changes]`: routines of the ROM | text on the screen |
-| 9c | `*`, `/`, `%`; `asm`; function pointers; `[atreturnaddress]`. The order is open | `calls.zc`, `pointers.zc` |
+| 9b | `[register]`, `[returns]`, `[stack]`, `[changes]`: routines of the ROM. Done | `zcc examples/spectrum48/zc/text.zc --tap FILE`: text on the screen |
+| 9c | `*`, `/`, `%`; `asm`; function pointers; `[atreturnaddress]`; `[interrupt]`; the second set of registers. The order is open | `calls.zc`, `pointers.zc` |
 | 10 | Pointers, arrays, structs, `switch`, sections | the samples run |
 | 11 | Optimizations one by one, registers first | code before and after |
 

@@ -12,9 +12,8 @@
 //! IX-3       count     <- SP
 //! ```
 //!
-//! Arguments come in registers (D38): the first byte in `A`, all others in
-//! `HL`, `DE` and `BC`, in this order. A byte uses the lower half. What is left
-//! is on the stack, one word for each.
+//! Arguments come in registers (D38), or on the stack with one word for each;
+//! `convention` knows where.
 //!
 //! A function begins with pushing these registers, so they are the first
 //! variables of the frame. `A` can only be pushed together with the flags,
@@ -25,16 +24,13 @@
 //! needed at the same time share a place. Variables of the source have places
 //! of their own, so that the debugger can show them.
 
-use super::convention::{assign_registers, get_pair};
+use super::convention::{Slot, assign_slots, get_pair};
 use super::instructions::{Operand, RegisterName};
 use crate::intermediate::{Function, Parameter};
 use crate::liveness::find_conflicts;
 
 /// Where the first argument on the stack is.
 const FIRST_STACK_ARGUMENT: i64 = 4;
-
-/// What is at the bottom without a frame: the return address.
-const FRAMELESS_BOTTOM: i64 = 2;
 
 /// How far a variable can be from `IX`. An instruction has one byte with a
 /// sign for the distance.
@@ -76,20 +72,31 @@ impl Frame {
         let sizes = inputs
             .iter()
             .map(|variable| function.variables[*variable].kind.get_size());
-        let registers = assign_registers(&sizes.collect::<Vec<_>>());
-        for (variable, register) in inputs.into_iter().zip(registers) {
-            let Some(register) = register else {
+        let routes = &function.convention.arguments;
+        let slots = assign_slots(&sizes.collect::<Vec<_>>(), routes);
+        let slots = slots.expect("the checker only allows usual registers");
+        for (variable, slot) in inputs.into_iter().zip(slots) {
+            let Slot::Register(register) = slot else {
                 arguments.push((variable, Operand::Frame(above)));
                 places[variable] = Some(above);
                 above += 2;
                 continue;
             };
             arguments.push((variable, register.into()));
-            pushed.push(get_pair(register));
-            below -= 2;
-            // A is the upper half of its pair.
-            let is_upper = register == RegisterName::A;
-            places[variable] = Some(below + i64::from(is_upper));
+            let pair = get_pair(register);
+            let index = pushed.iter().position(|other| *other == pair);
+            // Both halves of a pair can have a value of their own.
+            let index = index.unwrap_or_else(|| {
+                pushed.push(pair);
+                below -= 2;
+                pushed.len() - 1
+            });
+            let is_upper = {
+                use RegisterName as R;
+                matches!(register, R::A | R::B | R::D | R::H)
+            };
+            let place = -2 * (index as i64 + 1) + i64::from(is_upper);
+            places[variable] = Some(place);
         }
         let end = below;
         for (place, variable) in places.iter_mut().zip(&function.variables) {
@@ -120,17 +127,6 @@ impl Frame {
             pushed,
             reserved: end - below,
         })
-    }
-
-    /// Get the lowest byte of the frame.
-    ///
-    /// # Returns
-    /// Its distance from `IX`. What a call pushes is below it.
-    pub fn get_bottom(&self) -> i64 {
-        if self.is_empty() {
-            return FRAMELESS_BOTTOM;
-        }
-        -2 * self.pushed.len() as i64 - self.reserved
     }
 
     /// Check whether the function needs no frame.

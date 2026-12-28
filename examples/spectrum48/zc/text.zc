@@ -1,0 +1,57 @@
+// Text, numbers, a line and a sound with the routines of the original ROM:
+//
+//     zcc examples/spectrum48/zc/text.zc --tap target/text.tap
+//
+// original_rom.zc says in which registers the routines want their values and
+// where their results are. This program calls them like all other functions.
+
+import "original_rom.zc";
+
+// Beside BASIC, a program can have this part of the memory; see
+// ../../zc/instructions.zc.
+section PROGRAM {
+    start = 0x8000;
+    size = 0x7F58;
+    default;
+}
+
+// Where the ROM has the address of the first line of BASIC.
+[at(0x5C53)]
+extern u8* basic_program;
+
+const u8 SCREEN = 2;
+const char NEW_LINE = '\n';
+
+void main() {
+    u16 size;
+
+    clear_screen();
+    set_border(5);
+    open_stream(SCREEN);
+    print_at(1, 4, "Hello from ZC!");
+
+    // One result in BC.
+    print_at(4, 0, "Free memory: ");
+    print_word((u16)-count_used_memory());
+
+    // Two results, in DE and BC.
+    find_next_line(basic_program, out size);
+    print_at(5, 0, "First line of BASIC: ");
+    print_word(size);
+    print(" bytes");
+
+    print_at(7, 0, "Powers of 2:");
+    print_character(NEW_LINE);
+    for (u16 power = 1; power < 1000; power <<= 1) {
+        print_number(power);
+        print_character(' ');
+    }
+
+    for (u8 x = 32; x < 144; x++) {
+        plot(x, 156);
+    }
+    // The routine needs IX for itself, where our variables are.
+    for (u16 pitch = 200; pitch < 800; pitch += 200) {
+        beep(pitch, 40);
+    }
+}

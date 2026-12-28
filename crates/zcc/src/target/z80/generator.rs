@@ -38,20 +38,22 @@
 //!
 //! What cannot be translated yet is a gap, as in lowering.
 
-use super::convention::{assign_registers, get_pair};
+use assembler::effects::{self, IXH, IXL, IYH, IYL};
+
+use super::convention::{Slot, assign_slots, get_pair, get_parts};
 use super::frame::Frame;
 use super::instructions::{
     Claim, Code, Condition, Content, Instruction, Line, Operand, Operation,
     RegisterName,
 };
 use crate::intermediate::{
-    Calculation, Call, CallArgument, Called, Comparison, End, Function,
-    NumberType, Parameter, Step, StepKind, Value,
+    Calculation, Call, CallArgument, Called, Comparison, Convention, End,
+    Function, NumberType, Parameter, Route, Step, StepKind, Value,
 };
 use crate::lowering::Gap;
 use crate::messages::Place;
 use crate::tree::{BinaryOperation, UnaryOperation};
-use RegisterName::{A, B, BC, C, D, DE, E, H, HL, IX, L, SP};
+use RegisterName::{A, B, BC, C, D, DE, E, H, HL, IX, IY, L, SP};
 
 /// What changes the sign of a number with 8 bits.
 const SIGN_BIT: i64 = 0x80;
@@ -101,8 +103,8 @@ pub fn generate_function(function: &Function) -> Result<Code, Gap> {
     let mut parameters = function.parameters.iter();
     let text = if function.is_naked {
         Some("asm")
-    } else if function.has_convention {
-        Some("registers that the source names")
+    } else if function.is_interrupt {
+        Some("[interrupt]")
     } else if parameters.any(|p| matches!(p, Parameter::Bytes(_))) {
         Some("structs that are passed as copies")
     } else {
@@ -294,17 +296,20 @@ impl Generator<'_> {
         let kinds = self.function.list_result_types();
         // In a function that can end without its result, there is none.
         let kinds = &kinds[..values.len()];
-        let registers = find_result_registers(kinds)?;
+        let routes = &self.function.convention.results[..values.len()];
+        let slots = find_result_slots(kinds, routes)?;
         let results: Vec<_> =
-            registers.into_iter().zip(values.iter().copied()).collect();
-        self.load_registers(&results);
+            slots.into_iter().zip(values.iter().copied()).collect();
+        self.load_slots(&results)?;
         if !self.frame.is_empty() {
             // All variables are gone at once.
             self.load(SP, IX);
             self.add(Operation::Pop, [IX.into()]);
         }
-        for (register, value) in results {
-            self.assert_content(register, value);
+        for (slot, value) in results {
+            if let Slot::Register(register) = slot {
+                self.assert_content(register, value);
+            }
         }
         self.add(Operation::Return, []);
         Ok(())
@@ -357,28 +362,31 @@ impl Generator<'_> {
     /// # Details
     /// What does not fit into registers is pushed first, the last one before
     /// all others, so that the first one is on top. The caller also takes it
-    /// away again. For `t1 = call f(a, b)` with one of them on the stack:
+    /// away again. `IX` and `IY` are saved if the function changes them or
+    /// gets something in them. For `t1 = call f(a, b)` with `b` on the stack
+    /// and `[changes(IX)]`:
     ///
     /// ```text
+    /// PUSH IX
     /// LD L,(IX-4)      b, which is pushed
     /// LD H,(IX-3)
     /// PUSH HL
     /// LD A,(IX-1)      a, in its register
     /// CALL f
     /// POP BC           b is not needed any more
+    /// POP IX           from here, the frame can be used again
     /// LD (IX-5),A      the result
     /// ```
     fn generate_call(&mut self, call: &Call) -> Result<(), &'static str> {
         let Called::Function(name) = &call.function else {
             return Err("calls of function pointers");
         };
-        if call.has_convention {
-            return Err("registers that the source names");
-        }
         if !call.trailing.is_empty() {
             return Err("[atreturnaddress]");
         }
-        let results = find_result_registers(&call.result_types)?;
+        let convention = &call.convention;
+        let results =
+            find_result_slots(&call.result_types, &convention.results)?;
         let arguments = call.arguments.iter().map(|argument| match argument {
             CallArgument::Value(value) => Ok(*value),
             CallArgument::Bytes(..) => Err("structs that are passed as copies"),
@@ -386,13 +394,33 @@ impl Generator<'_> {
         let arguments = arguments.collect::<Result<Vec<_>, _>>()?;
         let sizes = call.argument_types.iter().map(|kind| kind.get_size());
         let sizes: Vec<_> = sizes.collect();
+        let slots = assign_slots(&sizes, &convention.arguments)?;
+        let changes = find_changes(convention, &results);
+        let is_used = |register| {
+            let mut used = slots.iter().chain(&results);
+            changes & get_parts(register) != 0
+                || used.any(|slot| *slot == Slot::Register(register))
+        };
+        let is_result = |register: RegisterName| {
+            results.contains(&Slot::Register(register))
+        };
+        let mut saved: Vec<_> =
+            [IX, IY].into_iter().filter(|name| is_used(*name)).collect();
+        // One with a result is needed longest, so it is saved first.
+        saved.sort_by_key(|register| !is_result(*register));
+        if saved.iter().all(|name| is_result(*name)) && saved.len() == 2 {
+            return Err("results in IX and IY together");
+        }
+
+        for register in &saved {
+            self.add(Operation::Push, [(*register).into()]);
+        }
         let mut loaded = vec![];
         let mut stacked = vec![];
-        let places = assign_registers(&sizes);
-        for ((value, place), size) in arguments.iter().zip(places).zip(sizes) {
-            match place {
-                Some(register) => loaded.push((register, *value)),
-                None => stacked.push((*value, size)),
+        for ((value, slot), size) in arguments.iter().zip(slots).zip(sizes) {
+            match slot {
+                Slot::Stack => stacked.push((*value, size)),
+                _ => loaded.push((slot, *value)),
             }
         }
         for (value, size) in stacked.iter().rev() {
@@ -405,26 +433,60 @@ impl Generator<'_> {
             }
             self.add(Operation::Push, [HL.into()]);
         }
-        self.load_registers(&loaded);
-        for (register, value) in &loaded {
-            self.assert_content(*register, *value);
-        }
+        self.load_slots(&loaded)?;
+        let size = 2 * stacked.len() as i64;
+        self.lines.push(Line::Claim(Claim::Calls(size, changes)));
         self.add(Operation::Call, [Operand::Address(name.clone(), 0)]);
-        // Before anything else, because all registers can have a result.
         let results = results.into_iter().zip(&call.results);
         let results: Vec<_> = results
-            .filter_map(|(register, target)| Some((register, (*target)?)))
+            .filter_map(|(slot, target)| Some((slot, (*target)?)))
             .collect();
-        for (register, target) in &results {
-            self.announce(*register, Value::Variable(*target));
+        self.store_results(&results, stacked.len(), &saved);
+        Ok(())
+    }
+
+    /// Store the results of a call, and take away what it had on the stack.
+    ///
+    /// # Arguments
+    /// * `results` - The slots with their variables.
+    /// * `stacked` - How many arguments are on the stack.
+    /// * `saved` - The registers that are below them. Only the first one can
+    ///   have a result.
+    ///
+    /// # Details
+    /// Every register and flag can have a result. So first come only
+    /// instructions that change nothing else. If `IX` has a result, it changes
+    /// places with the saved one, and the result comes from the stack later.
+    fn store_results(
+        &mut self,
+        results: &[(Slot, usize)],
+        stacked: usize,
+        saved: &[RegisterName],
+    ) {
+        let mut registers = vec![];
+        let mut flags = vec![];
+        for (slot, target) in results {
+            match slot {
+                Slot::Register(register) => {
+                    self.announce(*register, Value::Variable(*target));
+                    registers.push((*register, *target));
+                }
+                Slot::Flag(condition) => {
+                    let work =
+                        self.announce_work(Operand::Condition(*condition));
+                    let condition = *condition;
+                    flags.push((Test { condition, work }, *target));
+                }
+                Slot::Stack => unreachable!("no result is on the stack"),
+            }
         }
         let is_free = |pair: &RegisterName| {
-            results
+            registers
                 .iter()
                 .all(|(register, _)| get_pair(*register) != *pair)
         };
         let free = [BC, DE, HL].into_iter().find(is_free);
-        for _ in &stacked {
+        for _ in 0..stacked {
             match free {
                 Some(pair) => self.add(Operation::Pop, [pair.into()]),
                 None => {
@@ -433,43 +495,121 @@ impl Generator<'_> {
                 }
             }
         }
-        for (register, target) in results {
-            self.store_register(register, target);
+        let mut waiting = None;
+        for register in saved.iter().rev() {
+            let mut found = registers.iter();
+            let found = found.find(|(name, _)| name == register);
+            if let Some((_, target)) = found {
+                let top = Operand::Pointed(SP);
+                self.add(Operation::Exchange, [top, (*register).into()]);
+                waiting = Some(*target);
+            } else {
+                self.add(Operation::Pop, [(*register).into()]);
+            }
         }
-        Ok(())
+        for (register, target) in registers {
+            if ![IX, IY].contains(&register) {
+                self.store_register(register, target);
+            }
+        }
+        if let Some(target) = waiting {
+            self.add(Operation::Pop, [HL.into()]);
+            self.store_register(HL, target);
+        }
+        for (test, target) in flags {
+            self.answer_test(test);
+            self.store_result(target);
+        }
     }
 
-    /// Load several values into registers.
+    /// Load several values into their slots.
     ///
     /// # Arguments
-    /// * `wanted` - The registers with their values. None has a part in common
-    ///   with another.
+    /// * `wanted` - The slots with their values. None has a part in common
+    ///   with another, and none is the stack.
+    ///
+    /// # Errors
+    /// Fails with what is missing.
     ///
     /// # Details
-    /// Most values only need their own register. An address in the frame is
-    /// calculated with `HL` and `BC`. So these come first and wait on the
-    /// stack until all others are loaded.
-    fn load_registers(&mut self, wanted: &[(RegisterName, Value)]) {
+    /// Most values only need their own register, and change no flag. All others
+    /// come before them:
+    ///
+    /// 1. An address in the frame is calculated with `HL` and `BC`. These wait
+    ///    on the stack until all of them are there.
+    /// 2. A flag needs `A`.
+    /// 3. `LD` for the simple ones.
+    /// 4. `IX` and `IY` at the end, because then the frame is out of reach.
+    fn load_slots(
+        &mut self,
+        wanted: &[(Slot, Value)],
+    ) -> Result<(), &'static str> {
         let is_byte = |register| get_pair(register) != register;
-        let (calculated, simple): (Vec<_>, Vec<_>) =
-            wanted.iter().copied().partition(|(register, value)| {
-                let Value::Address(index, _) = value else {
-                    return false;
-                };
-                is_byte(*register) || self.frame.items[*index].is_some()
-            });
-        if let ([(HL, value)], []) = (&calculated[..], &simple[..]) {
+        let is_index = |register| [IX, IY].contains(&register);
+        let mut last = vec![];
+        let mut calculated = vec![];
+        let mut flags = vec![];
+        let mut simple = vec![];
+        for (slot, value) in wanted {
+            let (register, value) = match slot {
+                Slot::Register(register) => (*register, *value),
+                Slot::Flag(condition) => {
+                    flags.push((*condition, *value));
+                    continue;
+                }
+                Slot::Stack => unreachable!("this was pushed already"),
+            };
+            let is_calculated = match value {
+                Value::Address(index, _) => {
+                    is_byte(register) || self.frame.items[index].is_some()
+                }
+                _ => false,
+            };
+            if is_index(register) {
+                last.push((register, value));
+            } else if is_calculated {
+                calculated.push((register, value));
+            } else {
+                simple.push((register, value));
+            }
+        }
+        let has_pair_twice = calculated.iter().enumerate().any(|(index, a)| {
+            let mut others = calculated[..index].iter();
+            others.any(|b| get_pair(a.0) == get_pair(b.0))
+        });
+        let has_byte = calculated.iter().any(|(register, _)| *register == A);
+        if has_pair_twice || (has_byte && !flags.is_empty()) {
+            return Err("two values that need the same register");
+        }
+        if flags.len() > 1 {
+            return Err("arguments in several flags");
+        }
+
+        if let ([(HL, value)], true) = (&calculated[..], wanted.len() == 1) {
             self.load_word(HL, *value);
-            return;
+            self.assert_content(HL, *value);
+            return Ok(());
+        }
+        for (_, value) in &last {
+            self.load_word(HL, *value);
+            self.add(Operation::Push, [HL.into()]);
         }
         for (register, value) in &calculated {
             self.load_word(HL, *value);
-            if *register == A {
-                // A is the upper half of AF.
+            if matches!(register, A | B | D | H) {
+                // It is the upper half of its pair.
                 self.load(H, L);
             }
             self.add(Operation::Push, [HL.into()]);
         }
+        for (register, _) in calculated.iter().rev() {
+            self.add(Operation::Pop, [get_pair(*register).into()]);
+        }
+        let flags = flags.into_iter().map(|(condition, value)| {
+            let work = self.load_flag(condition, value);
+            Test { condition, work }
+        });
+        let flags: Vec<_> = flags.collect();
         for (register, value) in simple {
             if is_byte(register) {
                 self.load_byte(register, value);
@@ -477,9 +617,46 @@ impl Generator<'_> {
                 self.load_word(register, value);
             }
         }
-        for (register, _) in calculated.iter().rev() {
-            self.add(Operation::Pop, [get_pair(*register).into()]);
+        for (register, _) in last.iter().rev() {
+            self.add(Operation::Pop, [(*register).into()]);
         }
+        for (slot, value) in wanted {
+            if let Slot::Register(register) = slot {
+                self.assert_content(*register, *value);
+            }
+        }
+        for test in flags {
+            let condition = Operand::Condition(test.condition);
+            self.assert_content(condition, Content::Work(test.work));
+        }
+        Ok(())
+    }
+
+    /// Set a flag if a `bool` is true, otherwise clear it.
+    ///
+    /// # Arguments
+    /// * `condition` - It is met if the flag is set.
+    /// * `value` - The `bool`, which is 1 or 0. It goes through `A`.
+    ///
+    /// # Returns
+    /// The number of the result, for claims.
+    fn load_flag(&mut self, condition: Condition, value: Value) -> usize {
+        self.load_byte(A, value);
+        self.assert_content(A, value);
+        let one = Operand::Number(1);
+        match condition {
+            // The lowest bit goes to the carry.
+            Condition::Carry => self.add(Operation::ShiftRight, [A.into()]),
+            Condition::Zero => self.add(Operation::Compare, [one]),
+            // -1 has a sign, 0 has none.
+            Condition::Sign => self.add(Operation::Negate, []),
+            // 0 has an even number of bits, 1 has not.
+            Condition::ParityEven => self.add(Operation::ExclusiveOr, [one]),
+            Condition::NotZero | Condition::NoCarry => {
+                unreachable!("a flag is asked whether it is set")
+            }
+        }
+        self.announce_work(Operand::Condition(condition))
     }
 
     /// Generate a calculation, and store its result.
@@ -809,14 +986,24 @@ impl Generator<'_> {
     /// they are asked.
     fn calculate_condition(&mut self, comparison: Comparison) {
         let test = self.test_values(comparison);
+        self.answer_test(test);
+    }
+
+    /// Load `A` with 1 if a test is met, otherwise with 0.
+    ///
+    /// # Arguments
+    /// * `test` - The test.
+    fn answer_test(&mut self, test: Test) {
+        // JR does not know all conditions.
+        let operation = match test.condition {
+            Condition::Sign | Condition::ParityEven => Operation::Jump,
+            _ => Operation::JumpNear,
+        };
         let condition = Operand::Condition(test.condition);
         let known = self.name_label("known");
         self.load(A, Operand::Number(1));
         self.assert_content(condition.clone(), Content::Work(test.work));
-        self.add(
-            Operation::JumpNear,
-            [condition, Operand::Label(known.clone())],
-        );
+        self.add(operation, [condition, Operand::Label(known.clone())]);
         self.load(A, Operand::Number(0));
         self.lines.push(Line::Label(known));
     }
@@ -1064,23 +1251,50 @@ impl Generator<'_> {
     }
 }
 
-/// Find the registers for results.
+/// Find the slots for results.
 ///
 /// # Arguments
 /// * `kinds` - The type of each result.
+/// * `routes` - What the source says about each.
 ///
 /// # Returns
-/// The registers.
+/// The slots. None of them is the stack.
 ///
 /// # Errors
 /// Fails if there are not enough.
-fn find_result_registers(
+fn find_result_slots(
     kinds: &[NumberType],
-) -> Result<Vec<RegisterName>, &'static str> {
+    routes: &[Route],
+) -> Result<Vec<Slot>, &'static str> {
     let sizes: Vec<_> = kinds.iter().map(|kind| kind.get_size()).collect();
-    let registers = assign_registers(&sizes).into_iter();
-    let registers = registers.collect::<Option<Vec<_>>>();
-    registers.ok_or("more results than registers")
+    let slots = assign_slots(&sizes, routes)?;
+    if slots.contains(&Slot::Stack) {
+        return Err("more results than registers");
+    }
+    Ok(slots)
+}
+
+/// Find out what a called function changes.
+///
+/// # Arguments
+/// * `convention` - What the source says about it.
+/// * `results` - The slots of its results.
+///
+/// # Returns
+/// The parts of the processor. Without a list, these are all but `IX`, `IY`
+/// and `SP`.
+fn find_changes(convention: &Convention, results: &[Slot]) -> u64 {
+    let Some(listed) = &convention.changes else {
+        return !(IXH | IXL | IYH | IYL | effects::SP);
+    };
+    let results = results.iter().map(|slot| match slot {
+        Slot::Register(register) => get_parts(*register),
+        // An instruction never changes only one flag.
+        Slot::Flag(_) => effects::F,
+        Slot::Stack => 0,
+    });
+    let listed = listed.iter().map(|register| register.parts);
+    listed.chain(results).fold(0, |all, parts| all | parts)
 }
 
 /// Split a register with 16 bits.

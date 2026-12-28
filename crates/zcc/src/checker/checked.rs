@@ -17,7 +17,7 @@
 use super::scopes::Local;
 use super::typed::Typed;
 use super::types::{KnownKind, KnownType};
-use crate::intermediate::{Location, Placement};
+use crate::intermediate::{Convention, Location, Placement};
 use crate::messages::Place;
 
 /// A checked function is all that the next stage has to know about one.
@@ -34,9 +34,10 @@ pub(crate) struct CheckedFunction<'a> {
     pub result: &'a KnownKind,
     /// Whether it has nothing but its `asm` blocks.
     pub is_naked: bool,
-    /// Whether an attribute says how it is called: `[register]`, `[stack]`,
-    /// `[returns]` or `[interrupt]`.
-    pub has_convention: bool,
+    /// Whether the hardware calls it.
+    pub is_interrupt: bool,
+    /// What its attributes say about its calls.
+    pub convention: Convention,
     /// The registers that all `asm` blocks without a list change, if they are
     /// listed.
     pub changes: Option<Vec<String>>,

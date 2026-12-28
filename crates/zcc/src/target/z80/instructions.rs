@@ -44,6 +44,8 @@ pub enum RegisterName {
     HL,
     /// The address of the stack frame.
     IX,
+    /// The ROM keeps the address of its variables here.
+    IY,
     /// The address of the stack.
     SP,
 }
@@ -128,6 +130,10 @@ pub enum Condition {
     Carry,
     /// `NC`: it was not.
     NoCarry,
+    /// `M`: the upper bit of the result was 1.
+    Sign,
+    /// `PE`: the number of its bits that are 1 was even.
+    ParityEven,
 }
 
 /// An instruction is one line of machine code.
@@ -162,6 +168,9 @@ pub enum Claim {
     Has(Operand, Content),
     /// The code never comes here.
     Unreachable,
+    /// The next instruction is a call. It takes so many bytes from the stack,
+    /// which the function can change, and changes these parts of the processor.
+    Calls(i64, u64),
 }
 
 /// A content is what a register can hold.
@@ -243,6 +252,8 @@ impl Display for Operand {
                     Condition::NotZero => "NZ",
                     Condition::Carry => "C",
                     Condition::NoCarry => "NC",
+                    Condition::Sign => "M",
+                    Condition::ParityEven => "PE",
                 })
             }
         }
