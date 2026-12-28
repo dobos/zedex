@@ -453,9 +453,16 @@ pub struct Call {
     /// What it gets, in the order of the source. The address for a result that
     /// is a struct comes first.
     pub arguments: Vec<CallArgument>,
+    /// The type of each argument. Of a struct, only the address counts.
+    pub argument_types: Vec<NumberType>,
     /// The variables for its results, in the order of `End::Return`. Nothing
     /// stands for one that is not needed. No variable is there twice.
     pub results: Vec<Option<usize>>,
+    /// The type of each result, also of those that are not needed.
+    pub result_types: Vec<NumberType>,
+    /// Whether the source says where something travels, or that the function
+    /// changes what others keep.
+    pub has_convention: bool,
     /// What stands in the program directly behind the call, where the return
     /// address points. Nothing can come between them.
     pub trailing: Vec<DataPart>,
@@ -509,6 +516,20 @@ pub enum Value {
 }
 
 impl Function {
+    /// List the types of all results.
+    ///
+    /// # Returns
+    /// The types, in the order of `End::Return`.
+    pub fn list_result_types(&self) -> Vec<NumberType> {
+        let outputs = self.parameters.iter().filter_map(|parameter| {
+            let Parameter::Output(variable) = parameter else {
+                return None;
+            };
+            Some(self.variables[*variable].kind)
+        });
+        self.result.into_iter().chain(outputs).collect()
+    }
+
     /// Describe a value.
     ///
     /// # Arguments

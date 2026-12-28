@@ -49,12 +49,12 @@
 
 use super::addresses::Destination;
 use super::structures::is_known;
-use super::{FRACTIONS, Gap, Translator};
+use super::{ADDRESS_TYPE, FRACTIONS, Gap, Translator};
 use crate::checker::functions::KnownParameter;
 use crate::checker::typed::{CallForm, Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
-    Calculation, Call, CallArgument, Called, End, StepKind, Value,
+    Calculation, Call, CallArgument, Called, End, NumberType, StepKind, Value,
 };
 use crate::tree::Direction;
 
@@ -159,8 +159,10 @@ impl Translator<'_> {
             called = Called::Pointer(address);
         }
         let mut arguments = Vec::new();
+        let mut argument_types = Vec::new();
         if let Wanted::Bytes(address) = wanted {
             arguments.push(CallArgument::Value(address));
+            argument_types.push(ADDRESS_TYPE);
         }
         let first = arguments.len();
         let mut outputs = Vec::new();
@@ -187,6 +189,8 @@ impl Translator<'_> {
                     is_operator,
                 )?;
                 arguments.push(found);
+                let kind = self.find_argument_type(value, parameter);
+                argument_types.push(self.find_traveling_type(&kind));
             } else if let TypedKind::IgnoredResult = value.kind {
                 outputs.push(None);
             } else {
@@ -197,6 +201,19 @@ impl Translator<'_> {
         }
         if *form == CallForm::SwappedOperator {
             arguments[first..].reverse();
+            argument_types[first..].reverse();
+        }
+        let mut result_types = Vec::new();
+        if !matches!(call.known.kind, KnownKind::Void | KnownKind::Structure(_))
+        {
+            result_types.push(self.find_type(&call.known.kind)?);
+        }
+        for parameter in parameters {
+            if let (Direction::Out, Some(known)) =
+                (parameter.direction, &parameter.known)
+            {
+                result_types.push(self.find_type(&known.kind)?);
+            }
         }
         let mut results = Vec::new();
         // What the step cannot write itself is moved behind it.
@@ -244,7 +261,10 @@ impl Translator<'_> {
         self.add_step_kind(StepKind::Call(Call {
             function: called,
             arguments,
+            argument_types,
             results,
+            result_types,
+            has_convention: checker.is_called_specially(name),
             trailing,
         }));
         for (destination, result) in moves {
@@ -384,6 +404,17 @@ impl Translator<'_> {
             }
             _ => kind.clone(),
         }
+    }
+
+    /// Find the type of what travels for an argument.
+    ///
+    /// # Arguments
+    /// * `kind` - The type of the argument in memory.
+    ///
+    /// # Returns
+    /// The type, that of an address for a struct or an array.
+    fn find_traveling_type(&self, kind: &KnownKind) -> NumberType {
+        self.find_type(kind).unwrap_or(ADDRESS_TYPE)
     }
 
     /// Store a value at a place of its own.

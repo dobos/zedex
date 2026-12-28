@@ -36,7 +36,7 @@ use zcc::lowering::{Translation, translate_program};
 use zcc::program::Program;
 use zcc::target::{generate_function, write_program};
 
-use writer::{Call, FUNCTION_COUNT, RandomProgram, get_size};
+use writer::{Call, RandomProgram, get_size};
 
 /// Where the code begins, as the programs say.
 const START: usize = 0x4000;
@@ -317,14 +317,14 @@ fn load_arguments(
 /// * `change` - Changes the text for the assembler.
 ///
 /// # Returns
-/// How many functions were compared.
+/// How many functions were compared, and how many the program has.
 ///
 /// # Errors
 /// Fails with the first difference.
 fn check_emulator(
     seed: u64,
     change: fn(String) -> String,
-) -> Result<usize, String> {
+) -> Result<(usize, usize), String> {
     let program = writer::write_program(seed, false);
     let path = write_file(&format!("emulator_{seed}.zc"), &program.zc);
     let mut steps = translate_file(&path);
@@ -339,8 +339,10 @@ fn check_emulator(
             return Err(describe_difference(&program, call, names, &values));
         }
     }
-    // The others only show what is in the observed places.
-    Ok(code.functions.len() - program.places.len())
+    // The others are helpers, or show what is in the observed places.
+    let names = code.functions.keys();
+    let count = names.filter(|name| name.starts_with("fun")).count();
+    Ok((count, program.functions.len()))
 }
 
 /// Describe a difference.
@@ -368,15 +370,15 @@ fn describe_difference(
 /// Verify the code for the Z80.
 #[test]
 fn verify_emulator() {
-    let seeds = list_seeds(8);
-    let mut count = 0;
-    for seed in seeds.clone() {
+    let (mut count, mut all) = (0, 0);
+    for seed in list_seeds(8) {
         let found = check_emulator(seed, |text| text);
-        count += found
+        let found = found
             .unwrap_or_else(|text| panic!("ZEDEX_RANDOM_SEED={seed}: {text}"));
+        count += found.0;
+        all += found.1;
     }
     // Some may be too large for a frame, but not many.
-    let all = seeds.count() * FUNCTION_COUNT;
     println!("{count} of {all} functions compared");
     assert!(
         count * 20 >= all * 19,

@@ -113,10 +113,11 @@ Four ideas shaped nearly everything:
 | 7c+ | The debugger goes through the lines of ZC and shows and changes variables by name, also in VS Code | Steps, places and values in tests, also on the Spectrum |
 | 7d | Random programs as a permanent test; temporary values share places in the frame | 5000 random functions on the emulator, 1200 against GCC |
 | 8 | A table of what each instruction reads and changes, and a verifier that follows the contents of all registers | All 1144 instructions against the emulator; mistakes on purpose |
+| 9a | Functions call each other, with several results and recursion | Random programs with functions that call each other, on the emulator and against GCC; a picture of triangles on the Spectrum |
 
 There were pauses for order in between: unit tests moved to directories of their own (D156), and a try to improve the layout of `rustfmt` was given up.
 
 ## Where we are
 
-The compiler understands a program and finds its mistakes. It turns the whole language into simple steps, which a small interpreter can run (D217). Calculations, conditions and loops become instructions of the Z80, and on 28 December the first program ran from a tape: stripes of colours that move over the screen, then `0 OK`. Next: calls and text on the screen. After that come numbers with a
+The compiler understands a program and finds its mistakes. It turns the whole language into simple steps, which a small interpreter can run (D217). Calculations, conditions and loops become instructions of the Z80, and on 28 December the first program ran from a tape: stripes of colours that move over the screen, then `0 OK`. Functions can call each other, and draw triangles by recursion. Next: text on the screen. After that come numbers with a
 fraction, the rest of the hardware, and the ROM, which is what all this is for. See the [roadmap](plan/roadmap.md).

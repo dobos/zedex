@@ -35,13 +35,19 @@ fn run_zcc(arguments: &[&str]) -> (Option<i32>, String) {
     (output.status.code(), String::from_utf8(text).unwrap())
 }
 
-/// Verify that the first program draws its stripes and returns to BASIC.
-#[test]
-fn verify_colours() {
+/// Run an example from a tape until BASIC goes on and says so. It clears the
+/// two lowest lines of the screen for that.
+///
+/// # Arguments
+/// * `name` - The name of the example, without its ending.
+///
+/// # Returns
+/// The debugger with the machine.
+fn run_example(name: &str) -> Debugger {
     let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    let tape = directory.join("colours.tap");
+    let tape = directory.join(format!("{name}.tap"));
     let tape_name = tape.to_str().unwrap();
-    let source = format!("{PROJECT}/examples/zc/colours.zc");
+    let source = format!("{PROJECT}/examples/zc/{name}.zc");
     let (status, text) = run_zcc(&[&source, "--tap", tape_name]);
     assert_eq!(status, Some(0), "{text}");
 
@@ -60,10 +66,60 @@ fn verify_colours() {
         .run(&mut debugger, &[&command], &mut is_pausing)
         .unwrap();
     debugger.run(Goal::Endless, &mut is_pausing);
+    assert_eq!(read_last_line(debugger.get_machine(), &rom), "0 OK, 10:3");
+    debugger
+}
 
-    // BASIC goes on and says so. It clears the two lowest lines for that.
+/// List the points of the triangles, by another rule than the program: in
+/// each line, the one before is moved by one place to both sides, and points
+/// that meet are gone.
+///
+/// # Returns
+/// 128 lines with 256 points each.
+fn list_triangles() -> Vec<[bool; 256]> {
+    let mut line = [false; 256];
+    line[127] = true;
+    let mut lines = vec![line];
+    for _ in 1..128 {
+        let old = line;
+        for x in 0..256 {
+            let left = x > 0 && old[x - 1];
+            line[x] = left != (x < 255 && old[x + 1]);
+        }
+        lines.push(line);
+    }
+    lines
+}
+
+/// Verify that functions can call each other, themselves and the ROM.
+#[test]
+fn verify_triangles() {
+    let debugger = run_example("triangles");
     let machine = debugger.get_machine();
-    assert_eq!(read_last_line(machine, &rom), "0 OK, 10:3");
+    let triangles = list_triangles();
+    // The two lowest lines of text belong to BASIC.
+    for y in 0..176 {
+        let row = usize::from(y).checked_sub(32);
+        let row = row.and_then(|row| triangles.get(row));
+        for x in 0..256 {
+            let address = 0x4000
+                | (y & 0xC0) << 5
+                | (y & 7) << 8
+                | (y & 0x38) << 2
+                | x >> 3;
+            let byte = machine.peek_memory(address);
+            let is_set = byte & 0x80 >> (x & 7) != 0;
+            let expected = row.is_some_and(|row| row[usize::from(x)]);
+            assert_eq!(is_set, expected, "line {y}, column {x}");
+        }
+    }
+}
+
+/// Verify that the first program draws its stripes and returns to BASIC.
+#[test]
+fn verify_colours() {
+    let debugger = run_example("colours");
+    let machine = debugger.get_machine();
     for index in 0..22 * 32 {
         let (line, column) = (index / 32, index % 32);
         let expected = ((line + column + 31) % 8) << 3;

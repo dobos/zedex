@@ -315,7 +315,7 @@ that travels as a `u16`.
 
 ## Generator
 
-`target/z80`: `instructions` (what an instruction is), `frame` (where the variables are), `generator` (steps become instructions). Textbook knowledge; no source was read.
+`target/z80`: `instructions` (what an instruction is), `convention` (which argument travels in which register), `frame` (where the variables are), `generator` (steps become instructions). Textbook knowledge; no source was read.
 
 - **One step at a time:** load the values, calculate, store the result. Nothing stays in a register between two steps, so no step has to know the others. With 8 bits, the values are in `A` and `B`, with 16 in `HL` and `DE`.
 - **The frame** is on the stack, and `IX` has its address. A function first pushes the registers with its arguments, so these are the first variables, then it reserves the rest. `LD SP,IX` drops all at once. A function without variables has no frame.
@@ -326,7 +326,7 @@ that travels as a `u16`.
   inverted first, so -128 to 127 become 0 to 255 in the same order. Not chosen: the flags for sign and overflow, which need two jumps.
 - **A comparison as a value:** `LD A,1`, a jump over `LD A,0` if it is true. `LD` does not change the flags.
 - **Blocks** follow each other in the order of the intermediate code, each with a label if something jumps there. A condition is two jumps, `JP C,.then` and `JP .end`. Leaving out a jump to the next line is the optimizer's work.
-- **Missing** is reported as a gap: calls, `*`, `/`, `%`, `asm`, `[register]` (9), copied structs and lists, `switch` (10).
+- **Missing** is reported as a gap: `*`, `/`, `%`, `asm`, `[register]`, `[returns]`, `[changes]` with `IX` or `IY`, `[atreturnaddress]`, calls of function pointers (9b and later), more results than registers, copied structs and lists, `switch` (10).
 - **Places are shared (7d).** `(IX+d)` only reaches 128 bytes, and with a place for each temporary value, 77 of 480 random functions needed more. Now values that are never needed at the same time share a place. All 800 functions of the same kind fit. An access costs the same as before.
   - *Which are needed at the same time?* `liveness.rs` goes backwards through each block. Reading a value begins its need, writing it ends it. What the next blocks need at their start is needed at the end of this one; because of loops, this is repeated until nothing changes. Whatever is needed while a value is written is in conflict with it. Registers need the same answer (step 11).
   - *Who gets which place?* In the order of the list, each value takes the highest place without a conflict. This is simple, not always the best.
@@ -334,10 +334,35 @@ that travels as a `u16`.
   - Variables of the source and parameters keep places of their own, so that the debugger can show them until the end of the function.
 - **Open:** a function with more than 128 bytes of its own variables is still reported.
 - **Random programs as a test of the project (7d):** `crates/zcc/tests/random` writes each function in ZC and in C++. `verify_emulator` compares the emulator with the interpreter: result, global variables, `SP`, `IX`, `IY`, the stack of the caller, and that the program did not change itself. `verify_interpreter` compares the interpreter with GCC, also `*`, `/`, `%` and `switch`; without `g++` it is skipped. So the first finds mistakes of the generator, the second those before it.
-  `cargo test` runs 160 and 80 functions, always the same ones, with 10 calls each. `ZEDEX_RANDOM_PROGRAMS` and `ZEDEX_RANDOM_SEED` select more or others. Run once with 5000 functions on the emulator and 1200 against GCC (2026-12-28): no difference. `verify_mistakes` changes three instructions and expects to see it; a frame that ignores one conflict of each value was found in the first program. Not in it yet: calls, structs, function pointers. They follow with steps 9 and 10.
+  `cargo test` runs 160 and 80 functions, always the same ones, with 10 calls each. `ZEDEX_RANDOM_PROGRAMS` and `ZEDEX_RANDOM_SEED` select more or others. Run once with 5000 functions on the emulator and 1200 against GCC (2026-12-28): no difference. `verify_mistakes` changes three instructions and expects to see it; a frame that ignores one conflict of each value was found in the first program. Not in it yet: calls, structs, function pointers. They follow with steps 9 and 10. Calls came with 9a, see below.
 - **Compared with the interpreter** (2026-12-28): 10,240 random functions with 102,400 calls on the emulator, with up to 7 parameters, pointers to variables and arrays in the frame. They also check that `SP`, `IX`, `IY` and other memory stay the same. No
   difference. All five breaks on purpose were found, one of them only by a unit test: the order of two addresses matters for a pointer to a pointer.
   With comparisons and jumps, 4333 more functions with 51,996 calls: no difference, and three breaks on purpose were found (sides not swapped, a wrong flag, a sign that is not moved).
+
+### Calls (9a)
+
+`generator.rs::generate_call`; the rule is in `convention.rs`, which the caller and the called function both ask (D38, D123, D125, D139). Textbook knowledge; no source was read.
+
+| | First byte | The others, in this order | The rest |
+|---|---|---|---|
+| Arguments | `A` | `HL`, `DE`, `BC`; a byte in the lower half | stack, a word each, the last one pushed first |
+| Results | `A` | the same | reported as a gap |
+
+*Example:* `u16 add_five(u16 a, u16 b, u16 c, u16 d, u16 e)`, called as `sum = add_five(a, b, c, d, e)`:
+
+    push e, push d              the rest, so that d lies directly behind the return address
+    HL = a, DE = b, BC = c      loads from the frame do not change the other registers
+    CALL add_five
+    INC SP, 4 times             the caller takes its arguments away
+    sum = HL                    stored in the frame
+
+- **Before a call, all arguments have a place in memory,** because lowering calculated them in steps of their own. So nothing is calculated while registers are loaded, except addresses in the frame (`&a`). These need `HL` and `BC`, so they are calculated first, wait on the stack, and are popped last.
+- **Nothing has to be saved around a call,** because nothing is in a register between two steps. This changes with step 11.
+- **Recursion** needs nothing special: each call has its own frame.
+- **Routines of the ROM** without special attributes, such as `clear_screen()`, are called the same way.
+- **The verifier** forgets all registers at a `CALL`, except `IX`, `IY` and `SP`.
+- **Tested** (2026-12-28): the random programs have six more functions that call each other, with up to 7 arguments and 2 further results. Five runs with 60 programs each on the emulator and two against GCC: no difference. Breaks on purpose: a wrong order on the stack was found as a difference, arguments that stay on the stack and a result that is lost by the verifier. The random calls pass no pointers, so addresses in the wrong registers were only found by a unit test.
+- **The program** `examples/zc/triangles.zc` draws triangles in triangles by recursion. `crates/zcc/tests/spectrum.rs` compares its points with another rule for the same picture.
 
 ## Registers
 
@@ -577,9 +602,14 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 7d | Random programs as a test; values share places in the frame. Done | `cargo test -p zcc --test random`; `combine` in `zcc --show instructions examples/zc/instructions.zc` |
 | 8a | Table of effects, compared with the emulator. Done | `cargo test -p assembler --test effects` |
 | 8b | The verifier. Done | `zcc --show contents examples/zc/instructions.zc` |
-| 9 | Functions, `[register]`, ROM routines, `asm` | text on the screen |
+| 9a | Calls between functions: arguments, several results, recursion. Done | `zcc examples/zc/triangles.zc --tap FILE`; `draw_triangle` with `--show instructions` |
+| 9b | `[register]`, `[returns]`, `[changes]`: routines of the ROM | text on the screen |
+| 9c | `*`, `/`, `%`; `asm`; function pointers; `[atreturnaddress]`. The order is open | `calls.zc`, `pointers.zc` |
 | 10 | Pointers, arrays, structs, `switch`, sections | the samples run |
 | 11 | Optimizations one by one, registers first | code before and after |
+
+**Open question for step 11: variables at fixed addresses?** A function that is never active twice needs no frame for its variables; see [optimizations](optimizations.md#variables-at-fixed-addresses).
+It contradicts D5, so nothing happens without the owner.
 
 Steps 1 to 6 do not know the Z80. Before each step with an algorithm, it is explained with an example (wish of the owner).
 

@@ -14,6 +14,7 @@ use crate::directives::Definitions;
 use crate::interpreter::{Memory, run_call};
 use crate::lowering::Translation;
 use crate::lowering::tests::translate_file;
+use crate::target::verify_code;
 
 /// Where the code of the tests begins.
 const START: u16 = 0x8000;
@@ -57,7 +58,10 @@ fn list_instructions(source: &str) -> Result<String, &'static str> {
 fn assemble_program(program: &Translation, name: &str) -> (Vec<u8>, u16) {
     let mut text = format!("section TEST, start={START}, size=0x4000\n");
     for function in &program.functions {
-        let code = generate_function(function.as_ref().unwrap()).unwrap();
+        let function = function.as_ref().unwrap();
+        let code = generate_function(function).unwrap();
+        let verified = verify_code(function, &code);
+        assert!(verified.is_ok(), "{verified:?} in\n{code}");
         text += &code.to_string();
     }
     for data in &program.data {
@@ -191,7 +195,10 @@ fn verify_gaps() {
              default: break; } }",
             "switch",
         ),
-        ("void f() { f(); }", "calls"),
+        (
+            "void f(H h) { h(); } function void H();",
+            "calls of function pointers",
+        ),
         ("void f() { [changes(A)] asm { NOP } }", "asm"),
         ("[naked] void f() { asm { RET } }", "asm"),
         (
@@ -200,9 +207,26 @@ fn verify_gaps() {
           lists",
         ),
         (
-            "void f(out u8 a) { a = 1; }",
-            "structs and out parameters of \
-          functions",
+            "struct P { u8 x; } void f(P p) {}",
+            "structs that are passed as copies",
+        ),
+        (
+            "void f() { g(1); } extern void g([register(B)] u8 a);",
+            "registers that the source names",
+        ),
+        // It would destroy the address of the frame.
+        (
+            "void f() { g(); } [changes(IX)] extern void g();",
+            "registers that the source names",
+        ),
+        (
+            "void f() { g(1); } extern void g([atreturnaddress] u8 a);",
+            "[atreturnaddress]",
+        ),
+        (
+            "void f(out u16 a, out u16 b, out u16 c, out u16 d) \
+             { a = 1; b = 1; c = 1; d = 1; }",
+            "more results than registers",
         ),
         (
             "void f([register(B)] u8 a) {}",
@@ -327,6 +351,80 @@ fn verify_arguments() {
         &[
             ("run", &[1, 2, 3, 4, 5, 6, 7]),
             ("run", &[255, 254, 65535, 253, 252, 65533, -1]),
+        ],
+    );
+}
+
+/// Verify the instructions of calls.
+#[test]
+fn verify_call_instructions() {
+    for (source, expected) in [
+        ("void f() { f(); }", "CALL f; RET"),
+        (
+            "void f() { g(1, 2, 3); } void g(u16 a, u8 b, u8 c) {}",
+            "LD HL,1; LD A,2; LD E,3; CALL g; RET",
+        ),
+        // The last argument is pushed first. BC is free for taking them away.
+        (
+            "void f() { g(1, 2, 3, 4, 5); } \
+             void g(u16 a, u16 b, u16 c, u16 d, u8 e) {}",
+            "LD HL,4; PUSH HL; LD HL,1; LD DE,2; LD BC,3; LD A,5; CALL g; \
+             POP BC; RET",
+        ),
+        // The result is written over the argument.
+        (
+            "void f(u8 a) { a = g(a); } u8 g(u8 a) { return a; }",
+            "PUSH IX; LD IX,0; ADD IX,SP; PUSH AF; LD A,(IX-1); CALL g; \
+             LD (IX-1),A; LD SP,IX; POP IX; RET",
+        ),
+    ] {
+        let program = translate_file(source);
+        let function = program.functions[0].as_ref().unwrap();
+        let code = generate_function(function).unwrap();
+        let lines = code.lines.iter();
+        let lines = lines.filter(|line| matches!(line, Line::Instruction(_)));
+        let lines: Vec<_> = lines
+            .map(|line| line.to_string().trim().to_string())
+            .collect();
+        assert_eq!(lines.join("; "), expected, "{source}");
+    }
+}
+
+/// Verify calls with results of all kinds, also from the stack and back.
+#[test]
+fn verify_calls() {
+    let source = "u16 total; \
+        u16 add(u16 a, u16 b, u16 c, u16 d, u16 e, u8 g, i8 h) \
+            { a += b; e -= d; return a + c + e + g + (u16)h; } \
+        u16 pass(u16 a) { return add(a, 2, 3, 4, a, 6, -7) + a; } \
+        u8 split(u16 a, out u8 low, out u16 same, out u16 next) \
+            { low = (u8)a; same = a; next = a + 1; return (u8)(a >> 8); } \
+        u16 join(u16 a) { u8 low; u16 same; u16 next; \
+            u8 high = split(a, out low, out same, out next); \
+            return high + low + same + next; } \
+        u16 drop(u16 a) { u16 next; split(a, out, out, out next); \
+            return next; } \
+        u8 change(u8* p, u16* q) { *p += 1; *q += 256; return *p; } \
+        u16 lend(u8 a, u16 b) { u8 c = change(&a, &b); return b + a + c; } \
+        void split_all(u16 a, u16 b, u16 c, u16 d, out u16 g, out u16 h, \
+            out u16 i) { g = a + d; h = b; i = c; } \
+        u16 collect(u16 a) { u16 b; u16 c; \
+            split_all(a, 2, 3, a, out total, out b, out c); \
+            return total + (b << 1) + (c << 2); } \
+        u16 count_ways(u8 a) { if (a < 2) { return 1; } \
+            return count_ways(a - 1) + count_ways(a - 2); } \
+        u8 nest(u8 a) { return get_less(get_less(a, 1), get_less(9, a)); } \
+        u8 get_less(u8 a, u8 b) { return a - b; }";
+    verify_results(
+        source,
+        &[
+            ("pass", &[1000]),
+            ("join", &[0x12FF]),
+            ("drop", &[0x12FF]),
+            ("lend", &[255, 0xFF80]),
+            ("collect", &[700]),
+            ("count_ways", &[11]),
+            ("nest", &[200]),
         ],
     );
 }

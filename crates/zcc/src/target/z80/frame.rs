@@ -25,12 +25,16 @@
 //! needed at the same time share a place. Variables of the source have places
 //! of their own, so that the debugger can show them.
 
+use super::convention::{assign_registers, get_pair};
 use super::instructions::{Operand, RegisterName};
 use crate::intermediate::{Function, Parameter};
 use crate::liveness::find_conflicts;
 
 /// Where the first argument on the stack is.
 const FIRST_STACK_ARGUMENT: i64 = 4;
+
+/// What is at the bottom without a frame: the return address.
+const FRAMELESS_BOTTOM: i64 = 2;
 
 /// How far a variable can be from `IX`. An instruction has one byte with a
 /// sign for the distance.
@@ -56,7 +60,8 @@ impl Frame {
     /// Build the frame of a function.
     ///
     /// # Arguments
-    /// * `function` - The function. All its parameters are values.
+    /// * `function` - The function. None of its parameters is a copy of a
+    ///   struct.
     ///
     /// # Returns
     /// The frame. Nothing if a variable would be too far away.
@@ -64,34 +69,27 @@ impl Frame {
         let mut places = vec![None; function.variables.len()];
         let mut arguments = Vec::new();
         let mut pushed = Vec::new();
-        let mut words =
-            [RegisterName::HL, RegisterName::DE, RegisterName::BC].into_iter();
-        let mut is_a_free = true;
         let mut above = FIRST_STACK_ARGUMENT;
         let mut below = 0;
-        for parameter in &function.parameters {
-            let Parameter::Input(variable) = *parameter else {
+        let inputs: Vec<usize> =
+            function.parameters.iter().filter_map(find_input).collect();
+        let sizes = inputs
+            .iter()
+            .map(|variable| function.variables[*variable].kind.get_size());
+        let registers = assign_registers(&sizes.collect::<Vec<_>>());
+        for (variable, register) in inputs.into_iter().zip(registers) {
+            let Some(register) = register else {
+                arguments.push((variable, Operand::Frame(above)));
+                places[variable] = Some(above);
+                above += 2;
                 continue;
             };
-            let size = function.variables[variable].kind.get_size();
-            let place = if size == 1 && is_a_free {
-                is_a_free = false;
-                arguments.push((variable, RegisterName::A.into()));
-                pushed.push(RegisterName::AF);
-                below -= 2;
-                // A is the upper half.
-                below + 1
-            } else if let Some(register) = words.next() {
-                arguments.push((variable, register.into()));
-                pushed.push(register);
-                below -= 2;
-                below
-            } else {
-                arguments.push((variable, Operand::Frame(above)));
-                above += 2;
-                above - 2
-            };
-            places[variable] = Some(place);
+            arguments.push((variable, register.into()));
+            pushed.push(get_pair(register));
+            below -= 2;
+            // A is the upper half of its pair.
+            let is_upper = register == RegisterName::A;
+            places[variable] = Some(below + i64::from(is_upper));
         }
         let end = below;
         for (place, variable) in places.iter_mut().zip(&function.variables) {
@@ -124,6 +122,17 @@ impl Frame {
         })
     }
 
+    /// Get the lowest byte of the frame.
+    ///
+    /// # Returns
+    /// Its distance from `IX`. What a call pushes is below it.
+    pub fn get_bottom(&self) -> i64 {
+        if self.is_empty() {
+            return FRAMELESS_BOTTOM;
+        }
+        -2 * self.pushed.len() as i64 - self.reserved
+    }
+
     /// Check whether the function needs no frame.
     ///
     /// # Returns
@@ -150,6 +159,23 @@ impl Frame {
             place.map(|place| format!("{} in memory at IX{place:+}", item.name))
         });
         variables.chain(items).collect::<Vec<_>>().join(", ")
+    }
+}
+
+/// Find the variable that has the value of a parameter at the start.
+///
+/// # Arguments
+/// * `parameter` - The parameter.
+///
+/// # Returns
+/// The variable. Nothing for a further result, or for a struct that is
+/// passed as a copy.
+fn find_input(parameter: &Parameter) -> Option<usize> {
+    match *parameter {
+        Parameter::Input(variable) | Parameter::ResultAddress(variable) => {
+            Some(variable)
+        }
+        Parameter::Output(_) | Parameter::Bytes(_) => None,
     }
 }
 

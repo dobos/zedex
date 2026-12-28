@@ -91,6 +91,8 @@ pub enum Operation {
     JumpNear,
     /// `DJNZ`: subtract 1 from `B`, and go to a label if it is not 0.
     CountDown,
+    /// `CALL`: run a function, and go on behind this instruction.
+    Call,
     /// `RET`: go back to the caller.
     Return,
 }
@@ -217,6 +219,7 @@ impl Display for Operation {
             Self::Jump => "JP",
             Self::JumpNear => "JR",
             Self::CountDown => "DJNZ",
+            Self::Call => "CALL",
             Self::Return => "RET",
         })
     }

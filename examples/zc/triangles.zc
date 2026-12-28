@@ -1,0 +1,59 @@
+// The first program with functions that call each other:
+//
+//     zcc examples/zc/triangles.zc --tap target/triangles.tap
+//
+// It draws a triangle that consists of three triangles with half the size,
+// which consist of three triangles again, down to single points. Then it
+// returns to BASIC.
+
+// Beside BASIC, a program can have this part of the memory; see
+// instructions.zc.
+section PROGRAM {
+    start = 0x8000;
+    size = 0x7F58;
+    default;
+}
+
+// A routine of the ROM.
+[at(0x0D6B)]
+extern void clear_screen();
+
+// How many points were drawn: 3 * 3 * 3 * 3 * 3 * 3 * 3 = 2187.
+u16 points;
+
+// Find the byte of the screen with a point, and the bit in it. So this
+// function has two results. The address consists of parts of x and y:
+//
+//     0 1 0 y7 y6 y2 y1 y0   y5 y4 y3 x7 x6 x5 x4 x3
+u8* find_point(u8 x, u8 y, out u8 mask) {
+    u8 high = 0x40 | (y & 0xC0) >> 3 | y & 7;
+    u8 low = (y & 0x38) << 2 | x >> 3;
+
+    mask = 0x80 >> (x & 7);
+    return (u8*)((u16)high << 8 | low);
+}
+
+void draw_point(u8 x, u8 y) {
+    u8 mask;
+    u8* place = find_point(x, y, out mask);
+
+    *place |= mask;
+}
+
+// Draw a triangle, and return the number of its points. The function calls
+// itself. Each call has its own x, y, size and count, on the stack.
+u16 draw_triangle(u8 x, u8 y, u8 size) {
+    if (size == 1) {
+        draw_point(x, y);
+        return 1;
+    }
+    u8 half = size >> 1;
+    u16 count = draw_triangle(x + half, y, half);
+    count += draw_triangle(x, y + half, half);
+    return count + draw_triangle(x + size, y + half, half);
+}
+
+void main() {
+    clear_screen();
+    points = draw_triangle(0, 32, 128);
+}

@@ -13,6 +13,7 @@
 //!
 //! The underscore of the second set is an apostrophe in assembly: `AF'`.
 
+pub mod convention;
 pub mod frame;
 pub mod generator;
 pub mod instructions;
@@ -68,6 +69,10 @@ const REGISTERS: [Register; 39] = [
     build_empty("F_", Usage::Listed, F << SECOND),
     build_empty("AF_", Usage::Listed, (A | F) << SECOND),
 ];
+
+/// What every function gives back as it was, unless `[changes]` says that it
+/// does not.
+pub const KEPT_REGISTERS: [&str; 2] = ["IX", "IY"];
 
 /// Where a result is that has no `[returns]`: one with 8 bits, and one with
 /// 16.

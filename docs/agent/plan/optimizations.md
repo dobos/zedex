@@ -75,6 +75,30 @@ Conditions that the compiler has to check:
 - It is never active twice at once, neither through recursion nor through an interrupt.
 - Setting the value costs time, too (13 T for a byte), so it must be read more often than it is set.
 
+## Variables at fixed addresses
+
+An open question for step 11, noted on request of the owner (2026-12-28). **D5 decided against it:** locals are on the stack. So this could only be an optimization for some functions, and only if the owner agrees.
+
+A function that is never active twice at the same time does not need a new frame for each call. Its variables could always be at the same place:
+
+| 16 bits | Load or store | Bytes |
+|---|---|---|
+| in the frame, `(IX+d)` | 38 T | 6 |
+| fixed, `LD HL,(nn)` | 16 T | 3 |
+
+The frame itself would go, too, with its instructions at the start and the end. Registers are still faster, so they come first, and this is for what does not fit into them.
+
+- **RAM:** every such function occupies its bytes all the time. Functions that are never active together can share them, which the tree of calls tells.
+- **Not possible** for a function that can call itself, also through others.
+- **Care is needed** with functions that an interrupt routine also calls, with function pointers, and with `extern` functions that call back: for all of them, the tree of calls is not complete.
+- **Not for code in ROM without RAM for it:** the variables need a section where something can be stored.
+
+Questions for the owner:
+
+1. Is it wanted at all, in spite of D5?
+2. If so, by default, only for functions with a hint, or as an option of the command line?
+3. Measured first: how much is left to gain after the variables that fit are in registers?
+
 ## Access to arrays: the plan
 
 Asked by the owner (2026-12-28). A plan for step 11 of [zc_implementation](zc_implementation.md), nothing is built.

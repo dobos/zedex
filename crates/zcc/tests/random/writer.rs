@@ -12,8 +12,15 @@ use crate::numbers::RandomSource;
 
 /// The types of numbers.
 const KINDS: [&str; 4] = ["u8", "i8", "u16", "i16"];
-/// How many functions a program has.
-pub const FUNCTION_COUNT: usize = 20;
+/// How many functions a program has that others call.
+const HELPER_COUNT: usize = 6;
+/// How many of them call nothing themselves.
+const LEAF_COUNT: usize = 3;
+/// How many functions a program has at most that are compared.
+const FUNCTION_COUNT: usize = 20;
+/// No more functions are added to a program with so many characters. Its code
+/// needs a little less than two bytes for each, and has to fit into memory.
+const MAXIMUM_LENGTH: usize = 16_000;
 /// With how many different arguments each function is called.
 const CALL_COUNT: usize = 10;
 /// The global arrays with their types and sizes. Bytes can also be reached
@@ -119,6 +126,21 @@ struct Surroundings {
     later_cases: Vec<Pair>,
 }
 
+/// A helper is a function that others call.
+#[derive(Clone)]
+struct Helper {
+    name: String,
+    result: &'static str,
+    parameters: Vec<HelperParameter>,
+}
+
+/// A helper parameter has a type, and goes in or comes out.
+#[derive(Clone)]
+struct HelperParameter {
+    kind: &'static str,
+    is_output: bool,
+}
+
 /// A writer has the function that is written now.
 struct FunctionWriter<'a> {
     random: &'a mut RandomSource,
@@ -127,6 +149,8 @@ struct FunctionWriter<'a> {
     /// Numbers for new names.
     names: usize,
     result: &'static str,
+    /// What can be called.
+    helpers: Vec<Helper>,
     /// All that can be used at this place.
     variables: Vec<Variable>,
     text: Pair,
@@ -153,10 +177,34 @@ pub fn write_program(seed: u64, has_all: bool) -> RandomProgram {
     let mut c = format!("#define WIDE {is_wide}{MACROS}");
     let (places, reset) = write_globals(&mut random, &mut zc, &mut c);
 
+    let mut helpers = vec![];
+    for index in 0..HELPER_COUNT {
+        // Not too deep, because all of this can be in loops.
+        let known = if index < LEAF_COUNT { 0 } else { LEAF_COUNT };
+        let known = helpers[..known].to_vec();
+        let helper = select_helper(&mut random, index);
+        let writer = FunctionWriter {
+            result: helper.result,
+            random: &mut random,
+            has_all,
+            names: 0,
+            helpers: known,
+            variables: vec![],
+            text: Pair::from_text(""),
+        };
+        let text = writer.write_helper(&helper, &places);
+        zc += &text.zc;
+        c += &text.c;
+        helpers.push(helper);
+    }
+
     let mut functions = vec![];
     let mut calls = vec![];
     let mut main = String::new();
     for index in 0..FUNCTION_COUNT {
+        if zc.len() > MAXIMUM_LENGTH {
+            break;
+        }
         let name = format!("fun{index}");
         let count = random.select_number(1, 7);
         let parameters: Vec<_> = (0..count)
@@ -181,6 +229,7 @@ pub fn write_program(seed: u64, has_all: bool) -> RandomProgram {
             random: &mut random,
             has_all,
             names: 0,
+            helpers: helpers.clone(),
             variables: vec![],
             text: Pair::from_text(""),
         };
@@ -210,6 +259,31 @@ pub fn write_program(seed: u64, has_all: bool) -> RandomProgram {
         functions,
         calls,
         places,
+    }
+}
+
+/// Select what a helper gets and gives back.
+///
+/// # Arguments
+/// * `random` - The random numbers.
+/// * `index` - Its number.
+///
+/// # Returns
+/// The helper, with up to 7 arguments and 2 further results.
+fn select_helper(random: &mut RandomSource, index: usize) -> Helper {
+    let mut parameters = vec![];
+    for (is_output, count) in [(false, 7), (true, 2)] {
+        for _ in 0..random.select_number(0, count) {
+            let kind = random.select(&KINDS);
+            let last = parameters.len() as i64;
+            let place = random.select_number(0, last) as usize;
+            parameters.insert(place, HelperParameter { kind, is_output });
+        }
+    }
+    Helper {
+        name: format!("help{index}"),
+        result: random.select(&KINDS),
+        parameters,
     }
 }
 
@@ -306,6 +380,133 @@ fn select_value(random: &mut RandomSource, kind: &str) -> i64 {
 }
 
 impl FunctionWriter<'_> {
+    /// Write a function that others call.
+    ///
+    /// # Arguments
+    /// * `helper` - What it gets and gives back.
+    /// * `places` - The global variables.
+    ///
+    /// # Returns
+    /// The function.
+    fn write_helper(
+        mut self,
+        helper: &Helper,
+        places: &[ObservedPlace],
+    ) -> Pair {
+        let (mut zc, mut c) = (vec![], vec![]);
+        let (mut inputs, mut outputs) = (vec![], vec![]);
+        for (index, parameter) in helper.parameters.iter().enumerate() {
+            let kind = parameter.kind;
+            let text = format!("p{index}");
+            if parameter.is_output {
+                zc.push(format!("out {kind} {text}"));
+                c.push(format!("{kind}& {text}"));
+                outputs.push(Variable { text, kind });
+            } else {
+                zc.push(format!("{kind} {text}"));
+                c.push(format!("{kind} {text}"));
+                inputs.push(Variable { text, kind });
+            }
+        }
+        let Helper { name, result, .. } = helper;
+        self.add(
+            &format!("{result} {name}({}) {{\n", zc.join(", ")),
+            &format!("{result} {name}({}) {{\n", c.join(", ")),
+        );
+        self.variables = inputs;
+        self.add_globals(places);
+        // Each way out needs a value for all of them.
+        for variable in outputs {
+            let value = self.build_value(2, false);
+            let Variable { text, kind } = &variable;
+            self.add(
+                &format!("{text} = ({kind})({});\n", value.zc),
+                &format!("{text} = ({kind})({});\n", value.c),
+            );
+            self.variables.push(variable);
+        }
+        self.write_body(1)
+    }
+
+    /// Add some global variables to those that can be used. Not all of them,
+    /// so that the parameters are used often enough.
+    ///
+    /// # Arguments
+    /// * `places` - All of them.
+    fn add_globals(&mut self, places: &[ObservedPlace]) {
+        for _ in 0..3 {
+            let place = &places[self.random.select_number(0, 14) as usize];
+            self.variables.push(Variable {
+                text: place.text.clone(),
+                kind: place.kind,
+            });
+        }
+        self.variables.push(Variable {
+            text: "(*gp)".into(),
+            kind: "u8",
+        });
+    }
+
+    /// Write what a function does.
+    ///
+    /// # Arguments
+    /// * `depth` - How deep blocks can lie in it.
+    ///
+    /// # Returns
+    /// The whole function.
+    fn write_body(mut self, depth: i64) -> Pair {
+        let result = self.result;
+        self.write_statements(depth, &Surroundings::default());
+        let value = self.build_value(2, false);
+        self.add(
+            &format!("return ({result})({});\n}}\n", value.zc),
+            &format!("return ({result})({});\n}}\n", value.c),
+        );
+        self.text
+    }
+
+    /// Build a call of a helper.
+    ///
+    /// # Arguments
+    /// * `depth` - How deep calculations can lie in its arguments.
+    ///
+    /// # Returns
+    /// The call. In C++, further results go to variables of their own first,
+    /// and are stored when the function is done.
+    fn build_call(&mut self, depth: i64) -> Pair {
+        let helper = self.random.select(&self.helpers);
+        let (mut zc, mut names) = (vec![], vec![]);
+        let (mut start, mut end) = (String::new(), String::new());
+        for (index, parameter) in helper.parameters.iter().enumerate() {
+            let kind = parameter.kind;
+            let name = format!("a{index}_");
+            if parameter.is_output {
+                start += &format!("{kind} {name}; ");
+                let variables = self.variables.iter();
+                let possible: Vec<_> =
+                    variables.filter(|v| v.kind == kind).cloned().collect();
+                if possible.is_empty() || self.random.is_chosen(20) {
+                    zc.push("out".to_string());
+                } else {
+                    let target = self.random.select(&possible).text;
+                    end += &format!("{target} = {name}; ");
+                    zc.push(format!("out {target}"));
+                }
+            } else {
+                let value = self.build_value(depth, true);
+                start += &format!("{kind} {name} = ({kind})({}); ", value.c);
+                zc.push(format!("({kind})({})", value.zc));
+            }
+            names.push(name);
+        }
+        let name = &helper.name;
+        let names = names.join(", ");
+        Pair {
+            zc: format!("{name}({})", zc.join(", ")),
+            c: format!("({{ {start}auto r_ = {name}({names}); {end}r_; }})"),
+        }
+    }
+
     /// Write a whole function.
     ///
     /// # Arguments
@@ -328,26 +529,9 @@ impl FunctionWriter<'_> {
         let result = self.result;
         self.add_both(&format!("{result} {name}({}) {{\n", list.join(", ")));
         self.variables = parameters;
-        // Not all of them, so that the parameters are used often enough.
-        for _ in 0..3 {
-            let place = &places[self.random.select_number(0, 14) as usize];
-            self.variables.push(Variable {
-                text: place.text.clone(),
-                kind: place.kind,
-            });
-        }
-        self.variables.push(Variable {
-            text: "(*gp)".into(),
-            kind: "u8",
-        });
+        self.add_globals(places);
         let depth = self.random.select_number(1, 3);
-        self.write_statements(depth, &Surroundings::default());
-        let value = self.build_value(2, false);
-        self.add(
-            &format!("return ({result})({});\n}}\n", value.zc),
-            &format!("return ({result})({});\n}}\n", value.c),
-        );
-        self.text
+        self.write_body(depth)
     }
 
     /// Add a text to the function.
@@ -648,6 +832,9 @@ impl FunctionWriter<'_> {
             return Pair::from_text(self.random.select(&self.variables).text);
         }
         let inner = depth - 1;
+        if !self.helpers.is_empty() && self.random.is_chosen(10) {
+            return self.build_call(inner);
+        }
         let choice = self.random.select_number(0, 99);
         if choice >= 72 {
             return self.build_change(depth);

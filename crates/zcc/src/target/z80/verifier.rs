@@ -24,6 +24,9 @@
 //! 4. Behind a label, only that is known which is the same on all ways to it.
 //!    A loop comes back to its label, so all is repeated until nothing changes.
 //!
+//! A call changes all registers but `IX` and `IY`, and also what was pushed
+//! for it.
+//!
 //! It also follows `SP`. So it knows if something is stored below the stack,
 //! where an interrupt would destroy it, and if a function comes back with
 //! another `SP`, `IX` or `IY` than it had.
@@ -98,6 +101,9 @@ struct State {
     facts: BTreeMap<Location, BTreeSet<Fact>>,
     /// Where `SP` is, from `IX`.
     stack: i64,
+    /// Where the frame ends. What is pushed below it belongs to the function
+    /// that is called next.
+    bottom: i64,
 }
 
 /// A verifier follows the code of one function.
@@ -468,6 +474,7 @@ impl State {
         Self {
             facts,
             stack: START_OF_STACK,
+            bottom: code.frame.get_bottom(),
         }
     }
 
@@ -611,6 +618,19 @@ impl State {
                     describe_sum(*target, first, second)
                 }));
             }
+            (Operation::Call, _) => {
+                // It can change its arguments on the stack.
+                let bottom = self.bottom;
+                self.facts.retain(|location, _| match location {
+                    Location::Frame(place) => *place >= bottom,
+                    Location::Part(_) => true,
+                });
+                is_stack_known = true;
+            }
+            (Operation::Increment, [Operand::Register(RegisterName::SP)]) => {
+                stack += 1;
+                is_stack_known = true;
+            }
             (Operation::Increment, [Operand::Register(target)]) => {
                 let old = self.get_word(*target).into_iter();
                 new.extend(
@@ -656,7 +676,7 @@ impl State {
             changes & MEMORY == 0
                 || matches!(
                     instruction.operation,
-                    Operation::Load | Operation::Push
+                    Operation::Load | Operation::Push | Operation::Call
                 )
         );
         Ok(())
@@ -878,6 +898,10 @@ fn find_changes(line: &Line) -> Result<u64, String> {
         }
     }
     let effects = find_effects(&plain.to_string());
+    if instruction.operation == Operation::Call {
+        // Every function can change all but these.
+        return Ok(!(IXH | IXL | IYH | IYL | effects::SP));
+    }
     effects.map(|e| e.changes).map_err(|problem| problem.text)
 }
 

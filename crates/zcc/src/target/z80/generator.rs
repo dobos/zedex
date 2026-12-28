@@ -26,6 +26,9 @@
 //! JP .end
 //! ```
 //!
+//! A call puts its arguments where `convention` says. All registers can be
+//! different afterwards. That does not matter, because nothing is in them.
+//!
 //! `BC` helps with addresses in the frame and counts shifts. Keeping variables
 //! in registers, and leaving out what is not needed, is the work of the
 //! optimizer later.
@@ -35,19 +38,20 @@
 //!
 //! What cannot be translated yet is a gap, as in lowering.
 
+use super::convention::{assign_registers, get_pair};
 use super::frame::Frame;
 use super::instructions::{
     Claim, Code, Condition, Content, Instruction, Line, Operand, Operation,
     RegisterName,
 };
 use crate::intermediate::{
-    Calculation, Comparison, End, Function, NumberType, Parameter, Step,
-    StepKind, Value,
+    Calculation, Call, CallArgument, Called, Comparison, End, Function,
+    NumberType, Parameter, Step, StepKind, Value,
 };
 use crate::lowering::Gap;
 use crate::messages::Place;
 use crate::tree::{BinaryOperation, UnaryOperation};
-use RegisterName::{A, B, BC, D, DE, E, H, HL, IX, L, SP};
+use RegisterName::{A, B, BC, C, D, DE, E, H, HL, IX, L, SP};
 
 /// What changes the sign of a number with 8 bits.
 const SIGN_BIT: i64 = 0x80;
@@ -99,8 +103,8 @@ pub fn generate_function(function: &Function) -> Result<Code, Gap> {
         Some("asm")
     } else if function.has_convention {
         Some("registers that the source names")
-    } else if !parameters.all(|p| matches!(p, Parameter::Input(_))) {
-        Some("structs and out parameters of functions")
+    } else if parameters.any(|p| matches!(p, Parameter::Bytes(_))) {
+        Some("structs that are passed as copies")
     } else {
         None
     };
@@ -287,24 +291,19 @@ impl Generator<'_> {
     /// # Errors
     /// Fails with what is missing.
     fn return_values(&mut self, values: &[Value]) -> Result<(), &'static str> {
-        let result = match (values, self.function.result) {
-            ([], _) => None,
-            ([value], Some(kind)) if kind.get_size() == 1 => {
-                self.load_byte(A, *value);
-                Some((A, *value))
-            }
-            ([value], Some(_)) => {
-                self.load_word(HL, *value);
-                Some((HL, *value))
-            }
-            _ => return Err("several results"),
-        };
+        let kinds = self.function.list_result_types();
+        // In a function that can end without its result, there is none.
+        let kinds = &kinds[..values.len()];
+        let registers = find_result_registers(kinds)?;
+        let results: Vec<_> =
+            registers.into_iter().zip(values.iter().copied()).collect();
+        self.load_registers(&results);
         if !self.frame.is_empty() {
             // All variables are gone at once.
             self.load(SP, IX);
             self.add(Operation::Pop, [IX.into()]);
         }
-        if let Some((register, value)) = result {
+        for (register, value) in results {
             self.assert_content(register, value);
         }
         self.add(Operation::Return, []);
@@ -341,10 +340,146 @@ impl Generator<'_> {
             StepKind::Copy(..) | StepKind::Clear(..) => {
                 return Err("structs and lists");
             }
-            StepKind::Call(_) => return Err("calls"),
+            StepKind::Call(call) => self.generate_call(call)?,
             StepKind::Assembly(..) => return Err("asm"),
         }
         Ok(())
+    }
+
+    /// Generate a call.
+    ///
+    /// # Arguments
+    /// * `call` - The call.
+    ///
+    /// # Errors
+    /// Fails with what is missing.
+    ///
+    /// # Details
+    /// What does not fit into registers is pushed first, the last one before
+    /// all others, so that the first one is on top. The caller also takes it
+    /// away again. For `t1 = call f(a, b)` with one of them on the stack:
+    ///
+    /// ```text
+    /// LD L,(IX-4)      b, which is pushed
+    /// LD H,(IX-3)
+    /// PUSH HL
+    /// LD A,(IX-1)      a, in its register
+    /// CALL f
+    /// POP BC           b is not needed any more
+    /// LD (IX-5),A      the result
+    /// ```
+    fn generate_call(&mut self, call: &Call) -> Result<(), &'static str> {
+        let Called::Function(name) = &call.function else {
+            return Err("calls of function pointers");
+        };
+        if call.has_convention {
+            return Err("registers that the source names");
+        }
+        if !call.trailing.is_empty() {
+            return Err("[atreturnaddress]");
+        }
+        let results = find_result_registers(&call.result_types)?;
+        let arguments = call.arguments.iter().map(|argument| match argument {
+            CallArgument::Value(value) => Ok(*value),
+            CallArgument::Bytes(..) => Err("structs that are passed as copies"),
+        });
+        let arguments = arguments.collect::<Result<Vec<_>, _>>()?;
+        let sizes = call.argument_types.iter().map(|kind| kind.get_size());
+        let sizes: Vec<_> = sizes.collect();
+        let mut loaded = vec![];
+        let mut stacked = vec![];
+        let places = assign_registers(&sizes);
+        for ((value, place), size) in arguments.iter().zip(places).zip(sizes) {
+            match place {
+                Some(register) => loaded.push((register, *value)),
+                None => stacked.push((*value, size)),
+            }
+        }
+        for (value, size) in stacked.iter().rev() {
+            if *size == 1 {
+                self.load_byte(L, *value);
+                self.assert_content(L, *value);
+            } else {
+                self.load_word(HL, *value);
+                self.assert_content(HL, *value);
+            }
+            self.add(Operation::Push, [HL.into()]);
+        }
+        self.load_registers(&loaded);
+        for (register, value) in &loaded {
+            self.assert_content(*register, *value);
+        }
+        self.add(Operation::Call, [Operand::Address(name.clone(), 0)]);
+        // Before anything else, because all registers can have a result.
+        let results = results.into_iter().zip(&call.results);
+        let results: Vec<_> = results
+            .filter_map(|(register, target)| Some((register, (*target)?)))
+            .collect();
+        for (register, target) in &results {
+            self.announce(*register, Value::Variable(*target));
+        }
+        let is_free = |pair: &RegisterName| {
+            results
+                .iter()
+                .all(|(register, _)| get_pair(*register) != *pair)
+        };
+        let free = [BC, DE, HL].into_iter().find(is_free);
+        for _ in &stacked {
+            match free {
+                Some(pair) => self.add(Operation::Pop, [pair.into()]),
+                None => {
+                    self.add(Operation::Increment, [SP.into()]);
+                    self.add(Operation::Increment, [SP.into()]);
+                }
+            }
+        }
+        for (register, target) in results {
+            self.store_register(register, target);
+        }
+        Ok(())
+    }
+
+    /// Load several values into registers.
+    ///
+    /// # Arguments
+    /// * `wanted` - The registers with their values. None has a part in common
+    ///   with another.
+    ///
+    /// # Details
+    /// Most values only need their own register. An address in the frame is
+    /// calculated with `HL` and `BC`. So these come first and wait on the
+    /// stack until all others are loaded.
+    fn load_registers(&mut self, wanted: &[(RegisterName, Value)]) {
+        let is_byte = |register| get_pair(register) != register;
+        let (calculated, simple): (Vec<_>, Vec<_>) =
+            wanted.iter().copied().partition(|(register, value)| {
+                let Value::Address(index, _) = value else {
+                    return false;
+                };
+                is_byte(*register) || self.frame.items[*index].is_some()
+            });
+        if let ([(HL, value)], []) = (&calculated[..], &simple[..]) {
+            self.load_word(HL, *value);
+            return;
+        }
+        for (register, value) in &calculated {
+            self.load_word(HL, *value);
+            if *register == A {
+                // A is the upper half of AF.
+                self.load(H, L);
+            }
+            self.add(Operation::Push, [HL.into()]);
+        }
+        for (register, value) in simple {
+            if is_byte(register) {
+                self.load_byte(register, value);
+            } else {
+                self.load_word(register, value);
+            }
+        }
+        for (register, _) in calculated.iter().rev() {
+            self.add(Operation::Pop, [get_pair(*register).into()]);
+        }
     }
 
     /// Generate a calculation, and store its result.
@@ -422,7 +557,8 @@ impl Generator<'_> {
     /// Load a value with 16 bits.
     ///
     /// # Arguments
-    /// * `register` - Where it goes, `HL` or `DE`.
+    /// * `register` - Where it goes, `HL` or `DE`. For anything but an address
+    ///   in the frame, also `BC`.
     /// * `value` - The value.
     ///
     /// # Details
@@ -438,7 +574,7 @@ impl Generator<'_> {
                 let variable = &self.function.variables[index];
                 assert_eq!(variable.kind.get_size(), 2, "{}", variable.name);
                 let place = self.frame.variables[index];
-                let (high, low) = if register == DE { (D, E) } else { (H, L) };
+                let (high, low) = split_pair(register);
                 self.load(low, Operand::Frame(place));
                 self.load(high, Operand::Frame(place + 1));
             }
@@ -478,14 +614,25 @@ impl Generator<'_> {
     /// * `target` - The variable. The result is in `A`, or in `HL` if it has 16
     ///   bits.
     fn store_result(&mut self, target: usize) {
+        let is_byte = self.function.variables[target].kind.get_size() == 1;
+        let register = if is_byte { A } else { HL };
+        self.announce(register, Value::Variable(target));
+        self.store_register(register, target);
+    }
+
+    /// Store a register in a variable.
+    ///
+    /// # Arguments
+    /// * `register` - The register, as large as the variable.
+    /// * `target` - The variable.
+    fn store_register(&mut self, register: RegisterName, target: usize) {
         let place = self.frame.variables[target];
-        if self.function.variables[target].kind.get_size() == 1 {
-            self.announce(A, Value::Variable(target));
-            self.load(Operand::Frame(place), A);
+        if get_pair(register) == register {
+            let (high, low) = split_pair(register);
+            self.load(Operand::Frame(place), low);
+            self.load(Operand::Frame(place + 1), high);
         } else {
-            self.announce(HL, Value::Variable(target));
-            self.load(Operand::Frame(place), L);
-            self.load(Operand::Frame(place + 1), H);
+            self.load(Operand::Frame(place), register);
         }
     }
 
@@ -914,6 +1061,41 @@ impl Generator<'_> {
     fn name_label(&mut self, word: &str) -> String {
         self.labels += 1;
         format!("{word}_{}", self.labels)
+    }
+}
+
+/// Find the registers for results.
+///
+/// # Arguments
+/// * `kinds` - The type of each result.
+///
+/// # Returns
+/// The registers.
+///
+/// # Errors
+/// Fails if there are not enough.
+fn find_result_registers(
+    kinds: &[NumberType],
+) -> Result<Vec<RegisterName>, &'static str> {
+    let sizes: Vec<_> = kinds.iter().map(|kind| kind.get_size()).collect();
+    let registers = assign_registers(&sizes).into_iter();
+    let registers = registers.collect::<Option<Vec<_>>>();
+    registers.ok_or("more results than registers")
+}
+
+/// Split a register with 16 bits.
+///
+/// # Arguments
+/// * `register` - `HL`, `DE` or `BC`.
+///
+/// # Returns
+/// The upper and the lower half.
+fn split_pair(register: RegisterName) -> (RegisterName, RegisterName) {
+    match register {
+        HL => (H, L),
+        DE => (D, E),
+        BC => (B, C),
+        _ => unreachable!("{register:?} has no halves here"),
     }
 }
 

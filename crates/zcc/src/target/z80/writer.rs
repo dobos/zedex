@@ -41,8 +41,8 @@ use super::generator::generate_function;
 use super::instructions::{Code, Line, Operand, Operation};
 use super::verifier::{CodeMistake, verify_code};
 use crate::intermediate::{
-    Data, DataKind, DataPart, Function, Home, Location, Placement, Section,
-    SourceType,
+    Called, Data, DataKind, DataPart, Function, Home, Location, Placement,
+    Section, SourceType, StepKind,
 };
 use crate::lowering::{Gap, Translation};
 use crate::messages::{MessageKind, Place, Problem};
@@ -259,6 +259,8 @@ impl<'a> Writer<'a> {
         let items = functions.flat_map(|(function, _)| &function.items);
         let items = items.filter(|item| !item.is_local);
         let mut used: BTreeSet<&str> = items.map(|item| &*item.name).collect();
+        let functions = self.codes.iter();
+        used.extend(functions.flat_map(|(function, _)| list_called(function)));
         let parts = self.data.iter().filter_map(|data| data.parts.as_ref());
         used.extend(parts.flatten().filter_map(|part| match part {
             DataPart::Address(name, _) => Some(&**name),
@@ -520,6 +522,24 @@ fn change_homes<'a>(
     }
     *old = new;
     text
+}
+
+/// List the functions that a function calls by their names.
+///
+/// # Arguments
+/// * `function` - The function.
+///
+/// # Returns
+/// The names, some of them more than once.
+fn list_called(function: &Function) -> impl Iterator<Item = &str> {
+    let steps = function.blocks.iter().flat_map(|block| &block.steps);
+    steps.filter_map(|step| match &step.kind {
+        StepKind::Call(call) => match &call.function {
+            Called::Function(name) => Some(&**name),
+            Called::Pointer(_) => None,
+        },
+        _ => None,
+    })
 }
 
 /// Describe a type for the debugger.

@@ -22,6 +22,7 @@ use super::typed::{CallForm, Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
 use super::{Checker, Question};
 use crate::messages::{MessageKind, Place};
+use crate::target::{KEPT_REGISTERS, find_register};
 use crate::tree::{
     Argument, BinaryOperation, Direction, Expression, ExpressionKind, Function,
     Parameter, StatementKind, UnaryOperation,
@@ -130,6 +131,37 @@ impl Checker<'_> {
             return false;
         };
         function.body.is_none() || self.has_attribute(index, "naked")
+    }
+
+    /// Check whether a function is not called in the usual way.
+    ///
+    /// # Arguments
+    /// * `name` - The function, or a type of function pointers.
+    ///
+    /// # Returns
+    /// True if the source says where something travels, or if it changes
+    /// registers that all others keep.
+    pub(crate) fn is_called_specially(&self, name: &str) -> bool {
+        let Some((_, symbol)) = self.find_symbol(name) else {
+            return false;
+        };
+        let (SymbolKind::Function(function)
+        | SymbolKind::FunctionType(function)) = symbol.kind
+        else {
+            return false;
+        };
+        let changes = find_attribute(&function.attributes, "changes");
+        let values = changes.iter().flat_map(|changes| &changes.values);
+        let mut changed = values.filter_map(|value| match &value.kind {
+            ExpressionKind::Name(name) => find_register(name),
+            _ => None,
+        });
+        has_convention(function)
+            || changed.any(|register| {
+                let kept = KEPT_REGISTERS.iter().copied();
+                kept.filter_map(find_register)
+                    .any(|kept| kept.has_common_part(register))
+            })
     }
 
     /// Check whether a function needs a place of its own for its result.

@@ -2,7 +2,8 @@
 //
 //     zcc --show instructions examples/zc/instructions.zc
 //
-// Not everything is possible yet: calls, *, / and % follow in step 9.
+// Not everything is possible yet: *, / and % follow in step 9. Calls are in
+// triangles.zc.
 
 // All memory that a program can have beside BASIC. Below are the variables of
 // the ROM (from 0x5C00), the BASIC program and the stack. The loader moves the
