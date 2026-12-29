@@ -21,13 +21,19 @@ const TWIN: usize = 2;
 /// How many functions a program has at most that are compared.
 const FUNCTION_COUNT: usize = 20;
 /// No more functions are added to a program with so many characters. Its code
-/// needs two to three bytes for each, and has to fit into memory.
-const MAXIMUM_LENGTH: usize = 14_000;
+/// needs up to four bytes for each, and has to fit into memory.
+const MAXIMUM_LENGTH: usize = 12_000;
 /// With how many different arguments each function is called.
 const CALL_COUNT: usize = 10;
 /// The global arrays with their types and sizes. Bytes can also be reached
 /// with a calculated index.
 const ARRAYS: [(&str, &str, usize); 2] = [("ga", "u8", 8), ("gw", "i16", 3)];
+
+/// The global variables with a struct, one for each type of `select_records`.
+const STRUCTURES: [&str; 3] = ["gr0", "gr1", "gr2"];
+/// How many elements of an array in a struct are used, and also have a value
+/// in a list. The others are 0 then.
+const USED_ELEMENTS: usize = 2;
 
 /// What each C++ program begins with.
 const MACROS: &str = r"
@@ -80,6 +86,46 @@ impl Pair {
         let zc = text.into();
         Self { c: zc.clone(), zc }
     }
+}
+
+/// A field type says what is in a field of a struct.
+#[derive(Clone)]
+enum FieldType {
+    Number(&'static str),
+    /// So many `u8`.
+    Array(usize),
+    /// Another struct, by its place on the list.
+    Record(usize),
+}
+
+/// A record is the type of a struct. Its name is `R` with its place on the
+/// list, and its fields are `v0`, `v1` and so on.
+#[derive(Clone)]
+struct Record {
+    fields: Vec<FieldType>,
+}
+
+/// A structure is a variable with a struct.
+#[derive(Clone)]
+struct Structure {
+    text: String,
+    record: usize,
+}
+
+/// A maker is a function whose result is a struct.
+#[derive(Clone)]
+struct Maker {
+    name: String,
+    record: usize,
+    parameters: Vec<MakerParameter>,
+}
+
+/// A maker parameter is what a maker gets.
+#[derive(Clone)]
+enum MakerParameter {
+    Number(&'static str),
+    /// A struct, by its type. It is a copy, or with `in` only the address.
+    Record(usize, bool),
 }
 
 /// A variable is anything that can stand on the left of `=`.
@@ -157,8 +203,14 @@ struct FunctionWriter<'a> {
     result: &'static str,
     /// What can be called.
     helpers: Vec<Helper>,
-    /// All that can be used at this place.
+    /// The same for functions with a struct as their result.
+    makers: Vec<Maker>,
+    /// The types of structs.
+    records: &'a [Record],
+    /// All that can be used at this place, also single fields.
     variables: Vec<Variable>,
+    /// The same with whole structs.
+    structures: Vec<Structure>,
     text: Pair,
 }
 
@@ -181,7 +233,29 @@ pub fn write_program(seed: u64) -> RandomProgram {
         zc += "#pragma wide on\n";
     }
     let mut c = format!("#define WIDE {is_wide}{MACROS}");
-    let (places, reset) = write_globals(&mut random, &mut zc, &mut c);
+    let records = select_records(&mut random);
+    let (places, reset) = write_globals(&mut random, &records, &mut zc, &mut c);
+
+    // Each one can also call those before it.
+    let mut makers: Vec<Maker> = vec![];
+    for index in 0..records.len() {
+        let maker = select_maker(&mut random, index, records.len());
+        let writer = FunctionWriter {
+            result: "u8",
+            random: &mut random,
+            names: 0,
+            helpers: vec![],
+            makers: makers.clone(),
+            records: &records,
+            variables: vec![],
+            structures: list_structures(),
+            text: Pair::from_text(""),
+        };
+        let text = writer.write_maker(&maker, &places);
+        zc += &text.zc;
+        c += &text.c;
+        makers.push(maker);
+    }
 
     let mut helpers: Vec<Helper> = vec![];
     for index in 0..HELPER_COUNT {
@@ -200,7 +274,10 @@ pub fn write_program(seed: u64) -> RandomProgram {
             random: &mut random,
             names: 0,
             helpers: known,
+            makers: vec![],
+            records: &records,
             variables: vec![],
+            structures: list_structures(),
             text: Pair::from_text(""),
         };
         let text = writer.write_helper(&helper, &places);
@@ -241,7 +318,10 @@ pub fn write_program(seed: u64) -> RandomProgram {
             random: &mut random,
             names: 0,
             helpers: helpers.clone(),
+            makers: makers.clone(),
+            records: &records,
             variables: vec![],
+            structures: list_structures(),
             text: Pair::from_text(""),
         };
         let text = writer.write_function(&name, parameters, &places);
@@ -271,6 +351,131 @@ pub fn write_program(seed: u64) -> RandomProgram {
         calls,
         places,
     }
+}
+
+/// List the global variables with a struct.
+///
+/// # Returns
+/// The variables.
+fn list_structures() -> Vec<Structure> {
+    let names = STRUCTURES.iter().enumerate();
+    let structures = names.map(|(record, name)| Structure {
+        text: name.to_string(),
+        record,
+    });
+    structures.collect()
+}
+
+/// Select the types of structs: a small one, a larger one, and one with an
+/// array and another struct in it.
+///
+/// # Arguments
+/// * `random` - The random numbers.
+///
+/// # Returns
+/// The types. They have 1 to 34 bytes.
+fn select_records(random: &mut RandomSource) -> Vec<Record> {
+    let mut select = |first, last| -> Vec<_> {
+        let count = random.select_number(first, last);
+        let kinds = (0..count).map(|_| random.select(&KINDS));
+        kinds.map(FieldType::Number).collect()
+    };
+    let (small, large) = (select(1, 3), select(3, 6));
+    let mut mixed = select(1, 1);
+    mixed.push(FieldType::Array(random.select_number(2, 20) as usize));
+    mixed.push(FieldType::Record(random.select_number(0, 1) as usize));
+    let records = [small, large, mixed].into_iter();
+    records.map(|fields| Record { fields }).collect()
+}
+
+/// Select what a maker gets.
+///
+/// # Arguments
+/// * `random` - The random numbers.
+/// * `index` - Its number, and also the type of its result.
+/// * `count` - How many types of structs there are.
+///
+/// # Returns
+/// The maker.
+fn select_maker(
+    random: &mut RandomSource,
+    index: usize,
+    count: usize,
+) -> Maker {
+    let parameters = (0..random.select_number(1, 6)).map(|_| {
+        if random.is_chosen(50) {
+            return MakerParameter::Number(random.select(&KINDS));
+        }
+        let record = random.select_number(0, count as i64 - 1) as usize;
+        MakerParameter::Record(record, random.is_chosen(40))
+    });
+    let mut parameters: Vec<_> = parameters.collect();
+    // More would not be in reach of IX.
+    let mut copies = 0;
+    parameters.retain(|parameter| {
+        let is_copy = matches!(parameter, MakerParameter::Record(_, false));
+        copies += i32::from(is_copy);
+        !is_copy || copies <= 2
+    });
+    Maker {
+        name: format!("make{index}"),
+        record: index,
+        parameters,
+    }
+}
+
+/// Select values for all numbers in a struct.
+///
+/// # Arguments
+/// * `random` - The random numbers.
+/// * `records` - The types of structs.
+/// * `index` - The type.
+///
+/// # Returns
+/// The list, `{ ... }`, the same in both languages.
+fn select_list(
+    random: &mut RandomSource,
+    records: &[Record],
+    index: usize,
+) -> String {
+    let fields = records[index].fields.iter();
+    let texts = fields.map(|field| match field {
+        FieldType::Number(kind) => select_value(random, kind).to_string(),
+        FieldType::Array(size) => {
+            let values = (0..*size).map(|_| select_value(random, "u8"));
+            let texts: Vec<_> = values.map(|value| value.to_string()).collect();
+            format!("{{ {} }}", texts.join(", "))
+        }
+        FieldType::Record(inner) => select_list(random, records, *inner),
+    });
+    format!("{{ {} }}", texts.collect::<Vec<_>>().join(", "))
+}
+
+/// List all numbers in a struct.
+///
+/// # Arguments
+/// * `records` - The types of structs.
+/// * `index` - The type.
+///
+/// # Returns
+/// How each one is written behind the variable, such as `.v1[0]`, and its
+/// type. They have no gaps between them.
+fn list_numbers(
+    records: &[Record],
+    index: usize,
+) -> Vec<(String, &'static str)> {
+    let fields = records[index].fields.iter().enumerate();
+    let numbers = fields.flat_map(|(field, kind)| match kind {
+        FieldType::Number(kind) => vec![(format!(".v{field}"), *kind)],
+        FieldType::Array(size) => (0..*size)
+            .map(|element| (format!(".v{field}[{element}]"), "u8"))
+            .collect(),
+        FieldType::Record(inner) => list_numbers(records, *inner)
+            .into_iter()
+            .map(|(text, kind)| (format!(".v{field}{text}"), kind))
+            .collect(),
+    });
+    numbers.collect()
 }
 
 /// Select what a helper gets and gives back.
@@ -398,6 +603,7 @@ fn select_registers(random: &mut RandomSource, helper: &mut Helper) {
 ///
 /// # Arguments
 /// * `random` - The random numbers.
+/// * `records` - The types of structs, which are written, too.
 /// * `zc` - The program in ZC so far.
 /// * `c` - The same in C++.
 ///
@@ -406,6 +612,7 @@ fn select_registers(random: &mut RandomSource, helper: &mut Helper) {
 /// values.
 fn write_globals(
     random: &mut RandomSource,
+    records: &[Record],
     zc: &mut String,
     c: &mut String,
 ) -> (Vec<ObservedPlace>, String) {
@@ -440,6 +647,38 @@ fn write_globals(
         let values = values.join(", ");
         *zc += &format!("{kind}[{count}] {name} = {{ {values} }};\n");
         *c += &format!("{kind} {name}[{count}];\n");
+    }
+    for (index, record) in records.iter().enumerate() {
+        let name = STRUCTURES[index];
+        let (mut zc_fields, mut c_fields) = (String::new(), String::new());
+        for (field, kind) in record.fields.iter().enumerate() {
+            let (kind, size) = match kind {
+                FieldType::Number(kind) => (kind.to_string(), String::new()),
+                FieldType::Array(size) => ("u8".into(), format!("[{size}]")),
+                FieldType::Record(inner) => {
+                    (format!("R{inner}"), String::new())
+                }
+            };
+            zc_fields += &format!("{kind}{size} v{field}; ");
+            c_fields += &format!("{kind} v{field}{size}; ");
+        }
+        // Each byte has a value, so that one in a wrong place is noticed.
+        let values = select_list(random, records, index);
+        *zc += &format!(
+            "struct R{index} {{ {zc_fields}}}\nR{index} {name} = {values};\n"
+        );
+        *c += &format!("struct R{index} {{ {c_fields}}};\nR{index} {name};\n");
+        reset += &format!("{name} = R{index}{values}; ");
+        let mut offset = 0;
+        for (text, kind) in list_numbers(records, index) {
+            places.push(ObservedPlace {
+                text: format!("{name}{text}"),
+                name,
+                offset,
+                kind,
+            });
+            offset += get_size(kind);
+        }
     }
     let index = random.select_number(0, 7);
     *zc += &format!("u8* gp = &ga[{index}];\n");
@@ -547,8 +786,11 @@ impl FunctionWriter<'_> {
     /// # Arguments
     /// * `places` - All of them.
     fn add_globals(&mut self, places: &[ObservedPlace]) {
-        for _ in 0..3 {
-            let place = &places[self.random.select_number(0, 14) as usize];
+        let last = places.len() as i64 - 1;
+        for index in 0..4 {
+            // The first ones are no fields of structs.
+            let last = if index < 3 { 14 } else { last };
+            let place = &places[self.random.select_number(0, last) as usize];
             self.variables.push(Variable {
                 text: place.text.clone(),
                 kind: place.kind,
@@ -701,8 +943,10 @@ impl FunctionWriter<'_> {
     fn write_block(&mut self, depth: i64, surroundings: &Surroundings) {
         self.add_both("{\n");
         let count = self.variables.len();
+        let structure_count = self.structures.len();
         self.write_statements(depth, surroundings);
         self.variables.truncate(count);
+        self.structures.truncate(structure_count);
         self.add_both("}\n");
     }
 
@@ -715,7 +959,8 @@ impl FunctionWriter<'_> {
         for _ in 0..self.random.select_number(1, 4) {
             let inner = depth - 1;
             match self.random.select_number(0, 99) {
-                0..20 => self.write_variable(),
+                0..15 => self.write_variable(),
+                15..20 => self.write_structure(),
                 20..28 => self.write_pointer(),
                 28..34 => self.write_array(),
                 34..50 if depth > 0 => self.write_if(inner, surroundings),
@@ -724,6 +969,7 @@ impl FunctionWriter<'_> {
                     self.write_switch(inner, surroundings);
                 }
                 76..84 => self.write_exit(surroundings),
+                84..88 => self.write_copy(),
                 _ => {
                     let depth = self.random.select_number(1, 3);
                     let change = self.build_change(depth);
@@ -747,6 +993,266 @@ impl FunctionWriter<'_> {
             &format!("{kind} {text} = ({kind})({});\n", value.c),
         );
         self.variables.push(Variable { text, kind });
+    }
+
+    /// Write a function whose result is a struct.
+    ///
+    /// # Arguments
+    /// * `maker` - What it gets and gives back.
+    /// * `places` - The global variables.
+    ///
+    /// # Returns
+    /// The function.
+    fn write_maker(mut self, maker: &Maker, places: &[ObservedPlace]) -> Pair {
+        let (mut zc, mut c) = (vec![], vec![]);
+        // What it only reads, with a variable of its own for each number.
+        let mut start = String::new();
+        for (index, parameter) in maker.parameters.iter().enumerate() {
+            let text = format!("p{index}");
+            match parameter {
+                MakerParameter::Number(kind) => {
+                    zc.push(format!("{kind} {text}"));
+                    c.push(format!("{kind} {text}"));
+                    self.variables.push(Variable { text, kind });
+                }
+                MakerParameter::Record(record, false) => {
+                    zc.push(format!("R{record} {text}"));
+                    c.push(format!("R{record} {text}"));
+                    self.add_structure(text, *record);
+                }
+                MakerParameter::Record(record, true) => {
+                    zc.push(format!("in R{record} {text}"));
+                    c.push(format!("const R{record}& {text}"));
+                    let (field, kind) =
+                        list_numbers(self.records, *record).swap_remove(0);
+                    let name = self.create_name('i');
+                    start += &format!("{kind} {name} = {text}{field};\n");
+                    self.variables.push(Variable { text: name, kind });
+                }
+            }
+        }
+        let Maker { name, record, .. } = maker;
+        self.add(
+            &format!("R{record} {name}({}) {{\n", zc.join(", ")),
+            &format!("R{record} {name}({}) {{\n", c.join(", ")),
+        );
+        self.add_both(&start);
+        self.add_globals(places);
+        for _ in 0..self.random.select_number(1, 3) {
+            match self.random.select_number(0, 2) {
+                0 => self.write_structure(),
+                1 => self.write_copy(),
+                _ => {
+                    let change = self.build_change(2);
+                    self.add(
+                        &format!("{};\n", strip_brackets(&change.zc)),
+                        &format!("{};\n", change.c),
+                    );
+                }
+            }
+        }
+        let value = self.build_structure(*record, 1);
+        self.add(
+            &format!("return {};\n}}\n", value.zc),
+            &format!("return {};\n}}\n", value.c),
+        );
+        self.text
+    }
+
+    /// Add a struct to those that can be used, and some of its numbers.
+    ///
+    /// # Arguments
+    /// * `text` - How it is written.
+    /// * `record` - Its type.
+    fn add_structure(&mut self, text: String, record: usize) {
+        let numbers = list_numbers(self.records, record);
+        for _ in 0..2 {
+            let (field, kind) = self.random.select(&numbers);
+            self.variables.push(Variable {
+                text: format!("{text}{field}"),
+                kind,
+            });
+        }
+        self.structures.push(Structure { text, record });
+    }
+
+    /// Write a new variable with a struct. Sometimes a pointer to another one
+    /// follows.
+    fn write_structure(&mut self) {
+        let record = self.random.select_number(0, 2) as usize;
+        let value = self.build_structure(record, 2);
+        let name = self.create_name('s');
+        self.add(
+            &format!("R{record} {name} = {};\n", value.zc),
+            &format!("R{record} {name} = {};\n", value.c),
+        );
+        self.add_structure(name, record);
+        if self.random.is_chosen(30) {
+            let Structure { text, record } =
+                self.random.select(&self.structures);
+            let name = self.create_name('q');
+            self.add_both(&format!("R{record}* {name} = &{text};\n"));
+            self.add_structure(format!("(*{name})"), record);
+        }
+    }
+
+    /// Write an assignment of a whole struct.
+    fn write_copy(&mut self) {
+        let Structure { text, record } = self.random.select(&self.structures);
+        let value = self.build_structure(record, 2);
+        // C++ leaves open which side comes first, but the left one is only a
+        // name.
+        self.add(
+            &format!("{text} = {};\n", value.zc),
+            &format!("{text} = {};\n", value.c),
+        );
+    }
+
+    /// Build a struct: another variable, a list, or the result of a call.
+    ///
+    /// # Arguments
+    /// * `record` - Its type.
+    /// * `depth` - How deep calculations can lie in it.
+    ///
+    /// # Returns
+    /// The value.
+    fn build_structure(&mut self, record: usize, depth: i64) -> Pair {
+        let makers: Vec<_> = self
+            .makers
+            .iter()
+            .filter(|maker| maker.record == record)
+            .cloned()
+            .collect();
+        let choice = self.random.select_number(0, 99);
+        if choice < 40 && depth > 0 && !makers.is_empty() {
+            return self.build_making(&makers[0], depth - 1);
+        }
+        if choice < 70 {
+            // There is always a global one.
+            let structures = self.structures.iter();
+            let possible: Vec<_> =
+                structures.filter(|s| s.record == record).cloned().collect();
+            return Pair::from_text(self.random.select(&possible).text);
+        }
+        let is_known = choice < 85;
+        let list = self.build_list(record, depth, is_known);
+        Pair {
+            zc: list.zc,
+            c: format!("R{record}{}", list.c),
+        }
+    }
+
+    /// Build a list with the fields of a struct. The last ones can be missing.
+    ///
+    /// # Arguments
+    /// * `record` - The type.
+    /// * `depth` - How deep calculations can lie in it.
+    /// * `is_known` - Whether there are only numbers in it.
+    ///
+    /// # Returns
+    /// The list, `{ ... }`.
+    fn build_list(
+        &mut self,
+        record: usize,
+        depth: i64,
+        is_known: bool,
+    ) -> Pair {
+        let mut fields = self.records[record].fields.clone();
+        if self.random.is_chosen(30) {
+            let count = self.random.select_number(1, fields.len() as i64);
+            fields.truncate(count as usize);
+        }
+        let (mut zc, mut c) = (vec![], vec![]);
+        for field in fields {
+            let item = match field {
+                FieldType::Number(kind) => {
+                    self.build_item(kind, depth, is_known)
+                }
+                FieldType::Array(_) => {
+                    let items = [(); USED_ELEMENTS]
+                        .map(|()| self.build_item("u8", depth, is_known));
+                    let [zc, c] = [
+                        items.clone().map(|item| item.zc),
+                        items.map(|item| item.c),
+                    ]
+                    .map(|texts| format!("{{ {} }}", texts.join(", ")));
+                    Pair { zc, c }
+                }
+                FieldType::Record(inner) => {
+                    self.build_list(inner, depth, is_known)
+                }
+            };
+            zc.push(item.zc);
+            c.push(item.c);
+        }
+        Pair {
+            zc: format!("{{ {} }}", zc.join(", ")),
+            c: format!("{{ {} }}", c.join(", ")),
+        }
+    }
+
+    /// Build a number for a list.
+    ///
+    /// # Arguments
+    /// * `kind` - Its type.
+    /// * `depth` - How deep calculations can lie in it.
+    /// * `is_known` - Whether it is only a number.
+    ///
+    /// # Returns
+    /// The number.
+    fn build_item(
+        &mut self,
+        kind: &'static str,
+        depth: i64,
+        is_known: bool,
+    ) -> Pair {
+        if is_known {
+            let value = select_value(self.random, kind);
+            return Pair::from_text(value.to_string());
+        }
+        let value = self.build_value(depth, true);
+        Pair {
+            zc: format!("({kind})({})", value.zc),
+            c: format!("({kind})({})", value.c),
+        }
+    }
+
+    /// Build a call of a maker.
+    ///
+    /// # Arguments
+    /// * `maker` - The function.
+    /// * `depth` - How deep calculations can lie in its arguments.
+    ///
+    /// # Returns
+    /// The call.
+    fn build_making(&mut self, maker: &Maker, depth: i64) -> Pair {
+        let (mut zc, mut names) = (vec![], vec![]);
+        let mut start = String::new();
+        for (index, parameter) in maker.parameters.iter().enumerate() {
+            let name = format!("a{index}_");
+            match parameter {
+                MakerParameter::Number(kind) => {
+                    let value = self.build_item(kind, depth, false);
+                    start += &format!("{kind} {name} = {}; ", value.c);
+                    zc.push(value.zc);
+                }
+                MakerParameter::Record(record, is_address) => {
+                    let value = self.build_structure(*record, depth);
+                    let kind = match is_address {
+                        true => format!("const R{record}&"),
+                        false => format!("R{record}"),
+                    };
+                    start += &format!("{kind} {name} = {}; ", value.c);
+                    zc.push(value.zc);
+                }
+            }
+            names.push(name);
+        }
+        let name = &maker.name;
+        Pair {
+            zc: format!("{name}({})", zc.join(", ")),
+            c: format!("({{ {start}{name}({}); }})", names.join(", ")),
+        }
     }
 
     /// Write a pointer to a variable, which then has two names.
@@ -993,6 +1499,17 @@ impl FunctionWriter<'_> {
         let inner = depth - 1;
         if !self.helpers.is_empty() && self.random.is_chosen(10) {
             return self.build_call(inner);
+        }
+        if !self.makers.is_empty() && self.random.is_chosen(4) {
+            // One number of the result.
+            let maker = self.random.select(&self.makers);
+            let numbers = list_numbers(self.records, maker.record);
+            let (field, _) = self.random.select(&numbers);
+            let call = self.build_making(&maker, inner);
+            return Pair {
+                zc: format!("{}{field}", call.zc),
+                c: format!("{}{field}", call.c),
+            };
         }
         let choice = self.random.select_number(0, 99);
         if choice >= 72 {

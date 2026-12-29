@@ -290,7 +290,25 @@ fn verify_sections() {
     assert!(program.parts[0].image.bytes.ends_with(b"Moon\0"));
 }
 
-/// Verify what has no place in memory.
+/// Verify where constant lists of functions go.
+#[test]
+fn verify_local_constants() {
+    let function = "u8 f(u8 a) { const u8[2] LIST = { 7, 8 }; \
+        return LIST[a]; }";
+    let text = write_source(function);
+    assert!(text.contains("7, 8"), "{text}");
+    assemble_text(&text);
+    // It goes with the function, not to the default section.
+    let source = format!(
+        "{SECTION}section OTHER {{ start = 0x9000; size = 0x100; }}\n\
+         [section(OTHER)] {function}"
+    );
+    let text = write_program(&translate_file(&source), true).unwrap();
+    let other = text.split_once("section OTHER").unwrap().1;
+    assert!(other.contains("7, 8"), "{text}");
+}
+
+/// Verify the message for what has no section.
 #[test]
 fn verify_missing_places() {
     let faults = list_faults(

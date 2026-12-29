@@ -83,6 +83,13 @@ pub enum Operation {
     Negate,
     /// `INC`: add 1.
     Increment,
+    /// `DEC`: subtract 1.
+    Decrement,
+    /// `LDI`: copy a byte from where `HL` points to where `DE` does. Both go
+    /// on by 1, and `BC` goes down.
+    CopyByte,
+    /// `LDIR`: the same until `BC` is 0.
+    CopyBytes,
     /// `SRL`: all bits go to the right, and a 0 comes from the left.
     ShiftRight,
     /// `SRA`: the same, but the sign stays.
@@ -229,6 +236,9 @@ impl Display for Operation {
             Self::Complement => "CPL",
             Self::Negate => "NEG",
             Self::Increment => "INC",
+            Self::Decrement => "DEC",
+            Self::CopyByte => "LDI",
+            Self::CopyBytes => "LDIR",
             Self::ShiftRight => "SRL",
             Self::ShiftRightSigned => "SRA",
             Self::RotateRight => "RR",

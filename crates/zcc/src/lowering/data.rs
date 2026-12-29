@@ -118,7 +118,12 @@ pub(super) fn translate_static(
         name: name.clone(),
         size: checker.get_size(&known.kind),
         location: Location {
-            placement: new.placement.clone(),
+            // A constant that is stored only once goes with its function.
+            placement: if new.is_static {
+                new.placement.clone()
+            } else {
+                source.constants.clone()
+            },
             source: source.location.source,
             place: source.locals[new.local].place,
         },

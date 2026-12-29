@@ -119,6 +119,7 @@ Four ideas shaped nearly everything:
 | 9c-2 | Calls through function pointers | Random programs; four breaks on purpose; four curves on the screen |
 | 9c-3 | Libraries for platforms, `--platform`; library and examples in a new order | The same machine code before and after, except for functions that are left out now |
 | 9c-4 | `switch` as comparisons or as a table of addresses | Random programs; five breaks on purpose; the months on the screen, and `game.zc` can be played for the first time |
+| 9c-5 | Structs and lists: copying, passing by value, results | Random programs, now with structs, on the emulator and against GCC; six breaks on purpose; a table of scores that is sorted on the screen |
 
 There were pauses for order in between: unit tests moved to directories of their own (D156), and a try to improve the layout of `rustfmt` was given up.
 

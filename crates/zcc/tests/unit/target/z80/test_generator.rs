@@ -25,7 +25,7 @@ const RETURN_ADDRESS: u16 = 0x1000;
 /// What `IX` and `IY` have before a call, and also afterwards.
 const KEPT: u16 = 0x1234;
 /// How many instructions a function can have.
-const MAXIMUM_STEPS: usize = 100_000;
+const MAXIMUM_STEPS: usize = 400_000;
 
 /// Routines in assembly for functions that are `extern`.
 const ROUTINES: [(&str, &str); 6] = [
@@ -224,15 +224,6 @@ fn verify_gaps() {
             "a function pointer with arguments in BC, DE, HL and IX",
         ),
         ("void f() { [changes(A)] asm { NOP } }", "asm"),
-        (
-            "struct P { u8 x; } void f(P* p, P* q) { *p = *q; }",
-            "structs and \
-          lists",
-        ),
-        (
-            "struct P { u8 x; } void f(P p) {}",
-            "structs that are passed as copies",
-        ),
         (
             "void f() { g(1); } extern void g([register(B_)] u8 a);",
             "the second set of registers, and halves of IX and IY",

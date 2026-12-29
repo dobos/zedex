@@ -14,6 +14,7 @@
 //! The underscore of the second set is an apostrophe in assembly: `AF'`.
 
 pub mod convention;
+mod copies;
 pub mod frame;
 pub mod generator;
 pub mod instructions;

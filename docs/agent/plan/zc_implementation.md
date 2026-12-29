@@ -326,7 +326,7 @@ that travels as a `u16`.
   inverted first, so -128 to 127 become 0 to 255 in the same order. Not chosen: the flags for sign and overflow, which need two jumps.
 - **A comparison as a value:** `LD A,1`, a jump over `LD A,0` if it is true. `LD` does not change the flags.
 - **Blocks** follow each other in the order of the intermediate code, each with a label if something jumps there. A condition is two jumps, `JP C,.then` and `JP .end`. Leaving out a jump to the next line is the optimizer's work.
-- **Missing** is reported as a gap: `asm` in functions that are not `[naked]`, `[interrupt]`, `[atreturnaddress]`, the second set of registers and halves of `IX` and `IY` in attributes (9c), more results than registers, copied structs and lists (10).
+- **Missing** is reported as a gap: `asm` in functions that are not `[naked]`, `[interrupt]`, `[atreturnaddress]`, the second set of registers and halves of `IX` and `IY` in attributes (9c), more results than registers.
 - **Places are shared (7d).** `(IX+d)` only reaches 128 bytes, and with a place for each temporary value, 77 of 480 random functions needed more. Now values that are never needed at the same time share a place. All 800 functions of the same kind fit. An access costs the same as before.
   - *Which are needed at the same time?* `liveness.rs` goes backwards through each block. Reading a value begins its need, writing it ends it. What the next blocks need at their start is needed at the end of this one; because of loops, this is repeated until nothing changes. Whatever is needed while a value is written is in conflict with it. Registers need the same answer (step 11).
   - *Who gets which place?* In the order of the list, each value takes the highest place without a conflict. This is simple, not always the best.
@@ -426,6 +426,27 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **An empty pointer** calls the address 0, which restarts the machine (D229).
 - **Tested** (2026-12-29): in the random programs, about every fourth call goes through a pointer, some of them to one of two functions. Four runs with 60 programs each on the emulator and two against GCC: no difference. Four breaks on purpose were all found.
 - **Open, in the debugger:** `calls` in the console shows `main.jump_HL` instead of the name of the function. And while `IX` has the address, `up` shows wrong values for the variables of the caller. That also happens with ROM routines that get a value in `IX`.
+
+### Structs and lists (9c-5)
+
+`target/z80/copies.rs`; the steps were there since 6d-2. Textbook knowledge; no source was read. Three things need several bytes at once:
+
+| | Few bytes | More |
+|---|---|---|
+| Copy, `HL` to `DE` | up to 5: `LDI` for each, 16 T | `LD BC,n`, `LDIR`: 5 T, and 21 T for each |
+| Clear | up to 9: `LD (HL),A`, `INC HL`, 13 T for each | store one 0, and `LDIR` copies it to its neighbour, that one to the next |
+| To the stack | up to 8: `LD D,(HL)`, `DEC HL`, `LD E,(HL)`, `DEC HL`, `PUSH DE`, 37 T for 2 bytes | move `SP` down, `LDIR` |
+
+The first way is faster but grows with each byte. As with `switch`, it is used while it is at most about twice as large.
+
+- **By value (D124):** the bytes are on the stack in the same order as in memory, among the other arguments that did not fit into registers, the first one of the source at the lowest address. The function uses them there, so they are copied once. The stack has only words, so an odd size gets one more byte at the end, with any value.
+- **They take no register,** so all other arguments travel as if they were not there.
+- **As a result:** the caller passes an address as the first argument, usually in `HL`, and the function copies the result there. With `in`, only the address travels, too.
+- **After the call,** the caller takes everything away: with `POP` up to 4 words, else with `ADD HL,SP` and `LD SP,HL`. If `HL` has the result, it waits in `DE`. If a flag has it, `ADD` would change it, so `POP` is used.
+- **The verifier** follows `LDI` and `LDIR` into the frame. All that was known about the bytes there is gone, also the return address if a copy is too long.
+- **Limit:** a value on the stack behind more than about 120 bytes of structs is out of reach of `IX`, which is reported as a gap. The structs themselves can have any size.
+- **Corrected:** a `const` list in a function, `const u8[3] DAYS = { ... };`, was reported as having no section (`C0813`). Now it goes to the section of its function.
+- **Tested** (2026-12-29): the random programs have structs now, with 1 to 34 bytes: copies, lists, pointers, parameters by value and with `in`, results. No difference in 1229 functions on the emulator and in 60 programs against GCC. Six breaks on purpose: the random programs find five, a unit test the sixth. At first they found only three, because the global structs were 0 at the start; now each byte has a random value.
 
 ### `switch` (9c-4)
 
@@ -767,9 +788,10 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 9c-2 | Calls through function pointers. Done | `zcc examples/z80/spectrum48/original/curves.zc -L library --platform z80/spectrum48/original --tap FILE` |
 | 9c-3 | Libraries for platforms. Done | `zcc examples/z80/spectrum48/original/numbers.zc -L library --sizes`, then the same with `--platform z80/spectrum48/original` |
 | 9c-4 | `switch`: comparisons or a table (D216). Done | `zcc examples/z80/spectrum48/original/months.zc -L library --platform z80/spectrum48/original --show instructions`; the same with `--tap FILE`; `game.zc` can be played |
+| 9c-5 | Structs and lists: copying, by value, as results. Done | `zcc examples/z80/spectrum48/original/scores.zc -L library --platform z80/spectrum48/original --show instructions`; the same with `--tap FILE` |
 | 9d | The table of places for variables, `pinned`, `register` (D239, D242), one after the other | the same programs with `--locals` |
 | 9e | `asm` in other functions; `[atreturnaddress]`; `[interrupt]`; the second set of registers. The order is open | `calls.zc`, `pointers.zc` |
-| 10 | Copied structs and lists, `inline`, the rest of sections (`noload`, `[at]` without `extern`) | the samples run |
+| 10 | `inline`, the rest of sections (`noload`, `[at]` without `extern`) | the samples run |
 | 11 | Optimizations one by one, registers first | code before and after |
 
 `game.zc` and other programs in `examples/z80/spectrum48` also need `-L library --platform z80/spectrum48/original`.

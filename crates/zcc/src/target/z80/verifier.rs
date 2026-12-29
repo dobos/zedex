@@ -668,11 +668,24 @@ impl State {
                 stack += 1;
                 is_stack_known = true;
             }
-            (Operation::Increment, [Operand::Register(target)]) => {
+            (
+                operation @ (Operation::Increment | Operation::Decrement),
+                [Operand::Register(target)],
+            ) => {
+                let is_up = operation == Operation::Increment;
+                let step = (if is_up { 1 } else { -1 }, false);
                 let old = self.get_word(*target).into_iter();
                 new.extend(
-                    old.flat_map(|old| describe_sum(*target, old, (1, false))),
+                    old.flat_map(|old| describe_sum(*target, old, step)),
                 );
+            }
+            (Operation::CopyByte, _) => new = self.copy_bytes(1)?,
+            (Operation::CopyBytes, _) => {
+                let Some((size, false)) = self.get_word(RegisterName::BC)
+                else {
+                    return Err("nobody knows how many bytes these are".into());
+                };
+                new = self.copy_bytes(size)?;
             }
             (
                 Operation::And | Operation::Or | Operation::ExclusiveOr,
@@ -717,9 +730,42 @@ impl State {
                         | Operation::Push
                         | Operation::Exchange
                         | Operation::Call
+                        | Operation::CopyByte
+                        | Operation::CopyBytes
                 )
         );
         Ok(())
+    }
+
+    /// Copy bytes from `HL` to `DE`. What is known about them does not go with
+    /// them, because no variable is ever copied like this.
+    ///
+    /// # Arguments
+    /// * `size` - How many.
+    ///
+    /// # Returns
+    /// What `HL` and `DE` hold afterwards.
+    ///
+    /// # Errors
+    /// Fails if some are below the stack.
+    fn copy_bytes(
+        &mut self,
+        size: i64,
+    ) -> Result<Vec<(Location, BTreeSet<Fact>)>, String> {
+        use RegisterName::{DE, HL};
+        self.find_frame_byte(HL, 0)?;
+        if let Some(Location::Frame(start)) = self.find_frame_byte(DE, 0)? {
+            let changed = start..start + size;
+            self.facts.retain(|location, _| match location {
+                Location::Frame(place) => !changed.contains(place),
+                Location::Part(_) => true,
+            });
+        }
+        let ends = [HL, DE].into_iter().filter_map(|register| {
+            let start = self.get_word(register)?;
+            Some(describe_sum(register, start, (size, false)))
+        });
+        Ok(ends.flatten().collect())
     }
 
     /// Find the bytes that an operand stands for, also in memory.

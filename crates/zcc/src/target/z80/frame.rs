@@ -13,7 +13,8 @@
 //! ```
 //!
 //! Arguments come in registers (D38), or on the stack with one word for each;
-//! `convention` knows where.
+//! `convention` knows where. A struct that is passed by value is always on the
+//! stack, with all its bytes. The function uses it there.
 //!
 //! A function begins with pushing these registers, so they are the first
 //! variables of the frame. `A` can only be pushed together with the flags,
@@ -25,8 +26,9 @@
 //! of their own, so that the debugger can show them.
 
 use super::convention::{Slot, assign_slots, get_pair};
+use super::copies::compute_padded_size;
 use super::instructions::{Operand, RegisterName};
-use crate::intermediate::{Function, Parameter};
+use crate::intermediate::{ADDRESS_TYPE, Function, Parameter, Route};
 use crate::liveness::find_conflicts;
 
 /// Where the first argument on the stack is.
@@ -56,8 +58,7 @@ impl Frame {
     /// Build the frame of a function.
     ///
     /// # Arguments
-    /// * `function` - The function. None of its parameters is a copy of a
-    ///   struct.
+    /// * `function` - The function.
     ///
     /// # Returns
     /// The frame. Nothing if a variable would be too far away.
@@ -67,15 +68,27 @@ impl Frame {
         let mut pushed = Vec::new();
         let mut above = FIRST_STACK_ARGUMENT;
         let mut below = 0;
-        let inputs: Vec<usize> =
-            function.parameters.iter().filter_map(find_input).collect();
-        let sizes = inputs
-            .iter()
-            .map(|variable| function.variables[*variable].kind.get_size());
-        let routes = &function.convention.arguments;
-        let slots = assign_slots(&sizes.collect::<Vec<_>>(), routes);
+        let mut copies = vec![None; function.items.len()];
+        let inputs = function.parameters.iter();
+        let inputs = inputs.filter(|p| !matches!(p, Parameter::Output(_)));
+        let routes = inputs.clone().zip(&function.convention.arguments);
+        let (sizes, routes): (Vec<_>, Vec<_>) = routes
+            .map(|(parameter, route)| match find_input(parameter) {
+                Some(variable) => {
+                    (function.variables[variable].kind.get_size(), *route)
+                }
+                None => (ADDRESS_TYPE.get_size(), Route::Stack),
+            })
+            .unzip();
+        let slots = assign_slots(&sizes, &routes);
         let slots = slots.expect("the checker only allows usual registers");
-        for (variable, slot) in inputs.into_iter().zip(slots) {
+        for (parameter, slot) in inputs.zip(slots) {
+            if let Parameter::Bytes(item) = *parameter {
+                copies[item] = Some(above);
+                above += compute_padded_size(function.items[item].size);
+                continue;
+            }
+            let variable = find_input(parameter).expect("it has a value");
             let Slot::Register(register) = slot else {
                 arguments.push((variable, Operand::Frame(above)));
                 places[variable] = Some(above);
@@ -108,15 +121,17 @@ impl Frame {
         assign_places(function, below, &mut places);
         let variables: Vec<i64> = places.into_iter().flatten().collect();
         below = variables.iter().copied().fold(below, i64::min);
-        let last = above - 1;
+        let last = variables.iter().copied().fold(0, i64::max) + 1;
         if !REACH.contains(&below) || !REACH.contains(&last) {
             return None;
         }
         // Their addresses are calculated, so they can be far away.
-        let items = function.items.iter().map(|item| {
-            item.is_local.then(|| {
-                below -= item.size;
-                below
+        let items = function.items.iter().zip(copies).map(|(item, copy)| {
+            copy.or_else(|| {
+                item.is_local.then(|| {
+                    below -= item.size;
+                    below
+                })
             })
         });
         let items = items.collect();
@@ -132,9 +147,9 @@ impl Frame {
     /// Check whether the function needs no frame.
     ///
     /// # Returns
-    /// True if it has no variables at all.
+    /// True if it has no variables at all, also not on the stack.
     pub fn is_empty(&self) -> bool {
-        self.variables.is_empty() && self.reserved == 0
+        self.variables.is_empty() && self.items.iter().all(Option::is_none)
     }
 
     /// Describe where all variables are.

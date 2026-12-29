@@ -180,6 +180,24 @@ fn verify_months() {
     }
 }
 
+/// Verify structs that are copied, passed by value, and returned.
+#[test]
+fn verify_scores() {
+    let debugger = run_example("z80/spectrum48/original/scores");
+    let machine = debugger.get_machine();
+    let rom: Vec<u8> = (0..0x4000).map(|at| machine.peek_memory(at)).collect();
+    let before = ["Ada 420", "Grace 1906", "Alan 1912", "Edsger 77", "Z. 1500"];
+    let after = ["Alan 1912", "Grace 1906", "Z. 1500", "Ada 420", "Edsger 77"];
+    for (index, (left, right)) in before.into_iter().zip(after).enumerate() {
+        let [left, right] = [left, right].map(|text| {
+            let (name, score) = text.split_once(' ').unwrap();
+            format!("{name:10}{score}")
+        });
+        let expected = format!("{left:16}{right}");
+        assert_eq!(read_line(machine, &rom, index as u16 + 1), expected);
+    }
+}
+
 /// Verify routines of the ROM with values in many registers.
 #[test]
 fn verify_text() {

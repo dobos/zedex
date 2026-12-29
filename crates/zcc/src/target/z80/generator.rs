@@ -26,7 +26,7 @@
 //! JP .end
 //! ```
 //!
-//! The code for `switch` is in a file of its own.
+//! The code for `switch` and for copying structs is in files of their own.
 //!
 //! A call puts its arguments where `convention` says. All registers can be
 //! different afterwards. That does not matter, because nothing is in them.
@@ -57,6 +57,7 @@
 use assembler::effects::{self, IXH, IXL, IYH, IYL};
 
 use super::convention::{Slot, assign_slots, get_pair, get_parts};
+use super::copies::compute_padded_size;
 use super::frame::Frame;
 use super::instructions::{
     Claim, Code, Condition, Content, Instruction, Line, Operand, Operation,
@@ -64,8 +65,7 @@ use super::instructions::{
 };
 use crate::intermediate::{
     ADDRESS_TYPE, Calculation, Call, CallArgument, Called, Comparison,
-    Convention, End, Function, NumberType, Parameter, Route, Step, StepKind,
-    Value,
+    Convention, End, Function, NumberType, Route, Step, StepKind, Value,
 };
 use crate::lowering::Gap;
 use crate::messages::Place;
@@ -147,19 +147,11 @@ pub fn generate_function(function: &Function) -> Result<Code, Gap> {
         text,
         place,
     };
-    let mut parameters = function.parameters.iter();
     if function.is_naked {
         return generate_naked(function);
     }
-    let text = if function.is_interrupt {
-        Some("[interrupt]")
-    } else if parameters.any(|p| matches!(p, Parameter::Bytes(_))) {
-        Some("structs that are passed as copies")
-    } else {
-        None
-    };
-    if let Some(text) = text {
-        return Err(build_gap(text, place));
+    if function.is_interrupt {
+        return Err(build_gap("[interrupt]", place));
     }
     let frame = Frame::build(function).ok_or_else(|| {
         build_gap("more than 128 bytes of variables and values", place)
@@ -437,8 +429,11 @@ impl Generator<'_> {
                 self.add(Operation::Increment, [HL.into()]);
                 self.load(Operand::Pointed(HL), D);
             }
-            StepKind::Copy(..) | StepKind::Clear(..) => {
-                return Err("structs and lists");
+            StepKind::Copy(size, target, source) => {
+                self.copy_bytes(*size, *target, *source);
+            }
+            StepKind::Clear(size, address) => {
+                self.reset_bytes(*size, *address);
             }
             StepKind::Call(call) => self.generate_call(call)?,
             StepKind::Assembly(..) => return Err("asm"),
@@ -457,7 +452,8 @@ impl Generator<'_> {
     /// # Details
     /// What does not fit into registers is pushed first, the last one before
     /// all others, so that the first one is on top. The caller also takes it
-    /// away again. `IX` and `IY` are saved if the function changes them or
+    /// away again. A struct that is passed by value is always there, see
+    /// `copies`. `IX` and `IY` are saved if the function changes them or
     /// gets something in them. For `t1 = call f(a, b)` with `b` on the stack
     /// and `[changes(IX)]`:
     ///
@@ -479,20 +475,22 @@ impl Generator<'_> {
         let convention = &call.convention;
         let results =
             find_result_slots(&call.result_types, &convention.results)?;
-        let arguments = call.arguments.iter().map(|argument| match argument {
-            CallArgument::Value(value) => Ok(*value),
-            CallArgument::Bytes(..) => Err("structs that are passed as copies"),
+        let mut arguments = call.arguments.clone();
+        let routes = arguments.iter().zip(&convention.arguments);
+        let routes = routes.map(|(argument, route)| match argument {
+            CallArgument::Value(_) => *route,
+            CallArgument::Bytes(..) => Route::Stack,
         });
-        let mut arguments = arguments.collect::<Result<Vec<_>, _>>()?;
+        let routes: Vec<_> = routes.collect();
         let sizes = call.argument_types.iter().map(|kind| kind.get_size());
         let mut sizes: Vec<_> = sizes.collect();
-        let mut slots = assign_slots(&sizes, &convention.arguments)?;
+        let mut slots = assign_slots(&sizes, &routes)?;
         let target = match &call.function {
             Called::Function(name) => Operand::Address(name.clone(), 0),
             Called::Pointer(address) => {
                 // It travels like one more argument.
                 let register = find_jump_register(&slots)?;
-                arguments.push(*address);
+                arguments.push(CallArgument::Value(*address));
                 sizes.push(ADDRESS_TYPE.get_size());
                 slots.push(Slot::Register(register));
                 if !self.jumps.contains(&register) {
@@ -523,32 +521,55 @@ impl Generator<'_> {
         }
         let mut loaded = vec![];
         let mut stacked = vec![];
-        for ((value, slot), size) in arguments.iter().zip(slots).zip(sizes) {
-            match slot {
-                Slot::Stack => stacked.push((*value, size)),
-                _ => loaded.push((slot, *value)),
+        for ((argument, slot), size) in arguments.iter().zip(slots).zip(sizes) {
+            match (argument, slot) {
+                (CallArgument::Value(value), Slot::Register(_))
+                | (CallArgument::Value(value), Slot::Flag(_)) => {
+                    loaded.push((slot, *value));
+                }
+                _ => stacked.push((*argument, size)),
             }
         }
-        for (value, size) in stacked.iter().rev() {
-            if *size == 1 {
-                self.load_byte(L, *value);
-                self.assert_content(L, *value);
-            } else {
-                self.load_word(HL, *value);
-                self.assert_content(HL, *value);
-            }
-            self.add(Operation::Push, [HL.into()]);
+        let mut size = 0;
+        for (argument, value_size) in stacked.iter().rev() {
+            size += self.push_argument(*argument, *value_size);
         }
         self.load_slots(&loaded)?;
-        let size = 2 * stacked.len() as i64;
         self.lines.push(Line::Claim(Claim::Calls(size, changes)));
         self.add(Operation::Call, [target]);
         let results = results.into_iter().zip(&call.results);
         let results: Vec<_> = results
             .filter_map(|(slot, target)| Some((slot, (*target)?)))
             .collect();
-        self.store_results(&results, stacked.len(), &saved);
+        self.store_results(&results, size / 2, &saved);
         Ok(())
+    }
+
+    /// Put an argument on the stack.
+    ///
+    /// # Arguments
+    /// * `argument` - The argument.
+    /// * `size` - How many bytes it has if it is a value.
+    ///
+    /// # Returns
+    /// How many bytes it needs there.
+    fn push_argument(&mut self, argument: CallArgument, size: i64) -> i64 {
+        match argument {
+            CallArgument::Bytes(size, address) => {
+                self.push_bytes(size, address);
+                return compute_padded_size(size);
+            }
+            CallArgument::Value(value) if size == 1 => {
+                self.load_byte(L, value);
+                self.assert_content(L, value);
+            }
+            CallArgument::Value(value) => {
+                self.load_word(HL, value);
+                self.assert_content(HL, value);
+            }
+        }
+        self.add(Operation::Push, [HL.into()]);
+        2
     }
 
     /// Add the jumps for calls through pointers. Nothing else changes, so the
@@ -570,7 +591,7 @@ impl Generator<'_> {
     ///
     /// # Arguments
     /// * `results` - The slots with their variables.
-    /// * `stacked` - How many arguments are on the stack.
+    /// * `stacked` - How many words of arguments are on the stack.
     /// * `saved` - The registers that are below them. Only the first one can
     ///   have a result.
     ///
@@ -581,7 +602,7 @@ impl Generator<'_> {
     fn store_results(
         &mut self,
         results: &[(Slot, usize)],
-        stacked: usize,
+        stacked: i64,
         saved: &[RegisterName],
     ) {
         let mut registers = vec![];
@@ -606,16 +627,9 @@ impl Generator<'_> {
                 .iter()
                 .all(|(register, _)| get_pair(*register) != *pair)
         };
-        let free = [BC, DE, HL].into_iter().find(is_free);
-        for _ in 0..stacked {
-            match free {
-                Some(pair) => self.add(Operation::Pop, [pair.into()]),
-                None => {
-                    self.add(Operation::Increment, [SP.into()]);
-                    self.add(Operation::Increment, [SP.into()]);
-                }
-            }
-        }
+        let free = [BC, DE, HL].into_iter().filter(is_free);
+        let free: Vec<_> = free.collect();
+        self.remove_words(stacked, &free, !flags.is_empty());
         let mut waiting = None;
         for register in saved.iter().rev() {
             let mut found = registers.iter();
@@ -899,7 +913,7 @@ impl Generator<'_> {
     /// * `first` - Goes to `HL`.
     /// * `second` - Goes to `DE`. It is loaded first, because this can need
     ///   `HL`.
-    fn load_words(&mut self, first: Value, second: Value) {
+    pub(super) fn load_words(&mut self, first: Value, second: Value) {
         self.load_word(DE, second);
         self.load_word(HL, first);
         self.assert_content(HL, first);
