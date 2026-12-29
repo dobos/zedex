@@ -99,6 +99,7 @@ type_name      = "void" | "bool" | "char" | "u8" | "i8" | "u16" | "i16" | NAME ;
 - The type is read from left to right: `u8*[4]` are four pointers, `u8[4]*` is a pointer to four bytes.
 - `u32`, `i32` and `f4` are reserved for later. They are neither types nor possible names.
 - `u8[2][3]` are two arrays of three bytes, and `table[1][2]` has its indexes in the same order.
+- `u8[]` without a size is only possible for a variable whose start value gives it, `const u8[] LIST = { 1, 2 };`, for an `extern` variable, and for a parameter with `[atreturnaddress]` (D248). This is checked later.
 
 ## Files and declarations
 

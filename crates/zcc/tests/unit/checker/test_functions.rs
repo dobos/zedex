@@ -8,7 +8,8 @@ fn verify_arguments() {
     let check = |body: &str| {
         let source = format!(
             "extern u8 get(u8 n, out u16 size, out bool is_right); extern \
-             void send(u8[] bytes); extern void print(const char* text); u8 \
+             void send(const u8[3] bytes); \
+             extern void print(const char* text); u8 \
              a; u16 w; bool t; const u16 K = 1; void f() {{ {body} }}"
         );
         let found = list_mistakes(&source).into_iter();

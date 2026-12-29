@@ -80,7 +80,8 @@ fn verify_stored_values() {
     let check = |value: &str| {
         let source = format!(
             "u8 a; u8[9] list; const u8[2] TABLE = {{1}}; struct S {{ u8 x; \
-             S* next; }} S s; extern u8[] rom; u8 two() {{ return 2; }} u8* p; \
+             S* next; }} S s; extern u8[] rom; \
+             u8 two() {{ return 2; }} u8* p; \
              u8 g() {{ a++; return a; }}\n{value}"
         );
         list_mistakes(&source)

@@ -1,6 +1,7 @@
 //! Tests of types and sizes.
 
-use crate::checker::tests::{list_mistakes, list_names};
+use crate::checker::Checker;
+use crate::checker::tests::{build_program, list_mistakes, list_names};
 
 /// Verify how types are resolved and written.
 #[test]
@@ -48,6 +49,23 @@ fn verify_layouts() {
     assert_eq!(list_names(source), expected);
 }
 
+/// Verify what is suggested instead of an array without a size.
+#[test]
+fn verify_open_parameters() {
+    for (source, pointer) in [
+        ("void f(u8[] a) {}", "const u8* takes"),
+        ("extern void f(const char[] a);", "const char* takes"),
+    ] {
+        let program = build_program(&[source]);
+        let mistakes = Checker::check(&program).collect_problems(0);
+        assert_eq!(mistakes.len(), 1, "{mistakes:?}");
+        assert!(mistakes[0].text.contains(pointer), "{mistakes:?}");
+    }
+    let source = "extern void f([atreturnaddress] u8[] a); \
+                  void g() { f({ 1, 2 }); }";
+    assert!(list_mistakes(source).is_empty());
+}
+
 /// Verify types and sizes that are not possible.
 #[test]
 fn verify_wrong_types() {
@@ -62,6 +80,13 @@ fn verify_wrong_types() {
         ("u8[] a;", 602),
         ("u8[2][] a;", 602),
         ("u8[]* a;", 602),
+        ("typedef u8[] T;", 602),
+        ("void f() { u8[] a; }", 602),
+        ("void f(u8[] a) {}", 602),
+        ("void f(in char[] a) {}", 602),
+        ("extern void f(const u8[] a);", 602),
+        ("function void F(u8[] a);", 602),
+        ("typedef u8[2][] T;", 602),
         ("struct S { u8[] a; }", 602),
         ("struct S {}", 602),
         ("u8[0] a;", 602),

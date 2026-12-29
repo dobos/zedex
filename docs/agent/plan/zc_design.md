@@ -85,6 +85,8 @@ need each other, is an error.
 | `f5` is a struct of a library (D129) | A type of its own without new syntax. The library decides who calculates | `typedef`: only another name for `u8[5]`. Expressions turned into commands of the calculator: a compiler within the compiler, and measured not faster |
 | `in` parameters can only be read, for every type (D137) | Constants and expressions can be passed without a copy on the stack. A pointer would need `&`, and could be kept | `int& i` of C++: at the call, nobody sees a change |
 | `const u8*`: data that can only be read (D138) | Finds writing into ROM and constants when compiling | |
+| `u8[]` as a parameter only with `[atreturnaddress]` (D248) | There, the bytes themselves travel, and each call can have another number of them. `u8*` would put an address there | `u8[]` for all parameters: another way to write `u8*` |
+| `u8[4] a` as a parameter takes only arrays of this size, and `sizeof(a)` is 4 (D221, D249) | It is what one expects. For `u8 a[4]` from C, the message suggests `u8* a`, which means the same as in C | `sizeof` as in C, the size of a pointer |
 
 ### Results
 

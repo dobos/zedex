@@ -12,6 +12,7 @@
 
 use std::fmt::{self, Display, Formatter};
 
+use super::attributes::find_attribute;
 use super::names::SymbolKind;
 use super::{Checker, Position, Question};
 use crate::messages::{MessageKind, Place};
@@ -219,8 +220,11 @@ impl Checker<'_> {
             SymbolKind::Structure(_) => {
                 self.find_layout(index);
             }
-            SymbolKind::Alias(_) => {
-                self.find_type(index);
+            SymbolKind::Alias(alias) => {
+                let kind = self.find_type(index).map(|known| known.kind);
+                if matches!(kind, Some(KnownKind::Array(_, None))) {
+                    self.report_open_array(alias.wanted.place);
+                }
             }
             // Their entries are checked in `sections`.
             SymbolKind::Section(_) => {}
@@ -251,10 +255,16 @@ impl Checker<'_> {
         for parameter in &function.parameters {
             let place = parameter.wanted.place;
             let known = self.resolve_type(&parameter.wanted);
-            // u8[] is possible for bytes behind the call.
-            if let Some(known) = known
-                && !matches!(known.kind, KnownKind::Array(_, None))
-            {
+            if let Some(known) = known {
+                if let KnownKind::Array(element, None) = &known.kind {
+                    // The bytes themselves stand behind the call, and the
+                    // argument says how many there are.
+                    let attributes = &parameter.attributes;
+                    if find_attribute(attributes, "atreturnaddress").is_none() {
+                        self.report_open_parameter(&known, element, place);
+                    }
+                    continue;
+                }
                 self.measure_type(&known, place);
                 let is_single = !matches!(
                     known.kind,
@@ -304,7 +314,8 @@ impl Checker<'_> {
     ///
     /// # Arguments
     /// * `wanted` - The type as it was written.
-    /// * `storage` - Where the variable is.
+    /// * `storage` - Where the variable is. An `extern` one can have an open
+    ///   size.
     /// * `value` - Its start value. For `u8[] a = { 1, 2 }` it gives the size.
     ///
     /// # Returns
@@ -676,6 +687,29 @@ impl Checker<'_> {
         let text = "the size of the array is missing; only the first size of \
                     a variable can be left out, if values or a text follow";
         self.report(place, MessageKind::WrongSize, text.to_string());
+    }
+
+    /// Report a parameter such as `u8[] a` without `[atreturnaddress]`.
+    ///
+    /// # Arguments
+    /// * `known` - Its type.
+    /// * `element` - The type of the elements.
+    /// * `place` - Where it is.
+    fn report_open_parameter(
+        &mut self,
+        known: &KnownType,
+        element: &KnownType,
+        place: Place,
+    ) {
+        let pointer = KnownType {
+            kind: KnownKind::Pointer(Box::new(element.to_constant())),
+            is_constant: false,
+        };
+        let text = format!(
+            "{known} is only possible with [atreturnaddress], for bytes that \
+             stand behind the call; {pointer} takes arrays of any size"
+        );
+        self.report(place, MessageKind::WrongSize, text);
     }
 }
 

@@ -6,7 +6,7 @@ use crate::lowering::tests::translate_file;
 const DECLARATIONS: &str = "struct P { u8 x; u8 y; } struct Q { P one; \
     P two; } P s; Q t; u8[4] a; u8 n; u8* place; \
     extern P far(in P p); [careful] extern P safe(in P p); \
-    extern void send(u8[] p); extern void show(const char[] p); \
+    extern void send(u8[3] p); extern void show(const char[4] p); \
     extern void say([atreturnaddress] char[] p); \
     extern void run(u8 q, [atreturnaddress] u8[] p); \
     extern void jump([atreturnaddress] u8 p, [atreturnaddress] u16 q); \
@@ -233,10 +233,9 @@ fn verify_endless_function() {
     )]);
 }
 
-/// Verify that a list or text says how many elements there are if the
-/// parameter does not.
+/// Verify lists and texts that are written in a call.
 #[test]
-fn verify_open_arrays() {
+fn verify_lists() {
     verify_functions(&[
         (
             "void f() { send({ 1, 2, 3 }); }",
@@ -244,13 +243,13 @@ fn verify_open_arrays() {
              return",
         ),
         (
-            "void f(u8 i) { send({ i, 2 }); }",
+            "void f(u8 i) { send({ i, 2, 3 }); }",
             "void f(u8 i); store u8 i at &t1; store u8 2 at &t1 + 1; \
-             call send(&t1); return",
+             store u8 3 at &t1 + 2; call send(&t1); return",
         ),
     ]);
     let program = translate_file(
-        "extern void show(const char[] p); \
+        "extern void show(const char[4] p); \
          void f() { show(\"abc\"); }",
     );
     let data = program.data[0].as_ref().unwrap().to_string();

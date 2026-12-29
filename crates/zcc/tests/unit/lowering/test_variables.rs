@@ -102,7 +102,7 @@ void f(u8 a) {
 #[test]
 fn verify_homes() {
     let source = "\
-void f(u8[] list, u8 a) {
+void f(u8[2] list, u8 a) {
     static u8 count;
     u8[4] row;
     u8 b = 1;
@@ -115,7 +115,7 @@ void f(u8[] list, u8 a) {
     assert_eq!(
         list_variables(source),
         [
-            "u8[0] list: address, all",
+            "u8[2] list: address, all",
             "u8 a: value, all",
             "u8 count: f.count, 3 to 8",
             "u8[4] row: item, 4 to 8",

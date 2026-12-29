@@ -633,6 +633,25 @@ fn verify_declarations() {
     );
 }
 
+/// Verify what is suggested for an array as in C. As a parameter, it is a
+/// pointer there.
+#[test]
+fn verify_foreign_arrays() {
+    for (source, expected) in [
+        ("u8 a[4];", "as in u8[4] a"),
+        ("void f(u8 a[4]) {}", "this is a pointer, u8* a;"),
+        (
+            "void f(const char a[]) {}",
+            "this is a pointer, const char* a;",
+        ),
+    ] {
+        let (tokens, _) = read_tokens(source.as_bytes());
+        let problems = parse_file(&tokens, &Definitions::new());
+        let problems = problems.unwrap_err();
+        assert!(problems[0].text.contains(expected), "{problems:?}");
+    }
+}
+
 /// Verify that mistakes in declarations are found at the right place.
 #[test]
 fn verify_declaration_mistakes() {

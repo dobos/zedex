@@ -1,0 +1,91 @@
+// Whole structs: copied, passed by value, and as a result.
+//
+//     zcc examples/z80/spectrum48/original/scores.zc --tap target/scores.tap \
+//         -L library --platform z80/spectrum48/original
+//
+// It prints a table of scores, sorts it, and prints it again. To see the
+// instructions, use --show instructions instead of --tap.
+
+import <rom.zc>;
+
+// Beside BASIC, a program can have this part of the memory; see
+// ../instructions.zc.
+section PROGRAM {
+    start = 0x8000;
+    size = 0x7F58;
+    default;
+}
+
+const u8 SCREEN = 2;
+const u8 COUNT = 5;
+const u8 SCORE_COLUMN = 10;
+
+// 10 bytes. All of them travel together.
+struct Entry {
+    char[8] name;
+    u16 score;
+}
+
+// 2 bytes, which is a short way for copies.
+struct Place {
+    u8 row;
+    u8 column;
+}
+
+Entry[COUNT] entries = {
+    { "Ada", 420 },
+    { "Grace", 1906 },
+    { "Alan", 1912 },
+    { "Edsger", 77 },
+};
+
+// The caller says where the result goes. All other letters are 0.
+Entry make_entry(char letter, u16 score) {
+    return { { letter, '.' }, score };
+}
+
+// Both structs are copies on the stack. The function can change its own one,
+// and the caller does not notice it.
+void print_entry(Place place, Entry entry) {
+    print_at(place.row, place.column, entry.name);
+    place.column += SCORE_COLUMN;
+    print_at(place.row, place.column, "");
+    print_number(entry.score);
+}
+
+void print_entries(u8 column) {
+    Place place = { 1, column };
+
+    for (u8 i = 0; i < COUNT; i++) {
+        print_entry(place, entries[i]);
+        place.row++;
+    }
+}
+
+// With in, only the address travels, and nothing is copied.
+bool is_better(in Entry left, in Entry right) {
+    return left.score > right.score;
+}
+
+// Each entry goes up until a better one is above it.
+void sort_entries() {
+    for (u8 i = 1; i < COUNT; i++) {
+        Entry moved = entries[i];
+        u8 place = i;
+
+        while (place > 0 && is_better(moved, entries[place - 1])) {
+            entries[place] = entries[place - 1];
+            place--;
+        }
+        entries[place] = moved;
+    }
+}
+
+void main() {
+    clear_screen();
+    open_stream(SCREEN);                    // behind clear_screen, which changes it
+    entries[COUNT - 1] = make_entry('Z', 1500);
+    print_entries(0);
+    sort_entries();
+    print_entries(16);
+}

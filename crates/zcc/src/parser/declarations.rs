@@ -189,7 +189,17 @@ impl Parser<'_> {
         let name = if is_type && is_ended {
             String::new()
         } else {
-            self.take_new_name()?
+            let name = self.take_free_name()?;
+            if self.has_sign(0, Sign::OpenSquare) {
+                // As u8[4], it would silently mean something else than in C.
+                let text = format!(
+                    "in C, this is a pointer, {wanted}* {name}; {wanted}[4] \
+                     {name} is only for arrays with 4 elements, and \
+                     sizeof({name}) is 4"
+                );
+                return Err(self.report_text(&text));
+            }
+            name
         };
         Ok(Parameter {
             attributes,

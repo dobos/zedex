@@ -271,7 +271,7 @@ knowledge; no source was read. The output of GCC for one function (`-fdump-tree-
 - **The interpreter** starts a new machine for each call. Up to 500 can be inside of each other. The memory for variables is the most that all running functions had together. `--run "divide_by_ten(57, out)"` prints all results.
 - **Compared with GCC** (2026-12-28): 11,000 random functions, which call 13 others with all kinds of parameters from inside of expressions. In half of them, one variable or struct is argument, `out` and target of the same call.
   It found one mistake while writing: `s = f(out s.x)` stored the result before `s.x`. No difference afterwards. All six breaks on purpose were found; a seventh, the old `p` above, is in a unit test.
-- **Size of a list or text:** the parameter says it, but `u8[]` does not. Then the argument does: `send({ 1, 2, 3 })` has 3 bytes, `show("abc")` has 4 with the 0 at the end.
+- **Size of a list or text:** the parameter says it. Only behind a call, `[atreturnaddress] u8[] bytes`, the argument does (D248): `send({ 1, 2, 3 })` has 3 bytes, `show("abc")` has 4 with the 0 at the end.
 
 ### Operators, bytes behind a call, `asm`
 
