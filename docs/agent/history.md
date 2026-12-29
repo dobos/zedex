@@ -116,6 +116,8 @@ Four ideas shaped nearly everything:
 | 9a | Functions call each other, with several results and recursion | Random programs with functions that call each other, on the emulator and against GCC; a picture of triangles on the Spectrum |
 | 9b | Registers from the source: routines of the ROM print text and numbers, draw and beep | Random registers in random programs; routines written by hand; the text on the screen |
 | 9c-1 | `*`, `/` and `%` with a library in ZC and assembly | All pairs of bytes against Rust; random programs; a table and prime numbers on the Spectrum |
+| 9c-2 | Calls through function pointers | Random programs; four breaks on purpose; four curves on the screen |
+| 9c-3 | Libraries for platforms, `--platform`; library and examples in a new order | The same machine code before and after, except for functions that are left out now |
 
 There were pauses for order in between: unit tests moved to directories of their own (D156), and a try to improve the layout of `rustfmt` was given up.
 

@@ -1,0 +1,24 @@
+// Multiplication and division. Many processors have no instructions for them,
+// so zcc calls these functions:
+//
+//     import <arithmetic.zc>;
+//
+//     zcc game.zc -L library --platform z80 ...
+//
+// | Source              | Function                                      |
+// |---------------------|-----------------------------------------------|
+// | a * b               | multiply_u8, multiply_u16, also for i8 and i16 |
+// | a / b, a % b        | divide_u8, divide_i8, divide_u16, divide_i16  |
+//
+// Only the names count, so a program can have its own instead of this file.
+// Functions that nobody uses are left out. A multiplication by a constant
+// needs no function.
+//
+// With a sign, a / b is rounded towards 0, and a % b has the sign of a, as in
+// C: -7 / 2 is -3, and -7 % 2 is -1. Nobody notices a division by 0. The
+// quotient then has 1 in all its bits, and the rest is the first value.
+//
+// Each platform can have faster versions of the two files.
+
+import <multiply.zc>;
+import <divide.zc>;

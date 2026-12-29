@@ -122,7 +122,7 @@ The generator must be right for any valid table, so tests can also use random pl
 
 Nothing is built yet. The sizes are those of today's frames, without the byte that `PUSH` wastes for each parameter of one byte.
 
-**1. Collect the calls.** `numbers.zc` with the library in pure ZC, `-L examples/zc/pure`. Routines of the ROM are left out: no address of ours is known outside, so they cannot call back.
+**1. Collect the calls.** `numbers.zc` with the library in pure ZC, `library/generic`. Routines of the ROM are left out: no address of ours is known outside, so they cannot call back.
 
 | Function | Calls | Needs |
 |---|---|---|

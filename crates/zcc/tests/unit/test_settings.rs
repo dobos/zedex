@@ -23,7 +23,7 @@ fn parse_line(line: &str) -> Result<Settings, UsageError> {
 #[test]
 fn verify_options() {
     let line = "-D DEBUG -DSIZE=0x20 -L lib/one game.zc -Llib/two \
-                -D LOW=-1 --show tokens";
+                -D LOW=-1 --platform z80/cpm --show tokens";
     let definitions = [("DEBUG", 1), ("SIZE", 32), ("LOW", -1)];
     let expected = Settings {
         task: Task::Compile("game.zc".into()),
@@ -31,6 +31,7 @@ fn verify_options() {
             .map(|(name, value)| (name.to_string(), value))
             .into(),
         libraries: vec!["lib/one".into(), "lib/two".into()],
+        platform: Some("z80/cpm".into()),
         shown_stage: Some(Stage::Tokens),
         calls: vec![],
         results: ResultSettings::default(),
@@ -52,6 +53,7 @@ fn verify_no_defaults() {
     let settings = parse_line("game.zc").unwrap();
     assert!(settings.definitions.is_empty());
     assert!(settings.libraries.is_empty());
+    assert_eq!(settings.platform, None);
     assert_eq!(settings.shown_stage, None);
     let settings = parse_line("game.zc --show names").unwrap();
     assert_eq!(settings.shown_stage, Some(Stage::Names));
@@ -100,6 +102,8 @@ fn verify_mistakes() {
         "game.zc other.zc",
         "game.zc -D",
         "game.zc -L",
+        "game.zc --platform",
+        "game.zc --platform z80 --platform z80",
         "game.zc --tap",
         "game.zc --tap a.tap --tap b.tap",
         "game.zc -D 5",

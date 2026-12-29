@@ -91,14 +91,15 @@ Every message has a number that never changes, even if its text does:
 | `C0812` | A `[naked]` function has something that needs code from the compiler: a statement or variable outside of `asm` blocks, or a parameter without `[register]`. |
 | `C0813` | Something needs a place in memory, but nothing says where it is: there is no section for a function, a variable or a text, or a function or variable that is `extern` has no `[at(0x...)]`. This is only reported when `zcc` writes a program, not when it checks a file. |
 | `C0814` | A tape needs a function `main`, where the program starts. |
-| `C0815` | The Z80 has no instruction for `*`, `/` and `%`, and the program has no function for it, such as `multiply_u16`. `import <arithmetic.zc>;` has all of them, with `-L library`. This is only reported when `zcc` writes a program. |
+| `C0815` | The Z80 has no instruction for `*`, `/` and `%`, and the program has no function for it, such as `multiply_u16`. `import <arithmetic.zc>;` has all of them, with `-L library`, and faster ones with `--platform z80`. This is only reported when `zcc` writes a program. |
 
 ## Files
 
 | Number | Meaning |
 |---|---|
 | `C0901` | The file cannot be read. |
-| `C0902` | An imported file does not exist. `"file.zc"` is searched beside the file with the import, `<file.zc>` in the directories of `-L`. |
+| `C0902` | An imported file does not exist. `"file.zc"` is searched beside the file with the import, `<file.zc>` in the directories of `-L`, first in those for the `--platform`. |
+| `C0903` | Two versions of a file of a library have the same functions, such as `generic/multiply.zc` and `z80/multiply.zc`. The message says who imports them. All files of a program have to use the same one: `<multiply.zc>` takes that of the platform, a full path always the same. |
 
 ## Warnings
 

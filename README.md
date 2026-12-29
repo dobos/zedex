@@ -40,7 +40,7 @@ Watch it in a web browser at `http://localhost:8048/`:
 
 Assemble a program ([manual](docs/assembler.md)) and make a tape of it:
 
-    target/release/zasm examples/assembler/hello.asm --tap target/hello.tap
+    target/release/zasm examples/z80/spectrum48/original/hello.asm --tap target/hello.tap
 
 Then start it with the debugger command `tape run target/hello.tap`.
 

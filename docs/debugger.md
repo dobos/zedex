@@ -227,7 +227,7 @@ Z80 cannot. File names must not contain spaces, except for `tape`.
 
 `zasm` writes the names of a program to a debug file:
 
-    target/release/zasm examples/assembler/messages.asm --tap target/messages.tap --debug-file target/messages.dbg
+    target/release/zasm examples/z80/spectrum48/original/messages.asm --tap target/messages.tap --debug-file target/messages.dbg
 
 **`tape run`, `tape play` and `load` load the names by themselves** if the debug file is next to the program and has the same
 name with the ending `.dbg`. To set breakpoints before the program starts:
@@ -246,7 +246,7 @@ A debug file with another name is loaded with `symbols FILE`.
     python -I scripts/build_rom_names.py
 
 It needs [the disassembly](../third_party/README.md) and `target/release/zasm`. The names are those of
-[spectrum48.inc](../examples/assembler/spectrum48.inc). If a program has another name for the same address, that
+[spectrum48.inc](../examples/z80/spectrum48/original/spectrum48.inc). If a program has another name for the same address, that
 one is shown. The source of the ROM is not shown, because the disassembly says no more than the instructions.
 
 - `tape run` with another tape forgets the names of the previous one; `tape play` keeps them, because a program can be on
@@ -273,7 +273,7 @@ one is shown. The source of the ROM is not shown, because the disassembly says n
 
 Assemble with a debug file:
 
-    target/release/zasm examples/assembler/demo.asm --tap target/demo.tap --debug-file target/demo.dbg
+    target/release/zasm examples/z80/spectrum48/original/demo.asm --tap target/demo.tap --debug-file target/demo.dbg
 
 Then load the program in the debugger, and stop at the first instruction:
 
@@ -312,7 +312,7 @@ Every stop then shows the line of the source above the instruction:
 
 Compile with a debug file. `--assembly` is only needed if you want to see the assembly, too:
 
-    target/release/zcc examples/zc/colours.zc --tap target/colours.tap --debug-file target/colours.dbg
+    target/release/zcc examples/z80/spectrum48/colours.zc --tap target/colours.tap --debug-file target/colours.dbg
     tape run --stop target/colours.tap
 
 All commands above then use the lines of the ZC source:

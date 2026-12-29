@@ -283,7 +283,8 @@ fn run_example(name: &str, key: Option<Key>) -> Vec<String> {
     let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     let tape = directory.join(name).with_extension("tap");
     let tape_name = tape.to_str().unwrap();
-    let source = format!("{PROJECT}/examples/assembler/{name}.asm");
+    let source =
+        format!("{PROJECT}/examples/z80/spectrum48/original/{name}.asm");
     let (status, text) = run_zasm(&[&source, "--tap", tape_name]);
     assert_eq!(status, Some(0), "{text}");
 

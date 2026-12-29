@@ -32,6 +32,7 @@ use zcc::checker::Checker;
 use zcc::directives::Definitions;
 use zcc::intermediate::{Function, NumberType};
 use zcc::interpreter::{Memory, run_call};
+use zcc::libraries::list_directories;
 use zcc::lowering::{Translation, translate_program};
 use zcc::program::Program;
 use zcc::target::{generate_function, write_program};
@@ -109,6 +110,7 @@ fn write_file(name: &str, text: &str) -> PathBuf {
 fn translate_file(path: &Path) -> Translation {
     let library = concat!(env!("CARGO_MANIFEST_DIR"), "/../../library");
     let libraries = [PathBuf::from(library)];
+    let libraries = list_directories(&libraries, Some("z80")).unwrap();
     let program = Program::read(path, &Definitions::new(), &libraries).unwrap();
     let checker = Checker::check(&program);
     let problems = checker.collect_problems(0);

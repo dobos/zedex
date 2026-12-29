@@ -6,7 +6,10 @@ import { test } from "node:test";
 
 import { PROJECT_DIRECTORY, readTokens } from "../support/tokenizer.ts";
 
-const EXAMPLES = new URL("examples/assembler/", PROJECT_DIRECTORY);
+const EXAMPLES = new URL(
+    "examples/z80/spectrum48/original/",
+    PROJECT_DIRECTORY,
+);
 const ASSEMBLER = new URL("crates/assembler/src/", PROJECT_DIRECTORY);
 
 /** The scope of words that are neither instructions nor statements. */

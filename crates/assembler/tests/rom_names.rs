@@ -32,7 +32,8 @@ const OWN_NAMES: [&str; 2] = ["BORDER_COLOUR", "DRAW_STEPS"];
 /// # Returns
 /// The program, which has only names.
 fn read_names() -> Program {
-    let path = format!("{PROJECT}/examples/assembler/spectrum48.inc");
+    let path =
+        format!("{PROJECT}/examples/z80/spectrum48/original/spectrum48.inc");
     assemble(Path::new(&path), &|path| fs::read(path)).unwrap()
 }
 

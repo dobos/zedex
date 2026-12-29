@@ -84,7 +84,10 @@ test("blocks are indented", () => {
 
 test("every block of the examples is closed", () => {
     for (const name of ["demo.asm", "messages.asm", "spectrum48.inc"]) {
-        const path = new URL(`examples/assembler/${name}`, PROJECT_DIRECTORY);
+        const path = new URL(
+            `examples/z80/spectrum48/original/${name}`,
+            PROJECT_DIRECTORY,
+        );
         const lines = readFileSync(path, "utf8").split("\n");
         const count = (pattern: string): number =>
             lines.filter((line) => new RegExp(pattern).test(line)).length;

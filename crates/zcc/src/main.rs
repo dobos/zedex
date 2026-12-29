@@ -12,6 +12,7 @@ use zcc::constants::calculate_value;
 use zcc::directives::Definitions;
 use zcc::interpreter::{Memory, run_call};
 use zcc::lexer::read_tokens;
+use zcc::libraries::list_directories;
 use zcc::lowering::{Translation, translate_program};
 use zcc::messages::{MessageKind, Problem, has_errors};
 use zcc::operators::prepare_functions;
@@ -37,6 +38,9 @@ usage: zcc FILE [OPTIONS]
                      left
   -D NAME[=NUMBER]   define a name for all files; without a number it is 1
   -L DIRECTORY       search here for import <file.zc>; several are possible
+  --platform PATH    prefer the files of libraries for this platform, such as
+                     z80/spectrum48/original; without it, only those for all
+                     platforms are found
   --show STAGE       show the result of a stage: tokens, tree, names, types,
                      intermediate, instructions, or contents: what the
                      registers hold behind each instruction
@@ -126,8 +130,12 @@ fn compile_file(path: &Path, settings: &Settings) -> ExitCode {
             println!("{:<8}{}", token.place.to_string(), token.kind);
         }
     }
-    let program =
-        Program::read(path, &settings.definitions, &settings.libraries);
+    let platform = settings.platform.as_deref();
+    let directories = match list_directories(&settings.libraries, platform) {
+        Ok(directories) => directories,
+        Err(error) => return report_error("zcc", &error),
+    };
+    let program = Program::read(path, &settings.definitions, &directories);
     let program = match program {
         Ok(program) => program,
         Err(error) => {

@@ -13,7 +13,7 @@
 
 use super::Checker;
 use crate::messages::{MessageKind, Place};
-use crate::program::Program;
+use crate::program::{Program, Source};
 use crate::tree::{
     Alias, Declaration, DeclarationKind, Function, NamedValue, Section,
     Structure, Variables,
@@ -152,6 +152,11 @@ impl<'a> Checker<'a> {
             &mut self.names
         };
         if let Some(first) = table.get(name).copied() {
+            let source = self.symbols[first].source;
+            if self.is_other_version(source) {
+                self.report_versions(source, place);
+                return;
+            }
             let text = format!(
                 "{name} is {} already, declared {}; all files share their \
                  names",
@@ -162,6 +167,53 @@ impl<'a> Checker<'a> {
         } else {
             table.insert(name, index);
         }
+    }
+
+    /// Check whether another file is a version of the current one.
+    ///
+    /// # Arguments
+    /// * `other` - The other file.
+    ///
+    /// # Returns
+    /// True if both are from a library and have the same name, as
+    /// `generic/multiply.zc` and `z80/multiply.zc`.
+    fn is_other_version(&self, other: usize) -> bool {
+        let own = &self.program.sources[self.position.source];
+        let other = &self.program.sources[other];
+        own.is_library
+            && other.is_library
+            && own.path != other.path
+            && own.path.file_name() == other.path.file_name()
+    }
+
+    /// Report that the program has two versions of a file, once for the
+    /// current one.
+    ///
+    /// # Arguments
+    /// * `other` - The other version.
+    /// * `place` - The first name that both have, in the current file.
+    fn report_versions(&mut self, other: usize, place: Place) {
+        let kind = MessageKind::TwoVersions;
+        let own = self.position.source;
+        if self.problems[own].iter().any(|found| found.kind == kind) {
+            return;
+        }
+        let sources = &self.program.sources;
+        let describe = |index: usize| {
+            let source: &Source = &sources[index];
+            let path = source.path.display();
+            let Some((importer, place)) = source.importer else {
+                return path.to_string();
+            };
+            let importer = sources[importer].path.display();
+            format!("{path}, imported in {importer}:{}", place.line)
+        };
+        let text = format!(
+            "the program has two versions of a file: {}, and {}",
+            describe(other),
+            describe(own)
+        );
+        self.report(place, kind, text);
     }
 
     /// Describe where a symbol is declared, seen from the current file.

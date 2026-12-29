@@ -14,7 +14,7 @@
 //!
 //! This happens after lowering and before the generator. So the interpreter
 //! still sees the operators, and the generator treats the calls like all
-//! others. The functions come from `library/arithmetic.zc`, or the program
+//! others. The functions come from `import <arithmetic.zc>`, or the program
 //! has its own.
 
 use std::collections::BTreeMap;

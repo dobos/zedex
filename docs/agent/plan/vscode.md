@@ -134,7 +134,7 @@ choice clear.
         "type": "zedex",
         "request": "launch",
         "name": "Debug the demo",
-        "program": "${workspaceFolder}/examples/assembler/demo.asm",
+        "program": "${workspaceFolder}/examples/z80/spectrum48/original/demo.asm",
         "rom": "${workspaceFolder}/third_party/spectrum-roms/48.rom",
         "machine": "spectrum48",
         "stopOnEntry": true,

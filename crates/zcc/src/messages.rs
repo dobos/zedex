@@ -143,6 +143,8 @@ pub enum MessageKind {
     UnreadableFile = 901,
     /// An imported file that does not exist.
     MissingFile = 902,
+    /// Two versions of a file of a library in one program.
+    TwoVersions = 903,
 
     // Warnings.
     /// A `#pragma` that means nothing.

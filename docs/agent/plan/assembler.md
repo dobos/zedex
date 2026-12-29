@@ -4,8 +4,8 @@ Status: steps 1 to 3 are done (2026-12-26). The other steps each need the go-ahe
 
 The manual is [docs/assembler.md](../../assembler.md). It describes the finished version.
 
-Example with all features except `relocate`: [demo.asm](../../../examples/assembler/demo.asm), with the header of the
-original ROM in [spectrum48.inc](../../../examples/assembler/spectrum48.inc).
+Example with all features except `relocate`: [demo.asm](../../../examples/z80/spectrum48/original/demo.asm), with the header of the
+original ROM in [spectrum48.inc](../../../examples/z80/spectrum48/original/spectrum48.inc).
 
 ## Purpose
 
@@ -105,7 +105,7 @@ faster tables, and the interrupt table of mode 2 needs a page of its own.
 **The original ROM** has no official interface, but its routines are well documented and their
 addresses never changed. It has no common calling convention: each routine has its own registers.
 
-- [spectrum48.inc](../../../examples/assembler/spectrum48.inc) describes the useful ones, with the names of the book by
+- [spectrum48.inc](../../../examples/z80/spectrum48/original/spectrum48.inc) describes the useful ones, with the names of the book by
   Logan and O'Hara. A test calls them in the emulator and compares the registers.
 - `scripts/build_rom_names.py` turns the disassembly into source for `zasm`. The result equals the ROM, and
   its debug file gives the debugger the names.

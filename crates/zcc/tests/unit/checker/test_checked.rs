@@ -8,6 +8,7 @@ use crate::checker::names::SymbolKind;
 use crate::checker::tests::build_program;
 use crate::checker::typed::{Typed, TypedKind};
 use crate::directives::Definitions;
+use crate::libraries::list_directories;
 use crate::program::Program;
 use crate::tree::{Statement, StatementKind};
 
@@ -224,15 +225,19 @@ fn find_target(statement: &CheckedStatement) -> Option<usize> {
 /// Verify that no statement is lost in programs without mistakes.
 #[test]
 fn verify_complete_programs() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/spectrum48/zc");
+    let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let platform = "z80/spectrum48/original";
+    let libraries = [project.join("library")];
+    let libraries = list_directories(&libraries, Some(platform)).unwrap();
+    let directory = project.join("examples").join(platform);
     let mut count = 0;
     for entry in std::fs::read_dir(directory).unwrap() {
         let path = entry.unwrap().path();
         if path.extension().is_none_or(|extension| extension != "zc") {
             continue;
         }
-        let program = Program::read(&path, &Definitions::new(), &[]).unwrap();
+        let program =
+            Program::read(&path, &Definitions::new(), &libraries).unwrap();
         let checker = Checker::check(&program);
         for (index, symbol) in checker.symbols.iter().enumerate() {
             let SymbolKind::Function(function) = symbol.kind else {

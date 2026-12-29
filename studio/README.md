@@ -55,7 +55,7 @@ out comes from the settings:
   "tasks": [
     {
       "type": "zedex",
-      "program": "examples/assembler/demo.asm",
+      "program": "examples/z80/spectrum48/original/demo.asm",
       "results": ["tape", "debugFile", "listing"],
       "label": "Build the demo",
       "group": { "kind": "build", "isDefault": true }
@@ -127,7 +127,7 @@ another one:
   "type": "zedex",
   "request": "launch",
   "name": "Debug colours.zc",
-  "program": "${workspaceFolder}/examples/zc/colours.zc",
+  "program": "${workspaceFolder}/examples/z80/spectrum48/colours.zc",
   "rom": "${workspaceFolder}/third_party/spectrum-roms/48.rom",
   "stopOnEntry": true
 }
@@ -190,7 +190,7 @@ choose the ROM in the list at the top of the _Run and Debug_ view:
       "type": "zedex",
       "request": "launch",
       "name": "Demo, original ROM",
-      "program": "${workspaceFolder}/examples/assembler/demo.asm",
+      "program": "${workspaceFolder}/examples/z80/spectrum48/original/demo.asm",
       "rom": "${workspaceFolder}/third_party/spectrum-roms/48.rom",
       "stopOnEntry": true
     },
@@ -198,7 +198,7 @@ choose the ROM in the list at the top of the _Run and Debug_ view:
       "type": "zedex",
       "request": "launch",
       "name": "Demo, my ROM",
-      "program": "${workspaceFolder}/examples/assembler/demo.asm",
+      "program": "${workspaceFolder}/examples/z80/spectrum48/original/demo.asm",
       "rom": "${workspaceFolder}/target/my.rom",
       "stopOnEntry": true
     },

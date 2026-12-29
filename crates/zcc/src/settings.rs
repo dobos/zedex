@@ -22,6 +22,9 @@ pub struct Settings {
     pub definitions: Definitions,
     /// Directories from `-L`, in the order in which they are searched.
     pub libraries: Vec<PathBuf>,
+    /// For what the libraries have special versions, such as
+    /// `z80/spectrum48/original`.
+    pub platform: Option<String>,
     /// The stage whose result is shown.
     pub shown_stage: Option<Stage>,
     /// Calls from `--run`, which are tried on this computer.
@@ -74,6 +77,7 @@ impl Settings {
         let mut task = None;
         let mut definitions = Definitions::new();
         let mut libraries = Vec::new();
+        let mut platform = None;
         let mut shown_stage = None;
         let mut calls = Vec::new();
         let mut results = ResultSettings::default();
@@ -112,6 +116,13 @@ impl Settings {
                     return Err(UsageError::new(message));
                 }
                 continue;
+            } else if word == "--platform" {
+                let name = take_value("--platform")?.to_string();
+                if platform.replace(name).is_some() {
+                    let message = "--platform is given twice".to_string();
+                    return Err(UsageError::new(message));
+                }
+                continue;
             } else if word.starts_with("-L") {
                 libraries.push(PathBuf::from(take_value("-L")?));
                 continue;
@@ -133,6 +144,7 @@ impl Settings {
             task,
             definitions,
             libraries,
+            platform,
             shown_stage,
             calls,
             results,

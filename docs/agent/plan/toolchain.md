@@ -29,7 +29,7 @@ The decisions about the language and their reasons are in [zc_design](zc_design.
 
 ### Sample programs
 
-In [examples/spectrum48/zc](../../../examples/spectrum48/zc/), written before the compiler to try the language (owner,
+In [examples/z80/spectrum48](../../../examples/z80/spectrum48/) and [library/z80/spectrum48](../../../library/z80/spectrum48/), written before the compiler to try the language (owner,
 2026-12-26). They were checked by
 translating them to C and running parts of them, and their `asm` blocks with `zasm`. The lexer of
 `zcc` reads them in its tests.
@@ -37,7 +37,7 @@ translating them to C and running parts of them, and their `asm` blocks with `za
 | File | Shows |
 |---|---|
 | `hardware.zc` | screen and ports, without a ROM |
-| `original_rom.zc` | ROM routines with their registers |
+| `rom.zc`, `float.zc` | ROM routines with their registers |
 | `sprite.zc`, `keyboard.zc` | pointers, tables, `switch` |
 | `game.zc` | a program for tape: sections in slow and fast memory, start values |
 | `line_editor.zc` | a ROM of its own: code at `0x0000` and `0x0038`, no start values |

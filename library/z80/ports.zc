@@ -1,0 +1,25 @@
+// Reading and writing ports, with an address of 16 bits.
+
+[naked]
+u8 read_port(
+    [register(BC)]
+    u16 port
+) {
+    asm {
+        IN A,(C)
+        RET
+    }
+}
+
+[naked]
+void write_port(
+    [register(BC)]
+    u16 port,
+    [register(A)]
+    u8 value
+) {
+    asm {
+        OUT (C),A
+        RET
+    }
+}

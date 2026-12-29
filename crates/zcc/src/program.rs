@@ -26,8 +26,9 @@ use std::path::{Path, PathBuf};
 
 use crate::directives::Definitions;
 use crate::lexer::read_tokens;
+use crate::libraries::find_elsewhere;
 use crate::messages::{
-    MessageKind, Problem, apply_levels, combine_problems, has_errors,
+    MessageKind, Place, Problem, apply_levels, combine_problems, has_errors,
 };
 use crate::parser::parse_partly;
 use crate::tree::{File, Import};
@@ -51,6 +52,9 @@ pub struct Source {
     /// Whether it belongs to a library: it was found with `<...>`, or a file
     /// of a library imports it.
     pub is_library: bool,
+    /// The first import of it: the file, by its place on the list, and the
+    /// place there. Nothing for the main file.
+    pub importer: Option<(usize, Place)>,
 }
 
 /// A reader looks for files and reads them.
@@ -69,7 +73,8 @@ impl Program {
     /// # Arguments
     /// * `path` - The main file.
     /// * `definitions` - Names from the command line, for all files.
-    /// * `libraries` - Where files in `<...>` are searched, in this order.
+    /// * `libraries` - Where files in `<...>` are searched, in this order, as
+    ///   `list_directories` gives them.
     ///
     /// # Returns
     /// All its files, also if there are mistakes in them.
@@ -88,7 +93,7 @@ impl Program {
             known: BTreeSet::new(),
             sources: vec![],
         };
-        reader.add_file(path, false)?;
+        reader.add_file(path, false, None)?;
         let mut index = 0;
         while index < reader.sources.len() {
             reader.add_imports(index);
@@ -128,10 +133,16 @@ impl Reader<'_> {
     /// # Arguments
     /// * `path` - The file.
     /// * `is_library` - Whether it belongs to a library.
+    /// * `importer` - The file that imports it, and where.
     ///
     /// # Errors
     /// Fails if it cannot be read.
-    fn add_file(&mut self, path: &Path, is_library: bool) -> io::Result<()> {
+    fn add_file(
+        &mut self,
+        path: &Path,
+        is_library: bool,
+        importer: Option<(usize, Place)>,
+    ) -> io::Result<()> {
         if !self.known.insert(fs::canonicalize(path)?) {
             return Ok(());
         }
@@ -148,6 +159,7 @@ impl Reader<'_> {
             file,
             problems,
             is_library,
+            importer,
         });
         Ok(())
     }
@@ -157,13 +169,10 @@ impl Reader<'_> {
     /// # Arguments
     /// * `index` - The file that imports them.
     fn add_imports(&mut self, index: usize) {
-        let path = self.sources[index].path.clone();
-        let directory = path.parent().unwrap_or(Path::new(""));
         let imports = self.sources[index].file.imports.clone();
-        let is_library = self.sources[index].is_library;
         let mut problems = Vec::new();
         for import in &imports {
-            let result = self.add_import(directory, import, is_library);
+            let result = self.add_import(index, import);
             if let Err(problem) = result {
                 problems.push(problem);
             }
@@ -176,18 +185,18 @@ impl Reader<'_> {
     /// Read the file of an import.
     ///
     /// # Arguments
-    /// * `directory` - Where the file is that imports it.
+    /// * `index` - The file that imports it.
     /// * `import` - The import.
-    /// * `is_library` - Whether that file belongs to a library.
     ///
     /// # Errors
     /// Fails if there is no such file, or if it cannot be read.
     fn add_import(
         &mut self,
-        directory: &Path,
+        index: usize,
         import: &Import,
-        is_library: bool,
     ) -> Result<(), Problem> {
+        let source = &self.sources[index];
+        let directory = source.path.parent().unwrap_or(Path::new(""));
         let name = String::from_utf8_lossy(&import.path);
         let place = import.place;
         let own_path = Some(directory.join(&*name));
@@ -206,8 +215,9 @@ impl Reader<'_> {
             let kind = MessageKind::MissingFile;
             return Err(Problem::new(place, kind, text));
         };
-        let is_library = is_library || import.is_library;
-        self.add_file(&path, is_library).map_err(|error| {
+        let is_library = source.is_library || import.is_library;
+        let importer = Some((index, place));
+        self.add_file(&path, is_library, importer).map_err(|error| {
             Problem::new(
                 place,
                 MessageKind::UnreadableFile,
@@ -252,6 +262,13 @@ impl Reader<'_> {
                 let paths = self.libraries.iter();
                 let paths = paths.map(|path| path.display().to_string());
                 let paths = paths.collect::<Vec<_>>().join(", ");
+                if let Some(path) = find_elsewhere(self.libraries, name) {
+                    return format!(
+                        "{name} is not for this platform, but there is {}; \
+                         --platform selects it",
+                        path.display()
+                    );
+                }
                 format!("no library has {name}; searched in {paths}")
             }
         }

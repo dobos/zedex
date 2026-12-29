@@ -30,7 +30,7 @@ Save this as `hello.asm`:
     message:
         zero_text "Hello!\n"
 
-It is also in [examples](../examples/assembler/hello.asm), together with `spectrum48.inc`. Assemble it and make a tape file:
+It is also in [examples](../examples/z80/spectrum48/original/hello.asm), together with `spectrum48.inc`. Assemble it and make a tape file:
 
     zasm hello.asm --tap hello.tap
 
@@ -39,8 +39,8 @@ After `cargo build --release`, the program is `target/release/zasm`.
 Then load it with the debugger command `tape run hello.tap`. [debugger.md](debugger.md) explains how to start
 the emulator.
 
-[messages.asm](../examples/assembler/messages.asm) shows sections, routines and structures. A larger example,
-[demo.asm](../examples/assembler/demo.asm), uses nearly everything.
+[messages.asm](../examples/z80/spectrum48/original/messages.asm) shows sections, routines and structures. A larger example,
+[demo.asm](../examples/z80/spectrum48/original/demo.asm), uses nearly everything.
 
 ## Options
 
@@ -326,7 +326,7 @@ A header describes routines that exist elsewhere:
 Then `CALL BEEPER` works like any other call. The registers in the line are information for you, the
 debugger and the ZC compiler. The assembler does not load or save them.
 
-[spectrum48.inc](../examples/assembler/spectrum48.inc) has the most useful routines of the original ROM, all
+[spectrum48.inc](../examples/z80/spectrum48/original/spectrum48.inc) has the most useful routines of the original ROM, all
 system variables and the control characters for colours and positions:
 
     include "spectrum48.inc"

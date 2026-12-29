@@ -54,7 +54,7 @@ fn verify_results() {
 /// Verify the functions of the example.
 #[test]
 fn verify_example() {
-    let source = include_str!("../../../../examples/zc/steps.zc");
+    let source = include_str!("../../../../examples/steps.zc");
     for (call, expected) in [
         ("mix(1, 6)", "49"),
         ("add(200, 100)", "300"),
@@ -78,7 +78,7 @@ fn verify_example() {
 /// Verify the functions of the example with arrays and pointers.
 #[test]
 fn verify_memory_example() {
-    let source = include_str!("../../../../examples/zc/memory.zc");
+    let source = include_str!("../../../../examples/memory.zc");
     for (call, expected) in [
         ("find_largest()", "9"),
         ("get_entry(1, 0)", "400"),
@@ -99,7 +99,7 @@ fn verify_memory_example() {
 /// Verify the functions of the example with structs.
 #[test]
 fn verify_structure_example() {
-    let source = include_str!("../../../../examples/zc/structures.zc");
+    let source = include_str!("../../../../examples/structures.zc");
     for (call, expected) in [
         ("get_column(1)", "30"),
         ("move_all(3)", "37"),
@@ -152,7 +152,7 @@ fn verify_wrong_calls() {
 /// Verify the functions of the example with calls.
 #[test]
 fn verify_calls_example() {
-    let source = include_str!("../../../../examples/zc/calls.zc");
+    let source = include_str!("../../../../examples/calls.zc");
     for (call, expected) in [
         ("divide_by_ten(57, out)", "5, 7"),
         ("add_digits(1234)", "10"),
@@ -168,7 +168,7 @@ fn verify_calls_example() {
 /// Verify the functions of the example with operators between structs.
 #[test]
 fn verify_operator_example() {
-    let source = include_str!("../../../../examples/zc/foreign.zc");
+    let source = include_str!("../../../../examples/z80/foreign.zc");
     for (call, expected) in [
         ("add_points()", "46"),
         ("is_in_front()", "0"),
@@ -223,7 +223,9 @@ fn verify_impossible_calls() {
 /// Verify the example for function pointers.
 #[test]
 fn verify_pointer_example() {
-    let source = include_str!("../../../../examples/zc/pointers.zc");
+    let source = include_str!(
+        "../../../../examples/z80/spectrum48/original/pointers.zc"
+    );
     for (call, expected) in [
         ("calculate(0, 9, 5)", "14"),
         ("calculate(1, 9, 5)", "4"),

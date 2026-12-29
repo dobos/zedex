@@ -7,10 +7,16 @@ import { test } from "node:test";
 import { PROJECT_DIRECTORY, readTokens } from "../support/tokenizer.ts";
 
 const EXAMPLES = [
-    "examples/spectrum48/zc/",
-    "examples/zc/",
-    "examples/zc/circle/",
-    "examples/zc/circle/library/",
+    "library/generic/",
+    "library/z80/",
+    "library/z80/spectrum48/",
+    "library/z80/spectrum48/original/",
+    "examples/",
+    "examples/z80/",
+    "examples/z80/spectrum48/",
+    "examples/z80/spectrum48/original/",
+    "examples/circle/",
+    "examples/circle/library/",
 ];
 const WORDS = new URL("crates/zcc/src/words.rs", PROJECT_DIRECTORY);
 

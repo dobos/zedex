@@ -55,6 +55,8 @@ fn run_example(path: &str) -> Debugger {
         tape_name,
         "-L",
         &format!("{PROJECT}/library"),
+        "--platform",
+        "z80/spectrum48/original",
     ]);
     assert_eq!(status, Some(0), "{text}");
 
@@ -101,7 +103,7 @@ fn list_triangles() -> Vec<[bool; 256]> {
 /// Verify that functions can call each other, themselves and the ROM.
 #[test]
 fn verify_triangles() {
-    let debugger = run_example("zc/triangles");
+    let debugger = run_example("z80/spectrum48/original/triangles");
     let machine = debugger.get_machine();
     let triangles = list_triangles();
     // The two lowest lines of text belong to BASIC.
@@ -134,7 +136,7 @@ fn is_point_set(machine: &Machine, x: u16, y: u16) -> bool {
 /// Verify curves whose functions are called through a table of pointers.
 #[test]
 fn verify_curves() {
-    let debugger = run_example("spectrum48/zc/curves");
+    let debugger = run_example("z80/spectrum48/original/curves");
     for x in 0..256u16 {
         let heights = [
             x / 2,
@@ -152,7 +154,7 @@ fn verify_curves() {
 /// Verify routines of the ROM with values in many registers.
 #[test]
 fn verify_text() {
-    let debugger = run_example("spectrum48/zc/text");
+    let debugger = run_example("z80/spectrum48/original/text");
     let machine = debugger.get_machine();
     let rom: Vec<u8> = (0..0x4000).map(|at| machine.peek_memory(at)).collect();
     let peek_word = |address: u16| {
@@ -185,7 +187,7 @@ fn verify_text() {
 /// Verify calculations with the functions of the library.
 #[test]
 fn verify_numbers() {
-    let debugger = run_example("spectrum48/zc/numbers");
+    let debugger = run_example("z80/spectrum48/original/numbers");
     let machine = debugger.get_machine();
     let rom: Vec<u8> = (0..0x4000).map(|at| machine.peek_memory(at)).collect();
     for row in 1..=7 {
@@ -209,7 +211,7 @@ fn verify_numbers() {
 /// Verify that the first program draws its stripes and returns to BASIC.
 #[test]
 fn verify_colours() {
-    let debugger = run_example("zc/colours");
+    let debugger = run_example("z80/spectrum48/colours");
     let machine = debugger.get_machine();
     for index in 0..22 * 32 {
         let (line, column) = (index / 32, index % 32);
@@ -223,7 +225,7 @@ fn verify_colours() {
 /// its variables, with and without the assembly between them.
 #[test]
 fn verify_debugger() {
-    let source = format!("{PROJECT}/examples/zc/colours.zc");
+    let source = format!("{PROJECT}/examples/z80/spectrum48/colours.zc");
     let rom = format!("{PROJECT}/third_party/spectrum-roms/48.rom");
     for with_assembly in [false, true] {
         let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));

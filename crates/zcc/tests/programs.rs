@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 
 use zcc::checker::Checker;
 use zcc::directives::Definitions;
+use zcc::libraries::list_directories;
 use zcc::messages::MessageKind;
 use zcc::program::Program;
 
-const SAMPLES: &str =
-    concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/spectrum48/zc");
+const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 /// Write the files of a program into a new directory.
 ///
@@ -139,6 +139,40 @@ fn verify_libraries() {
     assert_eq!(paths, "a.zc one/io.zc two/text.zc one/port.zc");
 }
 
+/// Verify that a program with two versions of a file has one mistake, which
+/// names both, and that files with nothing in common are no versions.
+#[test]
+fn verify_versions() {
+    let functions = "u8 one() { return 1; }\nu8 two() { return 2; }";
+    let directory = write_files(
+        "versions",
+        &[
+            ("a.zc", "import <math.zc>;\n\nimport <text.zc>;"),
+            ("generic/math.zc", functions),
+            ("generic/text.zc", "import <fast/math.zc>;"),
+            ("fast/math.zc", functions),
+            ("b.zc", "import <own/math.zc>;"),
+            ("own/math.zc", "import <fast/math.zc>;"),
+        ],
+    );
+    let program = read_program(&directory, "a.zc", &["generic", "."]);
+    let checker = Checker::check(&program);
+    let problems: Vec<_> = (0..program.sources.len())
+        .flat_map(|source| checker.collect_problems(source))
+        .collect();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].kind, MessageKind::TwoVersions);
+    for part in ["generic/math.zc, imported in ", "a.zc:1, and ", "text.zc:1"] {
+        assert!(problems[0].text.contains(part), "{}", problems[0]);
+    }
+
+    let program = read_program(&directory, "b.zc", &["generic", "."]);
+    let checker = Checker::check(&program);
+    for source in 0..program.sources.len() {
+        assert_eq!(checker.collect_problems(source), []);
+    }
+}
+
 /// Verify which names are known in which file: those of `-D` in all of them,
 /// those of `#define` only in their own.
 #[test]
@@ -172,6 +206,8 @@ fn verify_missing_files() {
             ),
             ("b.zc", "import \"none.zc\";"),
             ("library/text.zc", ""),
+            ("c.zc", "import <port.zc>;"),
+            ("library/z80/port.zc", ""),
         ],
     );
     let kind = MessageKind::MissingFile;
@@ -190,6 +226,9 @@ fn verify_missing_files() {
     ] {
         assert!(problems[index].text.contains(part), "{}", problems[index]);
     }
+    let program = read_program(&directory, "c.zc", &["library"]);
+    let problems = &program.sources[0].problems;
+    assert!(problems[0].text.contains("--platform"), "{}", problems[0]);
     let program = read_program(&directory, "a.zc", &[]);
     assert!(program.sources[0].problems[1].text.contains("with -L"));
 
@@ -225,10 +264,19 @@ fn verify_all_problems() {
 /// Verify that all samples are complete programs.
 #[test]
 fn verify_samples() {
-    for (main, count) in [("game", 5), ("line_editor", 3), ("curve", 3)] {
-        let path = format!("{SAMPLES}/{main}.zc");
+    let platform = "z80/spectrum48/original";
+    let library = [PathBuf::from(PROJECT).join("library")];
+    let libraries = list_directories(&library, Some(platform)).unwrap();
+    for (main, count) in [
+        ("original/game", 6),
+        ("line_editor", 4),
+        ("original/curve", 3),
+        ("original/numbers", 5),
+    ] {
+        let path = format!("{PROJECT}/examples/z80/spectrum48/{main}.zc");
+        let path = Path::new(&path);
         let program =
-            Program::read(Path::new(&path), &Definitions::new(), &[]).unwrap();
+            Program::read(path, &Definitions::new(), &libraries).unwrap();
         assert_eq!(list_problems(&program), [], "{main}");
         assert_eq!(program.sources.len(), count, "{main}");
         let checker = Checker::check(&program);

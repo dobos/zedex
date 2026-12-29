@@ -9,23 +9,35 @@ use zcc::lexer::{TokenKind, read_tokens};
 use zcc::parser::parse_file;
 use zcc::program::Program;
 
-const SAMPLES: &str =
-    concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/spectrum48/zc");
-const EXAMPLES: &str =
-    concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/zc");
+const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
-const CONDITIONS: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../examples/zc/conditions.zc"
-);
+/// Where files without wrong syntax are.
+const DIRECTORIES: [&str; 6] = [
+    "library/generic",
+    "library/z80",
+    "library/z80/spectrum48",
+    "library/z80/spectrum48/original",
+    "examples/z80/spectrum48",
+    "examples/z80/spectrum48/original",
+];
 
-/// Read all sample programs, and the example for lines with `#`.
+const CONDITIONS: &str =
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/conditions.zc");
+
+/// Read the libraries, the programs for the Spectrum, and the example for
+/// lines with `#`.
 ///
 /// # Returns
 /// Path and contents of each file.
 fn read_samples() -> Vec<(String, Vec<u8>)> {
-    let entries = fs::read_dir(SAMPLES).unwrap();
+    let directories = DIRECTORIES.iter();
+    let entries = directories.flat_map(|directory| {
+        fs::read_dir(format!("{PROJECT}/{directory}")).unwrap()
+    });
     let paths = entries.map(|entry| entry.unwrap().path());
+    let paths = paths.filter(|path| {
+        path.extension().is_some_and(|extension| extension == "zc")
+    });
     let paths = paths.chain([CONDITIONS.into()]);
     let samples: Vec<_> = paths
         .map(|path| (path.display().to_string(), fs::read(&path).unwrap()))
@@ -68,7 +80,8 @@ fn verify_trees() {
         let (tokens, _) = read_tokens(&source);
         let file = parse_file(&tokens, &Definitions::new())
             .unwrap_or_else(|problems| panic!("{path}:{}", problems[0]));
-        assert!(!file.declarations.is_empty(), "{path}");
+        let count = file.declarations.len() + file.imports.len();
+        assert!(count > 0, "{path}");
         let written = file.to_string();
         let (tokens, _) = read_tokens(written.as_bytes());
         let again = parse_file(&tokens, &Definitions::new())
@@ -152,13 +165,13 @@ fn verify_messages() {
         "names",
         "types",
         "statements",
-        "attributes",
-        "sections",
-        "registers",
-        "combinations",
-        "function_types",
+        "z80/attributes",
+        "z80/spectrum48/sections",
+        "z80/registers",
+        "z80/combinations",
+        "z80/function_types",
     ] {
-        let path = format!("{EXAMPLES}/{name}.zc");
+        let path = format!("{PROJECT}/examples/{name}.zc");
         let source = fs::read_to_string(&path).unwrap();
         let expected: Vec<_> = (1..)
             .zip(source.lines())

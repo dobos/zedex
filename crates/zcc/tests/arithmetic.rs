@@ -1,6 +1,6 @@
-//! Runs the functions of `library/arithmetic.zc` on the emulator, and compares
-//! them with the operators of Rust. The same with those in `examples/zc/pure`,
-//! which have no assembly.
+//! Runs the functions of `import <arithmetic.zc>` on the emulator, and compares
+//! them with the operators of Rust: those for the Z80, and those for every
+//! processor, which have no assembly.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,17 +11,18 @@ use emulator::cpu::Cpu;
 use emulator::flat_memory::FlatMemory;
 use zcc::checker::Checker;
 use zcc::directives::Definitions;
+use zcc::libraries::list_directories;
 use zcc::lowering::translate_program;
 use zcc::program::Program;
 use zcc::target::write_program;
 
 const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
-/// The library, and how many of its values are tested: all.
-const ASSEMBLY: (&str, usize) = ("library", 1);
+/// The platform, and how many of its values are tested: all.
+const ASSEMBLY: (Option<&str>, usize) = (Some("z80"), 1);
 /// The same functions without assembly. They are slow, so one of 37 values is
 /// tested.
-const PURE: (&str, usize) = ("examples/zc/pure", 37);
+const PURE: (Option<&str>, usize) = (None, 37);
 
 /// Where the program begins.
 const START: u16 = 0x8000;
@@ -44,15 +45,16 @@ const SOURCE: &str = "import <arithmetic.zc>;
 ///
 /// # Arguments
 /// * `name` - The name of the file.
-/// * `library` - The directory with the functions.
+/// * `platform` - Whose version of the functions is taken.
 /// * `source` - The program.
 ///
 /// # Returns
 /// Its code.
-fn compile(name: &str, library: &str, source: &str) -> Assembly {
+fn compile(name: &str, platform: Option<&str>, source: &str) -> Assembly {
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     fs::write(&path, source).unwrap();
-    let libraries = [PathBuf::from(PROJECT).join(library)];
+    let libraries = [PathBuf::from(PROJECT).join("library")];
+    let libraries = list_directories(&libraries, platform).unwrap();
     let program =
         Program::read(&path, &Definitions::new(), &libraries).unwrap();
     assert!(!program.has_errors());
@@ -81,13 +83,13 @@ impl Runner {
     ///
     /// # Arguments
     /// * `name` - The name for the program. Each test has its own.
-    /// * `library` - The library, and one of how many values is tested.
+    /// * `version` - The platform, and one of how many values is tested.
     ///
     /// # Returns
     /// The runner.
-    fn new(name: &str, library: (&str, usize)) -> Self {
-        let (directory, step) = library;
-        let code = compile(name, directory, SOURCE);
+    fn new(name: &str, version: (Option<&str>, usize)) -> Self {
+        let (platform, step) = version;
+        let code = compile(name, platform, SOURCE);
         let mut memory = FlatMemory::new();
         memory.load_bytes(START, &code.image.as_ref().unwrap().bytes);
         Self {
@@ -272,7 +274,7 @@ fn verify_size() {
         )
     };
     let names = |body: &str| {
-        let code = compile("arithmetic_size.zc", "library", &source(body));
+        let code = compile("arithmetic_size.zc", ASSEMBLY.0, &source(body));
         let names = code.names.keys();
         let names = names.filter(|n| n.contains("_u") && !n.contains('.'));
         names.cloned().collect::<Vec<_>>()

@@ -1,0 +1,36 @@
+// Multiplication for every processor, without assembly. See arithmetic.zc.
+//
+// ZC knows no carry, which would have the bit that a shift pushes out. So the
+// upper bit is tested before each shift.
+
+u8 multiply_u8(u8 left, u8 right) {
+    u8 result = 0;
+
+    for (u8 count = 8; count != 0; count--) {
+        result <<= 1;
+        if ((left & 0x80) != 0) {
+            result += right;
+        }
+        left <<= 1;
+    }
+    return result;
+}
+
+u16 multiply_u16(u16 left, u16 right) {
+    u16 result = 0;
+    u8 count = 16;
+
+    // Small numbers need only half of the time.
+    if (left < 0x100) {
+        left <<= 8;
+        count = 8;
+    }
+    for (; count != 0; count--) {
+        result <<= 1;
+        if ((left & 0x8000) != 0) {
+            result += right;
+        }
+        left <<= 1;
+    }
+    return result;
+}

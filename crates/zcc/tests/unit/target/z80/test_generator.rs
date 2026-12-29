@@ -743,7 +743,9 @@ fn verify_calls() {
 /// Verify the example for instructions.
 #[test]
 fn verify_example() {
-    let source = include_str!("../../../../../../examples/zc/instructions.zc");
+    let source = include_str!(
+        "../../../../../../examples/z80/spectrum48/instructions.zc"
+    );
     let program = translate_file(source);
     for (name, arguments, expected) in [
         ("mix", &[1, 6][..], 49),

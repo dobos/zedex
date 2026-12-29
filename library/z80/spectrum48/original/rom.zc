@@ -1,0 +1,137 @@
+// Routines in the original ROM of the ZX Spectrum 48K. The rom.zc of another
+// ROM is in a directory beside this one.
+//
+// [register(HL)] is where the routine expects the value. ZC loads it.
+// [returns(...)] is needed if the result is not in A or HL.
+// "out" is a further result: the variable gets its value after the call.
+// [changes(...)] lists all registers that change. Without it, ZC expects that
+// all of them do, except IX and IY. Results do not have to be in the list.
+
+[at(0x0010), changes(AF)]
+extern void print_character(
+    [register(A)]
+    char character
+);
+
+// The upper screen is stream 2.
+[at(0x1601)]
+extern void open_stream(
+    [register(A)]
+    u8 stream
+);
+
+// Print 0 to 9999.
+[at(0x1A1B), changes(AF, BC)]
+extern void print_number(
+    [register(BC)]
+    u16 number
+);
+
+// Put a number on the stack of the calculator.
+[at(0x2D2B)]
+extern void push_number(
+    [register(BC)]
+    u16 number
+);
+
+// Print the number on top of the stack of the calculator, and remove it.
+[at(0x2DE3)]
+extern void print_pushed_number();
+
+// Print 0 to 65535. This is slower than print_number.
+void print_word(u16 number) {
+    push_number(number);
+    print_pushed_number();
+}
+
+[at(0x0D6B)]
+extern void clear_screen();
+
+[at(0x229B), changes(AF)]
+extern void set_border(
+    [register(A)]
+    u8 colour
+);
+
+// Here, y = 0 is at the bottom.
+[at(0x22E5)]
+extern void plot(
+    [register(C)]
+    u8 x,
+    [register(B)]
+    u8 y
+);
+
+// pitch = 437500 / frequency - 30
+[at(0x03B5), changes(AF, BC, DE, HL, IX)]
+extern void beep(
+    [register(HL)]
+    u16 pitch,
+    [register(DE)]
+    u16 cycles
+);
+
+// Read a block from tape. kind: 0 for a header, 0xFF for data. With load =
+// false it only compares. The result is false after an error.
+[at(0x0556), returns(CARRY), changes(AF, BC, DE, HL, IX)]
+extern bool load_block(
+    [register(A)]
+    u8 kind,
+    [register(CARRY)]
+    bool load,
+    [register(IX)]
+    u8* address,
+    [register(DE)]
+    u16 size
+);
+
+// The key that was pressed since the last call. The result is false if there
+// is none; then key has no meaning.
+[at(0x10A8), returns(CARRY), changes(AF, BC, DE, HL)]
+extern bool read_rom_key(
+    [register(A)]
+    out char key
+);
+
+// Wait for a key. One result, in A.
+[at(0x15D4)]
+extern char wait_for_rom_key();
+
+// The bytes that BASIC has left, but negative: from the end of its data up to
+// the stack, without a reserve of 80 bytes. One result, in another register
+// than HL.
+[at(0x1F1A), returns(BC), changes(AF, DE, HL)]
+extern i16 get_negative_free_memory();
+
+// Count the bytes that BASIC has left. What is above RAMTOP, where CLEAR puts
+// the end of BASIC, is not one of them.
+u16 count_free_basic_memory() {
+    return (u16)-get_negative_free_memory();
+}
+
+// Find the line of BASIC that follows. Two results, both in registers.
+[at(0x19B8), returns(DE), changes(AF)]
+extern u8* find_next_line(
+    [register(HL)]
+    u8* line,
+    [register(BC)]
+    out u16 size
+);
+
+// Row and column follow as two more characters.
+const char CONTROL_AT = '\x16';
+
+// Print a text that ends with 0.
+void print(const char* text) {
+    while (*text != '\x00') {
+        print_character(*text);
+        text++;
+    }
+}
+
+void print_at(u8 row, u8 column, const char* text) {
+    print_character(CONTROL_AT);
+    print_character((char)row);
+    print_character((char)column);
+    print(text);
+}

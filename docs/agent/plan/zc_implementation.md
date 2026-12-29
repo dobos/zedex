@@ -201,7 +201,7 @@ knowledge; no source was read. The output of GCC for one function (`-fdump-tree-
 - **Where a value goes** is passed down: `x = a + b` is one step. The target is written last, so its old value can still be read on the way.
 - **Four types** are left: `char` and `bool` are `u8`. A comparison gives 0 or 1.
 - Each variable has a name of its own: the second `i` of a function is `i.2`. Temporary variables are `t1`, `t2`, except for names that the program uses.
-- `interpreter.rs` runs the steps, `zcc --run "mix(1, 6)" examples/zc/steps.zc` (D217). It reports a division by 0, a variable without a value, and a missing result.
+- `interpreter.rs` runs the steps, `zcc --run "mix(1, 6)" examples/steps.zc` (D217). It reports a division by 0, a variable without a value, and a missing result.
 - **Compared with GCC** (2026-12-28): 2880 random functions full of `x++`, `+=` and assignments inside of expressions, 12 calls each, half of them with `#pragma wide on`. In the C++ version, each
   part gets a variable of its own, so that the order is fixed. No difference. With the copies of old values left out on purpose, the comparison found it.
 
@@ -362,7 +362,7 @@ that travels as a `u16`.
 - **Routines of the ROM** without special attributes, such as `clear_screen()`, are called the same way.
 - **The verifier** forgets what the called function changes. The generator says it in a claim before each `CALL`.
 - **Tested** (2026-12-28): the random programs have six more functions that call each other, with up to 7 arguments and 2 further results. Five runs with 60 programs each on the emulator and two against GCC: no difference. Breaks on purpose: a wrong order on the stack was found as a difference, arguments that stay on the stack and a result that is lost by the verifier. The random calls pass no pointers, so addresses in the wrong registers were only found by a unit test.
-- **The program** `examples/zc/triangles.zc` draws triangles in triangles by recursion. `crates/zcc/tests/spectrum.rs` compares its points with another rule for the same picture.
+- **The program** `examples/z80/spectrum48/original/triangles.zc` draws triangles in triangles by recursion. `crates/zcc/tests/spectrum.rs` compares its points with another rule for the same picture.
 
 ### Registers from the source (9b)
 
@@ -398,7 +398,7 @@ that travels as a `u16`.
 
 - **`[changes]`** only matters for `IX` and `IY` now. With step 11, it also says which variables can stay in their registers.
 - **`IY` and interrupts:** the interrupt routine of the ROM expects its own `IY`. A routine that gets another one needs `DI` in the program.
-- **Tested** (2026-12-28): half of the called functions in the random programs have registers at random. Three runs with 60 programs each on the emulator and one against GCC: no difference. Routines written by hand in assembly check that the values are really in these registers, and `examples/spectrum48/zc/text.zc` uses the ROM. Six breaks on purpose: five are found, two of them only with new tests. The sixth, the lower byte of an address in the upper half of a pair, is in code that lowering never needs at present.
+- **Tested** (2026-12-28): half of the called functions in the random programs have registers at random. Three runs with 60 programs each on the emulator and one against GCC: no difference. Routines written by hand in assembly check that the values are really in these registers, and `examples/z80/spectrum48/original/text.zc` uses the ROM. Six breaks on purpose: five are found, two of them only with new tests. The sixth, the lower byte of an address in the upper half of a pair, is in code that lowering never needs at present.
 
 ### Calls through function pointers (9c-2)
 
@@ -427,6 +427,26 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **Tested** (2026-12-29): in the random programs, about every fourth call goes through a pointer, some of them to one of two functions. Four runs with 60 programs each on the emulator and two against GCC: no difference. Four breaks on purpose were all found.
 - **Open, in the debugger:** `calls` in the console shows `main.jump_HL` instead of the name of the function. And while `IX` has the address, `up` shows wrong values for the variables of the caller. That also happens with ROM routines that get a value in `IX`.
 
+### Libraries for platforms (9c-3)
+
+`libraries.rs`, `program.rs`, `checker/names.rs`. A library can have several versions of a file. Each directory has what works for everything below it:
+
+| Directory | For |
+|---|---|
+| `library/generic` | every processor |
+| `library/z80` | every Z80 |
+| `library/z80/spectrum48` | the machine, with any ROM |
+| `library/z80/spectrum48/original` | the original ROM |
+
+`--platform z80/spectrum48/original` begins at the last one and goes up to `generic`; the first hit counts. The `-L` directory itself is searched last. With several `-L`, all this is done for one after the other. Without `--platform`, only `generic` and the directory itself are searched. A platform that no library has is a mistake on the command line.
+
+- **Short name,** `<multiply.zc>`: the version for the platform. **Full path,** `<generic/multiply.zc>`: always this one.
+- **The file is what a platform replaces,** never a single function. So libraries consist of small files: `arithmetic.zc` only imports `multiply.zc` and `divide.zc`, and a platform can have only one of them.
+- **Files of our library** import others only by short names. So every file of a program gets the same version. All versions of a file offer the same functions with the same types; registers can differ. More functions belong in another file. `crates/zcc/tests/library.rs` checks all this.
+- **Two versions in one program** are one message, `C0903`, if they have a name in common. It says who imports them.
+- **Another version for the whole program:** a file `multiply.zc` with the line `import <generic/multiply.zc>;` in a directory of its own, and `-L` with this directory first.
+- **Files in `"..."`** are searched beside the file with the import, as before (D114).
+
 ### `*`, `/` and `%` (9c-1)
 
 The Z80 has no instruction for them. `operators.rs` replaces them by calls of functions with fixed names (D128), after lowering and before the generator:
@@ -438,7 +458,7 @@ The Z80 has no instruction for them. `operators.rs` replaces them by calls of fu
 | `t = a % b` | `-, t = call divide_u16(a, b)`; the quotient is not needed |
 
 - **Why there?** The interpreter still sees the operators, and is the measure for everything behind it. The generator only sees calls, which it can do already.
-- **Where do the functions come from?** `import <arithmetic.zc>;` with `-L library`, a file in ZC with `[naked]` functions. A program can have its own instead. Without one, `C0815` says what to import.
+- **Where do the functions come from?** `import <arithmetic.zc>;` with `-L library`. For the Z80, these are `[naked]` functions. A program can have its own instead. Without one, `C0815` says what to import.
 - **Only what is used:** functions of a library are written as `optional proc`, and `zasm` leaves out those that nobody names, also in `asm`. A file is one of a library if it was found with `<...>`, or if a file of a library imports it.
 - **A product with a constant** needs no function. `a * 10` is `((a * 2) * 2 + a) * 2`, four additions with 8 bits. Indexes of arrays are such products. The difference of two pointers is a shift if the size is a power of 2.
 - **`[naked]` functions:** the text of their `asm` goes to `zasm` line by line, with the number of each line for the debugger. The verifier leaves them out.
@@ -456,7 +476,7 @@ The Z80 has no instruction for them. `operators.rs` replaces them by calls of fu
 
 Measured with all pairs of bytes, and with 60,000 pairs of words of which two thirds have a small value on one side.
 
-**The same without assembly** (asked by the owner, 2026-12-28): `examples/zc/pure/arithmetic.zc` has the same algorithms in plain ZC. `-L examples/zc/pure` takes them instead. This is a measure for the optimizer:
+**The same without assembly** (asked by the owner, 2026-12-28): `library/generic` has the same algorithms in plain ZC. Without `--platform`, they are taken instead. This is a measure for the optimizer:
 
 | Function | Pure ZC | By hand | Factor | Bytes, pure / by hand |
 |---|---|---|---|---|
@@ -689,47 +709,50 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 2a | Colours for `.zc` in the VS Code extension (order set by the owner). Done, see [vscode](vscode.md) | a sample in the editor |
 | 3a | Simple statements: assignments, `x++`, calls, variables, `return`, blocks. Done | `zcc --statement "x += 2;"` |
 | 3b | `if`, loops, `switch`, `asm`. Done | `zcc --statement` with the loop of `game.zc` |
-| 3c | Functions, parameters, attributes, `extern`, global variables. Done | `zcc --show tree original_rom.zc` |
+| 3c | Functions, parameters, attributes, `extern`, global variables. Done | `zcc --show tree library/z80/spectrum48/original/rom.zc -L library` |
 | 3d | `struct`, `enum`, `typedef`, `section`, `import`, `use section`. Done | `zcc --show tree`, the samples as trees |
-| 3e | Going on after a mistake. Done | `zcc examples/zc/messages.zc` |
+| 3e | Going on after a mistake. Done | `zcc examples/messages.zc` |
 | 4a | Calculating constants. Done | `zcc -D SIZE=4 --value "SIZE * 2 + 1"` |
-| 4b | `#define`, `#pragma warning`. Done | `zcc --show tree examples/zc/conditions.zc` |
+| 4b | `#define`, `#pragma warning`. Done | `zcc --show tree examples/conditions.zc` |
 | 4c | `#if`, `#elif`, `#ifdef`, `#else`, `#endif`. Done | the same with `-D LIVES=9 -D DEBUG` |
-| 4d | `import`. Done | `zcc --show tree -L examples/zc/circle/library examples/zc/circle/ping.zc` |
+| 4d | `import`. Done | `zcc --show tree -L examples/circle/library examples/circle/ping.zc` |
 | 4e | `#` lines in the grammar and its test, colours. Done | [zc-grammar](../../zc-grammar.md), `cargo test -p zcc --test grammar -- --nocapture` |
-| 5a | Names of the whole program; `char` and the reserved words. Done | `zcc --show names examples/spectrum48/zc/game.zc` |
-| 5b | Types, sizes, constants. Done | the same, and `examples/zc/names.zc` |
+| 5a | Names of the whole program; `char` and the reserved words. Done | `zcc --show names examples/z80/spectrum48/original/game.zc` |
+| 5b | Types, sizes, constants. Done | the same, and `examples/names.zc` |
 | 5c | Local names. Done | the same |
-| 5d | Types of expressions, conversions, warnings, `#pragma wide`, constant functions; also conditions, arguments and values of `return`. Done | `zcc --show types examples/zc/types.zc` |
-| 5e | Statements: `switch`, places of jumps, code that is never reached, missing `return`, variables without a value; three pragmas. Done | `zcc examples/zc/statements.zc` |
-| 5f-1 | A list of all attributes. Done | `zcc examples/zc/attributes.zc` |
-| 5f-2 | Sections, `[noreturn]`, general rules of `[interrupt]`. Done | `zcc --show names examples/zc/sections.zc` |
-| 5f-3 | Registers of the target. Done | `zcc examples/zc/registers.zc` |
-| 5f-4 | Rules between attributes. Done | `zcc examples/zc/combinations.zc` |
-| 6a | The checker keeps the statements with their typed expressions. Done | `zcc --show types examples/spectrum48/zc/game.zc` |
-| 6b | Lowering of assignments, calculations, `return`; the interpreter. Done | `zcc --show intermediate examples/zc/steps.zc`, `--run "mix(1, 6)"` |
+| 5d | Types of expressions, conversions, warnings, `#pragma wide`, constant functions; also conditions, arguments and values of `return`. Done | `zcc --show types examples/types.zc` |
+| 5e | Statements: `switch`, places of jumps, code that is never reached, missing `return`, variables without a value; three pragmas. Done | `zcc examples/statements.zc` |
+| 5f-1 | A list of all attributes. Done | `zcc examples/z80/attributes.zc` |
+| 5f-2 | Sections, `[noreturn]`, general rules of `[interrupt]`. Done | `zcc --show names examples/z80/spectrum48/sections.zc` |
+| 5f-3 | Registers of the target. Done | `zcc examples/z80/registers.zc` |
+| 5f-4 | Rules between attributes. Done | `zcc examples/z80/combinations.zc` |
+| 6a | The checker keeps the statements with their typed expressions. Done | `zcc --show types examples/z80/spectrum48/original/game.zc` |
+| 6b | Lowering of assignments, calculations, `return`; the interpreter. Done | `zcc --show intermediate examples/steps.zc`, `--run "mix(1, 6)"` |
 | 6c | Conditions, loops, `switch`. Done | the same, `--run "count_bits(5)"` |
-| 6d-1 | Addresses: global and `static` variables, pointers, arrays, start values. Done | `zcc --show intermediate examples/zc/memory.zc`, `--run "find_largest()"` |
-| 6d-2 | Structs, copying them, start values of arrays and structs in functions. Done | `zcc --show intermediate examples/zc/structures.zc`, `--run "move_all(3)"` |
-| 6e-1 | Calls: arguments, results, structs. Done | `zcc --show intermediate examples/zc/calls.zc`, `--run "add_digits(1234)"` |
-| 6e-2 | Operators of structs, `[atreturnaddress]`, `asm`, `[careful]`. Done | `zcc --show intermediate examples/zc/foreign.zc`, `--run "is_in_front()"` |
-| 6e-3 | Function pointers. Done | `zcc --show intermediate examples/zc/pointers.zc`, `--run "calculate(1, 9, 5)"`; `zcc examples/zc/function_types.zc` |
-| 7a | Z80 generator: stack frame, parameters, calculations, memory. Done | `zcc --show instructions examples/zc/instructions.zc` |
+| 6d-1 | Addresses: global and `static` variables, pointers, arrays, start values. Done | `zcc --show intermediate examples/memory.zc`, `--run "find_largest()"` |
+| 6d-2 | Structs, copying them, start values of arrays and structs in functions. Done | `zcc --show intermediate examples/structures.zc`, `--run "move_all(3)"` |
+| 6e-1 | Calls: arguments, results, structs. Done | `zcc --show intermediate examples/calls.zc`, `--run "add_digits(1234)"` |
+| 6e-2 | Operators of structs, `[atreturnaddress]`, `asm`, `[careful]`. Done | `zcc --show intermediate examples/z80/foreign.zc`, `--run "is_in_front()"` |
+| 6e-3 | Function pointers. Done | `zcc --show intermediate examples/z80/spectrum48/original/pointers.zc`, `--run "calculate(1, 9, 5)"`; `zcc examples/z80/function_types.zc` |
+| 7a | Z80 generator: stack frame, parameters, calculations, memory. Done | `zcc --show instructions examples/z80/spectrum48/instructions.zc` |
 | 7b | Comparisons and jumps. Done | the same: `count_bits`, `is_between` |
-| 7c | The writer: text for `zasm`, sections, a tape file. Done | `zcc examples/zc/colours.zc --tap FILE`, then `tape run FILE` in the debugger |
+| 7c | The writer: text for `zasm`, sections, a tape file. Done | `zcc examples/z80/spectrum48/colours.zc --tap FILE`, then `tape run FILE` in the debugger |
 | 7c+ | Debugging in `zdb`: lines of the source, `variables`, `print`. Done | [debugger](../../debugger.md#zc-programs) |
 | 4j | The same in VS Code: building, breakpoints, variables. Written | `F5` on `colours.zc`, see [vscode](vscode.md) |
-| 7d | Random programs as a test; values share places in the frame. Done | `cargo test -p zcc --test random`; `combine` in `zcc --show instructions examples/zc/instructions.zc` |
+| 7d | Random programs as a test; values share places in the frame. Done | `cargo test -p zcc --test random`; `combine` in `zcc --show instructions examples/z80/spectrum48/instructions.zc` |
 | 8a | Table of effects, compared with the emulator. Done | `cargo test -p assembler --test effects` |
-| 8b | The verifier. Done | `zcc --show contents examples/zc/instructions.zc` |
-| 9a | Calls between functions: arguments, several results, recursion. Done | `zcc examples/zc/triangles.zc --tap FILE`; `draw_triangle` with `--show instructions` |
-| 9b | `[register]`, `[returns]`, `[stack]`, `[changes]`: routines of the ROM. Done | `zcc examples/spectrum48/zc/text.zc --tap FILE`: text on the screen |
-| 9c-1 | `*`, `/`, `%`, with `library/arithmetic.zc`; `[naked]` functions. Done | `zcc examples/spectrum48/zc/numbers.zc -L library --tap FILE` |
-| 9c-2 | Calls through function pointers. Done | `zcc examples/spectrum48/zc/curves.zc -L library --tap FILE` |
+| 8b | The verifier. Done | `zcc --show contents examples/z80/spectrum48/instructions.zc` |
+| 9a | Calls between functions: arguments, several results, recursion. Done | `zcc examples/z80/spectrum48/original/triangles.zc --tap FILE`; `draw_triangle` with `--show instructions` |
+| 9b | `[register]`, `[returns]`, `[stack]`, `[changes]`: routines of the ROM. Done | `zcc examples/z80/spectrum48/original/text.zc -L library --platform z80/spectrum48/original --tap FILE`: text on the screen |
+| 9c-1 | `*`, `/`, `%`, with `import <arithmetic.zc>`; `[naked]` functions. Done | `zcc examples/z80/spectrum48/original/numbers.zc -L library --platform z80/spectrum48/original --tap FILE` |
+| 9c-2 | Calls through function pointers. Done | `zcc examples/z80/spectrum48/original/curves.zc -L library --platform z80/spectrum48/original --tap FILE` |
+| 9c-3 | Libraries for platforms. Done | `zcc examples/z80/spectrum48/original/numbers.zc -L library --sizes`, then the same with `--platform z80/spectrum48/original` |
 | 9d | The table of places for variables, `pinned`, `register` (D239, D242), one after the other | the same programs with `--locals` |
 | 9e | `asm` in other functions; `[atreturnaddress]`; `[interrupt]`; the second set of registers. The order is open | `calls.zc`, `pointers.zc` |
 | 10 | Pointers, arrays, structs, `switch`, sections | the samples run |
 | 11 | Optimizations one by one, registers first | code before and after |
+
+`game.zc` and other programs in `examples/z80/spectrum48` also need `-L library --platform z80/spectrum48/original`.
 
 **Before step 11: three places for local variables (D239).** `--locals stack|pinned|register`; see [optimizations](optimizations.md#variables-at-fixed-addresses). The default is the stack (D240).
 
