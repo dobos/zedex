@@ -8,7 +8,8 @@
 //! | `const str name` | `TextAddress` | 2 bytes, where the characters are |
 //!
 //! A parameter `str name` is a `Text` without a size, because the size travels
-//! with it. Such a type never is a variable.
+//! with it: a byte directly behind the address, which nobody writes in the
+//! source. `sizeof(name)` is this byte. Such a type never is a variable.
 //!
 //! In memory, a `str[20]` is the same as a `char[20]`. So everything behind the
 //! checker treats it as an array: its address stands for it, and an element is
@@ -70,8 +71,16 @@ impl Checker<'_> {
         if let ExpressionKind::Text(text) = &value.kind {
             return self.verify_text_size(text.len() as i64 + 1, value.place);
         }
-        let text = "only a constant text gives a str its size so far; for all \
-                    else, write the size, as in str[20]";
+        if let ExpressionKind::Call(..) = value.kind {
+            // The same mistake in it is not reported twice.
+            let known = self.type_part(value, true)?.known;
+            if let KnownKind::Text(Some(size)) = known.kind {
+                return Some(size);
+            }
+        }
+        let text = "only a constant text, or a function with a result such as \
+                    str[20], gives a str its size so far; for all else, write \
+                    the size";
         self.report(value.place, MessageKind::WrongSize, text.to_string());
         None
     }
@@ -240,6 +249,35 @@ impl Checker<'_> {
         None
     }
 
+    /// Build the size of a parameter `str`.
+    ///
+    /// # Arguments
+    /// * `measured` - What stands behind `sizeof`.
+    /// * `known` - Its type.
+    /// * `place` - Where the `sizeof` is.
+    ///
+    /// # Returns
+    /// The size as a `u8` that the running program knows. Nothing if this is
+    /// something else, whose size is a constant.
+    pub(super) fn build_text_size(
+        &self,
+        measured: &Expression,
+        known: &KnownType,
+        place: Place,
+    ) -> Option<Typed> {
+        let ExpressionKind::Name(name) = &measured.kind else {
+            return None;
+        };
+        let (local, _) = self.position.scopes.find_with_index(name)?;
+        if known.kind != KnownKind::Text(None) {
+            return None;
+        }
+        let known = KnownType::new(KnownKind::U8);
+        let mut size = Typed::new(TypedKind::TextSize(local), known, place);
+        size.range = (1, MAXIMUM_TEXT);
+        Some(size)
+    }
+
     /// Verify that something has a size that `sizeof` can tell.
     ///
     /// # Arguments
@@ -253,16 +291,11 @@ impl Checker<'_> {
         known: &KnownType,
         place: Place,
     ) -> Option<()> {
-        let text = match known.kind {
-            KnownKind::TextAddress => {
-                "a const str only says where a text is, so there is no size \
-                 of a buffer"
-            }
-            KnownKind::Text(None) if self.position.is_in_function => {
-                "the size of a parameter str is not possible yet"
-            }
-            _ => return Some(()),
-        };
+        if known.kind != KnownKind::TextAddress {
+            return Some(());
+        }
+        let text = "a const str only says where a text is, so there is no \
+                    size of a buffer";
         self.report(place, MessageKind::WrongSize, text.to_string());
         None
     }
@@ -388,6 +421,23 @@ impl Checker<'_> {
 /// also lead to a single character.
 pub(super) fn is_text(value: &Typed) -> bool {
     value.known.kind.is_text() || matches!(value.kind, TypedKind::Text(_))
+}
+
+/// Get the call that writes a text.
+///
+/// # Arguments
+/// * `value` - What goes into a `str`. The checker has made an address of it.
+///
+/// # Returns
+/// The call of a function with a result such as `str[20]`, or nothing if the
+/// text comes from somewhere else.
+pub(crate) fn get_text_call(value: &Typed) -> Option<&Typed> {
+    let value = match &value.kind {
+        TypedKind::Convert(inner) => inner,
+        _ => value,
+    };
+    let is_text = matches!(value.known.kind, KnownKind::Text(_));
+    (is_text && matches!(value.kind, TypedKind::Call(..))).then_some(value)
 }
 
 /// Turn a text into the address of its characters.

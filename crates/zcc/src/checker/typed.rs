@@ -64,6 +64,9 @@ pub(crate) enum TypedKind {
     Name(String, Option<usize>),
     /// The address of a function.
     Function(String),
+    /// The size of the buffer behind a parameter `str`, by its place among the
+    /// locals. The caller passes it, so only the running program knows it.
+    TextSize(usize),
     /// The values of an array or struct. If there are too few, 0 follows.
     List(Vec<Typed>),
     /// An operation with one value.
@@ -188,6 +191,7 @@ impl Typed {
             | TypedKind::Text(_)
             | TypedKind::Name(..)
             | TypedKind::Function(_)
+            | TypedKind::TextSize(_)
             | TypedKind::IgnoredResult => vec![],
             TypedKind::Step(_, inner)
             | TypedKind::Unary(_, inner)

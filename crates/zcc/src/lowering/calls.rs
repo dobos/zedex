@@ -17,6 +17,7 @@
 //! | `out` | nothing goes in, a value comes back |
 //! | struct | a copy of its bytes |
 //! | `in` with a struct, or an array | its address |
+//! | `str`, also with `out` | its address, then its size |
 //!
 //! **Results:** `value, rest = call divide(a, 10)`. The step writes variables
 //! directly. For something in memory, the address is calculated before the
@@ -34,6 +35,19 @@
 //! stored in memory behind the call: in `a = split(out a.x)`, `a` has to be
 //! the last.
 //!
+//! **A text as result** goes to an address, too, and the size of the place is
+//! the second argument. The caller always says which place that is:
+//!
+//! | Call | Place |
+//! |---|---|
+//! | `line = describe(5)` | `line`, with its size |
+//! | `return describe(5)` | that of the own result: both arguments go on |
+//! | `show(describe(5))` | a hidden one with the size from the result type |
+//! | `describe(5);`, and `out` alone | a hidden one with 1 byte, for the 0 |
+//! | `line = describe(line)` | a hidden one as large as `line`, then a copy |
+//!
+//! The checker finds the last case, see its module `results`.
+//!
 //! **`[atreturnaddress]`:** such an argument is a part of the program. It does
 //! not go in, but stands behind the call, as in
 //! `call calculate(), then u8 4, 56`.
@@ -49,7 +63,7 @@
 
 use super::addresses::Destination;
 use super::structures::is_known;
-use super::{ADDRESS_TYPE, FRACTIONS, Gap, PASSED_TEXTS, Translator};
+use super::{ADDRESS_TYPE, FRACTIONS, Gap, Translator};
 use crate::checker::functions::KnownParameter;
 use crate::checker::typed::{CallForm, Typed, TypedKind};
 use crate::checker::types::KnownKind;
@@ -67,6 +81,8 @@ pub(super) enum Wanted {
     Number(Option<usize>),
     /// It is a struct and goes to this address.
     Bytes(Value),
+    /// It is a text and goes to this address, where so many bytes are.
+    Text(Value, Value),
 }
 
 /// Check whether something can change while an expression is calculated.
@@ -116,6 +132,10 @@ impl Translator<'_> {
         if let KnownKind::Structure(_) = call.known.kind {
             // The function writes it, so it needs a place.
             self.translate_address(call, false)?;
+        } else if let KnownKind::Text(_) = call.known.kind {
+            let address = self.add_temporary_item(1);
+            let size = Value::Constant(1);
+            self.translate_call(call, Wanted::Text(address, size))?;
         } else {
             self.translate_call(call, Wanted::Nothing)?;
         }
@@ -134,8 +154,8 @@ impl Translator<'_> {
     /// * `wanted` - What becomes of its result.
     ///
     /// # Returns
-    /// Where the result is: a variable, or the address of a struct. Without a
-    /// result, this means nothing.
+    /// Where the result is: a variable, or the address of a struct or text.
+    /// Without a result, this means nothing.
     ///
     /// # Errors
     /// Fails at a gap.
@@ -160,9 +180,13 @@ impl Translator<'_> {
         }
         let mut arguments = Vec::new();
         let mut argument_types = Vec::new();
-        if let Wanted::Bytes(address) = wanted {
+        if let Wanted::Bytes(address) | Wanted::Text(address, _) = wanted {
             arguments.push(CallArgument::Value(address));
             argument_types.push(ADDRESS_TYPE);
+        }
+        if let Wanted::Text(_, size) = wanted {
+            arguments.push(CallArgument::Value(size));
+            argument_types.push(NumberType::U8);
         }
         let first = arguments.len();
         let mut outputs = Vec::new();
@@ -172,10 +196,12 @@ impl Translator<'_> {
             order.reverse();
         }
         for (index, (value, parameter)) in order.iter().enumerate() {
-            if let Some(known) = &parameter.known
-                && let KnownKind::Text(_) = known.kind
-            {
-                return Err(self.build_gap(PASSED_TEXTS));
+            if parameter.is_buffer() {
+                let later = order[index + 1..].iter().map(|(v, _)| *v);
+                let (address, size) = self.translate_buffer(value, later)?;
+                arguments.extend([address, size].map(CallArgument::Value));
+                argument_types.extend([ADDRESS_TYPE, NumberType::U8]);
+                continue;
             }
             if parameter.is_at_return_address {
                 let kind = self.find_argument_type(value, parameter);
@@ -209,13 +235,16 @@ impl Translator<'_> {
             argument_types[first..].reverse();
         }
         let mut result_types = Vec::new();
-        if !matches!(call.known.kind, KnownKind::Void | KnownKind::Structure(_))
-        {
+        if !matches!(
+            call.known.kind,
+            KnownKind::Void | KnownKind::Structure(_) | KnownKind::Text(_)
+        ) {
             result_types.push(self.find_type(&call.known.kind)?);
         }
         for parameter in parameters {
             if let (Direction::Out, Some(known)) =
                 (parameter.direction, &parameter.known)
+                && !parameter.is_buffer()
             {
                 result_types.push(self.find_type(&known.kind)?);
             }
@@ -225,7 +254,9 @@ impl Translator<'_> {
         let mut moves = Vec::new();
         let mut found = Value::Constant(0);
         match wanted {
-            Wanted::Bytes(address) => found = address,
+            Wanted::Bytes(address) | Wanted::Text(address, _) => {
+                found = address;
+            }
             Wanted::Nothing if call.known.kind == KnownKind::Void => {}
             Wanted::Nothing => results.push(None),
             Wanted::Number(target) => {
@@ -317,6 +348,52 @@ impl Translator<'_> {
             || parameters.zip(values).any(|(parameter, value)| {
                 parameter.direction == Direction::Out && is_stored(value)
             })
+    }
+
+    /// Translate an argument for a parameter `str`.
+    ///
+    /// # Arguments
+    /// * `value` - The text, or `out` alone.
+    /// * `later` - The arguments that are calculated after it. If they change
+    ///   its address, that is saved.
+    ///
+    /// # Returns
+    /// The address of the text, and the size of the place there.
+    ///
+    /// # Errors
+    /// Fails at a gap.
+    fn translate_buffer<'b>(
+        &mut self,
+        value: &Typed,
+        later: impl Iterator<Item = &'b Typed>,
+    ) -> Result<(Value, Value), Gap> {
+        if let TypedKind::IgnoredResult = value.kind {
+            // There is only room for the 0.
+            return Ok((self.add_temporary_item(1), Value::Constant(1)));
+        }
+        let mut address = self.translate_address(value, false)?;
+        for next in later {
+            address = self.save_value(address, next);
+        }
+        Ok((address, self.find_text_size(value)))
+    }
+
+    /// Find the size of a buffer.
+    ///
+    /// # Arguments
+    /// * `text` - A `str`.
+    ///
+    /// # Returns
+    /// The number of bytes, or the variable that has it for a parameter.
+    pub(super) fn find_text_size(&self, text: &Typed) -> Value {
+        match text.kind {
+            TypedKind::Name(_, Some(local))
+                if self.text_sizes.contains_key(&local) =>
+            {
+                Value::Variable(self.text_sizes[&local])
+            }
+            _ => Value::Constant(self.checker.get_size(&text.known.kind)),
+        }
     }
 
     /// Translate an argument that goes into a function.

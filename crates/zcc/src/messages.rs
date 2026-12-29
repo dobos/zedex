@@ -165,10 +165,12 @@ pub enum MessageKind {
     Banana = 1008,
     /// A struct as result that can be at the place of an argument.
     SharedResult = 1009,
+    /// A text as result that needs a place of its own first.
+    HiddenCopy = 1010,
 }
 
 /// All warnings, for those who only have the number.
-const WARNINGS: [MessageKind; 9] = [
+const WARNINGS: [MessageKind; 10] = [
     MessageKind::UnknownPragma,
     MessageKind::LostBits,
     MessageKind::WideOperand,
@@ -178,6 +180,7 @@ const WARNINGS: [MessageKind; 9] = [
     MessageKind::WrongIndex,
     MessageKind::Banana,
     MessageKind::SharedResult,
+    MessageKind::HiddenCopy,
 ];
 
 impl MessageKind {

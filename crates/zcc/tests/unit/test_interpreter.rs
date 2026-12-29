@@ -210,7 +210,10 @@ fn verify_impossible_calls() {
             "sink(0)",
             "line 1: more than 500 calls inside of each other",
         ),
-        ("make()", "make returns a struct, which has no number"),
+        (
+            "make()",
+            "make returns a struct or a text, which has no number",
+        ),
         ("get(1)", "only numbers are possible here"),
         ("split(1)", "a is a result, so write out"),
         ("split(out)", "1"),

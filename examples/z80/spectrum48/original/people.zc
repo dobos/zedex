@@ -43,6 +43,25 @@ const str find_longest(const str first, const str second) {
         ? first : second;
 }
 
+// The caller has the memory. Its size travels with the address, unseen, and
+// sizeof(line) is this size. What does not fit is left out.
+u8 append(str line, u8 end, const str text) {
+    for (u8 i = 0; text[i] != '\x00' && end < sizeof(line) - 1; i++) {
+        line[end] = text[i];
+        end++;
+    }
+    line[end] = '\x00';
+    return end;
+}
+
+// out: the old text does not matter, this function fills the buffer.
+void join(out str line, const str first, const str second) {
+    line[0] = '\x00';
+    u8 end = append(line, 0, first);
+    end = append(line, end, " ");
+    append(line, end, second);
+}
+
 void print_row(u8 row) {
     print_at(row, 0, names[row]);
     print_at(row, LENGTH_COLUMN, "");
@@ -70,4 +89,12 @@ void main() {
 
     print_at(6, 0, "Longest: ");
     print(find_longest(TITLES[0], TITLES[1]));
+
+    str[24] full;
+    str[15] card;
+
+    join(out full, TITLES[1], names[1]);
+    print_at(8, 0, full);
+    join(out card, TITLES[1], names[1]);        // cut off after 14 characters
+    print_at(9, 0, card);
 }

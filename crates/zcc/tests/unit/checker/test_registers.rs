@@ -35,6 +35,8 @@ fn verify_right_registers() {
         "void f() { [changes(AF)] asm { XOR A } }",
         "[returns(DE)] u16 f() { return 1; }",
         "[returns(E)] u8 f() { return 1; }",
+        "void f([register(DE)] str a, [register(A)] u8 b) {}",
+        "[naked] str[9] f([register(DE)] u16 a) { asm { RET } }",
     ] {
         assert_eq!(check(source), [], "{source}");
     }
@@ -51,6 +53,15 @@ fn verify_wrong_registers() {
         ("void f() { [register(Q)] u8 a; }", 809),
         ("void f() { [changes(Q)] asm { NOP } }", 809),
         ("void f([register(A)] u16 a) {}", 810),
+        ("void f([register(A)] str a) {}", 810),
+        ("[returns(HL)] str[9] f() { return f(); }", 810),
+        ("void f() { [register(HL)] str[9] a; }", 810),
+        // The address of an out str goes in.
+        (
+            "void f([register(HL)] out str a, [register(HL)] u16 b) \
+             { a[0] = 'x'; }",
+            811,
+        ),
         ("void f([register(HL)] u8 a) {}", 810),
         ("void f([register(A)] u8* a) {}", 810),
         ("void f([register(HL)] bool a) {}", 810),

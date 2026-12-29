@@ -17,10 +17,17 @@
 //! | `l[1]` | `l[2]`, or `l[i]` | no; perhaps |
 //! | `a` | `*p` | perhaps, if `a` has an address that somebody took |
 //! | `return` | `p` with `in` | perhaps, both come from the caller |
+//! | own variable | `p` with `in`, or a text | no, the caller cannot know it |
 //!
 //! Two addresses can only meet if one type contains the other. What travels as
 //! a copy is never there. This is less than what is known as alias analysis:
 //! nothing is followed through the program.
+//!
+//! **Texts** are different. In `line = describe(line)`, no function can read
+//! all before it writes, because it would need a second buffer for that. So the
+//! caller has it: the text goes to a hidden place first and is copied. The same
+//! search says where this is needed, for all functions, and the warning says
+//! that it costs memory (D262). Two parameters are taken for different texts.
 
 use std::collections::BTreeSet;
 
@@ -28,6 +35,7 @@ use super::Checker;
 use super::checked::{CheckedKind, CheckedStatement};
 use super::functions::KnownParameter;
 use super::scopes::Local;
+use super::texts::get_text_call;
 use super::typed::{CallForm, Typed, TypedKind};
 use super::types::KnownKind;
 use crate::messages::{MessageKind, Place, Problem, find_level};
@@ -83,6 +91,16 @@ impl Spot<'_> {
     }
 }
 
+/// The findings are what is reported about the calls of one function.
+#[derive(Default)]
+struct Findings {
+    /// Results that are a struct: the place of the call, what a pragma says at
+    /// the called function, and the warning.
+    structures: Vec<(Place, Level, String)>,
+    /// Texts that need a hidden place: the place of the call, and the warning.
+    texts: Vec<(Place, String)>,
+}
+
 /// A finder looks for results in one function.
 struct Finder<'a> {
     checker: &'a Checker<'a>,
@@ -95,15 +113,23 @@ struct Finder<'a> {
     located: BTreeSet<usize>,
     /// What was found: where it is, which function it is about, and the text.
     found: Vec<(Place, &'a str, String)>,
+    /// The calls whose text needs a hidden place, with the warning.
+    copies: Vec<(Place, String)>,
 }
 
 impl Checker<'_> {
-    /// Check all calls whose result is a struct.
+    /// Check all calls whose result is a struct or a text.
     pub(super) fn check_results(&mut self) {
         for index in 0..self.symbols.len() {
             let found = self.find_results(index);
             let source = self.symbols[index].source;
-            for (place, level, text) in found {
+            for (place, text) in found.texts {
+                self.hidden_places
+                    .insert((source, place.line, place.column));
+                let kind = MessageKind::HiddenCopy;
+                self.problems[source].push(Problem::new(place, kind, text));
+            }
+            for (place, level, text) in found.structures {
                 let kind = MessageKind::SharedResult;
                 let mut problem = Problem::new(place, kind, text);
                 problem.is_raised = level == Level::Error;
@@ -120,13 +146,13 @@ impl Checker<'_> {
     /// * `index` - Its symbol.
     ///
     /// # Returns
-    /// The place of each call, what a pragma says at the called function, and
-    /// the warning. Those that are off there are not in it.
-    fn find_results(&self, index: usize) -> Vec<(Place, Level, String)> {
+    /// The results with their warnings. Those that a pragma switches off at the
+    /// called function are not in it.
+    fn find_results(&self, index: usize) -> Findings {
         let (Some(statements), Some(locals)) =
             (self.statements.get(&index), self.locals.get(&index))
         else {
-            return vec![];
+            return Findings::default();
         };
         let name = self.symbols[index].name;
         let mut finder = Finder {
@@ -136,6 +162,7 @@ impl Checker<'_> {
             statics: BTreeSet::new(),
             located: BTreeSet::new(),
             found: vec![],
+            copies: vec![],
         };
         finder.add_locals(statements);
         finder.add_statements(statements);
@@ -149,7 +176,23 @@ impl Checker<'_> {
                 find_level(levels, MessageKind::SharedResult, symbol.place);
             (level != Level::Off).then_some((place, level, text))
         });
-        found.collect()
+        Findings {
+            structures: found.collect(),
+            texts: finder.copies,
+        }
+    }
+
+    /// Check whether the text of a call goes to a hidden place first.
+    ///
+    /// # Arguments
+    /// * `source` - The file.
+    /// * `place` - Where the call is.
+    ///
+    /// # Returns
+    /// True if the function could read what it has just written.
+    pub(crate) fn is_place_hidden(&self, source: usize, place: Place) -> bool {
+        self.hidden_places
+            .contains(&(source, place.line, place.column))
     }
 }
 
@@ -223,6 +266,12 @@ impl<'a> Finder<'a> {
     fn add_value(&mut self, value: &'a Typed) {
         if let TypedKind::Assign(None, changed, new) = &value.kind {
             self.verify_call(new, self.find_spot(changed));
+            if let Some(call) = get_text_call(new)
+                && let Some(target) = self.find_spot(changed)
+            {
+                let size = self.checker.get_size(&changed.known.kind);
+                self.verify_text_call(call, &target, size);
+            }
         }
         for part in value.list_parts() {
             self.add_value(part);
@@ -286,6 +335,67 @@ impl<'a> Finder<'a> {
         }
     }
 
+    /// Find out whether a call can read the text that it writes.
+    ///
+    /// # Arguments
+    /// * `call` - The call.
+    /// * `target` - Where its text goes.
+    /// * `size` - How many bytes are there, or 0 if it is not known.
+    fn verify_text_call(
+        &mut self,
+        call: &'a Typed,
+        target: &Spot<'a>,
+        size: i64,
+    ) {
+        let TypedKind::Call(name, values, _) = &call.kind else {
+            return;
+        };
+        let parameters = self.checker.list_parameters(name);
+        for (parameter, value) in parameters.iter().zip(values) {
+            let is_character =
+                !parameter.is_buffer() && parameter.direction == Direction::Out;
+            let argument = if parameter.is_buffer() || is_character {
+                // A character of the text is stored behind the call, but the
+                // text comes last.
+                self.find_spot(value)
+            } else {
+                self.find_argument(parameter, value)
+            };
+            let Some(argument) = argument else {
+                continue;
+            };
+            let is_same = target.origin == argument.origin
+                && target.origin != Origin::Address;
+            let can_meet = if is_same {
+                target.find_common_bytes(&argument) != Some(false)
+            } else {
+                // The caller has to know whether two of its texts are one.
+                !(self.is_address(target) && self.is_received(&argument))
+                    && self.can_meet(Some(target), &argument, call)
+            };
+            if can_meet {
+                let parameter = &parameter.name;
+                let reason = if is_character {
+                    format!("{parameter} can be a part of the text")
+                } else {
+                    format!(
+                        "{name} can read its argument {parameter} while it \
+                         writes its result to the same place"
+                    )
+                };
+                let place = match size {
+                    0 => "a hidden place".to_string(),
+                    _ => format!("a hidden place of {size} bytes"),
+                };
+                let text = format!(
+                    "{reason}, so the text goes to {place} first and is copied"
+                );
+                self.copies.push((call.place, text));
+                return;
+            }
+        }
+    }
+
     /// Check whether a further result of a call is stored in memory.
     ///
     /// # Arguments
@@ -331,6 +441,13 @@ impl<'a> Finder<'a> {
                 match (self.is_address(target), self.is_address(argument)) {
                     (false, false) => false,
                     (true, true) => true,
+                    // It was there before this variable.
+                    (true, false) if self.is_received(target) => {
+                        self.is_kept(argument)
+                    }
+                    (false, true) if self.is_received(argument) => {
+                        self.is_kept(target)
+                    }
                     (true, false) => self.is_known_outside(argument),
                     (false, true) => self.is_known_outside(target),
                 }
@@ -357,8 +474,36 @@ impl<'a> Finder<'a> {
                 let known = found.known.as_ref().map(|known| &known.kind);
                 local < self.parameters
                     && (found.word == "in"
-                        || known.is_some_and(KnownKind::is_array))
+                        || known.is_some_and(|known| {
+                            known.is_array() || known.is_text()
+                        }))
             }
+        }
+    }
+
+    /// Check whether the caller has passed the address of a spot.
+    ///
+    /// # Arguments
+    /// * `spot` - The spot.
+    ///
+    /// # Returns
+    /// True for a parameter that is an address. It cannot change, while a
+    /// pointer could lead to something else by now.
+    fn is_received(&self, spot: &Spot) -> bool {
+        matches!(spot.origin, Origin::Local(_)) && self.is_address(spot)
+    }
+
+    /// Check whether a variable was there before the function was called.
+    ///
+    /// # Arguments
+    /// * `spot` - A part of the variable.
+    ///
+    /// # Returns
+    /// False for a local that is not `static`.
+    fn is_kept(&self, spot: &Spot) -> bool {
+        match spot.origin {
+            Origin::Local(local) => self.statics.contains(&local),
+            Origin::Global(_) | Origin::Address => true,
         }
     }
 
@@ -420,7 +565,9 @@ impl<'a> Finder<'a> {
             KnownKind::Structure(_) if parameter.direction == Direction::In => {
                 self.find_spot(value)
             }
-            KnownKind::Pointer(_) if parameter.direction != Direction::Out => {
+            KnownKind::Pointer(_) | KnownKind::TextAddress
+                if parameter.direction != Direction::Out =>
+            {
                 self.find_target(value)
             }
             _ => None,
@@ -487,10 +634,28 @@ impl<'a> Finder<'a> {
                     _ => self.find_spot(inner),
                 }
             }
-            TypedKind::Convert(inner) if inner.known.is_pointer() => {
+            TypedKind::Convert(inner)
+                if inner.known.is_pointer()
+                    || inner.known.kind == KnownKind::TextAddress =>
+            {
                 self.find_target(inner)
             }
+            TypedKind::Name(_, Some(local))
+                if *local < self.parameters
+                    && value.known.kind == KnownKind::TextAddress =>
+            {
+                Some(Spot {
+                    origin: Origin::Local(*local),
+                    turns: vec![],
+                    kind: &KnownKind::Char,
+                })
+            }
             _ => match &value.known.kind {
+                KnownKind::TextAddress => Some(Spot {
+                    origin: Origin::Address,
+                    turns: vec![],
+                    kind: &KnownKind::Char,
+                }),
                 KnownKind::Pointer(target) => Some(Spot {
                     origin: Origin::Address,
                     turns: vec![],

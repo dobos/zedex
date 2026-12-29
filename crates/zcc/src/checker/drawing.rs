@@ -222,6 +222,7 @@ pub(super) fn build_node(value: &Typed) -> Node {
             (format!("call {name}"), arguments.iter().collect())
         }
         Kind::IgnoredResult => ("out".to_string(), vec![]),
+        Kind::TextSize(_) => ("size of a str".to_string(), vec![]),
     };
     let children = parts.into_iter().map(build_node).collect();
     Node::from_label(format!("{label}: {}", value.known), children)

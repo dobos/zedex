@@ -88,6 +88,58 @@ fn verify_different_places() {
     );
 }
 
+/// What the tests of texts can use. It is one line.
+const TEXTS: &str = "struct E { str[8] name; u8 n; } str[20] line; \
+    str[4][20] lines; E entry; str[8] other; const char* q; char* p; \
+    str[20] make(const str text) { return make(text); } \
+    str[20] change(str text) { return change(text); } \
+    str[20] read(const char* text) { return read(text); } \
+    str[20] number(u16 n, out char c) { return number(n, out c); } \
+    function str[20] Maker(const str text); void show(const str text) {}";
+
+/// Verify where a text goes to a hidden place first, because its function could
+/// read it at the same time.
+#[test]
+fn verify_hidden_places() {
+    let warning = [(MessageKind::HiddenCopy as u16, 2)];
+    for (body, is_expected) in [
+        ("line = make(line);", true),
+        ("line = change(line);", true),
+        ("line = read(line);", true),
+        ("line = make(i == 0 ? line : b);", true),
+        ("line = make(b);", true),
+        ("line = read(q);", true),
+        ("lines[1] = make(lines[i]);", true),
+        ("entry.name = make(entry.name);", true),
+        ("line = number(1, out line[0]);", true),
+        ("line = number(1, out p[0]);", true),
+        ("line = maker(line);", true),
+        ("(str[20])p = make(line);", true),
+        ("own = read(q); show(own);", true),
+        ("static str[9] kept; kept = make(b);", true),
+        ("a = make(a);", true),
+        ("line = make(other);", false),
+        ("line = make(\"a\");", false),
+        ("line = make(make(line));", false),
+        ("line = maker(other);", false),
+        ("lines[1] = make(lines[2]);", false),
+        ("entry.name = number(entry.n, out);", false),
+        ("show(make(line)); str[20] new = make(line);", false),
+        // The caller cannot know a variable of this function.
+        ("own = make(b); show(own); own = make(a);", false),
+        ("a = make(own);", false),
+        // Nobody can see here whether two parameters are the same text.
+        ("a = make(b);", false),
+    ] {
+        let source = format!(
+            "{TEXTS}\nvoid f(str a, const str b, u8 i, Maker maker) \
+             {{ str[9] own = \"\"; {body} }}"
+        );
+        let expected = if is_expected { &warning[..] } else { &[] };
+        assert_eq!(list_mistakes(&source), expected, "{body}");
+    }
+}
+
 /// Verify that the pragma counts where the function is declared.
 #[test]
 fn verify_pragma() {

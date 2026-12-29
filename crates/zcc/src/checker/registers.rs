@@ -10,6 +10,7 @@
 //! | a number with 16 bits, an address | 16 bits |
 //! | a `bool` | 8 bits, or a flag |
 //! | a struct with `in` | 16 bits, for its address |
+//! | a `str`, also with `out` | 16 bits, for its address; the size follows |
 //! | the copy of a struct | on the stack, never in a register |
 //!
 //! Two values that go in cannot share a register, and neither can two that
@@ -58,9 +59,11 @@ impl Checker<'_> {
                 continue;
             };
             let known = self.resolve_type(&parameter.wanted);
-            // Of an array, only the address travels.
+            // Of an array or a text, only the address travels.
             let direction = match known.as_ref().map(|known| &known.kind) {
-                Some(KnownKind::Array(..)) => Direction::In,
+                Some(KnownKind::Array(..) | KnownKind::Text(_)) => {
+                    Direction::In
+                }
                 _ => parameter.direction,
             };
             let widths = find_widths(known.as_ref(), direction);
@@ -69,7 +72,7 @@ impl Checker<'_> {
             let Some(register) = register else {
                 continue;
             };
-            let others = if parameter.direction == Direction::Out {
+            let others = if direction == Direction::Out {
                 &mut outputs
             } else {
                 &mut inputs
@@ -109,8 +112,10 @@ impl Checker<'_> {
             }
             return None;
         }
-        // The caller says where a struct goes, so it does not come back.
-        let is_structure = matches!(known.kind, KnownKind::Structure(_));
+        // The caller says where a struct or text goes, so it does not come
+        // back.
+        let is_copied =
+            matches!(known.kind, KnownKind::Structure(_) | KnownKind::Text(_));
         let widths = find_widths(Some(&known), Direction::Copy);
         if let Some(value) = value {
             return self.check_register(
@@ -120,7 +125,7 @@ impl Checker<'_> {
                 is_foreign,
             );
         }
-        if is_structure {
+        if is_copied {
             return None;
         }
         let [byte, word] = RESULT_REGISTERS;
@@ -320,15 +325,16 @@ fn find_widths(
         KnownKind::U16
         | KnownKind::I16
         | KnownKind::TextAddress
-        | KnownKind::Text(_)
         | KnownKind::Pointer(_)
         | KnownKind::Function(_) => &[Width::Word],
-        KnownKind::Structure(_) | KnownKind::Array(..)
+        KnownKind::Structure(_) | KnownKind::Array(..) | KnownKind::Text(_)
             if direction == Direction::In =>
         {
             &[Width::Word]
         }
-        KnownKind::Structure(_) | KnownKind::Array(..) => &[],
+        KnownKind::Structure(_) | KnownKind::Array(..) | KnownKind::Text(_) => {
+            &[]
+        }
         KnownKind::Void | KnownKind::Fraction => return None,
     })
 }

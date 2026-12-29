@@ -3,7 +3,7 @@
 How the language ZC handles text on a computer with 48 KB of memory, and why. The first half explains the idea and needs only some knowledge of C.
 The second half shows what the compiler makes of `$"Score {n}"`.
 
-**State, 2026-12-29:** the compiler knows the types `str` and `const str`, but it cannot write texts yet: no assignment, `+`, `==` or `$"..."`, and no `str` as a parameter or result. The main parts of these, passing, results, joining, printing in pieces, were written by hand in the ZC of today, in the way the
+**State, 2026-12-29:** the compiler knows the types `str` and `const str`, and passes `str` to functions and back, with the hidden size. It cannot copy, join or compare texts yet: no `name = other;`, `+`, `==` or `$"..."`. A function writes its text character by character. The main parts of these, passing, results, joining, printing in pieces, were written by hand in the ZC of today, in the way the
 compiler would translate it, and ran on an emulated ZX Spectrum. Decisions and open points are in [zc_strings](agent/plan/zc_strings.md).
 
 ## The problem
@@ -96,7 +96,7 @@ add_ending(file);       // file is a str[20]
         CALL add_ending
 ```
 
-`sizeof(name)` inside of the function is this hidden size. So it can be passed on to a routine that wants both, such as one of a ROM. With a `const str`, nothing is written, so no size travels: only `HL`.
+`sizeof(name)` inside of the function is this hidden size, a `u8` that is only known while the program runs. So it can be passed on to a routine that wants both, such as one of a ROM. With a `const str`, nothing is written, so no size travels: only `HL`.
 
 If a text does not fit, it is cut off, and there is still a 0 at the end. If the compiler already sees that it does not fit, it is an error.
 
@@ -174,6 +174,18 @@ In C, the two would be `void make_name(char* name, unsigned char size)` and `voi
 One mistake is only possible with the second: giving the address of a box of the function itself, which is gone when the function returns. The compiler warns where it can see this. But an address can always be wrong, and that is the business of the programmer.
 
 A returned value has the same two forms. `str[20] make_name()` fills a box of the caller, and `const str find_name()` returns an address.
+
+Which box does `str[20] make_name()` fill? The one that waits for the text:
+
+| Call | Box | Size that travels |
+|---|---|---|
+| `line = make_name();` | `line` itself, nothing is copied | that of `line` |
+| `return make_name();` | the box that this function got from its own caller | the one that it got |
+| `show(make_name());` | a hidden one | 20, from the result type |
+| `make_name();` | a hidden one with 1 byte, for the 0 | 1 |
+| `line = change(line);` | a hidden one, then it is copied, with a warning | that of `line` |
+
+In the last case, the function would destroy the text that it is still reading.
 
 ## Putting a text together in a box
 

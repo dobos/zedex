@@ -210,6 +210,8 @@ fn verify_people() {
         (2, "Alan        4   Doctor"),
         (4, "Hart        4   of 6"),
         (6, "Longest: Rear admiral"),
+        (8, "Rear admiral Grace"),
+        (9, "Rear admiral G"),
     ] {
         assert_eq!(read_line(machine, &rom, row), expected);
     }

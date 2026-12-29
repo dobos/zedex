@@ -75,9 +75,6 @@ const FRACTIONS: &str = "numbers with a fraction";
 /// What is missing for a text that is copied or put together.
 const WRITTEN_TEXTS: &str = "writing a str";
 
-/// What is missing for a buffer that a function writes.
-const PASSED_TEXTS: &str = "a str as a parameter or result";
-
 /// A gap is something that lowering cannot do yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Gap {
@@ -201,8 +198,13 @@ struct Translator<'a> {
     variables: Vec<Variable>,
     /// The variable for each local of the source.
     locals: BTreeMap<usize, usize>,
-    /// The variable with the address for the result, if it is a struct.
+    /// The variable with the address for the result, if it is a struct or a
+    /// text.
     result_address: Option<usize>,
+    /// The variable with the size of the place there, if it is a text.
+    result_size: Option<usize>,
+    /// The variable with the size of each parameter `str`.
+    text_sizes: BTreeMap<usize, usize>,
     /// How many names for temporary variables were tried.
     temporaries: usize,
     /// All blocks, also those that are not written yet.
@@ -240,6 +242,8 @@ impl<'a> Translator<'a> {
             variables: vec![],
             locals: BTreeMap::new(),
             result_address: None,
+            result_size: None,
+            text_sizes: BTreeMap::new(),
             temporaries: 0,
             blocks: Blocks::new(),
             targets: vec![],
@@ -265,13 +269,25 @@ impl<'a> Translator<'a> {
                 parameters.push(Parameter::ResultAddress(address));
                 None
             }
+            KnownKind::Text(_) => {
+                let address = translator.add_result_address();
+                let size = translator.add_text_size(address);
+                translator.result_size = Some(size);
+                parameters.push(Parameter::ResultAddress(address));
+                parameters.push(Parameter::Input(size));
+                None
+            }
             kind => Some(translator.find_type(kind)?),
         };
         for local in 0..source.parameters {
-            if let Some(known) = &source.locals[local].known
-                && let KnownKind::Text(_) = known.kind
-            {
-                return Err(translator.build_gap(PASSED_TEXTS));
+            if translator.is_text(local) {
+                // The characters stay with the caller, also for out.
+                let address = translator.find_variable(local)?;
+                let size = translator.add_text_size(address);
+                translator.text_sizes.insert(local, size);
+                parameters.push(Parameter::Input(address));
+                parameters.push(Parameter::Input(size));
+                continue;
             }
             if translator.is_structure(local)
                 && !translator.is_address_parameter(local)
@@ -337,7 +353,24 @@ impl<'a> Translator<'a> {
         }
     }
 
-    /// Add the parameter for the address of a result that is a struct.
+    /// Add the parameter for the size of a buffer.
+    ///
+    /// # Arguments
+    /// * `address` - The variable with the address of the buffer.
+    ///
+    /// # Returns
+    /// The variable, `line.size` for `line`. No name of the source has a point.
+    fn add_text_size(&mut self, address: usize) -> usize {
+        let name = format!("{}.size", self.variables[address].name);
+        self.variables.push(Variable {
+            name,
+            kind: NumberType::U8,
+            is_temporary: false,
+        });
+        self.variables.len() - 1
+    }
+
+    /// Add the parameter for the address of a result that is a struct or text.
     ///
     /// # Returns
     /// The variable.
@@ -364,7 +397,8 @@ impl<'a> Translator<'a> {
     fn return_values(&mut self, value: Option<Value>) {
         let mut values: Vec<Value> = value.into_iter().collect();
         for local in 0..self.source.parameters {
-            if self.source.locals[local].word != "out" {
+            // A text is where the caller wants it already.
+            if self.source.locals[local].word != "out" || self.is_text(local) {
                 continue;
             }
             let Some(variable) = self.locals.get(&local).copied() else {
@@ -422,12 +456,14 @@ impl<'a> Translator<'a> {
             CheckedKind::Return(value) => {
                 let value = match (value, self.result_address) {
                     (Some(value), Some(result)) => {
-                        let kind = self.source.result;
-                        self.translate_whole(
-                            value,
-                            kind,
-                            Value::Variable(result),
-                        )?;
+                        let target = Value::Variable(result);
+                        if let Some(size) = self.result_size {
+                            let size = Value::Variable(size);
+                            self.translate_text(value, target, size)?;
+                        } else {
+                            let kind = self.source.result;
+                            self.translate_whole(value, kind, target)?;
+                        }
                         None
                     }
                     (Some(value), None) => Some(self.translate_value(value)?),
@@ -558,6 +594,10 @@ impl<'a> Translator<'a> {
             TypedKind::Function(name) => {
                 let address = Value::Address(self.find_item(name, 0, false), 0);
                 return Ok(self.place_value(address, target));
+            }
+            TypedKind::TextSize(local) => {
+                let size = Value::Variable(self.text_sizes[local]);
+                return Ok(self.place_value(size, target));
             }
             TypedKind::Name(_, Some(local)) if !self.is_in_memory(*local) => {
                 let variable = self.find_variable(*local)?;

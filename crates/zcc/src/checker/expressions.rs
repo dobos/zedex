@@ -196,6 +196,9 @@ impl Checker<'_> {
             }
             Kind::ValueSize(value) => {
                 let known = self.find_measured_type(value)?;
+                if let Some(size) = self.build_text_size(value, &known, place) {
+                    return Some(size);
+                }
                 self.verify_measured(&known, place)?;
                 let size = self.measure_type(&known, place)?;
                 Some(build_number(size, place))
@@ -232,7 +235,7 @@ impl Checker<'_> {
     /// # Returns
     /// The expression with its types, or nothing after a mistake. A division
     /// by 0 is not reported if it never happens.
-    fn type_part(
+    pub(super) fn type_part(
         &mut self,
         expression: &Expression,
         is_skipped: bool,
@@ -788,6 +791,16 @@ impl Checker<'_> {
                  address"
             );
             self.report(place, MessageKind::ReadOnly, text);
+            return None;
+        }
+        if value.known.kind == KnownKind::Text(None) {
+            let name = value.find_variable().unwrap_or_default();
+            let text = format!(
+                "the size of {name} is only known when the program runs, so \
+                 there is no type for its address; {name} alone becomes a \
+                 char* with the same address"
+            );
+            self.report(place, MessageKind::WrongType, text);
             return None;
         }
         let pointer = KnownKind::Pointer(Box::new(value.known.clone()));

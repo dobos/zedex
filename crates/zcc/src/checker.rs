@@ -73,7 +73,7 @@ mod results;
 pub(crate) mod scopes;
 mod sections;
 mod statements;
-mod texts;
+pub(crate) mod texts;
 pub(crate) mod typed;
 pub(crate) mod types;
 mod values;
@@ -128,6 +128,9 @@ pub struct Checker<'a> {
     statements: BTreeMap<usize, Vec<CheckedStatement>>,
     /// The values of global variables that are stored with the program.
     start_values: BTreeMap<usize, Typed>,
+    /// The calls whose text goes to a hidden place first, by their file, line
+    /// and column.
+    hidden_places: BTreeSet<(usize, usize, usize)>,
     /// How many calls of constant functions the current calculation has.
     calls: usize,
     /// The mistakes in each file.
@@ -210,6 +213,7 @@ impl<'a> Checker<'a> {
             position: Position::default(),
             statements: BTreeMap::new(),
             start_values: BTreeMap::new(),
+            hidden_places: BTreeSet::new(),
             calls: 0,
             problems: vec![vec![]; program.sources.len()],
         };

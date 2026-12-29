@@ -121,6 +121,7 @@ Four ideas shaped nearly everything:
 | 9c-4 | `switch` as comparisons or as a table of addresses | Random programs; five breaks on purpose; the months on the screen, and `game.zc` can be played for the first time |
 | 9c-5 | Structs and lists: copying, passing by value, results | Random programs, now with structs, on the emulator and against GCC; six breaks on purpose; a table of scores that is sorted on the screen |
 | 9c-6 | Texts: first the types `str` and `const str` | The same steps as with `char[20]` and `const char*`; names and titles on the screen |
+| 9c-6 | Texts: `str` as a parameter and result, with a hidden size | The same steps as with address and size passed by hand; results from assembly code on the emulator; a cut-off name on the screen |
 
 There were pauses for order in between: unit tests moved to directories of their own (D156), and a try to improve the layout of `rustfmt` was given up.
 

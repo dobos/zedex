@@ -203,7 +203,9 @@ pub fn run_call(
     let function = runner.find_function(name)?;
     let parameters = &function.parameters;
     if let Some(Parameter::ResultAddress(_)) = parameters.first() {
-        return Err(format!("{name} returns a struct, which has no number"));
+        return Err(format!(
+            "{name} returns a struct or a text, which has no number"
+        ));
     }
     if arguments.len() != parameters.len() {
         let (expected, count) = (parameters.len(), arguments.len());

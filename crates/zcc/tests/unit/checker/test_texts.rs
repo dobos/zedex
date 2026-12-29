@@ -110,6 +110,58 @@ fn verify_sizes() {
     }
 }
 
+/// Verify the size of a parameter, which the caller passes.
+#[test]
+fn verify_received_sizes() {
+    for body in [
+        "u8 a = sizeof(text);",
+        "u16 a = sizeof(text) - 1;",
+        "text[sizeof(text) - 1] = 'x';",
+        "if (sizeof(text) < 5) { n = 1; }",
+    ] {
+        let source = format!("{NAMES} void f(str text) {{ {body} }}");
+        assert_eq!(list_mistakes(&source), [], "{body}");
+        // It is known, although the text has no value yet.
+        let source =
+            format!("{NAMES} void f(out str text) {{ {body} fill(text); }}");
+        assert_eq!(list_mistakes(&source), [], "{body}");
+    }
+    for (body, number) in [
+        ("u8[sizeof(text)] own;", 406),
+        ("const u8 SIZE = sizeof(text);", 406),
+        (
+            "switch (n) { case sizeof(text): break; default: break; }",
+            406,
+        ),
+        ("p = (char*)&text;", 601),
+        ("str copy = text;", 602),
+    ] {
+        let source = format!("{NAMES} void f(str text) {{ {body} }}");
+        assert_eq!(list_mistakes(&source), [(number, 1)], "{body}");
+    }
+}
+
+/// Verify a `str` whose size comes from the result of a function.
+#[test]
+fn verify_result_sizes() {
+    let create = "str[9] create(u8 a) { return create(a); }";
+    let source = "void f() { str a = create(5); }";
+    let names = list_names(&format!("{create} {source}"));
+    assert!(
+        names.contains(&"variable str[9] a".to_string()),
+        "{names:?}"
+    );
+    for (source, number) in [
+        ("void f() { str a = get(); }", 602),
+        ("void f() { str a = create(q); }", 601),
+        ("void f() { str a = nothing(); }", 501),
+        ("str b = create(5);", 406),
+    ] {
+        let source = format!("{NAMES} {create} {source}");
+        assert_eq!(list_mistakes(&source), [(number, 1)], "{source}");
+    }
+}
+
 /// Verify which types become a text, and what a text becomes.
 #[test]
 fn verify_conversions() {

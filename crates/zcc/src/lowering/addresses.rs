@@ -339,7 +339,13 @@ impl Translator<'_> {
             TypedKind::Call(..) => {
                 let size = self.checker.get_size(&value.known.kind);
                 let address = self.add_temporary_item(size);
-                self.translate_call(value, Wanted::Bytes(address))
+                let wanted = match value.known.kind {
+                    KnownKind::Text(_) => {
+                        Wanted::Text(address, Value::Constant(size))
+                    }
+                    _ => Wanted::Bytes(address),
+                };
+                self.translate_call(value, wanted)
             }
             _ => Err(self.build_gap(FRACTIONS)),
         }
@@ -358,6 +364,18 @@ impl Translator<'_> {
         local < self.source.parameters
             && (known.is_some_and(|k| k.kind.is_array())
                 || (found.word == "in" && self.is_structure(local)))
+    }
+
+    /// Check whether a local is a buffer for a text.
+    ///
+    /// # Arguments
+    /// * `local` - Its place among the locals.
+    ///
+    /// # Returns
+    /// True for a `str`. For a parameter, a second one has its size.
+    pub(super) fn is_text(&self, local: usize) -> bool {
+        let known = self.source.locals[local].known.as_ref();
+        known.is_some_and(|k| matches!(k.kind, KnownKind::Text(_)))
     }
 
     /// Check whether a local is a struct.

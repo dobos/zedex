@@ -726,6 +726,76 @@ fn verify_calls() {
     );
 }
 
+/// Verify that texts arrive with their sizes, in registers and on the stack.
+#[test]
+fn verify_texts() {
+    let source = "str[20] line; str[8] small; \
+        void fill(out str text, char c) { u8 i = 0; \
+            while (i < sizeof(text) - 1) { text[i] = c; i++; } \
+            text[i] = '\\x00'; } \
+        u16 weigh(const str text) { u16 sum = 0; \
+            for (u8 i = 0; text[i] != '\\x00'; i++) \
+            { sum = (sum << 1) + (u8)text[i]; } return sum; } \
+        void split(const str text, out str a, out str b) \
+            { fill(out a, text[0]); fill(out b, 'y'); } \
+        void change(str a, u8 i, str b) { a[i] = b[0]; b[sizeof(b) - 2] = \
+            (char)sizeof(a); } \
+        u16 run(u8 i) { str[5] own; fill(out small, 'x'); \
+            split(small, out line, out own); \
+            u16 first = weigh(line) ^ weigh(own); fill(out small, 'q'); \
+            change(line, i, small); change(small, i, own); fill(out, '!'); \
+            return first ^ weigh(line) + weigh(small) + (weigh(own) << 1); }";
+    verify_results(source, &[("run", &[0]), ("run", &[3])]);
+}
+
+/// Verify texts as results. The interpreter cannot run the assembly that writes
+/// them, so what is expected is given here.
+#[test]
+fn verify_text_results() {
+    let source = "#pragma warning(C1010, off)\n\
+        str[20] line; struct Entry { char before; str[8] name; char after; } \
+        Entry entry; \
+        function str[6] Maker([register(E)] char c); \
+        [naked] str[6] repeat([register(E)] char c) { asm { \n\
+                LD B,A \n DEC B \n JR Z,.end \n\
+        .next:  LD (HL),E \n INC HL \n DJNZ .next \n\
+        .end:   LD (HL),0 \n RET \n } } \
+        [naked] str[20] twice([register(DE)] const str text) { asm { \n\
+                PUSH DE \n CALL .copy \n POP DE \n\
+        .copy:  LD A,(DE) \n LD (HL),A \n OR A \n RET Z \n\
+                INC HL \n INC DE \n JR .copy \n } } \
+        str[9] pass(char c) { return repeat(c); } \
+        u8 count(const str text) { u8 i = 0; \
+            while (text[i] != '\\x00') { i++; } return i; } \
+        void set(str text) { text = repeat('s'); } \
+        u8 run(u8 way) { switch (way) { \
+            case 0: line = repeat('a'); return count(line); \
+            case 1: return count(repeat('a')); \
+            case 2: str own = repeat('a'); return count(own); \
+            case 3: str[7] small = pass('a'); return count(small); \
+            case 4: return count(pass('a')); \
+            case 5: entry.before = '<'; entry.after = '>'; \
+                entry.name = repeat('a'); return count(entry.name) + \
+                (entry.before == '<' && entry.after == '>' ? 10 : 0); \
+            case 6: set(line); set(entry.name); \
+                return count(line) + count(entry.name); \
+            case 7: Maker maker = repeat; line = maker('a'); \
+                return count(line) + count(maker('b')); \
+            case 8: str[12] text; text = repeat('b'); text[0] = 'a'; \
+                text[3] = '\\x00'; text = twice(text); \
+                return count(text) * 10 + \
+                (text[3] == 'a' && text[4] == 'b' ? 1 : 0); \
+            case 9: line[0] = '\\x00'; repeat('a'); return count(line); \
+            default: return 0; } }";
+    let program = translate_file(source);
+    for (way, expected) in
+        [19, 5, 5, 6, 8, 17, 26, 24, 61, 0].iter().enumerate()
+    {
+        let found = run_function(&program, "run", &[way as i64]);
+        assert_eq!(found, *expected, "way {way}");
+    }
+}
+
 /// Verify the example for instructions.
 #[test]
 fn verify_example() {

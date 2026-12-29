@@ -1,6 +1,6 @@
 # Strings in ZC
 
-The design of the type `str`. [zc-strings](../../zc-strings.md) explains it from the beginning, with examples. Agreed with the owner on 2026-12-29 (D250 to D270). Step 1 of the order below is built. What is still open is at the end. The details of
+The design of the type `str`. [zc-strings](../../zc-strings.md) explains it from the beginning, with examples. Agreed with the owner on 2026-12-29 (D250 to D270). Steps 1 and 2 of the order below are built. What is still open is at the end. The details of
 texts with values inside, `$"x = {x}"`, are the next discussion.
 
 ## The idea
@@ -49,7 +49,8 @@ The size is a normal byte directly behind its address, so the calling convention
 - A result `str[20] describe(u16 n)` is called exactly like `void describe(out str result, u16 n)`. The 20 is only used where the call has no target: `show(describe(5))` gets a
   hidden place of 20 bytes in the frame of the caller. In `line = describe(5)`, the function writes directly into `line` and gets the size of `line`.
 - `const str get_name()` returns an address, which is right for a constant text.
-- `out` alone (D125) passes a hidden place of one byte. Only the 0 fits.
+- `out` alone (D125) passes a hidden place of one byte. Only the 0 fits. Built the same way for a call whose result nobody uses, `describe(5);`.
+- Where the caller needs a hidden place because the target is also read (see below), that place has the size of the target, not the one from the result type. So the text is cut off at the same character as without it.
 - `out str` is an exception from "`out` is always a value" (D124): a text does not fit into registers. An `out` parameter has to be set before the function returns, as always. Passing it on, as `out` or
   as a `char*`, counts as setting it.
 - An `extern` function has no hidden arguments. It has `char*` and `u8`, each with its register, and one writes what one means:
@@ -117,6 +118,7 @@ With the usual calling convention, position and room arrive in `HL` and `A` and 
 | `a = $"{b}{a}"`, `a += a` | the text is put together in a hidden place first, then copied. A warning says so (D262) |
 | `a = describe(a)`, `*p` as an argument while `a` is global | the same. Whether the two can meet is found out as for the warning C1009 |
 | two parameters that are the same buffer | not noticed. The programmer has to know |
+| a parameter and a local variable | never the same: the variable did not exist yet when the caller passed the address |
 | a function that reads a global text while its result goes there | not noticed |
 
 The compiler looks for the place of the target in all pieces behind the first one, also inside of `{f(a)}`.
@@ -223,7 +225,7 @@ Tried in today's ZC on the Spectrum, with the hidden parts written by hand, for 
 ## Order of work
 
 1. The type: declaring, `sizeof`, conversions, `const str`, reading single characters. **Done**, see [zc_implementation](zc_implementation.md).
-2. Hidden sizes: parameters, `out`, results, hidden places.
+2. Hidden sizes: parameters, `out`, results, hidden places. **Done.** A normal function can only return what another one returns, until step 3 copies texts. In `a = f(a)` with a parameter `str a`, the hidden place has no known size; this waits for the same copy.
 3. Assigning, `==`, `+=` and `+`, with the library.
 4. `$"..."`.
 5. The debugger shows a `str` as a text up to its 0.

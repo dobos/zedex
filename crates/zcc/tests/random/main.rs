@@ -320,6 +320,8 @@ fn load_arguments(
 /// Compare the emulator with the interpreter.
 ///
 /// # Arguments
+/// * `name` - How the files begin. Tests run at the same time, so each needs
+///   its own: a file that another one is just writing would look empty.
 /// * `seed` - The program.
 /// * `change` - Changes the text for the assembler.
 ///
@@ -329,11 +331,12 @@ fn load_arguments(
 /// # Errors
 /// Fails with the first difference.
 fn check_emulator(
+    name: &str,
     seed: u64,
     change: fn(String) -> String,
 ) -> Result<(usize, usize), String> {
     let program = writer::write_program(seed);
-    let path = write_file(&format!("emulator_{seed}.zc"), &program.zc);
+    let path = write_file(&format!("{name}_{seed}.zc"), &program.zc);
     let mut steps = translate_file(&path);
     let code = generate_code(&mut steps, change);
     let calls = program.calls.iter();
@@ -379,7 +382,7 @@ fn describe_difference(
 fn verify_emulator() {
     let (mut count, mut all) = (0, 0);
     for seed in list_seeds(8) {
-        let found = check_emulator(seed, |text| text);
+        let found = check_emulator("emulator", seed, |text| text);
         let found = found
             .unwrap_or_else(|text| panic!("ZEDEX_RANDOM_SEED={seed}: {text}"));
         count += found.0;
@@ -400,7 +403,8 @@ fn verify_mistakes() {
     ];
     for (index, change) in changes.into_iter().enumerate() {
         let mut seeds = 1..=8;
-        let is_found = seeds.any(|seed| check_emulator(seed, change).is_err());
+        let is_found =
+            seeds.any(|seed| check_emulator("mistake", seed, change).is_err());
         assert!(is_found, "change {index}");
     }
 }

@@ -235,23 +235,131 @@ fn verify_texts() {
 fn verify_text_gaps() {
     let names = "struct E { str[8] name; u8 score; } \
         str[20] a; str[20] b; E e; void show(const str text) {}";
-    let writing = "writing a str";
-    let passing = "a str as a parameter or result";
-    for (source, expected) in [
-        ("void f() { a = \"x\"; }", writing),
-        ("void f() { a = b; }", writing),
-        ("void f() { str[9] c = b; }", writing),
-        ("void f() { show(a = b); }", writing),
-        ("void f() { e.name = b; }", writing),
-        ("void f() { e = { b, 1 }; }", writing),
-        ("void f() { E c = { b, 1 }; }", writing),
-        ("void f() { str[2][9] c = { b, \"x\" }; }", writing),
-        ("void f(str c) {}", passing),
-        ("void f(out str c) { b[0] = 'x'; c[0] = 'x'; }", passing),
-        ("str[9] f() { return \"x\"; }", writing),
+    for source in [
+        "void f() { a = \"x\"; }",
+        "void f() { a = b; }",
+        "void f() { str[9] c = b; }",
+        "void f() { show(a = b); }",
+        "void f() { e.name = b; }",
+        "void f() { e = { b, 1 }; }",
+        "void f() { E c = { b, 1 }; }",
+        "void f() { str[2][9] c = { b, \"x\" }; }",
+        "void f(str c) { c = b; }",
+        "void f(out str c) { c = \"x\"; }",
+        "str[9] f() { return \"x\"; }",
+        "str[9] f() { str[9] c; c[0] = 'x'; return c; }",
+        // The size of the hidden place is not known.
+        "str[9] make(const str c) { return make(c); } \
+         void f(str c) { c = make(c); }",
     ] {
         let functions = translate_text(&format!("{names} {source}"));
         let gap = functions.last().unwrap().as_ref().unwrap_err();
-        assert_eq!(gap.text, expected, "{source}");
+        assert_eq!(gap.text, "writing a str", "{source}");
+    }
+}
+
+/// Verify that the size of a text travels as if the source had a parameter for
+/// it: both programs have the same steps.
+#[test]
+fn verify_text_sizes() {
+    let texts = "struct Entry { str[8] name; u8 score; } str[20] line; \
+        Entry entry; const str[2] WORDS = { \"one\", \"two\" }; \
+        function str[9] Maker(u16 n); \
+        extern void read_line(char* buffer, u8 size); \
+        void show(const str text) {} \
+        void ask(out str answer) { read_line(answer, sizeof(answer)); } \
+        void change(str text, char c) { text[sizeof(text) - 2] = c; } \
+        void split(const str text, out str a, out str b) \
+        { ask(out a); ask(out b); change(a, text[0]); } \
+        str[9] make(u16 n) { if (n > 5) { return make(n - 1); } \
+        return make(n); } \
+        void f(str own, u8 i, Maker maker) { str[5] small; \
+        ask(out line); ask(out own); ask(out entry.name); ask(out); \
+        split(WORDS[i], out line, out small); change((str[7])0x5B00, 'x'); \
+        line = make(1); entry.name = make(2); own = make(sizeof(own)); \
+        str[6] start = make(3); show(make(4)); make(5); line = maker(6); }";
+    let numbers = "struct Entry { char[8] name; u8 score; } char[20] line; \
+        Entry entry; const char* const[2] WORDS = { \"one\", \"two\" }; \
+        function void Maker(char* result, u8 size, u16 n); \
+        extern void read_line(char* buffer, u8 size); \
+        void show(const char* text) {} \
+        void ask(char* answer, u8 answer_size) \
+        { read_line(answer, answer_size); } \
+        void change(char* text, u8 text_size, char c) \
+        { text[text_size - 2] = c; } \
+        void split(const char* text, char* a, u8 a_size, char* b, u8 b_size) \
+        { ask(a, a_size); ask(b, b_size); change(a, a_size, text[0]); } \
+        void make(char* result, u8 result_size, u16 n) { if (n > 5) \
+        { make(result, result_size, n - 1); return; } \
+        make(result, result_size, n); } \
+        void f(char* own, u8 own_size, u8 i, Maker maker) { char[5] small; \
+        char[1] t1; ask(line, 20); ask(own, own_size); ask(entry.name, 8); \
+        ask(t1, 1); split(WORDS[i], line, 20, small, 5); \
+        change((char*)0x5B00, 7, 'x'); make(line, 20, 1); \
+        make(entry.name, 8, 2); make(own, own_size, own_size); \
+        char[6] start; make(start, 6, 3); char[9] t7; make(t7, 9, 4); \
+        show(t7); char[1] t8; make(t8, 1, 5); maker(line, 20, 6); }";
+    let describe = |source: &str| {
+        let found = translate_file(source).functions.into_iter();
+        let found = found.map(|function| {
+            let text = function.unwrap().to_string();
+            // Behind the first line are the names of what is in memory, which
+            // come in another order.
+            let lines = text.lines();
+            let lines = lines.filter(|line| !line.contains(" in memory: "));
+            let text = lines.collect::<Vec<_>>().join("\n");
+            text.replace("_size", ".size").replace("result at ", "")
+        });
+        found.collect::<Vec<_>>()
+    };
+    let (found, expected) = (describe(texts), describe(numbers));
+    assert_eq!(found.len(), expected.len());
+    for (found, expected) in found.iter().zip(&expected) {
+        assert_eq!(found, expected);
+    }
+}
+
+/// Verify the hidden place for a text whose function reads the same place.
+#[test]
+fn verify_hidden_places() {
+    let names = "#pragma warning(C1010, off)\nstr[20] line; \
+        str[9] make(const str text) { return make(text); } \
+        [careful] [naked] str[9] copy([register(DE)] const str text) \
+        { asm { RET } } void set(str text, char c) {}";
+    for (statement, expected) in [
+        (
+            "line = make(line);",
+            "call make(&t1, 20, &line)\ncopy 20 bytes from &t1 to &line",
+        ),
+        ("line = make(other);", "call make(&line, 20, &other)"),
+        (
+            "line = copy(other);",
+            "call copy(&t1, 20, &other)\ncopy 20 bytes from &t1 to &line",
+        ),
+        (
+            "line = make(make(line));",
+            "call make(&t1, 9, &line)\ncall make(&line, 20, &t1)",
+        ),
+        // The address is that of before the call, for the text and the result.
+        (
+            "char* p = other; set((str[9])p, *p++);",
+            "p = &other\nt1 = p\nt2 = p\np = p + 1\nt3 = load u8 at t2\n\
+             call set(t1, 9, t3)",
+        ),
+        (
+            "char* p = other; (str[9])p = make((const str)p++);",
+            "p = &other\nt1 = p\nt3 = p\np = p + 1\ncall make(&t2, 9, t3)\n\
+             copy 9 bytes from &t2 to t1",
+        ),
+    ] {
+        let source =
+            format!("{names} str[7] other; void f() {{ {statement} }}");
+        let functions = translate_text(&source);
+        let text = functions.last().unwrap().as_ref().unwrap().to_string();
+        let (_, steps) = text.split_once("start:\n").unwrap();
+        let steps = steps.lines().map(|line| line.trim());
+        let steps = steps.map(|line| line.split("  ").next().unwrap());
+        let steps: Vec<_> = steps.collect();
+        assert_eq!(steps.join("\n"), format!("{expected}\nreturn"));
     }
 }

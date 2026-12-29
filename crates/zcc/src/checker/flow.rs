@@ -230,6 +230,7 @@ impl Checker<'_> {
             | TypedKind::Fraction(_)
             | TypedKind::Text(_)
             | TypedKind::Function(_)
+            | TypedKind::TextSize(_)
             | TypedKind::IgnoredResult => {}
             TypedKind::Name(name, _) => self.verify_assigned(name, value.place),
             TypedKind::List(values) => {

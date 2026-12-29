@@ -52,6 +52,18 @@ pub(crate) struct KnownParameter {
     pub known: Option<KnownType>,
 }
 
+impl KnownParameter {
+    /// Check whether the function gets a buffer for a text.
+    ///
+    /// # Returns
+    /// True for `str` and `out str`. Then the address goes in, also with
+    /// `out`, and the size behind it.
+    pub fn is_buffer(&self) -> bool {
+        let known = self.known.as_ref();
+        known.is_some_and(|known| matches!(known.kind, KnownKind::Text(_)))
+    }
+}
+
 impl Checker<'_> {
     /// Find the signature of a function.
     ///
@@ -170,18 +182,25 @@ impl Checker<'_> {
             Some(KnownKind::Structure(_)) => {
                 convention.arguments.push(Route::Usual);
             }
+            // For a text, its size follows.
+            Some(KnownKind::Text(_)) => {
+                convention.arguments.extend([Route::Usual; 2]);
+            }
             Some(_) => {
                 let route = find_route(&function.attributes, "returns");
                 convention.results.push(route);
             }
         }
-        for parameter in &function.parameters {
+        let known = signature.map_or(&[][..], |known| &known.parameters);
+        for (parameter, known) in function.parameters.iter().zip(known) {
             let attributes = &parameter.attributes;
             if find_attribute(attributes, "atreturnaddress").is_some() {
                 continue;
             }
             let route = find_route(attributes, "register");
-            if parameter.direction == Direction::Out {
+            if known.is_buffer() {
+                convention.arguments.extend([route, Route::Usual]);
+            } else if parameter.direction == Direction::Out {
                 convention.results.push(route);
             } else {
                 convention.arguments.push(route);
