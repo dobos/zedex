@@ -1,6 +1,6 @@
 // Draw small pictures at any pixel.
 
-import "hardware.zc";
+import <hardware.zc>;
 
 struct Sprite {
     u8 height;

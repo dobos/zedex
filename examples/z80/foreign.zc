@@ -1,8 +1,8 @@
 // Functions that the compiler does not write, bytes behind a call, asm, and
 // operators between structs.
 //
-//     zcc --show intermediate examples/zc/foreign.zc
-//     zcc --run "is_in_front()" examples/zc/foreign.zc
+//     zcc --show intermediate examples/z80/foreign.zc
+//     zcc --run "is_in_front()" examples/z80/foreign.zc
 
 struct Point {
     u8 x;

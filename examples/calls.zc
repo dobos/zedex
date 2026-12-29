@@ -1,7 +1,7 @@
 // Calls: arguments, results, and structs on their way.
 //
-//     zcc --show intermediate examples/zc/calls.zc
-//     zcc --run "add_digits(1234)" examples/zc/calls.zc
+//     zcc --show intermediate examples/calls.zc
+//     zcc --run "add_digits(1234)" examples/calls.zc
 
 struct Point {
     u8 x;

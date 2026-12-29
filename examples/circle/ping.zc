@@ -1,6 +1,6 @@
 // Two files that import each other, and one of a library. Each is read once:
 //
-//     zcc --show tree -L examples/zc/circle/library examples/zc/circle/ping.zc
+//     zcc --show tree -L examples/circle/library examples/circle/ping.zc
 
 import "pong.zc";
 import <counter.zc>;

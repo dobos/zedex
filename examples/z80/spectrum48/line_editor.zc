@@ -1,8 +1,8 @@
 // A line editor as a ROM of its own. It uses nothing of the original ROM,
 // except the place of the font, which only stands for one of ours.
 
-import "hardware.zc";
-import "keyboard.zc";
+import <hardware.zc>;
+import <keyboard.zc>;
 
 section ROM {
     start = 0x0000;

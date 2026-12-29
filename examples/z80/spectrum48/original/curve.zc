@@ -1,7 +1,7 @@
 // Draw a sine curve, on the original ROM.
 
-import "original_rom.zc";
-import "f5.zc";
+import <rom.zc>;
+import <float.zc>;
 
 section PROGRAM {
     start = 0x8000;

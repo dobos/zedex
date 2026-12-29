@@ -1,7 +1,7 @@
 // Which functions fit the type of a function pointer. Behind each mistake is
 // its number.
 //
-//     zcc examples/zc/function_types.zc
+//     zcc examples/z80/function_types.zc
 
 function void Handler(u8 key);
 function u8 Reader();

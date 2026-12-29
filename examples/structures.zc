@@ -1,7 +1,7 @@
 // Structs, and start values of arrays and structs in functions:
 //
-//     zcc --show intermediate examples/zc/structures.zc
-//     zcc --run "move_all(3)" examples/zc/structures.zc
+//     zcc --show intermediate examples/structures.zc
+//     zcc --run "move_all(3)" examples/structures.zc
 
 struct Point {
     u8 x;

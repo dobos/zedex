@@ -1,13 +1,13 @@
 // The first program with functions that call each other:
 //
-//     zcc examples/zc/triangles.zc --tap target/triangles.tap
+//     zcc examples/z80/spectrum48/original/triangles.zc --tap target/triangles.tap
 //
 // It draws a triangle that consists of three triangles with half the size,
 // which consist of three triangles again, down to single points. Then it
 // returns to BASIC.
 
 // Beside BASIC, a program can have this part of the memory; see
-// instructions.zc.
+// ../instructions.zc.
 section PROGRAM {
     start = 0x8000;
     size = 0x7F58;

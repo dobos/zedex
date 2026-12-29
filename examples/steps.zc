@@ -1,7 +1,7 @@
 // Functions for a look at the simple steps:
 //
-//     zcc --show intermediate examples/zc/steps.zc
-//     zcc --run "mix(1, 6)" examples/zc/steps.zc
+//     zcc --show intermediate examples/steps.zc
+//     zcc --run "mix(1, 6)" examples/steps.zc
 
 // Each operation is one step, and what is inside comes first.
 u8 mix(u8 ink, u8 paper) {

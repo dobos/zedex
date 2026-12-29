@@ -1,6 +1,6 @@
 // The first program for the Spectrum itself:
 //
-//     zcc examples/zc/colours.zc --tap target/colours.tap
+//     zcc examples/z80/spectrum48/colours.zc --tap target/colours.tap
 //
 // It covers the screen with stripes of colours, moves them by one place and
 // begins again. After 32 rounds, which take about 4 seconds, it returns to

@@ -1,9 +1,9 @@
 // Functions for a look at the instructions of the Z80:
 //
-//     zcc --show instructions examples/zc/instructions.zc
+//     zcc --show instructions examples/z80/spectrum48/instructions.zc
 //
-// Calls are in triangles.zc, *, / and % in ../spectrum48/zc/numbers.zc, and
-// function pointers in ../spectrum48/zc/curves.zc.
+// Calls are in original/triangles.zc, *, / and % in original/numbers.zc, and
+// function pointers in original/curves.zc.
 
 // All memory that a program can have beside BASIC. Below are the variables of
 // the ROM (from 0x5C00), the BASIC program and the stack. The loader moves the

@@ -1,7 +1,7 @@
 // Function pointers.
 //
-//     zcc --show intermediate examples/zc/pointers.zc
-//     zcc --run "calculate(1, 9, 5)" examples/zc/pointers.zc
+//     zcc --show intermediate examples/z80/spectrum48/original/pointers.zc
+//     zcc --run "calculate(1, 9, 5)" examples/z80/spectrum48/original/pointers.zc
 
 // The type says how such a function is called. Names of parameters are
 // possible, but not needed: function u8 Operation(u8 left, u8 right);

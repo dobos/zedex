@@ -1,14 +1,15 @@
 // Text, numbers, a line and a sound with the routines of the original ROM:
 //
-//     zcc examples/spectrum48/zc/text.zc --tap target/text.tap
+//     zcc examples/z80/spectrum48/original/text.zc --tap target/text.tap \
+//         -L library --platform z80/spectrum48/original
 //
-// original_rom.zc says in which registers the routines want their values and
+// rom.zc says in which registers the routines want their values and
 // where their results are. This program calls them like all other functions.
 
-import "original_rom.zc";
+import <rom.zc>;
 
 // Beside BASIC, a program can have this part of the memory; see
-// ../../zc/instructions.zc.
+// ../instructions.zc.
 section PROGRAM {
     start = 0x8000;
     size = 0x7F58;

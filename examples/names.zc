@@ -1,7 +1,7 @@
 // Mistakes with names, types and constants. Behind each one is its number.
 // All are found in one run. To see what zcc knows about each name:
 //
-//     zcc --show names examples/zc/names.zc
+//     zcc --show names examples/names.zc
 
 // The order of declarations does not matter. These are right.
 u8[LINE_SIZE] line;

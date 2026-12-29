@@ -1,7 +1,7 @@
 // Lines with #. They decide what is compiled, so try it with different values:
 //
-//     zcc --show tree examples/zc/conditions.zc
-//     zcc --show tree -D LIVES=9 -D DEBUG examples/zc/conditions.zc
+//     zcc --show tree examples/conditions.zc
+//     zcc --show tree -D LIVES=9 -D DEBUG examples/conditions.zc
 
 #ifdef LIVES                    // set with -D LIVES=9
 #else

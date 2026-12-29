@@ -1,15 +1,16 @@
 // Calculations with *, / and %:
 //
-//     zcc examples/spectrum48/zc/numbers.zc -L library --tap target/numbers.tap
+//     zcc examples/z80/spectrum48/original/numbers.zc --tap target/numbers.tap \
+//         -L library --platform z80/spectrum48/original
 //
 // It prints a table of products, the prime numbers below 100, and a number
 // that it takes apart into its digits itself. Then it returns to BASIC.
 
 import <arithmetic.zc>;
-import "original_rom.zc";
+import <rom.zc>;
 
 // Beside BASIC, a program can have this part of the memory; see
-// ../../zc/instructions.zc.
+// ../instructions.zc.
 section PROGRAM {
     start = 0x8000;
     size = 0x7F58;

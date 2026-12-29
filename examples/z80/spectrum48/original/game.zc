@@ -1,10 +1,10 @@
 // A small game for tape, on the original ROM: keep the ball in the air.
 // O and P move the bat, H waits, Q ends the game.
 
-import "hardware.zc";
-import "original_rom.zc";
-import "sprite.zc";
-import "keyboard.zc";
+import <hardware.zc>;
+import <keyboard.zc>;
+import <rom.zc>;
+import "../sprite.zc";
 
 // The first 16K of RAM, up to 0x7FFF, are shared with the video chip and
 // slower. Code goes behind them, things that are rarely needed go into them.

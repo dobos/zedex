@@ -2,7 +2,7 @@
 // be lost. Behind each mistake is its number. To see how zcc understands the
 // expressions, with all conversions:
 //
-//     zcc --show types examples/zc/types.zc
+//     zcc --show types examples/types.zc
 
 struct Ball {
     u8 x, y;

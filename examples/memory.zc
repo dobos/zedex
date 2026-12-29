@@ -1,7 +1,7 @@
 // Arrays, pointers and variables that are always in memory:
 //
-//     zcc --show intermediate examples/zc/memory.zc
-//     zcc --run "find_largest()" examples/zc/memory.zc
+//     zcc --show intermediate examples/memory.zc
+//     zcc --run "find_largest()" examples/memory.zc
 
 u8[4] values = { 3, 9, 4, 7 };
 
