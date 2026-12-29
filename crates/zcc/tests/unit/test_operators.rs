@@ -63,3 +63,48 @@ fn verify_missing() {
         assert_eq!(text, expected, "{source}");
     }
 }
+
+/// Verify the functions for steps with texts.
+#[test]
+fn verify_texts() {
+    let functions = "extern char* append_str([register(HL)] char* a, \
+        [register(A)] u8 b, [register(DE)] const str c, \
+        [register(A)] out u8 d); ";
+    let program = "str[9] a; void f(const str b) { a = b; }";
+    let prepare = |source: &str| {
+        let functions = prepare_functions(&translate_file(source));
+        match functions.into_iter().next().unwrap() {
+            Ok(function) => {
+                function.describe_step(&function.blocks[0].steps[0])
+            }
+            Err(Fault::Mistake(0, problem)) => problem.text,
+            Err(fault) => panic!("{fault:?}"),
+        }
+    };
+    assert_eq!(
+        prepare(&format!("{functions}{program}")),
+        "call append_str(&a, 9, b)"
+    );
+    assert_eq!(
+        prepare(program),
+        "writing a text needs the function append_str; import <strings.zc>; \
+         has it, with the option -L library"
+    );
+    let source = "bool f(const str a, const str b) { return a == b; } \
+                  bool is_equal_str(char* a, const str b) { return true; }";
+    assert_eq!(
+        prepare(source),
+        "comparing texts needs the function is_equal_str with other types: \
+         bool is_equal_str(const str, const str)"
+    );
+    let descriptions = TextOperation::ALL.map(describe_text_function);
+    assert_eq!(
+        descriptions,
+        [
+            "char* append_str(char*, u8, const str, out u8)",
+            "char* append_char(char*, u8, char, out u8)",
+            "char* find_end(char*, u8, out u8)",
+            "bool is_equal_str(const str, const str)",
+        ]
+    );
+}

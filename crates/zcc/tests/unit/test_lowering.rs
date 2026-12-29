@@ -203,13 +203,12 @@ fn verify_texts() {
         while (text[i] != '\\x00') { i++; } return i; } \
         const str get(u8 i) { return i == 0 ? WORDS[i] : \"none\"; } \
         void fill(char* text) { *text = 'x'; } \
-        void f(u8 i, Entry entry) { str own = \"own\"; str[9] other; \
+        void f(u8 i, Entry entry) { str[4] own; own[0] = 'o'; str[9] other; \
         fill(other); fill(line); own[i] = names[i][2]; names[1][i] = own[0]; \
         count(own); count(names[i]); count(HELLO); count(get(i)); \
         count(entry.name); count(\"abc\"); const char* q = other; \
         Entry copy = entry; copy.name[i] = q[sizeof(line)]; }";
     let arrays = [
-        ("str own =", "char[] own ="),
         ("const str[2]", "const char* const[2]"),
         ("const str HELLO", "const char* const HELLO"),
         ("const str", "const char*"),
@@ -227,35 +226,6 @@ fn verify_texts() {
         data.chain(functions).collect::<Vec<_>>()
     };
     assert_eq!(describe(texts), describe(&arrays));
-}
-
-/// Verify that everything that writes a text is a gap, and never steps that do
-/// something else.
-#[test]
-fn verify_text_gaps() {
-    let names = "struct E { str[8] name; u8 score; } \
-        str[20] a; str[20] b; E e; void show(const str text) {}";
-    for source in [
-        "void f() { a = \"x\"; }",
-        "void f() { a = b; }",
-        "void f() { str[9] c = b; }",
-        "void f() { show(a = b); }",
-        "void f() { e.name = b; }",
-        "void f() { e = { b, 1 }; }",
-        "void f() { E c = { b, 1 }; }",
-        "void f() { str[2][9] c = { b, \"x\" }; }",
-        "void f(str c) { c = b; }",
-        "void f(out str c) { c = \"x\"; }",
-        "str[9] f() { return \"x\"; }",
-        "str[9] f() { str[9] c; c[0] = 'x'; return c; }",
-        // The size of the hidden place is not known.
-        "str[9] make(const str c) { return make(c); } \
-         void f(str c) { c = make(c); }",
-    ] {
-        let functions = translate_text(&format!("{names} {source}"));
-        let gap = functions.last().unwrap().as_ref().unwrap_err();
-        assert_eq!(gap.text, "writing a str", "{source}");
-    }
 }
 
 /// Verify that the size of a text travels as if the source had a parameter for

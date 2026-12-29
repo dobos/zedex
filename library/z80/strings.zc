@@ -1,0 +1,112 @@
+// Texts for the Z80. See ../generic/strings.zc.
+//
+// HL is the position and A the size, at the beginning and at the end. So
+// between two of these functions, nothing has to be moved. B counts what is
+// left, as DJNZ is the fastest way to count.
+
+// 50 T-states for each character.
+[naked, changes(AF, B, DE)]
+char* append_str(
+    [register(HL)]
+    char* position,
+    [register(A)]
+    u8 size,
+    [register(DE)]
+    const str text,
+    [register(A)]
+    out u8 left
+) {
+    asm {
+        LD B,A
+    .next:
+        LD A,(DE)
+        LD (HL),A
+        OR A
+        JR Z,.end
+        INC HL
+        INC DE
+        DJNZ .next
+        DEC HL              ; full: the last character makes room for the 0
+        LD (HL),0
+        INC B
+    .end:
+        LD A,B
+        RET
+    }
+}
+
+[naked, changes(AF)]
+char* append_char(
+    [register(HL)]
+    char* position,
+    [register(A)]
+    u8 size,
+    [register(E)]
+    char character,
+    [register(A)]
+    out u8 left
+) {
+    asm {
+        DEC A
+        JR Z,.full
+        LD (HL),E
+        INC HL
+        LD (HL),0
+        RET
+    .full:
+        LD (HL),A
+        INC A
+        RET
+    }
+}
+
+// 33 T-states for each character.
+[naked, changes(AF, B)]
+char* find_end(
+    [register(HL)]
+    char* position,
+    [register(A)]
+    u8 size,
+    [register(A)]
+    out u8 left
+) {
+    asm {
+        LD B,A
+        XOR A
+    .next:
+        CP (HL)
+        JR Z,.end
+        INC HL
+        DJNZ .next
+        DEC HL              ; there is no 0, so the last byte counts as one
+        INC B
+    .end:
+        LD A,B
+        RET
+    }
+}
+
+// 49 T-states for each character.
+[naked, changes(AF, DE, HL)]
+bool is_equal_str(
+    [register(HL)]
+    const str left,
+    [register(DE)]
+    const str right
+) {
+    asm {
+    .next:
+        LD A,(DE)
+        CP (HL)
+        JR NZ,.different
+        INC HL
+        INC DE
+        OR A
+        JR NZ,.next
+        INC A               ; both have ended, and A was 0
+        RET
+    .different:
+        XOR A
+        RET
+    }
+}

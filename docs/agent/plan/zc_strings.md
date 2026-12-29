@@ -1,6 +1,6 @@
 # Strings in ZC
 
-The design of the type `str`. [zc-strings](../../zc-strings.md) explains it from the beginning, with examples. Agreed with the owner on 2026-12-29 (D250 to D270). Steps 1 and 2 of the order below are built. What is still open is at the end. The details of
+The design of the type `str`. [zc-strings](../../zc-strings.md) explains it from the beginning, with examples. Agreed with the owner on 2026-12-29 (D250 to D270). Steps 1 to 3 of the order below are built. What is still open is at the end. The details of
 texts with values inside, `$"x = {x}"`, are the next discussion.
 
 ## The idea
@@ -82,33 +82,32 @@ void ask(out str answer) {
 
 **`a + b`** is the same as `$"{a}{b}"`, and `a + b + c` is one text of three pieces, without results in between. **`a += b`** goes to the end of `a` and writes on from there.
 
-A text is written piece by piece. Each piece gets the *position* and the *room*, the number of characters that still fit without the 0, and returns both. For
+A text is written piece by piece. Each piece gets the *position* and the *size*, the number of bytes from there, and returns both for the next one. For
 `str[20] line = $"n = {n}!"` with n = 123:
 
-| Step | Position | Room |
+| Step | Position | Size |
 |---|---|---|
-| start | `line` | 19 |
-| `append_str("n = ")` | `line + 4` | 15 |
-| `append_u16(n)` | `line + 7` | 12 |
-| `append_str("!")` | `line + 8` | 11 |
-| write the 0 | | |
+| start | `line` | 20 |
+| `append_str("n = ")` | `line + 4` | 16 |
+| the number | `line + 7` | 13 |
+| `append_str("!")` | `line + 8` | 12 |
 
-If the room is 0, a piece writes nothing. So a text that was cut off never goes on with a later piece.
+The size counts the 0, as everywhere, and each piece leaves one at its end. So nothing has to be done behind the last piece. If the size is 1, a piece writes only the 0. So a text that was cut off never goes on with a later piece. (The first plan was a *room* without the 0, and a last step that writes it.)
 
 The functions are part of the library and have fixed names, as for the operators of structs (D128):
 
 ```c
-char* append_str(char* position, u8 room, const str text, out u8 rest);
-char* append_u16(char* position, u8 room, u16 value, out u8 rest);
-char* find_end(char* position, u8 room, out u8 rest);
+char* append_str(char* position, u8 size, const str text, out u8 left);
+char* append_char(char* position, u8 size, char character, out u8 left);
+char* find_end(char* position, u8 size, out u8 left);
 bool is_equal_str(const str left, const str right);
 ```
 
-With the usual calling convention, position and room arrive in `HL` and `A` and come back in `HL` and `A`. So they go from one piece to the next without being moved.
+They are in `import <strings.zc>`. With the usual calling convention, position and size arrive in `HL` and `A` and come back in `HL` and `A`. So they go from one piece to the next without being moved.
 
 ## Comparing
 
-`a == b` and `a != b` compare the characters, if at least one side is a `str` or `const str` and the other one is a text, too. Between two `const char*`, `==` compares addresses, as in C.
+`a == b` and `a != b` compare the characters, if both sides are texts: a `str`, a `const str` or a text in quotes. Between two `const char*`, `==` compares addresses, as in C.
 
 ## Reading and writing the same text
 
@@ -119,7 +118,9 @@ With the usual calling convention, position and room arrive in `HL` and `A` and 
 | `a = describe(a)`, `*p` as an argument while `a` is global | the same. Whether the two can meet is found out as for the warning C1009 |
 | two parameters that are the same buffer | not noticed. The programmer has to know |
 | a parameter and a local variable | never the same: the variable did not exist yet when the caller passed the address |
-| a function that reads a global text while its result goes there | not noticed |
+| `return "x" + b;` with a global `b` | the caller may want the result in `b`, so this needs a hidden place in the function, as large as the result type. Not for what the caller has passed: it has checked that itself |
+| a function that writes its result character by character and reads a global text meanwhile | not noticed |
+| `a = b + 'x'`, where `b` leads into the middle of `a` | right, as copying goes from the front to the back. If `a` lies in the middle of `b`, it is wrong, but never longer than `a`. Not noticed |
 
 The compiler looks for the place of the target in all pieces behind the first one, also inside of `{f(a)}`.
 
@@ -176,6 +177,11 @@ Noticed while writing it, not tried: `find_end` has to stop when the room is use
 **S7. How a value becomes a text.** Proposal, not confirmed: a function with a fixed name, whose result type gives the maximum: `str[6] format_u16(u16 value)`, `str[14] format_Point(in Point value)`. Each function with a result `str` also returns
 the place of its 0 in `HL` and the bytes that are left in `A`, so the next piece goes on there, and `$"<{describe(n)}>"` needs no hidden place. This would replace `append_u16` above. Tried by hand.
 
+**S9. How long is the text of a function?** Found in step 3. A function with the result `str[10]` gets the size of the place where the text goes. In `str[20] line; line = wrap(name);`, that is 20, so the text can have up to 19 characters, although its type says 9. In `line = "" + wrap(name);`, it goes to a hidden place of 10 bytes first and is cut off there. So the two lines can give different texts.
+
+- * The smaller size of the two travels. Then the type is a promise: never more than 9 characters. For a place whose size only the running program knows, this needs a comparison.
+- As it is: the place alone decides.
+
 **S8. Printing without a buffer.** From an idea of the owner: a function takes a callback that gives the pieces.
 
 ```c
@@ -226,7 +232,7 @@ Tried in today's ZC on the Spectrum, with the hidden parts written by hand, for 
 
 1. The type: declaring, `sizeof`, conversions, `const str`, reading single characters. **Done**, see [zc_implementation](zc_implementation.md).
 2. Hidden sizes: parameters, `out`, results, hidden places. **Done.** A normal function can only return what another one returns, until step 3 copies texts. In `a = f(a)` with a parameter `str a`, the hidden place has no known size; this waits for the same copy.
-3. Assigning, `==`, `+=` and `+`, with the library.
+3. Assigning, `==`, `+=` and `+`, with the library. **Done**, also the hidden place for `a = f(a)` with a parameter `str a`, and the warning for returned addresses (`C1011`).
 4. `$"..."`.
 5. The debugger shows a `str` as a text up to its 0.
 

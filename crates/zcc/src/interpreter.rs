@@ -396,6 +396,19 @@ impl Machine<'_, '_> {
                 self.runner.memory.write_zeros(*size, address);
                 return Ok(());
             }
+            StepKind::Text(operation, values, results) => {
+                let values = values.iter().map(|v| self.read_value(*v, place));
+                let values = values.collect::<Result<Vec<_>, _>>()?;
+                let memory = &mut self.runner.memory;
+                let found = memory.execute_text(*operation, &values);
+                let found = found.map_err(|text| Fault { place, text })?;
+                for (result, value) in results.iter().zip(found) {
+                    if let Some(result) = result {
+                        self.values[*result] = Some(value);
+                    }
+                }
+                return Ok(());
+            }
             StepKind::Call(call) => return self.execute_call(call, place),
             StepKind::Assembly(..) => {
                 let text = "asm only runs on the Z80".to_string();

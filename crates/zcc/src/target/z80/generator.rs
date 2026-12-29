@@ -435,6 +435,8 @@ impl Generator<'_> {
             StepKind::Clear(size, address) => {
                 self.reset_bytes(*size, *address);
             }
+            // `operators` has made calls of them.
+            StepKind::Text(operation, ..) => return Err(operation.get_name()),
             StepKind::Call(call) => self.generate_call(call)?,
             StepKind::Assembly(..) => return Err("asm"),
         }

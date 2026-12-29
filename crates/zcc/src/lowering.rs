@@ -42,6 +42,7 @@ mod calls;
 mod conditions;
 mod data;
 mod structures;
+mod texts;
 mod variables;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -67,6 +68,7 @@ use addresses::{Destination, MemoryUse};
 use blocks::Blocks;
 use calls::Wanted;
 use conditions::Target;
+use texts::TextStart;
 use variables::Describer;
 
 /// What is missing for constants such as `1.5`.
@@ -457,11 +459,17 @@ impl<'a> Translator<'a> {
                 let value = match (value, self.result_address) {
                     (Some(value), Some(result)) => {
                         let target = Value::Variable(result);
+                        let kind = self.source.result;
                         if let Some(size) = self.result_size {
                             let size = Value::Variable(size);
-                            self.translate_text(value, target, size)?;
+                            self.translate_whole_text(
+                                value,
+                                kind,
+                                target,
+                                size,
+                                TextStart::New,
+                            )?;
                         } else {
-                            let kind = self.source.result;
                             self.translate_whole(value, kind, target)?;
                         }
                         None
@@ -671,6 +679,11 @@ impl<'a> Translator<'a> {
                 let kind = self.find_type(kind)?;
                 return self.translate_choice(condition, yes, no, kind, target);
             }
+            TypedKind::Binary(BinaryOperation::Equal, left, right)
+                if left.known.kind == KnownKind::TextAddress =>
+            {
+                return self.translate_text_comparison(left, right, target);
+            }
             TypedKind::Binary(operation, left, right)
                 if !operation.is_comparison()
                     && (left.known.is_pointer()
@@ -694,6 +707,8 @@ impl<'a> Translator<'a> {
             TypedKind::Fraction(_)
             | TypedKind::IgnoredResult
             | TypedKind::Text(_)
+            | TypedKind::Join(_)
+            | TypedKind::TextCopy(_)
             | TypedKind::List(_) => return Err(self.build_gap(FRACTIONS)),
         };
         let result = match target {
@@ -750,7 +765,7 @@ impl<'a> Translator<'a> {
     ) -> Result<Value, Gap> {
         if let KnownKind::Structure(_) | KnownKind::Text(_) = changed.known.kind
         {
-            return self.translate_copy(changed, new);
+            return self.translate_copy(operation, changed, new);
         }
         let destination = self.find_destination(changed, Some(new))?;
         let Some(operation) = operation else {

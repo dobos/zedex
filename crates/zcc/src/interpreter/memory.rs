@@ -16,7 +16,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::intermediate::{
-    ADDRESS_TYPE, Data, DataKind, DataPart, NumberType, count_units,
+    ADDRESS_TYPE, Data, DataKind, DataPart, NumberType, TextOperation,
+    count_units,
 };
 use crate::lowering::Translation;
 use crate::target::{MEMORY_SIZE, combine_bytes, split_number};
@@ -333,6 +334,64 @@ impl Memory {
     /// * `address` - Where the first one is.
     pub fn write_zeros(&mut self, size: i64, address: i64) {
         self.write_bytes(address, &vec![0; size as usize]);
+    }
+
+    /// Do something with a text.
+    ///
+    /// # Arguments
+    /// * `operation` - What to do.
+    /// * `values` - Its values.
+    ///
+    /// # Returns
+    /// Its results.
+    ///
+    /// # Errors
+    /// Fails if a byte is read that was never written.
+    pub fn execute_text(
+        &mut self,
+        operation: TextOperation,
+        values: &[i64],
+    ) -> Result<Vec<i64>, String> {
+        let kind = NumberType::U8;
+        let mut position = values[0];
+        let mut other = *values.last().expect("each one has values");
+        if operation == TextOperation::Compare {
+            loop {
+                let first = self.load(kind, position)?;
+                if first != self.load(kind, other)? {
+                    return Ok(vec![0]);
+                }
+                if first == 0 {
+                    return Ok(vec![1]);
+                }
+                position += 1;
+                other += 1;
+            }
+        }
+        let mut left = values[1];
+        while left > 1 {
+            let character = match operation {
+                TextOperation::FindEnd => self.load(kind, position)?,
+                TextOperation::Append => self.load(kind, other)?,
+                _ => other,
+            };
+            if character == 0 && operation != TextOperation::AppendCharacter {
+                break;
+            }
+            if operation != TextOperation::FindEnd {
+                self.store(kind, position, character);
+            }
+            position += 1;
+            left -= 1;
+            if operation == TextOperation::AppendCharacter {
+                break;
+            }
+            other += 1;
+        }
+        if operation != TextOperation::FindEnd {
+            self.store(kind, position, 0);
+        }
+        Ok(vec![ADDRESS_TYPE.convert_value(position), left])
     }
 
     /// Write bytes. Behind the last address, the first one follows.

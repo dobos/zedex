@@ -11,6 +11,7 @@
 
 use super::Checker;
 use super::function_types::describe_missing_call;
+use super::joins::is_piece;
 use super::names::SymbolKind;
 use super::operators::{build_number, convert_array, has_values};
 use super::texts::{find_character, is_text};
@@ -518,6 +519,9 @@ impl Checker<'_> {
                 self.convert_change(operation, &target, value, place)?
             }
         };
+        // a += b with structs is a = add_P(a, b), and the value is the call.
+        let is_structure = matches!(known.kind, KnownKind::Structure(_));
+        let operation = operation.filter(|_| !is_structure);
         let (target, value) = (Box::new(target), Box::new(value));
         let kind = TypedKind::Assign(operation, target, value);
         Some(Typed::new(kind, known, place))
@@ -532,7 +536,8 @@ impl Checker<'_> {
     /// * `place` - Where the sign is.
     ///
     /// # Returns
-    /// The value, or nothing after a mistake.
+    /// The value, or nothing after a mistake. For structs, the call that
+    /// calculates the new value.
     ///
     /// # Details
     /// The rule of C#: the value has to become the type of the target without
@@ -553,9 +558,22 @@ impl Checker<'_> {
         let old = Typed::new(target.kind.clone(), known.clone(), target.place);
         match &known.kind {
             KnownKind::Structure(_) => {
+                if target.has_effect() {
+                    let text = format!(
+                        "the place in front of {operation}= is needed twice \
+                         here, and it would change something each time; store \
+                         its address first"
+                    );
+                    self.report(place, MessageKind::WrongAssignment, text);
+                    return None;
+                }
                 let value = self.convert(value, &known)?;
-                // It is only built to find the function.
-                self.build_binary(operation, old, value.clone(), place)?;
+                self.build_binary(operation, old, value, place)
+            }
+            KnownKind::Text(size)
+                if operation == BinaryOperation::Add && is_piece(&value) =>
+            {
+                self.verify_least_size(&value, *size)?;
                 Some(value)
             }
             KnownKind::Text(_) => {
@@ -727,6 +745,7 @@ impl Checker<'_> {
     /// # Returns
     /// The expression, or nothing after a mistake.
     fn build_follow(&mut self, value: Typed, place: Place) -> Option<Typed> {
+        self.verify_text_place(&value)?;
         let value = convert_array(value);
         if let KnownKind::Function(_) = value.known.kind {
             return Some(follow_function(value));
@@ -851,6 +870,7 @@ impl Checker<'_> {
         mut index: Typed,
         place: Place,
     ) -> Option<Typed> {
+        self.verify_text_place(&array)?;
         if array.known.kind == KnownKind::TextAddress {
             array = convert_array(array);
         }
@@ -1097,7 +1117,7 @@ impl Checker<'_> {
 ///
 /// # Returns
 /// The text. Its type has room for the 0 that follows.
-fn build_text(text: &[u8], place: Place) -> Typed {
+pub(super) fn build_text(text: &[u8], place: Place) -> Typed {
     let element = KnownType {
         kind: KnownKind::Char,
         is_constant: true,

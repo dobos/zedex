@@ -122,6 +122,7 @@ Four ideas shaped nearly everything:
 | 9c-5 | Structs and lists: copying, passing by value, results | Random programs, now with structs, on the emulator and against GCC; six breaks on purpose; a table of scores that is sorted on the screen |
 | 9c-6 | Texts: first the types `str` and `const str` | The same steps as with `char[20]` and `const char*`; names and titles on the screen |
 | 9c-6 | Texts: `str` as a parameter and result, with a hidden size | The same steps as with address and size passed by hand; results from assembly code on the emulator; a cut-off name on the screen |
+| 9c-6 | Texts: copying, `+`, `+=` and `==`, with a library in ZC and assembly | Random programs whose texts are also calculated in Rust, in the interpreter and on the emulator |
 
 There were pauses for order in between: unit tests moved to directories of their own (D156), and a try to improve the layout of `rustfmt` was given up.
 

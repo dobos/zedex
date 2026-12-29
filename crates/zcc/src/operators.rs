@@ -8,22 +8,26 @@
 //! | `t = a * b` | `t = call multiply_u16(a, b)` |
 //! | `t = a / b` | `t, - = call divide_u16(a, b)` |
 //! | `t = a % b` | `-, t = call divide_u16(a, b)` |
+//! | `t = is_equal_str(a, b)` | `t = call is_equal_str(a, b)` |
 //!
 //! A division always finds the quotient and the rest together, so there is one
 //! function for both. For a product, the sign does not matter.
 //!
+//! What is done with texts is never an instruction. So these steps have the
+//! names of their functions already.
+//!
 //! This happens after lowering and before the generator. So the interpreter
 //! still sees the operators, and the generator treats the calls like all
-//! others. The functions come from `import <arithmetic.zc>`, or the program
-//! has its own.
+//! others. The functions come from `import <arithmetic.zc>` and `import
+//! <strings.zc>`, or the program has its own.
 
 use std::collections::BTreeMap;
 
 use crate::checker::Checker;
-use crate::checker::types::KnownKind;
+use crate::checker::types::{KnownKind, KnownType};
 use crate::intermediate::{
     Calculation, Call, CallArgument, Called, Convention, Function, NumberType,
-    StepKind,
+    StepKind, TextOperation, Value,
 };
 use crate::lowering::Translation;
 use crate::messages::{MessageKind, Problem};
@@ -58,29 +62,73 @@ impl Operators {
         for operation in [BinaryOperation::Multiply, BinaryOperation::Divide] {
             for (kind, ..) in KINDS {
                 let (name, kind) = name_function(operation, kind);
-                let Some(signature) = checker.get_signature(&name) else {
-                    continue;
-                };
                 let mut kinds = KINDS.iter();
                 let known = kinds.find(|(other, ..)| *other == kind);
                 let known = &known.expect("all types are listed").2;
-                let mut directions = vec![Direction::Copy; 2];
+                let mut parameters = vec![(Direction::Copy, known.clone()); 2];
                 if operation == BinaryOperation::Divide {
-                    directions.push(Direction::Out);
+                    parameters.push((Direction::Out, known.clone()));
                 }
-                let result = signature.result.as_ref();
-                let parameters = signature.parameters.iter().map(|parameter| {
-                    let kind = parameter.known.as_ref().map(|k| &k.kind);
-                    (parameter.direction, kind)
-                });
-                let expected = directions.into_iter().map(|d| (d, Some(known)));
-                let is_right = result.is_some_and(|r| r.kind == *known)
-                    && parameters.eq(expected);
-                let convention = checker.find_convention(&name);
-                functions.insert(name, is_right.then_some(convention));
+                let found = find_function(checker, &name, known, &parameters);
+                functions.extend(found.map(|found| (name, found)));
             }
         }
+        for operation in TextOperation::ALL {
+            let name = operation.get_name();
+            let (result, parameters) = list_text_types(operation);
+            let found = find_function(checker, name, &result, &parameters);
+            functions.extend(found.map(|found| (name.to_string(), found)));
+        }
         Self { functions }
+    }
+
+    /// Build the call for a step with a text.
+    ///
+    /// # Arguments
+    /// * `operation` - What it does.
+    /// * `values` - Its values.
+    /// * `results` - The variables for its results.
+    ///
+    /// # Returns
+    /// The call.
+    ///
+    /// # Errors
+    /// Fails with a message if the program does not have the function.
+    fn build_text_call(
+        &self,
+        operation: TextOperation,
+        values: &[Value],
+        results: &[Option<usize>],
+    ) -> Result<Call, String> {
+        let name = operation.get_name();
+        let known = self.functions.get(name);
+        let Some(Some(convention)) = known else {
+            let action = match operation {
+                TextOperation::Compare => "comparing texts",
+                _ => "writing a text",
+            };
+            return Err(if known.is_some() {
+                format!(
+                    "{action} needs the function {name} with other types: {}",
+                    describe_text_function(operation)
+                )
+            } else {
+                format!(
+                    "{action} needs the function {name}; import <strings.zc>; \
+                     has it, with the option -L library"
+                )
+            });
+        };
+        let arguments = values.iter().copied().map(CallArgument::Value);
+        Ok(Call {
+            function: Called::Function(name.to_string()),
+            arguments: arguments.collect(),
+            argument_types: operation.list_value_types().to_vec(),
+            results: results.to_vec(),
+            result_types: operation.list_result_types().to_vec(),
+            convention: convention.clone(),
+            trailing: vec![],
+        })
     }
 
     /// Prepare a function for the generator.
@@ -100,6 +148,17 @@ impl Operators {
         let mut function = function.clone();
         for block in &mut function.blocks {
             for step in &mut block.steps {
+                if let StepKind::Text(operation, values, results) = &step.kind {
+                    let call =
+                        self.build_text_call(*operation, values, results);
+                    let call = call.map_err(|text| {
+                        let kind = MessageKind::MissingOperator;
+                        let problem = Problem::new(step.place, kind, text);
+                        Fault::Mistake(function.location.source, problem)
+                    });
+                    step.kind = StepKind::Call(call?);
+                    continue;
+                }
                 let StepKind::Calculate(
                     target,
                     Calculation::Binary(kind, operation, left, right),
@@ -159,6 +218,86 @@ pub fn prepare_functions(
         Err(gap) => Err(Fault::Gap(gap.clone())),
     });
     functions.collect()
+}
+
+/// Find a function of the program that calculates for an operator.
+///
+/// # Arguments
+/// * `checker` - The checked program.
+/// * `name` - The function.
+/// * `result` - The type that its result must have.
+/// * `parameters` - The same for its parameters.
+///
+/// # Returns
+/// How it is called, or nothing in it if it has other types. Nothing at all if
+/// there is no such function.
+fn find_function(
+    checker: &Checker,
+    name: &str,
+    result: &KnownKind,
+    parameters: &[(Direction, KnownKind)],
+) -> Option<Option<Convention>> {
+    let signature = checker.get_signature(name)?;
+    let found = signature.parameters.iter().map(|parameter| {
+        let kind = parameter.known.as_ref().map(|known| &known.kind);
+        (parameter.direction, kind)
+    });
+    let expected = parameters.iter().map(|(d, kind)| (*d, Some(kind)));
+    let is_right = signature.result.as_ref().is_some_and(|r| r.kind == *result)
+        && found.eq(expected);
+    Some(is_right.then(|| checker.find_convention(name)))
+}
+
+/// List the types of the function for a step with a text.
+///
+/// # Arguments
+/// * `operation` - What the step does.
+///
+/// # Returns
+/// The type of the result, and those of the parameters.
+fn list_text_types(
+    operation: TextOperation,
+) -> (KnownKind, Vec<(Direction, KnownKind)>) {
+    let text = (Direction::Copy, KnownKind::TextAddress);
+    if operation == TextOperation::Compare {
+        return (KnownKind::Bool, vec![text; 2]);
+    }
+    let character = Box::new(KnownType::new(KnownKind::Char));
+    let address = KnownKind::Pointer(character);
+    let mut parameters = vec![
+        (Direction::Copy, address.clone()),
+        (Direction::Copy, KnownKind::U8),
+    ];
+    match operation {
+        TextOperation::Append => parameters.push(text),
+        TextOperation::AppendCharacter => {
+            parameters.push((Direction::Copy, KnownKind::Char));
+        }
+        _ => {}
+    }
+    parameters.push((Direction::Out, KnownKind::U8));
+    (address, parameters)
+}
+
+/// Describe the function for a step with a text.
+///
+/// # Arguments
+/// * `operation` - What the step does.
+///
+/// # Returns
+/// Its head, without the names of the parameters.
+fn describe_text_function(operation: TextOperation) -> String {
+    let (result, parameters) = list_text_types(operation);
+    let parameters = parameters.into_iter().map(|(direction, kind)| {
+        let word = match direction {
+            Direction::Out => "out ",
+            _ => "",
+        };
+        format!("{word}{}", KnownType::new(kind))
+    });
+    let parameters = parameters.collect::<Vec<_>>().join(", ");
+    let result = KnownType::new(result);
+    format!("{result} {}({parameters})", operation.get_name())
 }
 
 /// Name the function for an operator.

@@ -64,12 +64,6 @@ impl Checker<'_> {
                 typed.known = KnownType::new(wanted.kind.clone());
                 Some(typed)
             }
-            (ExpressionKind::Text(text), KnownKind::Text(size)) => {
-                self.verify_text_fits(text, *size, expression.place)?;
-                let mut typed = self.type_expression(expression)?;
-                typed.known = KnownType::new(wanted.kind.clone());
-                Some(typed)
-            }
             _ => {
                 let value = self.type_expression(expression)?;
                 self.convert(value, wanted)
@@ -217,6 +211,14 @@ impl Checker<'_> {
         wanted: &KnownType,
     ) -> Option<Typed> {
         self.verify_value(&value)?;
+        if let KnownKind::Text(size) = wanted.kind
+            && is_text(&value)
+        {
+            return self.convert_to_buffer(value, size);
+        }
+        if let KnownKind::TextAddress | KnownKind::Pointer(_) = wanted.kind {
+            self.verify_text_place(&value)?;
+        }
         if wanted.kind.is_text() && is_text(&value) {
             return Some(convert_text(value));
         }
@@ -377,6 +379,7 @@ impl Checker<'_> {
         if let KnownKind::Text(size) = wanted.kind {
             return self.build_text_cast(value, size, place);
         }
+        self.verify_text_place(&value)?;
         if wanted.kind == KnownKind::TextAddress && is_text(&value) {
             return Some(convert_text(value));
         }

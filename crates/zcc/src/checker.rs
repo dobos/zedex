@@ -65,6 +65,7 @@ mod expressions;
 mod flow;
 mod function_types;
 pub(crate) mod functions;
+mod joins;
 mod jumps;
 mod names;
 mod operators;

@@ -233,7 +233,7 @@ impl Checker<'_> {
             | TypedKind::TextSize(_)
             | TypedKind::IgnoredResult => {}
             TypedKind::Name(name, _) => self.verify_assigned(name, value.place),
-            TypedKind::List(values) => {
+            TypedKind::List(values) | TypedKind::Join(values) => {
                 for value in values {
                     self.follow_expression(value);
                 }
@@ -258,6 +258,7 @@ impl Checker<'_> {
             }
             TypedKind::Unary(_, inner)
             | TypedKind::Convert(inner)
+            | TypedKind::TextCopy(inner)
             | TypedKind::Step(_, inner)
             | TypedKind::Field(inner, _) => self.follow_expression(inner),
             TypedKind::Binary(_, left, right)

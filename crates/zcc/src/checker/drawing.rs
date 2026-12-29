@@ -221,6 +221,8 @@ pub(super) fn build_node(value: &Typed) -> Node {
         Kind::Call(name, arguments, _) => {
             (format!("call {name}"), arguments.iter().collect())
         }
+        Kind::Join(pieces) => ("join".to_string(), pieces.iter().collect()),
+        Kind::TextCopy(inner) => ("copy".to_string(), vec![inner]),
         Kind::IgnoredResult => ("out".to_string(), vec![]),
         Kind::TextSize(_) => ("size of a str".to_string(), vec![]),
     };

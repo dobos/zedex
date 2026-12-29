@@ -3,7 +3,7 @@
 How the language ZC handles text on a computer with 48 KB of memory, and why. The first half explains the idea and needs only some knowledge of C.
 The second half shows what the compiler makes of `$"Score {n}"`.
 
-**State, 2026-12-29:** the compiler knows the types `str` and `const str`, and passes `str` to functions and back, with the hidden size. It cannot copy, join or compare texts yet: no `name = other;`, `+`, `==` or `$"..."`. A function writes its text character by character. The main parts of these, passing, results, joining, printing in pieces, were written by hand in the ZC of today, in the way the
+**State, 2026-12-29:** the compiler knows the types `str` and `const str`, and passes `str` to functions and back, with the hidden size. It also copies, joins and compares them, with `=`, `+`, `+=` and `==`; for this, a program needs `import <strings.zc>;`. Still missing are `$"..."` and printing in pieces. The main parts of these were written by hand in the ZC of today, in the way the
 compiler would translate it, and ran on an emulated ZX Spectrum. Decisions and open points are in [zc_strings](agent/plan/zc_strings.md).
 
 ## The problem
@@ -186,6 +186,32 @@ Which box does `str[20] make_name()` fill? The one that waits for the text:
 | `line = change(line);` | a hidden one, then it is copied, with a warning | that of `line` |
 
 In the last case, the function would destroy the text that it is still reading.
+
+## Copying, joining, comparing
+
+```c
+import <strings.zc>;
+
+str[20] line = first + " " + last;      // one text of three pieces
+line += '!';                            // goes on behind the text
+if (line == "Ada Lovelace!") { ... }    // compares the characters
+```
+
+`a + b + c` is not two sums but one text, so nothing in between needs a box. The pieces are texts and single characters. A number has to become a text first; `line + 5` is an error.
+
+| Written | What the program does |
+|---|---|
+| `line = "abc";` | copies 4 bytes, the length is known |
+| `line = name;` | copies up to the 0, or until `line` is full |
+| `line = line + name;`, `line += name;` | looks for the end of `line` and goes on there |
+| `line = make() + '!';` | `make` fills a hidden box, which is then copied |
+
+All pieces are calculated first, from left to right. Then their characters are copied.
+
+**The text has to go somewhere.** In `line = a + b`, that is `line`. In `show(a + b)`, the compiler needs a hidden box, and has to know how large. For two `str[20]`, 19 + 19 characters and the 0 are 39 bytes. For a `const str`, only the running program knows the length, so one has to say it: `show((str[30])(prefix + name))`.
+Such a cast copies the text into a box without a name, which stays until the function has ended.
+
+**A text made from itself:** in `line = name + line`, the first piece would destroy `line` before it is read. The compiler sees that, uses a hidden box, and warns, because this costs memory.
 
 ## Putting a text together in a box
 

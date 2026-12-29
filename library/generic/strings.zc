@@ -1,0 +1,68 @@
+// Texts for every processor, without assembly. A program does not call these
+// functions itself: the compiler does it for
+//
+//     line = name;                append_str
+//     line = name + '!';          append_str, append_char
+//     line += name;               find_end, append_str
+//     line == name                is_equal_str
+//
+// The first three work hand in hand. Each one writes at a position, leaves a 0
+// behind the text, and returns where this 0 is and how many bytes are left
+// from there. So the next one goes on without a search. For a str[8]:
+//
+//     position v                      left
+//              . . . . . . . .        8
+//     "Ada"    A d a 0 . . . .        5       position is at the 0
+//     '!'      A d a ! 0 . . .        4
+//     "12345"  A d a ! 1 2 3 0        1       the rest is cut off
+//
+// So size always counts the 0, and is never less than 1.
+
+// Write a text. What does not fit is left out.
+char* append_str(char* position, u8 size, const str text, out u8 left) {
+    for (u8 i = 0; size > 1 && text[i] != '\x00'; i++) {
+        *position = text[i];
+        position++;
+        size--;
+    }
+    *position = '\x00';
+    left = size;
+    return position;
+}
+
+// Write a character.
+char* append_char(char* position, u8 size, char character, out u8 left) {
+    if (size > 1) {
+        *position = character;
+        position++;
+        size--;
+    }
+    *position = '\x00';
+    left = size;
+    return position;
+}
+
+// Find the 0 of a text. If there is none, the last byte counts as one.
+char* find_end(char* position, u8 size, out u8 left) {
+    while (size > 1 && *position != '\x00') {
+        position++;
+        size--;
+    }
+    left = size;
+    return position;
+}
+
+// Compare the characters of two texts.
+bool is_equal_str(const str left, const str right) {
+    const char* first = left;
+    const char* second = right;
+
+    while (*first == *second) {
+        if (*first == '\x00') {
+            return true;
+        }
+        first++;
+        second++;
+    }
+    return false;
+}

@@ -330,8 +330,14 @@ impl Translator<'_> {
                 Ok(self.add_distance(base, offset))
             }
             // A struct is a value, too. Its address stands for it.
-            TypedKind::Assign(None, changed, new) => {
-                self.translate_copy(changed, new)
+            TypedKind::Assign(operation, changed, new) => {
+                self.translate_copy(*operation, changed, new)
+            }
+            TypedKind::Join(_) => {
+                self.translate_hidden_text(value, &value.known.kind)
+            }
+            TypedKind::TextCopy(text) => {
+                self.translate_hidden_text(text, &value.known.kind)
             }
             TypedKind::Conditional(condition, yes, no) => {
                 self.translate_structure_choice(condition, yes, no)
@@ -835,7 +841,7 @@ impl Translator<'_> {
     ///
     /// # Returns
     /// Its address.
-    fn add_text(&mut self, text: &[u8]) -> Value {
+    pub(super) fn add_text(&mut self, text: &[u8]) -> Value {
         // No name of the source ends with a number behind a point, except for
         // a second static variable with the same name.
         let count = self.data.iter().flatten();

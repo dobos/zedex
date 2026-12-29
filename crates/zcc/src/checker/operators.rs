@@ -32,6 +32,7 @@
 
 use super::Checker;
 use super::function_types::describe_missing_call;
+use super::joins::is_about_characters;
 use super::texts::find_character;
 use super::typed::{Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
@@ -104,11 +105,11 @@ impl Checker<'_> {
             operation,
             BinaryOperation::LogicalAnd | BinaryOperation::LogicalOr
         );
-        if !is_logical
-            && (left.known.kind.is_text() || right.known.kind.is_text())
+        if is_about_characters(operation, &left, &right)
+            || (!is_logical
+                && (left.known.kind.is_text() || right.known.kind.is_text()))
         {
-            self.report_text_operation(operation, &left, &right, place);
-            return None;
+            return self.build_text_operation(operation, left, right, place);
         }
         let left = convert_array(left);
         let right = convert_array(right);

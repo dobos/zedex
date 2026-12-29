@@ -85,20 +85,6 @@ pub(super) enum Wanted {
     Text(Value, Value),
 }
 
-/// Check whether something can change while an expression is calculated.
-///
-/// # Arguments
-/// * `value` - The expression.
-///
-/// # Returns
-/// True if there is an assignment, a step or a call in it.
-fn has_effect(value: &Typed) -> bool {
-    matches!(
-        value.kind,
-        TypedKind::Assign(..) | TypedKind::Step(..) | TypedKind::Call(..)
-    ) || value.list_parts().into_iter().any(has_effect)
-}
-
 /// Check whether a struct is the result of a call, or a part of one.
 ///
 /// # Arguments
@@ -437,7 +423,7 @@ impl Translator<'_> {
             (_, KnownKind::Structure(_)) => {
                 let is_own = is_result(value);
                 let is_changed = (is_copy || is_operator)
-                    && later.iter().any(|next| has_effect(next));
+                    && later.iter().any(|next| next.has_effect());
                 // With in, a variable itself is passed. If the function
                 // changes it, it sees that, but not for any other value.
                 let is_value = !is_copy && !value.is_in_memory();

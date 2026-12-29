@@ -69,6 +69,10 @@ pub(crate) enum TypedKind {
     TextSize(usize),
     /// The values of an array or struct. If there are too few, 0 follows.
     List(Vec<Typed>),
+    /// Texts and characters that become one text.
+    Join(Vec<Typed>),
+    /// A copy of a text in a place of its own, made by a cast.
+    TextCopy(Box<Typed>),
     /// An operation with one value.
     Unary(UnaryOperation, Box<Typed>),
     /// An operation with two values.
@@ -196,6 +200,7 @@ impl Typed {
             TypedKind::Step(_, inner)
             | TypedKind::Unary(_, inner)
             | TypedKind::Convert(inner)
+            | TypedKind::TextCopy(inner)
             | TypedKind::Field(inner, _) => vec![inner],
             TypedKind::Assign(_, first, second)
             | TypedKind::Binary(_, first, second)
@@ -209,10 +214,21 @@ impl Typed {
             TypedKind::Call(_, values, CallForm::Pointer(pointer)) => {
                 std::iter::once(&**pointer).chain(values).collect()
             }
-            TypedKind::List(values) | TypedKind::Call(_, values, _) => {
-                values.iter().collect()
-            }
+            TypedKind::List(values)
+            | TypedKind::Join(values)
+            | TypedKind::Call(_, values, _) => values.iter().collect(),
         }
+    }
+
+    /// Check whether something can change while it is calculated.
+    ///
+    /// # Returns
+    /// True if there is an assignment, a step or a call in it.
+    pub fn has_effect(&self) -> bool {
+        matches!(
+            self.kind,
+            TypedKind::Assign(..) | TypedKind::Step(..) | TypedKind::Call(..)
+        ) || self.list_parts().into_iter().any(Self::has_effect)
     }
 
     /// Check whether it is something in memory.

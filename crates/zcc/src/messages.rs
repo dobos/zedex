@@ -167,10 +167,12 @@ pub enum MessageKind {
     SharedResult = 1009,
     /// A text as result that needs a place of its own first.
     HiddenCopy = 1010,
+    /// The address of something that is gone when the function has ended.
+    LostAddress = 1011,
 }
 
 /// All warnings, for those who only have the number.
-const WARNINGS: [MessageKind; 10] = [
+const WARNINGS: [MessageKind; 11] = [
     MessageKind::UnknownPragma,
     MessageKind::LostBits,
     MessageKind::WideOperand,
@@ -181,6 +183,7 @@ const WARNINGS: [MessageKind; 10] = [
     MessageKind::Banana,
     MessageKind::SharedResult,
     MessageKind::HiddenCopy,
+    MessageKind::LostAddress,
 ];
 
 impl MessageKind {

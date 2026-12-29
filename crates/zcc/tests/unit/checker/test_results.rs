@@ -91,6 +91,7 @@ fn verify_different_places() {
 /// What the tests of texts can use. It is one line.
 const TEXTS: &str = "struct E { str[8] name; u8 n; } str[20] line; \
     str[4][20] lines; E entry; str[8] other; const char* q; char* p; \
+    const str TITLE = \"T\"; const str[2] TITLES = { \"T\", \"U\" }; \
     str[20] make(const str text) { return make(text); } \
     str[20] change(str text) { return change(text); } \
     str[20] read(const char* text) { return read(text); } \
@@ -128,6 +129,26 @@ fn verify_hidden_places() {
         // The caller cannot know a variable of this function.
         ("own = make(b); show(own); own = make(a);", false),
         ("a = make(own);", false),
+        ("line = other + b;", true),
+        ("line = other + other + line;", true),
+        ("line = other + line[1];", false),
+        ("line = other + (line = other);", true),
+        ("line = other + make(line);", false),
+        ("line = line + other;", false),
+        ("line += line;", true),
+        ("line += b;", true),
+        ("line += line[0];", false),
+        ("line += \"a\" + other;", false),
+        ("own += b;", false),
+        ("a += b;", false),
+        ("a = make(line);", true),
+        ("line = \"a\" + TITLE;", false),
+        ("line = \"a\" + TITLES[i];", false),
+        ("line = \"a\" + (i == 0 ? TITLE : \"b\");", false),
+        ("line = \"a\" + (i == 0 ? TITLE : line);", true),
+        ("line = make(TITLE);", false),
+        ("const str same = line; line = \"a\" + same;", true),
+        ("const str same = other; line = \"a\" + same;", false),
         // Nobody can see here whether two parameters are the same text.
         ("a = make(b);", false),
     ] {
@@ -137,6 +158,95 @@ fn verify_hidden_places() {
         );
         let expected = if is_expected { &warning[..] } else { &[] };
         assert_eq!(list_mistakes(&source), expected, "{body}");
+    }
+}
+
+/// Verify the hidden place for a text that a function returns. All that the
+/// caller has passed, it has checked itself.
+#[test]
+fn verify_returned_texts() {
+    let warning = [(MessageKind::HiddenCopy as u16, 2)];
+    for (value, is_expected) in [
+        ("line;", false),
+        ("line + b;", false),
+        ("b + line;", true),
+        ("b + a;", false),
+        ("b + e->name;", false),
+        ("b + e->next->name;", true),
+        ("b + n->next->name;", true),
+        ("b + in_entry.name;", false),
+        ("b + TITLE;", false),
+        ("make(line);", true),
+        ("make(b);", false),
+        ("make(e->name);", false),
+        ("b + make(line);", false),
+        ("b + kept;", true),
+        ("b + own;", false),
+    ] {
+        let source = format!(
+            "{TEXTS} struct N {{ str[8] name; N* next; }}\n\
+             str[9] f(str a, const str b, const N* e, const N* n, \
+             in E in_entry) {{ n = e; str[9] own = \"\"; static str[9] kept; \
+             return {value} }}"
+        );
+        let expected = if is_expected { &warning[..] } else { &[] };
+        assert_eq!(list_mistakes(&source), expected, "{value}");
+    }
+}
+
+/// Verify the error if a hidden place is needed and has no size.
+#[test]
+fn verify_places_without_size() {
+    let error = [(MessageKind::WrongSize as u16, 2)];
+    for (body, is_expected) in [
+        ("a = b + a;", true),
+        ("a += a;", true),
+        ("a = b + line;", true),
+        ("a = (str[20])(b + a);", false),
+        ("a += (str[20])a;", false),
+        ("a = a + b;", false),
+        ("a = b + b;", false),
+    ] {
+        let source =
+            format!("{TEXTS}\nvoid f(str a, const str b) {{ {body} }}");
+        let expected = if is_expected { &error[..] } else { &[] };
+        assert_eq!(list_mistakes(&source), expected, "{body}");
+    }
+}
+
+/// Verify the warning for an address that is wrong when it arrives.
+#[test]
+fn verify_lost_addresses() {
+    let warning = [(MessageKind::LostAddress as u16, 2)];
+    for (kind, body, is_expected) in [
+        ("const str", "return own;", true),
+        ("const str", "return &own[1] == q ? TITLE : own;", true),
+        ("const str", "return own + \"a\";", true),
+        ("const str", "return make(TITLE);", true),
+        ("const str", "return (str[5])line;", true),
+        ("const str", "const str same = own; return same;", true),
+        ("const str", "return copy.name;", true),
+        ("char*", "return own;", true),
+        ("char*", "return &own[2];", true),
+        ("u8*", "return &i;", true),
+        ("u8*", "return &numbers[i];", true),
+        ("const str", "return line;", false),
+        ("const str", "return b;", false),
+        ("const str", "return a;", false),
+        ("const str", "return kept;", false),
+        ("const str", "return TITLE;", false),
+        ("const str", "return i == 0 ? \"a\" : line;", false),
+        ("const str", "const str same = line; return same;", false),
+        ("char*", "return p;", false),
+        ("str[9]", "return own;", false),
+        ("u8*", "return &entry.n;", false),
+    ] {
+        let source = format!(
+            "{TEXTS}\n{kind} f(str a, const str b, u8 i, E copy) {{ \
+             str[9] own = \"\"; static str[9] kept; u8[3] numbers; {body} }}"
+        );
+        let expected = if is_expected { &warning[..] } else { &[] };
+        assert_eq!(list_mistakes(&source), expected, "{kind}: {body}");
     }
 }
 

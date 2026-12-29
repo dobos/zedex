@@ -29,7 +29,7 @@
 use std::collections::BTreeSet;
 
 use crate::intermediate::{
-    Calculation, CallArgument, Called, End, Function, Parameter, Step,
+    Calculation, Call, CallArgument, Called, End, Function, Parameter, Step,
     StepKind, Value,
 };
 
@@ -175,8 +175,9 @@ fn list_arguments(function: &Function) -> Vec<usize> {
 fn list_written(function: &Function, step: &Step) -> Vec<usize> {
     match &step.kind {
         StepKind::Calculate(target, _) => vec![*target],
-        StepKind::Call(call) => {
-            call.results.iter().flatten().copied().collect()
+        StepKind::Call(Call { results, .. })
+        | StepKind::Text(_, _, results) => {
+            results.iter().flatten().copied().collect()
         }
         StepKind::Store(..) | StepKind::Copy(..) | StepKind::Clear(..) => {
             vec![]
@@ -205,6 +206,7 @@ fn list_read(function: &Function, step: &Step) -> Vec<usize> {
         StepKind::Store(_, address, value) => vec![*address, *value],
         StepKind::Copy(_, target, source) => vec![*target, *source],
         StepKind::Clear(_, address) => vec![*address],
+        StepKind::Text(_, values, _) => values.clone(),
         StepKind::Call(call) => {
             let arguments = call.arguments.iter();
             let mut values: Vec<_> = arguments

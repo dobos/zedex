@@ -429,7 +429,7 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 
 ### Texts (9c-6)
 
-`checker/texts.rs`, and small changes where types are compared. The design is in [zc_strings](zc_strings.md), its reasons in [zc-strings](../../zc-strings.md). **Steps 1 and 2 of 5 are done: the types, and texts on their way.** Nothing copies a text yet, except for its start value.
+`checker/texts.rs`, and small changes where types are compared. The design is in [zc_strings](zc_strings.md), its reasons in [zc-strings](../../zc-strings.md). **Steps 1 to 3 of 5 are done: the types, texts on their way, and copying, joining and comparing.**
 
 | Written | Known type | In memory |
 |---|---|---|
@@ -442,7 +442,7 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **Has it a value?** A `str` is asked, as a number is (D261), an array never is. It has one after a start value, after `out`, after a single character was stored in it, and if it became a `char*`, since a function could fill it. For that, a text that becomes a `const char*` is told apart: it is only read.
 - **`(str[20])p`** is `*q` for a pointer `str[20]* q` with the same address. So it copies nothing, and can be read, changed and passed like a variable.
 - **`t ? "on" : "off"`** is a `const str` now, not a `const char*`, because both sides surely have a 0 at the end.
-- **Not possible yet:** what comes with the next steps is reported, either by the checker (`==`, `+`, `+=`) or as a gap (all that copies a text). At first, `str[9] a = line;` and `show(line = "a")` gave wrong code without a message, because the value of a text is an address and was taken for the text itself. A test has a list of all such places now.
+- **Not possible in step 1** was all that copies a text, and it was reported as a gap. At first, `str[9] a = line;` and `show(line = "a")` gave wrong code without a message, because the value of a text is an address and was taken for the text itself. A test had a list of all such places until step 3.
 
 **Step 2, the hidden size.** Lowering makes two arguments of one, the address and a byte. The generator sees two normal arguments and is unchanged:
 
@@ -458,6 +458,26 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **The hidden place for `a = f(a)`** (D262): `checker/results.rs` searched for structs that share a place with an argument already (C1009). The same search now covers texts, for all functions and not only foreign ones. It notes the call for lowering, and gives the warning C1010. New in it, also for structs: an address from the caller cannot lead to a local variable that is not `static`.
 - **Tested** (2026-12-29): one program with `str`, and one in which address and size are passed by hand, have the same steps. On the emulator, results from assembly code that fills exactly the size it gets: into variables, fields, hidden places, through function pointers and two functions, and a function that reads its argument while it writes. 25 cases for the warning. Six breaks on purpose, all found.
 - **Corrected in the random programs:** two tests wrote files with the same names at the same time. If one read a file that the other had just emptied, that program had no functions and was silently not compared.
+
+**Step 3, copying, joining, comparing.** `checker/joins.rs`, `lowering/texts.rs`, `library/generic/strings.zc` and `library/z80/strings.zc`. Textbook knowledge; no source was read. There is one new kind of step, for four operations. For `str[20] line; const str name;`:
+
+| Source | Steps |
+|---|---|
+| `line = name;` | `append_str(&line, 20, name)` |
+| `line = "* " + name + '!';` | `copy 2 bytes from &text.1 to &line`, `t1, t2 = append_str(&line + 2, 18, name)`, `append_char(t1, t2, 33)` |
+| `line += name;` | `t1, t2 = find_end(&line, 20)`, `append_str(t1, t2, name)` |
+| `line == name` | `t1 = is_equal_str(&line, name)` |
+
+- **Each step returns where the 0 is and how many bytes are left from there.** The next one begins there, so nothing is searched twice. On the Z80, these are `HL` and `A` before and behind each call.
+- **A step and not a call:** as for `*` and `/`, `operators` makes the call just before the generator, and `C0815` says what to import. The interpreter carries out the step itself, so it is a second opinion about the library.
+- **`a + b + c` is one list of pieces** in the checker. Constant pieces beside each other become one, and empty ones disappear. The largest length is the sum, if all are known.
+- **The first piece is special:** the length of a constant is known, so its characters are copied without looking for the 0. If it is the target itself, only its end is needed.
+- **Hidden places** (D262): the search of step 2 also looks at all pieces behind the first one, and for `+=` at all. New: it knows that a `const str` with a constant text as its start value leads nowhere else.
+- **`return "x" + b;`** writes to a place that only the caller knows. The caller has checked its arguments, so only what the function finds elsewhere counts, such as a global variable.
+- **`C1011`** (D256) uses the same search: the address in a `return` leads to a local variable. It also covers `return &number;`, which has nothing to do with texts.
+- **Corrected from step 2:** the search took a `str[8]` and a `str[9]` for different places. But the caller can put the result of a function `str[9]` into a `str[8]`. So `return make(other);` with a global `other` could destroy `other` while it was read.
+- **Corrected from 9c-5:** `a += b` with structs copied `b` to `a`, without a message. Lowering forgot the operator. Now the checker makes the call `add_P(a, b)` of it. In `l[i++] += b`, the place would be calculated twice, so this is an error.
+- **Tested** (2026-12-29): `tests/strings.rs` writes random programs and calculates each text in Rust at the same time. The interpreter and the emulator, with both versions of the library, give the same texts: about 7000 programs. They found two flaws: `"a" == "a"` compared addresses, and S9 in [zc_strings](zc_strings.md). Eight breaks on purpose in the compiler and in both libraries: the random programs find all of them.
 
 ### Structs and lists (9c-5)
 
@@ -821,7 +841,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 9c-3 | Libraries for platforms. Done | `zcc examples/z80/spectrum48/original/numbers.zc -L library --sizes`, then the same with `--platform z80/spectrum48/original` |
 | 9c-4 | `switch`: comparisons or a table (D216). Done | `zcc examples/z80/spectrum48/original/months.zc -L library --platform z80/spectrum48/original --show instructions`; the same with `--tap FILE`; `game.zc` can be played |
 | 9c-5 | Structs and lists: copying, by value, as results. Done | `zcc examples/z80/spectrum48/original/scores.zc -L library --platform z80/spectrum48/original --show instructions`; the same with `--tap FILE` |
-| 9c-6 | Texts: `str`, in five steps (see [zc_strings](zc_strings.md)). Steps 1 and 2, the types and the hidden sizes, done | `zcc examples/z80/spectrum48/original/people.zc -L library --platform z80/spectrum48/original --tap FILE` |
+| 9c-6 | Texts: `str`, in five steps (see [zc_strings](zc_strings.md)). Steps 1 to 3, the types, the hidden sizes, and copying, joining and comparing, done | `zcc examples/z80/spectrum48/original/people.zc -L library --platform z80/spectrum48/original --tap FILE` |
 | 9d | The table of places for variables, `pinned`, `register` (D239, D242), one after the other | the same programs with `--locals` |
 | 9e | `asm` in other functions; `[atreturnaddress]`; `[interrupt]`; the second set of registers. The order is open | `calls.zc`, `pointers.zc` |
 | 10 | `inline`, the rest of sections (`noload`, `[at]` without `extern`) | the samples run |

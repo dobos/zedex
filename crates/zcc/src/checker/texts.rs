@@ -33,7 +33,7 @@ use crate::tree::{
 };
 
 /// How many bytes a `str` can have. So its size fits into a register.
-const MAXIMUM_TEXT: i64 = 255;
+pub(super) const MAXIMUM_TEXT: i64 = 255;
 
 impl Checker<'_> {
     /// Calculate the size in `str[20]`.
@@ -68,19 +68,20 @@ impl Checker<'_> {
         &mut self,
         value: &Expression,
     ) -> Option<i64> {
-        if let ExpressionKind::Text(text) = &value.kind {
+        // The same mistake in it is not reported twice.
+        let typed = self.type_part(value, true)?;
+        if let TypedKind::Text(text) = &typed.kind {
             return self.verify_text_size(text.len() as i64 + 1, value.place);
         }
-        if let ExpressionKind::Call(..) = value.kind {
-            // The same mistake in it is not reported twice.
-            let known = self.type_part(value, true)?.known;
-            if let KnownKind::Text(Some(size)) = known.kind {
-                return Some(size);
-            }
+        if let KnownKind::Text(Some(size)) = typed.known.kind {
+            return Some(size);
         }
-        let text = "only a constant text, or a function with a result such as \
-                    str[20], gives a str its size so far; for all else, write \
-                    the size";
+        if !is_text(&typed) {
+            // There is a better message when it is converted.
+            return Some(MAXIMUM_TEXT);
+        }
+        let text = "only the running program knows how long this text is, so \
+                    write a size, as in str[20]";
         self.report(value.place, MessageKind::WrongSize, text.to_string());
         None
     }
@@ -224,7 +225,10 @@ impl Checker<'_> {
                  {name}, which is no const str"
             );
             (MessageKind::ReadOnly, text)
-        } else if is_buffer && value.is_in_memory() {
+        } else if is_buffer
+            && (value.is_in_memory()
+                || matches!(value.kind, TypedKind::TextCopy(_)))
+        {
             return Some(value);
         } else {
             let hint = match value.known.kind {
@@ -308,7 +312,8 @@ impl Checker<'_> {
     /// * `place` - Where it is.
     ///
     /// # Returns
-    /// What is at the address, as a text. Nothing after a mistake.
+    /// What is at the address, as a text, or a copy of a text. Nothing after a
+    /// mistake.
     ///
     /// # Details
     /// `(str[20])p` copies nothing: `p` leads to a buffer of 20 bytes, and this
@@ -326,9 +331,10 @@ impl Checker<'_> {
             return None;
         }
         if is_text(&value) {
-            let text = "a copy of a text without a name is not possible yet";
-            self.report(place, MessageKind::WrongType, text.to_string());
-            return None;
+            self.verify_least_size(&value, size)?;
+            let kind = TypedKind::TextCopy(Box::new(value));
+            let known = KnownType::new(KnownKind::Text(size));
+            return Some(Typed::new(kind, known, place));
         }
         let is_constant = match &value.known.kind {
             KnownKind::Pointer(target) => target.is_read_only(),
@@ -369,7 +375,6 @@ impl Checker<'_> {
                 other.known.kind,
                 KnownKind::Pointer(_) | KnownKind::Array(..)
             );
-        let is_piece = is_text(other) || other.known.kind == KnownKind::Char;
         let text = match operation {
             BinaryOperation::Equal
             | BinaryOperation::NotEqual
@@ -382,17 +387,9 @@ impl Checker<'_> {
                     other.known
                 )
             }
-            BinaryOperation::Equal | BinaryOperation::NotEqual
-                if is_text(other) =>
-            {
-                "comparing two texts is not possible yet".to_string()
-            }
-            BinaryOperation::Add if is_piece => {
-                "joining texts is not possible yet".to_string()
-            }
             BinaryOperation::Add if other.known.is_number() => {
-                "a number cannot be added to a text; &text[5] is the address \
-                 of a character"
+                "a number cannot be added to a text; the cast (char) makes a \
+                 character of it, and &text[5] is the address of one"
                     .to_string()
             }
             _ => return self.report_operands(operation, left, right, place),
@@ -423,21 +420,48 @@ pub(super) fn is_text(value: &Typed) -> bool {
     value.known.kind.is_text() || matches!(value.kind, TypedKind::Text(_))
 }
 
+/// Get what a text comes from.
+///
+/// # Arguments
+/// * `value` - What goes into a `str`. The checker can have made an address of
+///   it.
+///
+/// # Returns
+/// The text as it was before that.
+fn get_text_source(value: &Typed) -> &Typed {
+    match &value.kind {
+        TypedKind::Convert(inner) if is_text(inner) => inner,
+        _ => value,
+    }
+}
+
 /// Get the call that writes a text.
 ///
 /// # Arguments
-/// * `value` - What goes into a `str`. The checker has made an address of it.
+/// * `value` - What goes into a `str`.
 ///
 /// # Returns
 /// The call of a function with a result such as `str[20]`, or nothing if the
 /// text comes from somewhere else.
 pub(crate) fn get_text_call(value: &Typed) -> Option<&Typed> {
-    let value = match &value.kind {
-        TypedKind::Convert(inner) => inner,
-        _ => value,
-    };
+    let value = get_text_source(value);
     let is_text = matches!(value.known.kind, KnownKind::Text(_));
     (is_text && matches!(value.kind, TypedKind::Call(..))).then_some(value)
+}
+
+/// List the pieces of a text.
+///
+/// # Arguments
+/// * `value` - What goes into a `str`, or behind the text there.
+///
+/// # Returns
+/// Texts and characters. A text that is not joined is one piece.
+pub(crate) fn list_pieces(value: &Typed) -> Vec<&Typed> {
+    let value = get_text_source(value);
+    match &value.kind {
+        TypedKind::Join(pieces) => pieces.iter().collect(),
+        _ => vec![value],
+    }
 }
 
 /// Turn a text into the address of its characters.

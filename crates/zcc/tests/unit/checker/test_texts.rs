@@ -247,21 +247,20 @@ fn verify_values() {
     assert_eq!(list_mistakes(source), [(706, 1)]);
 }
 
-/// Verify the operators. Some are not possible yet, others never will be.
+/// Verify the operators.
 #[test]
 fn verify_operators() {
     for body in [
-        "t = line == \"a\";",
-        "t = line != GREETING;",
         "t = line == q;",
         "t = list == GREETING;",
+        "t = line == 'a';",
         "t = line < GREETING;",
+        "t = line + \"a\" == q;",
         "q = line + 5;",
-        "show(line + \"a\");",
-        "show(\"a\" + line);",
-        "line += \"a\";",
         "line += 5;",
-        "show((str[9])line);",
+        "line -= \"a\";",
+        "line = line + 5;",
+        "line = line - \"a\";",
     ] {
         assert_eq!(list_numbers(body), [601], "{body}");
     }

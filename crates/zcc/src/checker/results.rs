@@ -28,18 +28,37 @@
 //! caller has it: the text goes to a hidden place first and is copied. The same
 //! search says where this is needed, for all functions, and the warning says
 //! that it costs memory (D262). Two parameters are taken for different texts.
+//!
+//! **Joined texts** need the same. Pieces are written one behind the other, so
+//! what is written can only destroy a piece that is still to come:
+//!
+//! ```text
+//! a = a + b;          fine: a is read and written at the same places
+//! a = b + a;          b would be written over a
+//! a += a;             the 0 at the end of a is the first to go
+//! ```
+//!
+//! So in `=`, all pieces behind the first one are compared with the target. In
+//! `+=`, all are.
+//!
+//! A `return` writes to a place that only the caller knows. It has checked its
+//! arguments, and all that is in them. So only what the function finds
+//! elsewhere matters here, such as a global variable.
+//!
+//! **Returned addresses** use the same search: `return line;` in a function
+//! with the result `const str` gives back where a variable was (D256).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::Checker;
 use super::checked::{CheckedKind, CheckedStatement};
 use super::functions::KnownParameter;
 use super::scopes::Local;
-use super::texts::get_text_call;
+use super::texts::{get_text_call, is_text, list_pieces};
 use super::typed::{CallForm, Typed, TypedKind};
 use super::types::KnownKind;
 use crate::messages::{MessageKind, Place, Problem, find_level};
-use crate::tree::{Direction, Level, UnaryOperation};
+use crate::tree::{BinaryOperation, Direction, Level, UnaryOperation};
 
 /// An origin is where the way to something in memory begins.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -97,8 +116,11 @@ struct Findings {
     /// Results that are a struct: the place of the call, what a pragma says at
     /// the called function, and the warning.
     structures: Vec<(Place, Level, String)>,
-    /// Texts that need a hidden place: the place of the call, and the warning.
+    /// Texts that need a hidden place: the place of the call or of the joined
+    /// text, and the warning.
     texts: Vec<(Place, String)>,
+    /// All others.
+    others: Vec<Problem>,
 }
 
 /// A finder looks for results in one function.
@@ -111,18 +133,28 @@ struct Finder<'a> {
     statics: BTreeSet<usize>,
     /// Those whose address was taken somewhere in the function.
     located: BTreeSet<usize>,
+    /// Those that get another value somewhere in the function.
+    changed: BTreeSet<usize>,
     /// What was found: where it is, which function it is about, and the text.
     found: Vec<(Place, &'a str, String)>,
-    /// The calls whose text needs a hidden place, with the warning.
+    /// The texts that need a hidden place, with the warning.
     copies: Vec<(Place, String)>,
+    /// Everything else that is reported.
+    others: Vec<Problem>,
+    /// The start values of locals that never change.
+    starts: BTreeMap<usize, &'a Typed>,
+    /// What the function gives back.
+    result: Option<&'a KnownKind>,
 }
 
 impl Checker<'_> {
-    /// Check all calls whose result is a struct or a text.
+    /// Check where structs and texts go that are calculated, and which
+    /// addresses are returned.
     pub(super) fn check_results(&mut self) {
         for index in 0..self.symbols.len() {
             let found = self.find_results(index);
             let source = self.symbols[index].source;
+            self.problems[source].extend(found.others);
             for (place, text) in found.texts {
                 self.hidden_places
                     .insert((source, place.line, place.column));
@@ -155,14 +187,21 @@ impl Checker<'_> {
             return Findings::default();
         };
         let name = self.symbols[index].name;
+        let signature = self.get_signature(name);
         let mut finder = Finder {
             checker: self,
             locals,
             parameters: self.list_parameters(name).len(),
             statics: BTreeSet::new(),
             located: BTreeSet::new(),
+            changed: BTreeSet::new(),
             found: vec![],
             copies: vec![],
+            others: vec![],
+            starts: BTreeMap::new(),
+            result: signature
+                .and_then(|signature| signature.result.as_ref())
+                .map(|known| &known.kind),
         };
         finder.add_locals(statements);
         finder.add_statements(statements);
@@ -179,17 +218,18 @@ impl Checker<'_> {
         Findings {
             structures: found.collect(),
             texts: finder.copies,
+            others: finder.others,
         }
     }
 
-    /// Check whether the text of a call goes to a hidden place first.
+    /// Check whether a text goes to a hidden place first.
     ///
     /// # Arguments
     /// * `source` - The file.
-    /// * `place` - Where the call is.
+    /// * `place` - Where the call or the joined text is.
     ///
     /// # Returns
-    /// True if the function could read what it has just written.
+    /// True if something could be read that was just written.
     pub(crate) fn is_place_hidden(&self, source: usize, place: Place) -> bool {
         self.hidden_places
             .contains(&(source, place.line, place.column))
@@ -197,7 +237,8 @@ impl Checker<'_> {
 }
 
 impl<'a> Finder<'a> {
-    /// Add the locals that are static, or whose address is taken.
+    /// Add the locals that are static, that never change, or whose address is
+    /// taken.
     ///
     /// # Arguments
     /// * `statements` - The statements of the function.
@@ -209,6 +250,17 @@ impl<'a> Finder<'a> {
             if let CheckedKind::Variables(variables) = &statement.kind {
                 let statics = variables.iter().filter(|new| new.is_static);
                 self.statics.extend(statics.map(|new| new.local));
+                for new in variables {
+                    let known = self.locals[new.local].known.as_ref();
+                    if let Some(value) = &new.value
+                        && known.is_some_and(|known| {
+                            known.is_read_only()
+                                || known.kind == KnownKind::TextAddress
+                        })
+                    {
+                        self.starts.insert(new.local, value);
+                    }
+                }
             }
             let (statements, values) = statement.kind.list_parts();
             self.add_locals(statements);
@@ -218,11 +270,17 @@ impl<'a> Finder<'a> {
         }
     }
 
-    /// Add the locals whose address an expression takes.
+    /// Add the locals that an expression changes, or whose address it takes.
     ///
     /// # Arguments
     /// * `value` - The expression.
     fn add_located(&mut self, value: &'a Typed) {
+        if let TypedKind::Assign(_, place, _) | TypedKind::Step(_, place) =
+            &value.kind
+            && let TypedKind::Name(_, Some(local)) = place.kind
+        {
+            self.changed.insert(local);
+        }
         let is_address = match &value.kind {
             TypedKind::Unary(UnaryOperation::Locate, _) => true,
             TypedKind::Convert(inner) => inner.known.kind.is_array(),
@@ -250,6 +308,15 @@ impl<'a> Finder<'a> {
         for statement in statements {
             if let CheckedKind::Return(Some(value)) = &statement.kind {
                 self.verify_call(value, None);
+                match self.result {
+                    Some(kind @ KnownKind::Text(_)) => {
+                        self.verify_text(None, value, None, kind);
+                    }
+                    Some(KnownKind::TextAddress | KnownKind::Pointer(_)) => {
+                        self.verify_returned(value, value.place);
+                    }
+                    _ => {}
+                }
             }
             let (statements, values) = statement.kind.list_parts();
             self.add_statements(statements);
@@ -264,13 +331,13 @@ impl<'a> Finder<'a> {
     /// # Arguments
     /// * `value` - The expression.
     fn add_value(&mut self, value: &'a Typed) {
-        if let TypedKind::Assign(None, changed, new) = &value.kind {
-            self.verify_call(new, self.find_spot(changed));
-            if let Some(call) = get_text_call(new)
-                && let Some(target) = self.find_spot(changed)
-            {
-                let size = self.checker.get_size(&changed.known.kind);
-                self.verify_text_call(call, &target, size);
+        if let TypedKind::Assign(operation, changed, new) = &value.kind {
+            let target = self.find_spot(changed);
+            let kind = &changed.known.kind;
+            if let KnownKind::Text(_) = kind {
+                self.verify_text(*operation, new, target.as_ref(), kind);
+            } else if operation.is_none() {
+                self.verify_call(new, target);
             }
         }
         for part in value.list_parts() {
@@ -319,7 +386,12 @@ impl<'a> Finder<'a> {
                         None => "can write",
                     }
                 }
-                _ if self.can_meet(target.as_ref(), &argument, value) => {
+                _ if self.can_meet(
+                    target.as_ref(),
+                    &argument,
+                    &value.known.kind,
+                ) =>
+                {
                     "can write"
                 }
                 _ => continue,
@@ -335,17 +407,229 @@ impl<'a> Finder<'a> {
         }
     }
 
+    /// Find out whether a text can be made from what it replaces.
+    ///
+    /// # Arguments
+    /// * `operation` - `+` if it goes behind the text that is there.
+    /// * `new` - The text.
+    /// * `target` - Where it goes, or nothing for a `return`.
+    /// * `kind` - The type of the text there.
+    fn verify_text(
+        &mut self,
+        operation: Option<BinaryOperation>,
+        new: &'a Typed,
+        target: Option<&Spot<'a>>,
+        kind: &'a KnownKind,
+    ) {
+        if operation.is_none()
+            && let Some(call) = get_text_call(new)
+        {
+            return self.verify_text_call(call, target, kind);
+        }
+        let count = usize::from(operation.is_none());
+        let pieces = list_pieces(new).into_iter().skip(count);
+        let can_meet = pieces
+            .filter(|piece| target.is_some() || !self.is_given(piece))
+            .filter_map(|piece| self.find_piece(piece))
+            .any(|piece| self.can_text_meet(target, &piece, kind));
+        if !can_meet {
+            return;
+        }
+        let reason = match operation {
+            Some(_) => "what is added can be a part of the text in front of it",
+            None => {
+                "the text can be made from the one that it replaces, and not \
+                 only at its beginning"
+            }
+        };
+        if self.checker.get_size(kind) == 0 {
+            let text = format!(
+                "{reason}, so it needs a hidden place, and only the running \
+                 program knows the size; a cast gives it one, as in \
+                 (str[20])(a + b)"
+            );
+            let kind = MessageKind::WrongSize;
+            self.others.push(Problem::new(new.place, kind, text));
+            return;
+        }
+        self.add_copy(new.place, reason, kind);
+    }
+
+    /// Note that a text goes to a hidden place first.
+    ///
+    /// # Arguments
+    /// * `place` - Where the text is in the source.
+    /// * `reason` - Why it is needed.
+    /// * `kind` - The type of the place where it goes afterwards.
+    fn add_copy(&mut self, place: Place, reason: &str, kind: &KnownKind) {
+        let hidden = match self.checker.get_size(kind) {
+            0 => "a hidden place".to_string(),
+            size => format!("a hidden place of {size} bytes"),
+        };
+        let text = format!(
+            "{reason}, so the text goes to {hidden} first and is copied"
+        );
+        self.copies.push((place, text));
+    }
+
+    /// Verify that a returned address leads to something that still exists.
+    ///
+    /// # Arguments
+    /// * `value` - The address.
+    /// * `place` - Where the `return` has it.
+    fn verify_returned(&mut self, value: &'a Typed, place: Place) {
+        let name = match &value.kind {
+            TypedKind::Conditional(_, yes, no) => {
+                self.verify_returned(yes, yes.place);
+                return self.verify_returned(no, no.place);
+            }
+            TypedKind::Name(_, Some(local))
+                if let Some(start) = self.starts.get(local).copied()
+                    && value.known.kind == KnownKind::TextAddress =>
+            {
+                return self.verify_returned(start, place);
+            }
+            TypedKind::Convert(inner)
+                if is_text(inner)
+                    && matches!(
+                        inner.kind,
+                        TypedKind::Call(..)
+                            | TypedKind::Join(_)
+                            | TypedKind::TextCopy(_)
+                    )
+                    && inner.known.kind != KnownKind::TextAddress =>
+            {
+                "a hidden place"
+            }
+            _ => match self.find_target(value) {
+                Some(spot)
+                    if let Origin::Local(local) = spot.origin
+                        && !self.is_kept(&spot)
+                        && !self.is_received(&spot) =>
+                {
+                    &self.locals[local].name
+                }
+                _ => return,
+            },
+        };
+        let hint = if value.known.kind == KnownKind::TextAddress {
+            "a result such as str[20] gives the characters back"
+        } else {
+            "static keeps a variable"
+        };
+        let text = format!(
+            "this is an address in {name}, whose memory is free again when \
+             the function has ended; {hint}"
+        );
+        let kind = MessageKind::LostAddress;
+        self.others.push(Problem::new(place, kind, text));
+    }
+
+    /// Check whether a text can be a part of the one that is written.
+    ///
+    /// # Arguments
+    /// * `target` - Where the text goes, or nothing for a `return`.
+    /// * `source` - What is read.
+    /// * `kind` - The type of the text that is written.
+    ///
+    /// # Returns
+    /// False if this is impossible. The caller has to know whether two of its
+    /// texts are one.
+    fn can_text_meet(
+        &self,
+        target: Option<&Spot>,
+        source: &Spot,
+        kind: &KnownKind,
+    ) -> bool {
+        match target {
+            None => {
+                !self.is_received(source) && self.can_meet(None, source, kind)
+            }
+            Some(target)
+                if target.origin == source.origin
+                    && target.origin != Origin::Address =>
+            {
+                target.find_common_bytes(source) != Some(false)
+            }
+            Some(target) => {
+                !(self.is_address(target) && self.is_received(source))
+                    && self.can_meet(Some(target), source, kind)
+            }
+        }
+    }
+
+    /// Check whether the caller has passed a text, or something with it.
+    ///
+    /// # Arguments
+    /// * `value` - The text, or its address.
+    ///
+    /// # Returns
+    /// True for `name` and `person->name` with parameters that do not change.
+    /// For `person->parent->name`, the caller cannot see it.
+    fn is_given(&self, value: &Typed) -> bool {
+        self.count_pointers(value).is_some_and(|count| count <= 1)
+    }
+
+    /// Count the pointers on the way from a parameter to something.
+    ///
+    /// # Arguments
+    /// * `value` - What is in memory, or an address, which counts as well.
+    ///
+    /// # Returns
+    /// The number, or nothing if the way does not begin at a parameter, or if
+    /// the parameter changes.
+    fn count_pointers(&self, value: &Typed) -> Option<usize> {
+        let is_address = value.known.is_pointer()
+            || value.known.kind == KnownKind::TextAddress;
+        match &value.kind {
+            TypedKind::Name(_, Some(local))
+                if *local < self.parameters
+                    && !self.changed.contains(local)
+                    && !self.located.contains(local) =>
+            {
+                Some(usize::from(is_address))
+            }
+            TypedKind::Field(inner, _) | TypedKind::Element(inner, _) => {
+                Some(self.count_pointers(inner)? + usize::from(is_address))
+            }
+            TypedKind::Unary(UnaryOperation::Follow, inner) => {
+                Some(self.count_pointers(inner)? + usize::from(is_address))
+            }
+            TypedKind::Unary(UnaryOperation::Locate, inner)
+            | TypedKind::Convert(inner) => self.count_pointers(inner),
+            _ => None,
+        }
+    }
+
+    /// Find the memory of a piece of a text.
+    ///
+    /// # Arguments
+    /// * `piece` - The piece.
+    ///
+    /// # Returns
+    /// The memory. Nothing for a character, which is a copy, and for what has a
+    /// place of its own.
+    fn find_piece(&self, piece: &'a Typed) -> Option<Spot<'a>> {
+        let mut spot = match piece.known.kind {
+            KnownKind::Text(_) => self.find_text(piece),
+            KnownKind::TextAddress => self.find_target(piece),
+            _ => None,
+        }?;
+        spot.kind = &KnownKind::Char;
+        Some(spot)
+    }
+
     /// Find out whether a call can read the text that it writes.
     ///
     /// # Arguments
     /// * `call` - The call.
-    /// * `target` - Where its text goes.
-    /// * `size` - How many bytes are there, or 0 if it is not known.
+    /// * `target` - Where its text goes, or nothing for a `return`.
+    /// * `kind` - The type of the text there.
     fn verify_text_call(
         &mut self,
         call: &'a Typed,
-        target: &Spot<'a>,
-        size: i64,
+        target: Option<&Spot<'a>>,
+        kind: &'a KnownKind,
     ) {
         let TypedKind::Call(name, values, _) = &call.kind else {
             return;
@@ -361,19 +645,17 @@ impl<'a> Finder<'a> {
             } else {
                 self.find_argument(parameter, value)
             };
-            let Some(argument) = argument else {
+            let Some(mut argument) = argument else {
                 continue;
             };
-            let is_same = target.origin == argument.origin
-                && target.origin != Origin::Address;
-            let can_meet = if is_same {
-                target.find_common_bytes(&argument) != Some(false)
-            } else {
-                // The caller has to know whether two of its texts are one.
-                !(self.is_address(target) && self.is_received(&argument))
-                    && self.can_meet(Some(target), &argument, call)
-            };
-            if can_meet {
+            if let KnownKind::Text(_) = argument.kind {
+                // A place of another size can be the same.
+                argument.kind = &KnownKind::Char;
+            }
+            if target.is_none() && self.is_given(value) {
+                continue;
+            }
+            if self.can_text_meet(target, &argument, &call.known.kind) {
                 let parameter = &parameter.name;
                 let reason = if is_character {
                     format!("{parameter} can be a part of the text")
@@ -383,14 +665,12 @@ impl<'a> Finder<'a> {
                          writes its result to the same place"
                     )
                 };
-                let place = match size {
-                    0 => "a hidden place".to_string(),
-                    _ => format!("a hidden place of {size} bytes"),
+                // As large as the target, or as the text can be.
+                let kind = match self.checker.get_size(kind) {
+                    0 => &call.known.kind,
+                    _ => kind,
                 };
-                let text = format!(
-                    "{reason}, so the text goes to {place} first and is copied"
-                );
-                self.copies.push((call.place, text));
+                self.add_copy(call.place, &reason, kind);
                 return;
             }
         }
@@ -419,7 +699,7 @@ impl<'a> Finder<'a> {
     /// # Arguments
     /// * `target` - Where the result goes, or nothing for a `return`.
     /// * `argument` - Where the argument is.
-    /// * `value` - The call.
+    /// * `kind` - The type of the result.
     ///
     /// # Returns
     /// False if this is impossible.
@@ -427,7 +707,7 @@ impl<'a> Finder<'a> {
         &self,
         target: Option<&Spot>,
         argument: &Spot,
-        value: &Typed,
+        kind: &KnownKind,
     ) -> bool {
         let is_possible = match target {
             // The caller does not know the variables of this function.
@@ -453,7 +733,7 @@ impl<'a> Finder<'a> {
                 }
             }
         };
-        let (first, second) = (&value.known.kind, argument.kind);
+        let (first, second) = (kind, argument.kind);
         is_possible
             && (self.has_part(first, second) || self.has_part(second, first))
     }
@@ -610,16 +890,38 @@ impl<'a> Finder<'a> {
         Some(spot)
     }
 
+    /// Find the memory of an array or a text.
+    ///
+    /// # Arguments
+    /// * `value` - The array or text.
+    ///
+    /// # Returns
+    /// The memory. Nothing if it has a place that nobody else knows.
+    fn find_text(&self, value: &'a Typed) -> Option<Spot<'a>> {
+        match &value.kind {
+            // Its value is what is there afterwards. For a struct, that would
+            // be a copy.
+            TypedKind::Assign(_, changed, _) => self.find_text(changed),
+            _ => self.find_spot(value),
+        }
+    }
+
     /// Find the memory to which an address leads.
     ///
     /// # Arguments
     /// * `value` - The address.
     ///
     /// # Returns
-    /// The memory, or nothing for a text.
+    /// The memory, or nothing for a constant text.
     fn find_target(&self, value: &'a Typed) -> Option<Spot<'a>> {
         match &value.kind {
-            TypedKind::Text(_) => None,
+            _ if self.is_constant_text(value) => None,
+            TypedKind::Name(_, Some(local))
+                if value.known.kind == KnownKind::TextAddress
+                    && let Some(start) = self.starts.get(local) =>
+            {
+                self.find_target(start)
+            }
             TypedKind::Unary(UnaryOperation::Locate, inner) => {
                 let mut spot = self.find_spot(inner)?;
                 // From one element, the others can be reached.
@@ -629,10 +931,7 @@ impl<'a> Finder<'a> {
                 Some(spot)
             }
             TypedKind::Convert(inner) if inner.known.kind.is_array() => {
-                match inner.kind {
-                    TypedKind::Text(_) => None,
-                    _ => self.find_spot(inner),
-                }
+                self.find_text(inner)
             }
             TypedKind::Convert(inner)
                 if inner.known.is_pointer()
@@ -663,6 +962,48 @@ impl<'a> Finder<'a> {
                 }),
                 _ => None,
             },
+        }
+    }
+
+    /// Check whether an address surely leads to a constant text.
+    ///
+    /// # Arguments
+    /// * `value` - The address, or a list with such addresses.
+    ///
+    /// # Returns
+    /// True for a text in quotes, and for a `const str` that has one as its
+    /// start value, also as an element or a field of something constant.
+    fn is_constant_text(&self, value: &Typed) -> bool {
+        let is_kept = value.known.is_read_only()
+            || value.known.kind == KnownKind::TextAddress;
+        match &value.kind {
+            TypedKind::Text(_) => true,
+            // Beside the texts in a list.
+            TypedKind::Constant(_) => value.known.is_number(),
+            TypedKind::List(values) => {
+                values.iter().all(|value| self.is_constant_text(value))
+            }
+            TypedKind::Convert(inner) => {
+                is_text(inner) && self.is_constant_text(inner)
+            }
+            TypedKind::Conditional(_, yes, no) => {
+                self.is_constant_text(yes) && self.is_constant_text(no)
+            }
+            TypedKind::Name(_, Some(local)) if is_kept => self
+                .starts
+                .get(local)
+                .is_some_and(|start| self.is_constant_text(start)),
+            TypedKind::Name(name, None) if is_kept => {
+                let symbol = self.checker.find_symbol(name);
+                let values = &self.checker.start_values;
+                symbol
+                    .and_then(|(index, _)| values.get(&index))
+                    .is_some_and(|start| self.is_constant_text(start))
+            }
+            TypedKind::Element(inner, _) | TypedKind::Field(inner, _) => {
+                self.is_constant_text(inner)
+            }
+            _ => false,
         }
     }
 }

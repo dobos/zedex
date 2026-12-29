@@ -4,8 +4,10 @@
 //         -L library --platform z80/spectrum48/original
 //
 // It prints names in different forms, and how much memory they have.
+// docs/zc-strings.md explains what happens here.
 
 import <rom.zc>;
+import <strings.zc>;                   // for =, + and == with texts
 
 // Beside BASIC, a program can have this part of the memory; see
 // ../instructions.zc.
@@ -43,23 +45,18 @@ const str find_longest(const str first, const str second) {
         ? first : second;
 }
 
-// The caller has the memory. Its size travels with the address, unseen, and
-// sizeof(line) is this size. What does not fit is left out.
-u8 append(str line, u8 end, const str text) {
-    for (u8 i = 0; text[i] != '\x00' && end < sizeof(line) - 1; i++) {
-        line[end] = text[i];
-        end++;
-    }
-    line[end] = '\x00';
-    return end;
+// The caller has the memory, up to 24 bytes. If it has less, what does not fit
+// is left out.
+str[24] join(const str first, const str second) {
+    return first + " " + second;
 }
 
-// out: the old text does not matter, this function fills the buffer.
-void join(out str line, const str first, const str second) {
-    line[0] = '\x00';
-    u8 end = append(line, 0, first);
-    end = append(line, end, " ");
-    append(line, end, second);
+// The size of the memory travels with the address, unseen, and sizeof(line) is
+// this size.
+void shorten(str line, u8 count) {
+    if (count < sizeof(line)) {
+        line[count] = '\x00';
+    }
 }
 
 void print_row(u8 row) {
@@ -90,11 +87,16 @@ void main() {
     print_at(6, 0, "Longest: ");
     print(find_longest(TITLES[0], TITLES[1]));
 
-    str[24] full;
-    str[15] card;
+    str[24] full = join(TITLES[1], names[1]);
+    str[15] card = full;                // cut off after 14 characters
 
-    join(out full, TITLES[1], names[1]);
     print_at(8, 0, full);
-    join(out card, TITLES[1], names[1]);        // cut off after 14 characters
     print_at(9, 0, card);
+
+    // += goes on behind the text, and == compares the characters.
+    shorten(card, 4);
+    card += '.';
+    card += " " + names[1];
+    print_at(10, 0, card);
+    print_at(11, 0, card == "Rear. Grace" ? "as expected" : "wrong");
 }

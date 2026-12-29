@@ -18,6 +18,9 @@
 //! - Two steps are for memory: `x = load u8 at p` reads from an address, and
 //!   `store u8 5 at p` writes to one. Two more are for several bytes, as in a
 //!   struct: `copy 6 bytes from &a to &b` and `clear 3 bytes at p`.
+//! - Texts end with a 0, so only the running program knows how many bytes to
+//!   copy. `t1, t2 = append_str(&line, 20, name)` writes one, and gives back
+//!   where its 0 is and how many bytes are left from there.
 //! - Arrays, fields and pointers are only calculations with addresses. An
 //!   address is a `u16`, and `&a + 3` is a constant: only the assembler knows
 //!   its number.
@@ -440,11 +443,80 @@ pub enum StepKind {
     Copy(i64, Value, Value),
     /// So many bytes at an address become 0.
     Clear(i64, Value),
+    /// Something is done with a text: its values, and the variables for the
+    /// results. Nothing stands for a result that is not needed.
+    Text(TextOperation, Vec<Value>, Vec<Option<usize>>),
     /// A function runs.
     Call(Call),
     /// Text for the assembler, with the registers that it changes if they are
     /// listed.
     Assembly(Option<Vec<String>>, Vec<u8>),
+}
+
+/// A text operation is what a step can do with texts.
+///
+/// Those that write get an address and the number of bytes from there, at
+/// least 1. They leave a 0 at the end. The results are where this 0 is, and
+/// how many bytes are left from there. So the next one can go on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextOperation {
+    /// Write a text. What does not fit is left out.
+    Append,
+    /// Write a character.
+    AppendCharacter,
+    /// Write nothing, but find the 0 of the text that is there.
+    FindEnd,
+    /// Compare two texts. The result is 1 if they are equal, else 0.
+    Compare,
+}
+
+impl TextOperation {
+    /// All of them.
+    pub const ALL: [Self; 4] = [
+        Self::Append,
+        Self::AppendCharacter,
+        Self::FindEnd,
+        Self::Compare,
+    ];
+
+    /// Get the name of the function that does the same.
+    ///
+    /// # Returns
+    /// The name.
+    pub const fn get_name(self) -> &'static str {
+        match self {
+            Self::Append => "append_str",
+            Self::AppendCharacter => "append_char",
+            Self::FindEnd => "find_end",
+            Self::Compare => "is_equal_str",
+        }
+    }
+
+    /// List the types of the values.
+    ///
+    /// # Returns
+    /// The types.
+    pub const fn list_value_types(self) -> &'static [NumberType] {
+        match self {
+            Self::Append => &[ADDRESS_TYPE, NumberType::U8, ADDRESS_TYPE],
+            Self::AppendCharacter => {
+                &[ADDRESS_TYPE, NumberType::U8, NumberType::U8]
+            }
+            Self::FindEnd => &[ADDRESS_TYPE, NumberType::U8],
+            Self::Compare => &[ADDRESS_TYPE, ADDRESS_TYPE],
+        }
+    }
+
+    /// List the types of the results.
+    ///
+    /// # Returns
+    /// The types.
+    pub const fn list_result_types(self) -> &'static [NumberType] {
+        match self {
+            Self::Compare => &[NumberType::U8],
+            _ => &[ADDRESS_TYPE, NumberType::U8],
+        }
+    }
 }
 
 /// A call says which function runs, and with what.
@@ -599,6 +671,12 @@ impl Function {
                 let address = self.describe_value(*address);
                 return format!("clear {size} at {address}");
             }
+            StepKind::Text(operation, values, results) => {
+                let values = values.iter().map(|v| self.describe_value(*v));
+                let values = values.collect::<Vec<_>>().join(", ");
+                let text = format!("{}({values})", operation.get_name());
+                return self.describe_results(results, text);
+            }
             StepKind::Call(call) => return self.describe_call(call),
             StepKind::Assembly(changes, _) => {
                 let changes = changes.as_ref();
@@ -655,10 +733,26 @@ impl Function {
         if !call.trailing.is_empty() {
             text += &format!(", then {}", describe_parts(&call.trailing));
         }
-        if call.results.iter().all(Option::is_none) {
+        self.describe_results(&call.results, text)
+    }
+
+    /// Describe the results of a step.
+    ///
+    /// # Arguments
+    /// * `results` - The variables that get them.
+    /// * `text` - What the step does.
+    ///
+    /// # Returns
+    /// The whole text. The results are not in it if none is needed.
+    fn describe_results(
+        &self,
+        results: &[Option<usize>],
+        text: String,
+    ) -> String {
+        if results.iter().all(Option::is_none) {
             return text;
         }
-        let results = call.results.iter().map(|result| match result {
+        let results = results.iter().map(|result| match result {
             Some(variable) => self.variables[*variable].name.as_str(),
             None => "-",
         });

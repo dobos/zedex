@@ -30,8 +30,8 @@
 //! the result can go to the place of `a`. A new variable needs none of this.
 
 use super::calls::Wanted;
-use super::{Gap, Translator, WRITTEN_TEXTS};
-use crate::checker::texts::get_text_call;
+use super::texts::TextStart;
+use super::{Gap, Translator};
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
@@ -74,6 +74,8 @@ impl Translator<'_> {
     /// Translate an assignment of a whole struct or text.
     ///
     /// # Arguments
+    /// * `operation` - `+` if a text goes behind the one that is there. For
+    ///   structs, the checker has made a call of it.
     /// * `changed` - What stands in front of the `=`.
     /// * `new` - What stands behind it.
     ///
@@ -84,76 +86,24 @@ impl Translator<'_> {
     /// Fails at a gap.
     pub(super) fn translate_copy(
         &mut self,
+        operation: Option<BinaryOperation>,
         changed: &Typed,
         new: &Typed,
     ) -> Result<Value, Gap> {
         let target = self.translate_address(changed, false)?;
         let target = self.save_value(target, new);
-        if let KnownKind::Text(_) = changed.known.kind {
+        let kind = &changed.known.kind;
+        if let KnownKind::Text(_) = kind {
             let size = self.find_text_size(changed);
-            self.translate_whole_text(new, target, size)?;
+            let start = match operation {
+                Some(_) => TextStart::Behind,
+                None => TextStart::New,
+            };
+            self.translate_whole_text(new, kind, target, size, start)?;
         } else {
-            self.translate_whole(new, &changed.known.kind, target)?;
+            self.translate_whole(new, kind, target)?;
         }
         Ok(target)
-    }
-
-    /// Write a text to a place.
-    ///
-    /// # Arguments
-    /// * `value` - The text.
-    /// * `target` - The address where it goes.
-    /// * `size` - How many bytes are there.
-    ///
-    /// # Errors
-    /// Fails for all but the result of a function, which writes it itself.
-    pub(super) fn translate_text(
-        &mut self,
-        value: &Typed,
-        target: Value,
-        size: Value,
-    ) -> Result<(), Gap> {
-        let Some(call) = get_text_call(value) else {
-            return Err(self.build_gap(WRITTEN_TEXTS));
-        };
-        self.translate_call(call, Wanted::Text(target, size))?;
-        Ok(())
-    }
-
-    /// Write a text where something can be that it is made from.
-    ///
-    /// # Arguments
-    /// * `value` - The text.
-    /// * `target` - The address where it goes.
-    /// * `size` - How many bytes are there.
-    ///
-    /// # Errors
-    /// Fails at a gap, also if a hidden place is needed and its size is not
-    /// known.
-    fn translate_whole_text(
-        &mut self,
-        value: &Typed,
-        target: Value,
-        size: Value,
-    ) -> Result<(), Gap> {
-        let checker = self.checker;
-        let file = self.source.location.source;
-        let needs_place = get_text_call(value).is_some_and(|call| {
-            checker.is_place_hidden(file, call.place)
-                || matches!(&call.kind, TypedKind::Call(name, ..)
-                    if checker.is_careful(name))
-        });
-        if !needs_place {
-            return self.translate_text(value, target, size);
-        }
-        let Value::Constant(bytes) = size else {
-            return Err(self.build_gap(WRITTEN_TEXTS));
-        };
-        // It has the size of the target, so the text is cut off as there.
-        let source = self.add_temporary_item(bytes);
-        self.translate_text(value, source, size)?;
-        self.add_step_kind(StepKind::Copy(bytes, target, source));
-        Ok(())
     }
 
     /// Translate a struct that is one of two.
@@ -195,7 +145,7 @@ impl Translator<'_> {
     /// * `kind` - The type of what gets it.
     /// * `target` - The address where it goes.
     /// * `size` - How many bytes are there. What the value does not have is
-    ///   set to 0.
+    ///   set to 0, except for what is behind the end of a `str`.
     ///
     /// # Errors
     /// Fails at a gap.
@@ -206,6 +156,10 @@ impl Translator<'_> {
         target: Value,
         size: i64,
     ) -> Result<(), Gap> {
+        if let KnownKind::Text(_) = kind {
+            let size = Value::Constant(size);
+            return self.translate_text(value, target, size, TextStart::New);
+        }
         if matches!(value.kind, TypedKind::List(_) | TypedKind::Text(_))
             && is_known(value)
         {
@@ -219,9 +173,7 @@ impl Translator<'_> {
             return Ok(());
         }
         let TypedKind::List(values) = &value.kind else {
-            if let KnownKind::Text(_) = kind {
-                self.translate_text(value, target, Value::Constant(size))?;
-            } else if let TypedKind::Call(..) = value.kind
+            if let TypedKind::Call(..) = value.kind
                 && let KnownKind::Structure(_) = kind
             {
                 self.translate_call(value, Wanted::Bytes(target))?;

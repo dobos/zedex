@@ -155,3 +155,26 @@ fn verify_use_of_calls() {
     let expected = "memory used for variables: 13 bytes\n";
     assert_eq!(results, ["8", "4", expected]);
 }
+
+/// Verify the operations with texts, and that a missing 0 is noticed.
+#[test]
+fn verify_texts() {
+    let source = "str[4] a = \"xy\"; char[2] b = { 'p', 'q' }; \
+        u8 add(char c) { a += c; return sizeof(a); } \
+        char get(u8 i) { return a[i]; } \
+        bool compare() { return a == \"xyz\"; } \
+        bool compare_open() { return (const str)b == \"pq\"; }";
+    let calls = [
+        "compare()",
+        "add('z')",
+        "compare()",
+        "add('!')",
+        "compare()",
+        "get(3)",
+        "compare_open()",
+    ];
+    let results = run_calls(source, &calls);
+    let missing = "line 1: nothing was stored at the address";
+    assert_eq!(results[..6], ["0", "4", "1", "4", "1", "0"]);
+    assert!(results[6].starts_with(missing), "{}", results[6]);
+}

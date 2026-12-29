@@ -395,6 +395,7 @@ fn report_no_constant(value: &Typed) -> Problem {
         TypedKind::Call(..) => "a call without a number as its result",
         TypedKind::Unary(UnaryOperation::Locate, _) => "an address",
         TypedKind::Convert(inner) if inner.known.is_address() => "an address",
+        TypedKind::Join(_) | TypedKind::TextCopy(_) => "joining texts",
         TypedKind::TextSize(_) => {
             "the size of a parameter str, which the caller passes,"
         }
