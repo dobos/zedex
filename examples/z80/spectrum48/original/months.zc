@@ -1,0 +1,89 @@
+// Both ways to compile a switch:
+//
+//     zcc examples/z80/spectrum48/original/months.zc --tap target/months.tap \
+//         -L library --platform z80/spectrum48/original
+//
+// It prints all months with their days. To see the instructions, use
+// --show instructions instead of --tap.
+
+import <rom.zc>;
+
+// Beside BASIC, a program can have this part of the memory; see
+// ../instructions.zc.
+section PROGRAM {
+    start = 0x8000;
+    size = 0x7F58;
+    default;
+}
+
+const u8 SCREEN = 2;
+const u8 DAYS_COLUMN = 12;
+
+// Five cases: one comparison after the other.
+u8 count_days(u8 month) {
+    switch (month) {
+        case 2:
+            return 28;
+        case 4, 6, 9, 11:
+            return 30;
+        default:
+            return 31;
+    }
+}
+
+// Twelve cases without a gap: a table with twelve addresses.
+void print_month(u8 month) {
+    switch (month) {
+        case 1:
+            print("January");
+            break;
+        case 2:
+            print("February");
+            break;
+        case 3:
+            print("March");
+            break;
+        case 4:
+            print("April");
+            break;
+        case 5:
+            print("May");
+            break;
+        case 6:
+            print("June");
+            break;
+        case 7:
+            print("July");
+            break;
+        case 8:
+            print("August");
+            break;
+        case 9:
+            print("September");
+            break;
+        case 10:
+            print("October");
+            break;
+        case 11:
+            print("November");
+            break;
+        case 12:
+            print("December");
+            break;
+        default:
+            print("?");
+            break;
+    }
+}
+
+void main() {
+    clear_screen();
+    open_stream(SCREEN);                    // behind clear_screen, which changes it
+    // 0 and 13 are no months.
+    for (u8 month = 0; month <= 13; month++) {
+        print_at(month, 0, "");
+        print_month(month);
+        print_at(month, DAYS_COLUMN, "");
+        print_number(count_days(month));
+    }
+}

@@ -151,6 +151,35 @@ fn verify_curves() {
     }
 }
 
+/// Verify both ways to compile a `switch`.
+#[test]
+fn verify_months() {
+    let debugger = run_example("z80/spectrum48/original/months");
+    let machine = debugger.get_machine();
+    let rom: Vec<u8> = (0..0x4000).map(|at| machine.peek_memory(at)).collect();
+    let names = [
+        "?",
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+        "?",
+    ];
+    let days = [31, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31, 31];
+    for (row, (name, days)) in names.into_iter().zip(days).enumerate() {
+        let expected = format!("{name:12}{days}");
+        assert_eq!(read_line(machine, &rom, row as u16), expected);
+    }
+}
+
 /// Verify routines of the ROM with values in many registers.
 #[test]
 fn verify_text() {

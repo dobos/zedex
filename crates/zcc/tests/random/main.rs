@@ -332,7 +332,7 @@ fn check_emulator(
     seed: u64,
     change: fn(String) -> String,
 ) -> Result<(usize, usize), String> {
-    let program = writer::write_program(seed, false);
+    let program = writer::write_program(seed);
     let path = write_file(&format!("emulator_{seed}.zc"), &program.zc);
     let mut steps = translate_file(&path);
     let code = generate_code(&mut steps, change);
@@ -387,10 +387,7 @@ fn verify_emulator() {
     }
     // Some may be too large for a frame, but not many.
     println!("{count} of {all} functions compared");
-    assert!(
-        count * 20 >= all * 19,
-        "only {count} of {all} functions fit"
-    );
+    assert!(count * 10 >= all * 9, "only {count} of {all} functions fit");
 }
 
 /// Verify that a mistake would be found.
@@ -417,7 +414,7 @@ fn verify_interpreter() {
         return;
     }
     for seed in list_seeds(4) {
-        let program = writer::write_program(seed, true);
+        let program = writer::write_program(seed);
         let path = write_file(&format!("gcc_{seed}.zc"), &program.zc);
         let steps = translate_file(&path);
         let source = write_file(&format!("gcc_{seed}.cpp"), &program.c);

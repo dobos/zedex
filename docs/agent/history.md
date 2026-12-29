@@ -118,6 +118,7 @@ Four ideas shaped nearly everything:
 | 9c-1 | `*`, `/` and `%` with a library in ZC and assembly | All pairs of bytes against Rust; random programs; a table and prime numbers on the Spectrum |
 | 9c-2 | Calls through function pointers | Random programs; four breaks on purpose; four curves on the screen |
 | 9c-3 | Libraries for platforms, `--platform`; library and examples in a new order | The same machine code before and after, except for functions that are left out now |
+| 9c-4 | `switch` as comparisons or as a table of addresses | Random programs; five breaks on purpose; the months on the screen, and `game.zc` can be played for the first time |
 
 There were pauses for order in between: unit tests moved to directories of their own (D156), and a try to improve the layout of `rustfmt` was given up.
 

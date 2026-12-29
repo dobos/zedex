@@ -144,8 +144,8 @@ void wait_for_key() {
 }
 
 void main() {
-    open_stream(2);
     clear_screen();
+    open_stream(2);                         // behind clear_screen, which changes it
     start_keyboard();
     start_ball(&ball);
     bat = 14;

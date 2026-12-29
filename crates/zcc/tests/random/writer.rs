@@ -152,8 +152,6 @@ struct HelperParameter {
 /// A writer has the function that is written now.
 struct FunctionWriter<'a> {
     random: &'a mut RandomSource,
-    /// Whether there is `switch`, which cannot be compiled for the Z80 yet.
-    has_switch: bool,
     /// Numbers for new names.
     names: usize,
     result: &'static str,
@@ -168,11 +166,10 @@ struct FunctionWriter<'a> {
 ///
 /// # Arguments
 /// * `seed` - Each seed has its own program.
-/// * `has_switch` - Also with what cannot be compiled for the Z80 yet.
 ///
 /// # Returns
 /// The program.
-pub fn write_program(seed: u64, has_switch: bool) -> RandomProgram {
+pub fn write_program(seed: u64) -> RandomProgram {
     let mut random = RandomSource::new(seed);
     let is_wide = seed % 2 == 1;
     let mut zc = String::from(
@@ -201,7 +198,6 @@ pub fn write_program(seed: u64, has_switch: bool) -> RandomProgram {
         let writer = FunctionWriter {
             result: helper.result,
             random: &mut random,
-            has_switch,
             names: 0,
             helpers: known,
             variables: vec![],
@@ -243,7 +239,6 @@ pub fn write_program(seed: u64, has_switch: bool) -> RandomProgram {
         let writer = FunctionWriter {
             result: random.select(&KINDS),
             random: &mut random,
-            has_switch,
             names: 0,
             helpers: helpers.clone(),
             variables: vec![],
@@ -725,7 +720,7 @@ impl FunctionWriter<'_> {
                 28..34 => self.write_array(),
                 34..50 if depth > 0 => self.write_if(inner, surroundings),
                 50..66 if depth > 0 => self.write_loop(inner),
-                66..76 if depth > 0 && self.has_switch => {
+                66..76 if depth > 0 => {
                     self.write_switch(inner, surroundings);
                 }
                 76..84 => self.write_exit(surroundings),
@@ -877,17 +872,44 @@ impl FunctionWriter<'_> {
     fn write_switch(&mut self, depth: i64, surroundings: &Surroundings) {
         let label = self.create_name('L');
         let value = self.build_value(2, false);
+        // The value has only the bits of a mask, so that it often is one of
+        // the cases. The pattern moves them to any place. Together, there are
+        // cases side by side and far from each other.
+        let kind = self.random.select(&KINDS);
+        let (masks, limit) = match kind {
+            "u8" | "i8" => ([7, 15, 0x33], 0xFF),
+            _ => ([7, 0x133, 0x8181], 0xFFFF),
+        };
+        let mask = self.random.select(&masks);
+        let pattern = self.random.select_number(0, limit);
+        let convert = |number: i64| match kind {
+            "i8" => i64::from(number as i8),
+            "i16" => i64::from(number as i16),
+            _ => number,
+        };
+        let start = convert(pattern);
         self.add(
-            &format!("switch ((u8)(({}) & (u8)7)) {{\n", value.zc),
-            &format!("switch ((u8)BINARY({}, &, (u8)7)) {{\n", value.c),
+            &format!(
+                "switch (({kind})(({kind})({} & (u16){mask}) ^ \
+                 ({kind})({start}))) {{\n",
+                value.zc
+            ),
+            &format!(
+                "switch (({kind})BINARY(({kind})BINARY({}, &, (u16){mask}), \
+                 ^, ({kind})({start}))) {{\n",
+                value.c
+            ),
         );
-        let mut cases: Vec<_> = (0..8)
-            .filter(|_| self.random.is_chosen(45))
+        let chance = self.random.select(&[30, 90]);
+        let mut cases: Vec<_> = (0..=mask)
+            .filter(|number| number & !mask == 0)
+            .filter(|_| self.random.is_chosen(chance))
             .map(|number| Pair {
-                zc: format!("case {number}"),
+                zc: format!("case {}", convert(number ^ pattern)),
                 c: format!("{label}_{number}"),
             })
             .collect();
+        let is_large = cases.len() > 6;
         let place = self.random.select_number(0, cases.len() as i64);
         cases.insert(
             place as usize,
@@ -909,7 +931,10 @@ impl FunctionWriter<'_> {
                 is_in_switch: true,
                 later_cases,
             };
-            self.write_block(depth, &inner);
+            // Otherwise the program would get too long.
+            if !is_large || self.random.is_chosen(40) {
+                self.write_block(depth, &inner);
+            }
             if is_last || self.random.is_chosen(70) {
                 self.add_both("break;\n");
             }

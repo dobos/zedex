@@ -233,6 +233,12 @@ impl<'a> Verifier<'a> {
                     }
                     state = self.labels.get(&**name).cloned();
                 }
+                // The jump before it does not go on here.
+                Line::Table(..) => {
+                    if state.is_some() {
+                        self.report("the code runs into a table".into());
+                    }
+                }
                 Line::Claim(claim) => {
                     state = state.and_then(|state| self.check(claim, state));
                 }
@@ -410,9 +416,17 @@ impl<'a> Verifier<'a> {
             };
             Some(name)
         });
-        // The jump behind a call through a pointer belongs to the function that
-        // is called.
-        if instruction.operation != Operation::Call {
+        // LD only needs the address. The jump behind a call through a pointer
+        // belongs to the function that is called.
+        if !matches!(instruction.operation, Operation::Load | Operation::Call) {
+            for target in targets {
+                self.enter_label(target, &state);
+            }
+        }
+        if instruction.operation == Operation::Jump
+            && let Some(Line::Table(_, targets)) =
+                self.code.lines.get(index + 1)
+        {
             for target in targets {
                 self.enter_label(target, &state);
             }
@@ -761,6 +775,8 @@ impl State {
                 .map(|byte| Fact::Address(name.clone(), *distance, byte))
                 .map(|fact| [fact].into())
                 .collect(),
+            // No value of the function is the address of a table.
+            Operand::Label(_) => vec![BTreeSet::new(); size],
             _ => {
                 let sources = self.find_locations(source)?.into_iter();
                 let mut facts: Vec<_> =
@@ -927,7 +943,12 @@ fn find_changes(lines: &[Line], index: usize) -> Result<u64, String> {
     // too.
     let mut plain = instruction.clone();
     for operand in &mut plain.operands {
-        if let Operand::Address(..) = operand {
+        let is_address = match operand {
+            Operand::Address(..) => true,
+            Operand::Label(_) => plain.operation == Operation::Load,
+            _ => false,
+        };
+        if is_address {
             *operand = Operand::Number(0);
         }
     }

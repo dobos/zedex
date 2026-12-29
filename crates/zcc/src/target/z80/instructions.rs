@@ -16,6 +16,8 @@ use std::fmt::{self, Display, Formatter};
 
 /// How many columns a note has before the line of the source.
 const LINE_COLUMN: usize = 39;
+/// How many labels of a table are in one line.
+const TABLE_WIDTH: usize = 4;
 
 /// A register name says which register an operand is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,6 +160,9 @@ pub enum Line {
     Claim(Claim),
     /// A line of an `asm` block, with its number in the source.
     Assembly(String, usize),
+    /// A table for `switch`: its label, and the labels whose addresses are in
+    /// it. The instruction before it is the jump to one of them.
+    Table(String, Vec<String>),
 }
 
 /// A claim is something that the generator believes, for the `verifier`. The
@@ -287,6 +292,14 @@ impl Display for Line {
             }
             Self::Claim(claim) => write!(formatter, "    ; {claim:?}"),
             Self::Assembly(text, _) => write!(formatter, "{text}"),
+            Self::Table(name, targets) => {
+                write!(formatter, ".{name}:")?;
+                for targets in targets.chunks(TABLE_WIDTH) {
+                    let targets = targets.join(", .");
+                    write!(formatter, "\n    word .{targets}")?;
+                }
+                Ok(())
+            }
         }
     }
 }

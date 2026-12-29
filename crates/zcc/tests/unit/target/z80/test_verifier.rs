@@ -244,3 +244,34 @@ fn verify_description() {
     }
     assert!(!text.contains("Needs"));
 }
+
+/// Verify mistakes around the table of a `switch`.
+#[test]
+fn verify_switch_mistakes() {
+    let mut source = "u8 f(u8 a) { switch (a) { ".to_string();
+    for number in 0..12 {
+        source += &format!("case {number}: return a ^ {number}; ");
+    }
+    source += "default: return 99; } }";
+    let (function, code) = generate_source(&source);
+    assert_eq!(find_mistake(&function, &code), "");
+    // The table leads to the blocks, so a mistake in one of them is found.
+    let mut changed = code.clone();
+    exchange_instruction(&mut changed, "LD B,3", &[]);
+    let found = find_mistake(&function, &changed);
+    assert!(found.starts_with("B should hold 3"), "{found}");
+    // Without the jump, the addresses would be run as instructions.
+    let mut changed = code.clone();
+    exchange_instruction(&mut changed, "JP (HL)", &[]);
+    let found = find_mistake(&function, &changed);
+    assert_eq!(found, "the code runs into a table");
+    // The value has to be there when it is used.
+    let mut changed = code;
+    let wrong = Instruction {
+        operation: Operation::Load,
+        operands: vec![RegisterName::A.into(), Operand::Number(1)],
+    };
+    exchange_instruction(&mut changed, "LD A,(IX-1)", &[wrong]);
+    let found = find_mistake(&function, &changed);
+    assert!(found.starts_with("A should hold a"), "{found}");
+}

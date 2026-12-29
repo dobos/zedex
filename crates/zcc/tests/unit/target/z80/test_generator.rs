@@ -58,7 +58,7 @@ const ROUTINES: [(&str, &str); 6] = [
 ///
 /// # Errors
 /// Fails with what is missing.
-fn list_instructions(source: &str) -> Result<String, &'static str> {
+pub(crate) fn list_instructions(source: &str) -> Result<String, &'static str> {
     let program = translate_file(source);
     let function = program.functions[0].as_ref().unwrap();
     let code = generate_function(function).map_err(|gap| gap.text)?;
@@ -170,7 +170,7 @@ fn run_function(program: &Translation, name: &str, arguments: &[i64]) -> i64 {
 /// # Arguments
 /// * `source` - The program.
 /// * `calls` - Names of functions, and what they get.
-fn verify_results(source: &str, calls: &[(&str, &[i64])]) {
+pub(crate) fn verify_results(source: &str, calls: &[(&str, &[i64])]) {
     let program = translate_file(source);
     for (name, arguments) in calls {
         let texts: Vec<_> = arguments.iter().map(i64::to_string).collect();
@@ -218,11 +218,6 @@ fn verify_gaps() {
     for (source, expected) in [
         ("u8 f(u8 a) { return a * a; }", "* without a function"),
         ("u8 f(u8 a) { return a / 3; }", "/ and % without a function"),
-        (
-            "void f(u8 a) { switch (a) { case 1: a++; break; \
-             default: break; } }",
-            "switch",
-        ),
         (
             "void f(H h) { h(1, 2, 3, 4); } function void H(u16 a, u16 b, \
              u16 c, [register(IX)] u16 d);",

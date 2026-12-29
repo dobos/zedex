@@ -17,6 +17,7 @@ pub mod convention;
 pub mod frame;
 pub mod generator;
 pub mod instructions;
+mod switch;
 pub mod verifier;
 pub mod writer;
 

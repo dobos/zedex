@@ -136,6 +136,8 @@ Slices 1 to 3 have no optimizations at all; see "Compiler internals" in [toolcha
 
 Tasks beside the steps of `zcc`:
 - [ ] `zasm` accepts `AF_`, `BC_`, `DE_`, `HL_` beside the usual form with an apostrophe (D132), and the extension colours both.
+- [ ] **Discuss with the owner which features of the original ROM the library offers, and how** (wish of the owner, 2026-12-29; not urgent). `rom.zc` only has what the examples needed: text, numbers, `plot`, `beep`, keys, loading. Questions:
+  which routines are worth it, one file or several by topic, plain `extern` declarations or functions that are easier to use, and which of them our own ROM should offer in the same way.
 
 ### 5b. Floating-point numbers
 A discussion first; nothing is decided. No code and no notation in the assembler before that. Questions:

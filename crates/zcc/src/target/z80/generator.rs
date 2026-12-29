@@ -26,6 +26,8 @@
 //! JP .end
 //! ```
 //!
+//! The code for `switch` is in a file of its own.
+//!
 //! A call puts its arguments where `convention` says. All registers can be
 //! different afterwards. That does not matter, because nothing is in them.
 //!
@@ -79,11 +81,11 @@ const SIGN_BIT: i64 = 0x80;
 const JUMPING: [RegisterName; 4] = [HL, DE, BC, IX];
 
 /// A generator writes the instructions of one function.
-struct Generator<'a> {
-    function: &'a Function,
+pub(super) struct Generator<'a> {
+    pub(super) function: &'a Function,
     frame: Frame,
     /// The code so far.
-    lines: Vec<Line>,
+    pub(super) lines: Vec<Line>,
     /// How many labels it has that no block has.
     labels: usize,
     /// How many results inside of steps have a number.
@@ -237,7 +239,7 @@ impl Generator<'_> {
     /// # Arguments
     /// * `operation` - What it does.
     /// * `operands` - With what.
-    fn add<const COUNT: usize>(
+    pub(super) fn add<const COUNT: usize>(
         &mut self,
         operation: Operation,
         operands: [Operand; COUNT],
@@ -253,7 +255,11 @@ impl Generator<'_> {
     /// # Arguments
     /// * `target` - What changes.
     /// * `source` - What it gets.
-    fn load(&mut self, target: impl Into<Operand>, source: impl Into<Operand>) {
+    pub(super) fn load(
+        &mut self,
+        target: impl Into<Operand>,
+        source: impl Into<Operand>,
+    ) {
         self.add(Operation::Load, [target.into(), source.into()]);
     }
 
@@ -262,7 +268,7 @@ impl Generator<'_> {
     /// # Arguments
     /// * `target` - The register, or a condition for its flag.
     /// * `content` - What it holds.
-    fn assert_content(
+    pub(super) fn assert_content(
         &mut self,
         target: impl Into<Operand>,
         content: impl Into<Content>,
@@ -292,7 +298,10 @@ impl Generator<'_> {
     ///
     /// # Returns
     /// The number of the result.
-    fn announce_work(&mut self, target: impl Into<Operand>) -> usize {
+    pub(super) fn announce_work(
+        &mut self,
+        target: impl Into<Operand>,
+    ) -> usize {
         self.works += 1;
         self.announce(target, Content::Work(self.works));
         self.works
@@ -349,7 +358,9 @@ impl Generator<'_> {
                 self.jump(Some(test.condition), *yes);
                 self.jump(None, *no);
             }
-            End::Switch(..) => return Err("switch"),
+            End::Switch(value, cases, others) => {
+                self.select_block(*value, cases, *others);
+            }
         }
         Ok(())
     }
@@ -359,7 +370,7 @@ impl Generator<'_> {
     /// # Arguments
     /// * `condition` - When to jump, or nothing for always.
     /// * `target` - The block, by its place on the list of the function.
-    fn jump(&mut self, condition: Option<Condition>, target: usize) {
+    pub(super) fn jump(&mut self, condition: Option<Condition>, target: usize) {
         let label = name_block(&self.function.blocks[target].name);
         let label = Operand::Label(label);
         match condition {
@@ -824,7 +835,7 @@ impl Generator<'_> {
     /// # Arguments
     /// * `register` - Where it goes, a register with 8 bits.
     /// * `value` - The value. Of one with 16 bits, only the lower byte counts.
-    fn load_byte(&mut self, register: RegisterName, value: Value) {
+    pub(super) fn load_byte(&mut self, register: RegisterName, value: Value) {
         match value {
             Value::Constant(number) => {
                 let number = NumberType::U8.convert_value(number);
@@ -851,7 +862,7 @@ impl Generator<'_> {
     /// # Details
     /// The address of something in the frame is calculated, which needs `HL`
     /// and `BC`.
-    fn load_word(&mut self, register: RegisterName, value: Value) {
+    pub(super) fn load_word(&mut self, register: RegisterName, value: Value) {
         match value {
             Value::Constant(number) => {
                 let number = NumberType::U16.convert_value(number);
@@ -1431,7 +1442,7 @@ impl Generator<'_> {
     ///
     /// # Returns
     /// The name, such as `shift_1`.
-    fn name_label(&mut self, word: &str) -> String {
+    pub(super) fn name_label(&mut self, word: &str) -> String {
         self.labels += 1;
         format!("{word}_{}", self.labels)
     }
@@ -1540,11 +1551,12 @@ fn split_pair(register: RegisterName) -> (RegisterName, RegisterName) {
 /// * `name` - The name of the block, such as `end.2`.
 ///
 /// # Returns
-/// The same with characters that a label can have, `end_2`.
-fn name_block(name: &str) -> String {
-    name.replace(['.', ' '], "_")
+/// The same with characters that a label can have, `end_2`. `case -3` becomes
+/// `case_minus_3`.
+pub(super) fn name_block(name: &str) -> String {
+    name.replace(['.', ' '], "_").replace('-', "minus_")
 }
 
 #[cfg(test)]
 #[path = "../../../tests/unit/target/z80/test_generator.rs"]
-mod tests;
+pub(crate) mod tests;

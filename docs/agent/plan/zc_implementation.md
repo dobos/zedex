@@ -326,7 +326,7 @@ that travels as a `u16`.
   inverted first, so -128 to 127 become 0 to 255 in the same order. Not chosen: the flags for sign and overflow, which need two jumps.
 - **A comparison as a value:** `LD A,1`, a jump over `LD A,0` if it is true. `LD` does not change the flags.
 - **Blocks** follow each other in the order of the intermediate code, each with a label if something jumps there. A condition is two jumps, `JP C,.then` and `JP .end`. Leaving out a jump to the next line is the optimizer's work.
-- **Missing** is reported as a gap: `asm` in functions that are not `[naked]`, `[interrupt]`, `[atreturnaddress]`, the second set of registers and halves of `IX` and `IY` in attributes (9c), more results than registers, copied structs and lists, `switch` (10).
+- **Missing** is reported as a gap: `asm` in functions that are not `[naked]`, `[interrupt]`, `[atreturnaddress]`, the second set of registers and halves of `IX` and `IY` in attributes (9c), more results than registers, copied structs and lists (10).
 - **Places are shared (7d).** `(IX+d)` only reaches 128 bytes, and with a place for each temporary value, 77 of 480 random functions needed more. Now values that are never needed at the same time share a place. All 800 functions of the same kind fit. An access costs the same as before.
   - *Which are needed at the same time?* `liveness.rs` goes backwards through each block. Reading a value begins its need, writing it ends it. What the next blocks need at their start is needed at the end of this one; because of loops, this is repeated until nothing changes. Whatever is needed while a value is written is in conflict with it. Registers need the same answer (step 11).
   - *Who gets which place?* In the order of the list, each value takes the highest place without a conflict. This is simple, not always the best.
@@ -426,6 +426,25 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **An empty pointer** calls the address 0, which restarts the machine (D229).
 - **Tested** (2026-12-29): in the random programs, about every fourth call goes through a pointer, some of them to one of two functions. Four runs with 60 programs each on the emulator and two against GCC: no difference. Four breaks on purpose were all found.
 - **Open, in the debugger:** `calls` in the console shows `main.jump_HL` instead of the name of the function. And while `IX` has the address, `up` shows wrong values for the variables of the caller. That also happens with ROM routines that get a value in `IX`.
+
+### `switch` (9c-4)
+
+`target/z80/switch.rs`. Textbook knowledge; no source was read. The step has a list of values and blocks (D216), and the generator has two ways:
+
+| | Comparisons | Table |
+|---|---|---|
+| How | `CP 4`, `JP Z,.case_4` for each case, in the order of the source | `SUB` the smallest case, compare once with the number of addresses, read the address from the table, `JP (HL)` |
+| Time, 8 bits | 17 T for each case before the right one and for itself | 71 to 95 T, always |
+| Time, 16 bits | 23 T for a case with another lower byte, 39 T for the right one | 82 to 120 T |
+| Bytes | 5 for each case, with 16 bits 11 | 13 to 25, and 2 for each value from the smallest to the largest case |
+
+- **Which one?** The table, if it is faster on average and at most twice as large. For the average, all cases are equally frequent, and all other values together count as one more. Without gaps, that is from 9 cases with 8 bits (10 if the smallest is not 0), and from 6 with 16 bits (8).
+- **Values below the smallest case** are very large after `SUB`, so one comparison finds both ends. That is also why numbers with a sign need nothing special.
+- **At most 256 addresses,** so that the place in the table fits into 8 bits. With exactly 256, no comparison is needed.
+- **The table** is right behind the jump, inside the function, as `word .case_1, .case_2, ...`. Gaps have the address of `default`.
+- **The verifier** goes on at each label of a table, and reports code that runs into one.
+- **Tested** (2026-12-29): the random programs now have `switch` on the emulator, too, with all four types, cases side by side and far from each other. Three runs with 60 programs each: no difference in 1130 functions. They found two mistakes of the first version: `case -3` gave a label that is not allowed, and a label had the same name as a block of a `for` loop. Of five breaks on purpose, they found four; a unit test finds the fifth.
+- **Ideas for later:** begin the table at 0 if the smallest case is 1 or 2, which saves `SUB`; a tree of comparisons for many cases with large gaps; several cases side by side with the same block as one comparison of a range.
 
 ### Libraries for platforms (9c-3)
 
@@ -747,9 +766,10 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 9c-1 | `*`, `/`, `%`, with `import <arithmetic.zc>`; `[naked]` functions. Done | `zcc examples/z80/spectrum48/original/numbers.zc -L library --platform z80/spectrum48/original --tap FILE` |
 | 9c-2 | Calls through function pointers. Done | `zcc examples/z80/spectrum48/original/curves.zc -L library --platform z80/spectrum48/original --tap FILE` |
 | 9c-3 | Libraries for platforms. Done | `zcc examples/z80/spectrum48/original/numbers.zc -L library --sizes`, then the same with `--platform z80/spectrum48/original` |
+| 9c-4 | `switch`: comparisons or a table (D216). Done | `zcc examples/z80/spectrum48/original/months.zc -L library --platform z80/spectrum48/original --show instructions`; the same with `--tap FILE`; `game.zc` can be played |
 | 9d | The table of places for variables, `pinned`, `register` (D239, D242), one after the other | the same programs with `--locals` |
 | 9e | `asm` in other functions; `[atreturnaddress]`; `[interrupt]`; the second set of registers. The order is open | `calls.zc`, `pointers.zc` |
-| 10 | Pointers, arrays, structs, `switch`, sections | the samples run |
+| 10 | Copied structs and lists, `inline`, the rest of sections (`noload`, `[at]` without `extern`) | the samples run |
 | 11 | Optimizations one by one, registers first | code before and after |
 
 `game.zc` and other programs in `examples/z80/spectrum48` also need `-L library --platform z80/spectrum48/original`.
