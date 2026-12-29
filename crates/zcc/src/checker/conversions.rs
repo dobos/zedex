@@ -11,6 +11,7 @@
 //! | `u8*` | `const u8*`, `void*` |
 //! | a constant from 0 to 65535 | any address, `u8* screen = 0x4000;` |
 //! | an array, a text | the address of its first element |
+//! | a `str`, a constant text | `const str` |
 //! | a function, a function pointer | a pointer type with the same signature |
 //! | a number | a struct such as `f5`, if there is a function for it |
 //!
@@ -25,7 +26,10 @@
 
 use super::Checker;
 use super::function_types::describe_missing_call;
-use super::operators::{TYPES, convert_array, has_values};
+use super::operators::{TYPES, has_values};
+use super::texts::{
+    convert_array_for, convert_text, describe_text_cast, is_text,
+};
 use super::typed::{Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
 use super::values::calculate_cast;
@@ -56,6 +60,12 @@ impl Checker<'_> {
             {
                 let size = text.len() as i64 + 1;
                 self.verify_count(size, *count, expression.place)?;
+                let mut typed = self.type_expression(expression)?;
+                typed.known = KnownType::new(wanted.kind.clone());
+                Some(typed)
+            }
+            (ExpressionKind::Text(text), KnownKind::Text(size)) => {
+                self.verify_text_fits(text, *size, expression.place)?;
                 let mut typed = self.type_expression(expression)?;
                 typed.known = KnownType::new(wanted.kind.clone());
                 Some(typed)
@@ -160,6 +170,10 @@ impl Checker<'_> {
         wanted: &KnownType,
     ) -> bool {
         match (&known.kind, &wanted.kind) {
+            (KnownKind::TextAddress, KnownKind::Pointer(to)) => {
+                to.is_constant
+                    && matches!(to.kind, KnownKind::Char | KnownKind::Void)
+            }
             (KnownKind::Pointer(from), KnownKind::Pointer(to)) => {
                 let is_same = from == to || from.to_constant() == **to;
                 let is_kept = to.is_read_only() || !from.is_read_only();
@@ -203,7 +217,10 @@ impl Checker<'_> {
         wanted: &KnownType,
     ) -> Option<Typed> {
         self.verify_value(&value)?;
-        let value = convert_array(value);
+        if wanted.kind.is_text() && is_text(&value) {
+            return Some(convert_text(value));
+        }
+        let value = convert_array_for(value, wanted);
         let is_number = value.known.is_number();
         match &wanted.kind {
             KnownKind::Structure(name)
@@ -319,7 +336,8 @@ impl Checker<'_> {
             || (known.is_number() && wanted.is_address())
             || (known.is_address() && has_address(&wanted.kind))
         {
-            let text = format!("{known} only becomes {name} with a cast");
+            let hint = describe_text_cast(value, wanted);
+            let text = format!("{known} only becomes {name} with a cast{hint}");
             (MessageKind::MissingCast, text)
         } else if let KnownKind::Structure(structure) = &known.kind
             && wanted.is_number()
@@ -331,8 +349,10 @@ impl Checker<'_> {
             );
             (MessageKind::MissingCast, text)
         } else {
-            let hint = describe_missing_call(value);
-            let text = format!("{name} is needed here, not {known}{hint}");
+            let call = describe_missing_call(value);
+            let hint = describe_text_cast(value, wanted);
+            let text =
+                format!("{name} is needed here, not {known}{call}{hint}");
             (MessageKind::WrongType, text)
         };
         self.report(value.place, kind, text);
@@ -354,7 +374,13 @@ impl Checker<'_> {
         place: Place,
     ) -> Option<Typed> {
         self.verify_value(&value)?;
-        let mut value = convert_array(value);
+        if let KnownKind::Text(size) = wanted.kind {
+            return self.build_text_cast(value, size, place);
+        }
+        if wanted.kind == KnownKind::TextAddress && is_text(&value) {
+            return Some(convert_text(value));
+        }
+        let mut value = convert_array_for(value, wanted);
         let mut is_known = value.known.is_number();
         if let KnownKind::Structure(name) = &value.known.kind
             && wanted.is_number()

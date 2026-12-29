@@ -311,6 +311,7 @@ impl Display for Type {
             TypeKind::I8 => "i8",
             TypeKind::U16 => "u16",
             TypeKind::I16 => "i16",
+            TypeKind::Text => "str",
             TypeKind::Named(name) => name,
             TypeKind::Pointer(_) | TypeKind::Array(..) => "",
         };

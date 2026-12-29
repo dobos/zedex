@@ -14,7 +14,7 @@ use crate::tree::{Type, TypeKind};
 use crate::words::{Keyword, Sign};
 
 /// All keywords that are a type.
-const TYPE_WORDS: [(Keyword, TypeKind); 7] = [
+const TYPE_WORDS: [(Keyword, TypeKind); 8] = [
     (Keyword::Void, TypeKind::Void),
     (Keyword::Bool, TypeKind::Bool),
     (Keyword::Char, TypeKind::Char),
@@ -22,6 +22,7 @@ const TYPE_WORDS: [(Keyword, TypeKind); 7] = [
     (Keyword::I8, TypeKind::I8),
     (Keyword::U16, TypeKind::U16),
     (Keyword::I16, TypeKind::I16),
+    (Keyword::Str, TypeKind::Text),
 ];
 
 /// Words that may become types later. No program can use them as names.

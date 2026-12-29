@@ -56,6 +56,11 @@ pub(crate) enum KnownKind {
     /// `function void Handler(u8 key);`. For `on_key` as a value, it is that of
     /// the function, which says the same about a call.
     Function(String),
+    /// `str[20]`, a buffer for a text with a 0 at its end, and how many bytes
+    /// it has. Nothing for a parameter `str`, whose size travels with it.
+    Text(Option<i64>),
+    /// `const str`, the address of a text that can only be read.
+    TextAddress,
     /// Several of the same type, and how many. Nothing if that is open.
     Array(Box<KnownType>, Option<i64>),
     /// A number with a fraction, as `1.5`. It is no type of the language: only
@@ -81,6 +86,25 @@ pub(super) struct LayoutField {
     pub known: KnownType,
     /// How many bytes are in front of it.
     pub offset: i64,
+}
+
+impl KnownKind {
+    /// Check whether it lies in memory as an array.
+    ///
+    /// # Returns
+    /// True for an array and for `str[20]`, which has the characters in it.
+    /// The address of the first element stands for both.
+    pub fn is_array(&self) -> bool {
+        matches!(self, Self::Array(..) | Self::Text(_))
+    }
+
+    /// Check whether it is a text.
+    ///
+    /// # Returns
+    /// True for `str` with and without a size, and for `const str`.
+    pub fn is_text(&self) -> bool {
+        matches!(self, Self::Text(_) | Self::TextAddress)
+    }
 }
 
 impl KnownType {
@@ -150,9 +174,13 @@ impl KnownType {
     /// Check whether this is an address of any kind.
     ///
     /// # Returns
-    /// True for a pointer, also for one to a function.
+    /// True for a pointer, also for one to a function, and for `const str`.
     pub fn is_address(&self) -> bool {
-        self.is_pointer() || matches!(self.kind, KnownKind::Function(_))
+        self.is_pointer()
+            || matches!(
+                self.kind,
+                KnownKind::Function(_) | KnownKind::TextAddress
+            )
     }
 
     /// Check whether a value fits into one byte.
@@ -194,9 +222,11 @@ impl Checker<'_> {
             ..Position::default()
         };
         match symbol.kind {
-            SymbolKind::Function(function)
-            | SymbolKind::FunctionType(function) => {
-                self.resolve_function(function);
+            SymbolKind::Function(function) => {
+                self.resolve_function(function, function.body.is_none());
+            }
+            SymbolKind::FunctionType(function) => {
+                self.resolve_function(function, false);
             }
             SymbolKind::Variable(variables, variable) => {
                 let known = self.find_type(index);
@@ -222,8 +252,14 @@ impl Checker<'_> {
             }
             SymbolKind::Alias(alias) => {
                 let kind = self.find_type(index).map(|known| known.kind);
-                if matches!(kind, Some(KnownKind::Array(_, None))) {
-                    self.report_open_array(alias.wanted.place);
+                match kind {
+                    Some(KnownKind::Array(_, None)) => {
+                        self.report_open_array(alias.wanted.place);
+                    }
+                    Some(KnownKind::Text(None)) => {
+                        self.report_open_text(alias.wanted.place);
+                    }
+                    _ => {}
                 }
             }
             // Their entries are checked in `sections`.
@@ -235,11 +271,12 @@ impl Checker<'_> {
     ///
     /// # Arguments
     /// * `function` - The function.
+    /// * `is_external` - Whether its code exists already.
     ///
     /// # Details
     /// The types of the parameters are found again when the function is
     /// checked. The answers are the same, and mistakes are only noted once.
-    fn resolve_function(&mut self, function: &Function) {
+    fn resolve_function(&mut self, function: &Function, is_external: bool) {
         let place = function.result.place;
         if let Some(result) = self.resolve_type(&function.result) {
             if let KnownKind::Array(..) = result.kind {
@@ -248,6 +285,8 @@ impl Checker<'_> {
                     function.name
                 );
                 self.report(place, MessageKind::WrongType, text);
+            } else if let KnownKind::Text(size) = result.kind {
+                self.verify_text_result(size, is_external, place);
             } else if result.kind != KnownKind::Void {
                 self.measure_type(&result, place);
             }
@@ -256,6 +295,10 @@ impl Checker<'_> {
             let place = parameter.wanted.place;
             let known = self.resolve_type(&parameter.wanted);
             if let Some(known) = known {
+                if known.kind.is_text() {
+                    self.verify_text_parameter(parameter, &known, is_external);
+                    continue;
+                }
                 if let KnownKind::Array(element, None) = &known.kind {
                     // The bytes themselves stand behind the call, and the
                     // argument says how many there are.
@@ -338,6 +381,11 @@ impl Checker<'_> {
                 return Some(known);
             }
         }
+        if let (KnownKind::Text(size @ None), Some(value)) =
+            (&mut known.kind, value)
+        {
+            *size = Some(self.find_text_size_for(value)?);
+        }
         self.measure_type(&known, wanted.place)?;
         Some(known)
     }
@@ -358,6 +406,8 @@ impl Checker<'_> {
             TypeKind::I8 => KnownKind::I8,
             TypeKind::U16 => KnownKind::U16,
             TypeKind::I16 => KnownKind::I16,
+            TypeKind::Text if wanted.is_constant => KnownKind::TextAddress,
+            TypeKind::Text => KnownKind::Text(None),
             TypeKind::Named(name) => {
                 let known = self.resolve_type_name(name, wanted.place)?;
                 return Some(if wanted.is_constant {
@@ -372,7 +422,17 @@ impl Checker<'_> {
                     self.report_open_array(target.place);
                     return None;
                 }
+                if let KnownKind::Text(None) = known.kind {
+                    self.report_open_text(target.place);
+                    return None;
+                }
                 KnownKind::Pointer(Box::new(known))
+            }
+            // The last brackets of a str are its size, not a number of texts.
+            TypeKind::Array(element, size)
+                if element.kind == TypeKind::Text && !element.is_constant =>
+            {
+                KnownKind::Text(Some(self.find_text_size(size, element.place)?))
             }
             TypeKind::Array(element, size) => {
                 let count = match size {
@@ -387,6 +447,10 @@ impl Checker<'_> {
                     }
                     KnownKind::Array(_, None) => {
                         self.report_open_array(element.place);
+                        return None;
+                    }
+                    KnownKind::Text(None) => {
+                        self.report_open_text(element.place);
                         return None;
                     }
                     _ => KnownKind::Array(Box::new(known), count),
@@ -475,8 +539,13 @@ impl Checker<'_> {
             | KnownKind::U8
             | KnownKind::I8 => Some(1),
             KnownKind::U16 | KnownKind::I16 => Some(2),
-            KnownKind::Pointer(_) | KnownKind::Function(_) => {
-                Some(POINTER_SIZE)
+            KnownKind::Pointer(_)
+            | KnownKind::Function(_)
+            | KnownKind::TextAddress => Some(POINTER_SIZE),
+            KnownKind::Text(Some(size)) => Some(*size),
+            KnownKind::Text(None) => {
+                self.report_open_text(place);
+                None
             }
             KnownKind::Structure(name) => {
                 let (index, _) = self.find_symbol(name)?;
@@ -505,13 +574,17 @@ impl Checker<'_> {
         match kind {
             KnownKind::Void
             | KnownKind::Fraction
+            | KnownKind::Text(None)
             | KnownKind::Array(_, None) => 0,
             KnownKind::Bool
             | KnownKind::Char
             | KnownKind::U8
             | KnownKind::I8 => 1,
             KnownKind::U16 | KnownKind::I16 => 2,
-            KnownKind::Pointer(_) | KnownKind::Function(_) => POINTER_SIZE,
+            KnownKind::Pointer(_)
+            | KnownKind::Function(_)
+            | KnownKind::TextAddress => POINTER_SIZE,
+            KnownKind::Text(Some(size)) => *size,
             KnownKind::Structure(_) => {
                 self.get_layout(kind).map_or(0, |layout| layout.size)
             }
@@ -727,6 +800,9 @@ impl Display for KnownType {
             let word = if element.is_constant { " const" } else { "" };
             return write!(formatter, "{target}*{word}{sizes}");
         }
+        if let KnownKind::Text(Some(size)) = &element.kind {
+            sizes += &format!("[{size}]");
+        }
         let name = match &element.kind {
             KnownKind::Void => "void",
             KnownKind::Bool => "bool",
@@ -737,6 +813,11 @@ impl Display for KnownType {
             KnownKind::I16 => "i16",
             KnownKind::Structure(name) | KnownKind::Function(name) => name,
             KnownKind::Fraction => "a number with a fraction",
+            KnownKind::Text(_) => "str",
+            // The word belongs to it.
+            KnownKind::TextAddress => {
+                return write!(formatter, "const str{sizes}");
+            }
             KnownKind::Pointer(_) | KnownKind::Array(..) => "",
         };
         let word = if element.is_constant { "const " } else { "" };

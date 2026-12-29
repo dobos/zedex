@@ -427,6 +427,23 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **Tested** (2026-12-29): in the random programs, about every fourth call goes through a pointer, some of them to one of two functions. Four runs with 60 programs each on the emulator and two against GCC: no difference. Four breaks on purpose were all found.
 - **Open, in the debugger:** `calls` in the console shows `main.jump_HL` instead of the name of the function. And while `IX` has the address, `up` shows wrong values for the variables of the caller. That also happens with ROM routines that get a value in `IX`.
 
+### Texts (9c-6)
+
+`checker/texts.rs`, and small changes where types are compared. The design is in [zc_strings](zc_strings.md), its reasons in [zc-strings](../../zc-strings.md). **Step 1 of 5 is done: the types.** Nothing writes a text yet, except for its start value and single characters.
+
+| Written | Known type | In memory |
+|---|---|---|
+| `str[20] name` | `Text(20)` | the same as `char[20]` |
+| `str name`, a parameter | `Text` without a size | step 2 |
+| `const str name` | `TextAddress` | the same as `const char*` |
+
+- **The parser** knows `str` as the name of a type, and `[20]` behind it as for an array. The checker makes a size of the last brackets, except for `const str`, which has none.
+- **Behind the checker, little is new.** A `str[20]` is an array of characters whose address stands for it, a `const str` is a pointer. A test translates one program with `str` and one with `char`, and both give the same steps.
+- **Has it a value?** A `str` is asked, as a number is (D261), an array never is. It has one after a start value, after `out`, after a single character was stored in it, and if it became a `char*`, since a function could fill it. For that, a text that becomes a `const char*` is told apart: it is only read.
+- **`(str[20])p`** is `*q` for a pointer `str[20]* q` with the same address. So it copies nothing, and can be read, changed and passed like a variable.
+- **`t ? "on" : "off"`** is a `const str` now, not a `const char*`, because both sides surely have a 0 at the end.
+- **Not possible yet:** what comes with the next steps is reported, either by the checker (`==`, `+`, `+=`, `sizeof` of a parameter) or as a gap (assigning, `str` as a parameter or result). At first, `str[9] a = line;` and `show(line = "a")` gave wrong code without a message, because the value of a text is an address and was taken for the text itself. A test has a list of all such places now.
+
 ### Structs and lists (9c-5)
 
 `target/z80/copies.rs`; the steps were there since 6d-2. Textbook knowledge; no source was read. Three things need several bytes at once:
@@ -789,6 +806,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 9c-3 | Libraries for platforms. Done | `zcc examples/z80/spectrum48/original/numbers.zc -L library --sizes`, then the same with `--platform z80/spectrum48/original` |
 | 9c-4 | `switch`: comparisons or a table (D216). Done | `zcc examples/z80/spectrum48/original/months.zc -L library --platform z80/spectrum48/original --show instructions`; the same with `--tap FILE`; `game.zc` can be played |
 | 9c-5 | Structs and lists: copying, by value, as results. Done | `zcc examples/z80/spectrum48/original/scores.zc -L library --platform z80/spectrum48/original --show instructions`; the same with `--tap FILE` |
+| 9c-6 | Texts: `str`, in five steps (see [zc_strings](zc_strings.md)). Step 1, the types, done | `zcc examples/z80/spectrum48/original/people.zc -L library --platform z80/spectrum48/original --tap FILE` |
 | 9d | The table of places for variables, `pinned`, `register` (D239, D242), one after the other | the same programs with `--locals` |
 | 9e | `asm` in other functions; `[atreturnaddress]`; `[interrupt]`; the second set of registers. The order is open | `calls.zc`, `pointers.zc` |
 | 10 | `inline`, the rest of sections (`noload`, `[at]` without `extern`) | the samples run |

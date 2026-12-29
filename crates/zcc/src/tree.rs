@@ -571,6 +571,8 @@ pub enum TypeKind {
     U16,
     /// `i16`
     I16,
+    /// `str`, a text. The size of `str[20]` is that of an array around it.
+    Text,
     /// `Ball`, a struct or a name from `typedef`.
     Named(String),
     /// `u8*`

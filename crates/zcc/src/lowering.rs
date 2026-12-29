@@ -72,6 +72,12 @@ use variables::Describer;
 /// What is missing for constants such as `1.5`.
 const FRACTIONS: &str = "numbers with a fraction";
 
+/// What is missing for a text that is copied or put together.
+const WRITTEN_TEXTS: &str = "writing a str";
+
+/// What is missing for a buffer that a function writes.
+const PASSED_TEXTS: &str = "a str as a parameter or result";
+
 /// A gap is something that lowering cannot do yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Gap {
@@ -262,6 +268,11 @@ impl<'a> Translator<'a> {
             kind => Some(translator.find_type(kind)?),
         };
         for local in 0..source.parameters {
+            if let Some(known) = &source.locals[local].known
+                && let KnownKind::Text(_) = known.kind
+            {
+                return Err(translator.build_gap(PASSED_TEXTS));
+            }
             if translator.is_structure(local)
                 && !translator.is_address_parameter(local)
             {
@@ -476,7 +487,9 @@ impl<'a> Translator<'a> {
                     self.translate_to(value, Some(variable))?;
                 }
             } else if let Some(value) = &new.value {
-                let kind = &value.known.kind;
+                // For a text, the value is an address, but not the variable.
+                let known = self.source.locals[new.local].known.as_ref();
+                let kind = known.map_or(&value.known.kind, |k| &k.kind);
                 let size = self.checker.get_size(kind);
                 let address =
                     Value::Address(self.find_local_item(new.local), 0);
@@ -570,9 +583,7 @@ impl<'a> Translator<'a> {
                 return Ok(self.place_value(found, target));
             }
             // An array becomes the address of its first element.
-            TypedKind::Convert(inner)
-                if matches!(inner.known.kind, KnownKind::Array(..)) =>
-            {
+            TypedKind::Convert(inner) if inner.known.kind.is_array() => {
                 let address = self.translate_address(inner, true)?;
                 return Ok(self.place_value(address, target));
             }
@@ -697,7 +708,8 @@ impl<'a> Translator<'a> {
         changed: &Typed,
         new: &Typed,
     ) -> Result<Value, Gap> {
-        if let KnownKind::Structure(_) = changed.known.kind {
+        if let KnownKind::Structure(_) | KnownKind::Text(_) = changed.known.kind
+        {
             return self.translate_copy(changed, new);
         }
         let destination = self.find_destination(changed, Some(new))?;
@@ -935,7 +947,10 @@ impl<'a> Translator<'a> {
             KnownKind::I8 => Ok(NumberType::I8),
             KnownKind::U16 => Ok(NumberType::U16),
             KnownKind::I16 => Ok(NumberType::I16),
-            KnownKind::Pointer(_) | KnownKind::Function(_) => Ok(ADDRESS_TYPE),
+            KnownKind::Pointer(_)
+            | KnownKind::Function(_)
+            | KnownKind::TextAddress => Ok(ADDRESS_TYPE),
+            KnownKind::Text(_) => Err(self.build_gap(WRITTEN_TEXTS)),
             // Structs and arrays are never values, only their addresses.
             KnownKind::Void
             | KnownKind::Array(..)

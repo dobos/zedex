@@ -198,6 +198,23 @@ fn verify_scores() {
     }
 }
 
+/// Verify buffers with texts, and addresses of texts.
+#[test]
+fn verify_people() {
+    let debugger = run_example("z80/spectrum48/original/people");
+    let machine = debugger.get_machine();
+    let rom: Vec<u8> = (0..0x4000).map(|at| machine.peek_memory(at)).collect();
+    for (row, expected) in [
+        (0, "Ada         3   Countess"),
+        (1, "Grace       5   Rear admiral"),
+        (2, "Alan        4   Doctor"),
+        (4, "Hart        4   of 6"),
+        (6, "Longest: Rear admiral"),
+    ] {
+        assert_eq!(read_line(machine, &rom, row), expected);
+    }
+}
+
 /// Verify routines of the ROM with values in many registers.
 #[test]
 fn verify_text() {

@@ -163,7 +163,7 @@ impl Translator<'_> {
                 }
                 missing
             }
-            (TypedKind::Text(text), KnownKind::Array(..)) => {
+            (TypedKind::Text(text), kind) if kind.is_array() => {
                 parts.push(DataPart::Text(text.clone()));
                 self.checker.get_size(kind) - text.len() as i64
             }

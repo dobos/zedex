@@ -237,9 +237,7 @@ impl Typed {
         match &self.kind {
             TypedKind::Name(name, _) => Some(name),
             TypedKind::Field(value, _) => value.find_variable(),
-            TypedKind::Element(array, _)
-                if matches!(array.known.kind, KnownKind::Array(..)) =>
-            {
+            TypedKind::Element(array, _) if array.known.kind.is_array() => {
                 array.find_variable()
             }
             _ => None,

@@ -182,9 +182,7 @@ impl<'a> Finder<'a> {
     fn add_located(&mut self, value: &'a Typed) {
         let is_address = match &value.kind {
             TypedKind::Unary(UnaryOperation::Locate, _) => true,
-            TypedKind::Convert(inner) => {
-                matches!(inner.known.kind, KnownKind::Array(..))
-            }
+            TypedKind::Convert(inner) => inner.known.kind.is_array(),
             _ => false,
         };
         if is_address
@@ -359,7 +357,7 @@ impl<'a> Finder<'a> {
                 let known = found.known.as_ref().map(|known| &known.kind);
                 local < self.parameters
                     && (found.word == "in"
-                        || matches!(known, Some(KnownKind::Array(..))))
+                        || known.is_some_and(KnownKind::is_array))
             }
         }
     }
@@ -393,6 +391,7 @@ impl<'a> Finder<'a> {
         whole == part
             || *part == KnownKind::Void
             || match whole {
+                KnownKind::Text(_) => *part == KnownKind::Char,
                 KnownKind::Array(element, _) => {
                     self.has_part(&element.kind, part)
                 }
@@ -482,9 +481,7 @@ impl<'a> Finder<'a> {
                 }
                 Some(spot)
             }
-            TypedKind::Convert(inner)
-                if matches!(inner.known.kind, KnownKind::Array(..)) =>
-            {
+            TypedKind::Convert(inner) if inner.known.kind.is_array() => {
                 match inner.kind {
                     TypedKind::Text(_) => None,
                     _ => self.find_spot(inner),

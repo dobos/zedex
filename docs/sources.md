@@ -24,6 +24,7 @@ Known only from the summary of a web search:
 
 | Document | Used for |
 |---|---|
+| [Open string parameters](https://docwiki.embarcadero.com/RADStudio/Athens/en/Open_String_Parameters_(Delphi)) of Delphi, [argument passing](https://gcc.gnu.org/onlinedocs/gfortran/Argument-passing-conventions.html) of gfortran, [interpolated string handlers](https://learn.microsoft.com/dotnet/csharp/whats-new/tutorials/interpolated-string-handler) of C#, [`fmt::Write`](https://doc.rust-lang.org/alloc/string/../fmt/trait.Write.html) of Rust | Comparison for [strings in ZC](agent/plan/zc_strings.md) |
 | Philipp Klaus Krause, [Optimal register allocation in polynomial time](https://link.springer.com/10.1007/978-3-642-37051-9_1), 2013, and its use in [SDCC](https://grok.dragonflybsd.org/source/xref/dports/lang/sdcc/sdcc-4.0.0/src/z80/ralloc2.cc) | Plan for the registers in `zcc` |
 | Poletto and Sarkar, [Linear scan register allocation](https://www.cse.iitm.ac.in/~krishna/cs3300/linearscan.pdf), 1999; it cites Chaitin and others, 1981 | The same |
 | Steele, Lea and Flood, [Fast splittable pseudorandom number generators](https://doi.org/10.1145/2660193.2660195), OOPSLA 2014 | `SplitMix64`, the random numbers of the tests of `zcc` |

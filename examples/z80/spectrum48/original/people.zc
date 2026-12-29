@@ -1,0 +1,73 @@
+// Texts: str is a buffer with a text in it, const str says where a text is.
+//
+//     zcc examples/z80/spectrum48/original/people.zc --tap target/people.tap \
+//         -L library --platform z80/spectrum48/original
+//
+// It prints names in different forms, and how much memory they have.
+
+import <rom.zc>;
+
+// Beside BASIC, a program can have this part of the memory; see
+// ../instructions.zc.
+section PROGRAM {
+    start = 0x8000;
+    size = 0x7F58;
+    default;
+}
+
+const u8 SCREEN = 2;
+const u8 COUNT = 3;
+const u8 LENGTH_COLUMN = 12;
+const u8 SIZE_COLUMN = 16;
+
+// Three buffers of 10 bytes, for 9 characters each. The last size is that of
+// the text.
+str[COUNT][10] names = { "ada", "grace", "alan" };
+
+// Three addresses, 2 bytes each. The texts can have any length.
+const str[COUNT] TITLES = { "Countess", "Rear admiral", "Doctor" };
+
+// Only the address travels, so a text of any size is possible.
+u8 count_characters(const str text) {
+    u8 count = 0;
+
+    while (text[count] != '\x00') {
+        count++;
+    }
+    return count;
+}
+
+// The result is the address of a text that exists already.
+const str find_longest(const str first, const str second) {
+    return count_characters(first) >= count_characters(second)
+        ? first : second;
+}
+
+void print_row(u8 row) {
+    print_at(row, 0, names[row]);
+    print_at(row, LENGTH_COLUMN, "");
+    print_number(count_characters(names[row]));
+    print_at(row, SIZE_COLUMN, TITLES[row]);
+}
+
+void main() {
+    str planet = "Earth";               // 6 bytes, with the 0
+
+    clear_screen();
+    open_stream(SCREEN);                // behind clear_screen, which changes it
+    for (u8 i = 0; i < COUNT; i++) {
+        names[i][0] -= 32;              // a capital letter
+        print_row(i);
+    }
+
+    planet[0] = 'H';                    // the buffer is our own
+    planet[4] = '\x00';                 // now the text ends here
+    print_at(4, 0, planet);
+    print_at(4, LENGTH_COLUMN, "");
+    print_number(count_characters(planet));
+    print_at(4, SIZE_COLUMN, "of ");
+    print_number(sizeof(planet));
+
+    print_at(6, 0, "Longest: ");
+    print(find_longest(TITLES[0], TITLES[1]));
+}

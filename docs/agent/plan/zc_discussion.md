@@ -636,7 +636,7 @@ Status: open
 - B*: two kinds: streams of bytes (screen, keyboard, printer), and blocks (tape, Microdrive, floppy). A stream on top of
   blocks can be added by the library.
 
-**29. Printing with a format.** Status: open. The owner wants texts with values inside, put together by the compiler, as `$"x = {x}"` in C#, and no `printf`. Later.
+**29. Printing with a format.** Status: strings are decided (D250 to D270), see [zc_strings](zc_strings.md) with the open questions S7 and S8. The owner wants texts with values inside, put together by the compiler, as `$"x = {x}"` in C#, and no `printf`. Later.
 - A: `print_text`, `print_number`, one call for each part.
 - B: `printf` that reads its text while the program runs. Needs a variable number of arguments, and code for every format.
 - C*: written like B, but the compiler turns it into the calls of A. Only what is used gets into the program.

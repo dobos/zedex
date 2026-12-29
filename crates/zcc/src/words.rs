@@ -63,6 +63,8 @@ pub enum Keyword {
     Sizeof,
     /// `static`
     Static,
+    /// `str`
+    Str,
     /// `struct`
     Struct,
     /// `switch`
@@ -86,7 +88,7 @@ pub enum Keyword {
 }
 
 /// All keywords as they are written.
-const KEYWORDS: [(&str, Keyword); 39] = [
+const KEYWORDS: [(&str, Keyword); 40] = [
     ("asm", Keyword::Asm),
     ("bool", Keyword::Bool),
     ("break", Keyword::Break),
@@ -116,6 +118,7 @@ const KEYWORDS: [(&str, Keyword); 39] = [
     ("section", Keyword::Section),
     ("sizeof", Keyword::Sizeof),
     ("static", Keyword::Static),
+    ("str", Keyword::Str),
     ("struct", Keyword::Struct),
     ("switch", Keyword::Switch),
     ("true", Keyword::True),

@@ -32,6 +32,7 @@
 
 use super::Checker;
 use super::function_types::describe_missing_call;
+use super::texts::find_character;
 use super::typed::{Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
 use super::values::calculate_cast;
@@ -99,12 +100,18 @@ impl Checker<'_> {
         use KnownKind::{Bool, Fraction, Function, Pointer, Structure};
         self.verify_value(&left)?;
         self.verify_value(&right)?;
-        let left = convert_array(left);
-        let right = convert_array(right);
         let is_logical = matches!(
             operation,
             BinaryOperation::LogicalAnd | BinaryOperation::LogicalOr
         );
+        if !is_logical
+            && (left.known.kind.is_text() || right.known.kind.is_text())
+        {
+            self.report_text_operation(operation, &left, &right, place);
+            return None;
+        }
+        let left = convert_array(left);
+        let right = convert_array(right);
         match (&left.known.kind, &right.known.kind) {
             (Structure(_), _) | (_, Structure(_)) if !is_logical => {
                 self.build_struct_operation(operation, left, right, place)
@@ -794,18 +801,20 @@ impl Checker<'_> {
     }
 }
 
-/// Turn an array into the address of its first element, as C does.
+/// Turn an array or a text into the address of its first element, as C does.
 ///
 /// # Arguments
 /// * `value` - Any value.
 ///
 /// # Returns
-/// The address, or the value itself if it is no array.
+/// The address, or the value itself if it is neither.
 pub(super) fn convert_array(value: Typed) -> Typed {
-    let KnownKind::Array(element, _) = &value.known.kind else {
-        return value;
+    let element = match &value.known.kind {
+        KnownKind::Array(element, _) => element.clone(),
+        kind if kind.is_text() => Box::new(find_character(&value.known)),
+        _ => return value,
     };
-    let known = KnownType::new(KnownKind::Pointer(element.clone()));
+    let known = KnownType::new(KnownKind::Pointer(element));
     let place = value.place;
     Typed::new(TypedKind::Convert(Box::new(value)), known, place)
 }

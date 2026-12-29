@@ -25,7 +25,6 @@ use super::functions::get_returned_value;
 use super::names::SymbolKind;
 use super::operators::calculate_typed;
 use super::typed::{CallForm, Typed, TypedKind};
-use super::types::KnownKind;
 use super::values::calculate_cast;
 use crate::constants::calculate_unary;
 use crate::messages::{MessageKind, Problem};
@@ -291,7 +290,7 @@ impl Checker<'_> {
             TypedKind::Convert(inner)
                 if !is_simple || inner.known.is_address() =>
             {
-                let is_place = matches!(inner.known.kind, KnownKind::Array(..))
+                let is_place = inner.known.kind.is_array()
                     && !matches!(inner.kind, TypedKind::Text(_));
                 TypedKind::Convert(Box::new(if is_place {
                     self.evaluate_place(*inner)?

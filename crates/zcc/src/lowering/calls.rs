@@ -49,7 +49,7 @@
 
 use super::addresses::Destination;
 use super::structures::is_known;
-use super::{ADDRESS_TYPE, FRACTIONS, Gap, Translator};
+use super::{ADDRESS_TYPE, FRACTIONS, Gap, PASSED_TEXTS, Translator};
 use crate::checker::functions::KnownParameter;
 use crate::checker::typed::{CallForm, Typed, TypedKind};
 use crate::checker::types::KnownKind;
@@ -172,6 +172,11 @@ impl Translator<'_> {
             order.reverse();
         }
         for (index, (value, parameter)) in order.iter().enumerate() {
+            if let Some(known) = &parameter.known
+                && let KnownKind::Text(_) = known.kind
+            {
+                return Err(self.build_gap(PASSED_TEXTS));
+            }
             if parameter.is_at_return_address {
                 let kind = self.find_argument_type(value, parameter);
                 trailing.extend(self.list_data(value, &kind)?);

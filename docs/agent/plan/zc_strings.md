@@ -1,0 +1,231 @@
+# Strings in ZC
+
+The design of the type `str`. [zc-strings](../../zc-strings.md) explains it from the beginning, with examples. Agreed with the owner on 2026-12-29 (D250 to D270). Step 1 of the order below is built. What is still open is at the end. The details of
+texts with values inside, `$"x = {x}"`, are the next discussion.
+
+## The idea
+
+There is no heap, so **every text needs a place, and somebody has to provide it**. A function never does: it writes into a buffer of its caller.
+
+A `str` is a text of C: characters, then a 0. `str[20]` is a buffer of 20 bytes, for 19 characters and the 0. Nothing is stored in front of it. So
+each address inside of a text is a text, too, and a routine of a ROM can use it as it is.
+
+A buffer does not show where it ends. The 0 marks the end of the *text*, and a new buffer has no 0 at all. So who writes gets the size as well, as a **hidden argument**.
+
+## The types
+
+| Written | Is | `sizeof` |
+|---|---|---|
+| `str[20] a;` | a buffer of 20 bytes | 20 |
+| `str a = "hello";` | the same, the size comes from the start value | 6 |
+| `str a = create_name();` | the same, from the result type `str[20]` | 20 |
+| `str a = $"{n}";` | the same, calculated: the longest `u16` and the 0 | 6 |
+| parameter `str a`, `out str a` | address and size of a buffer | the hidden size, known when the program runs |
+| `const str a` | only the address of a text to read | an error, no size travels with it |
+
+- A buffer has 1 to 255 bytes, so its size fits into one register.
+- `a[0]` is a `char`, as with an array.
+- A field of a struct can be a `str[20]`. It is copied together with the struct, all 20 bytes.
+- `sizeof` of a parameter cannot stand where a constant is needed, such as the size of an array. `sizeof` of a parameter `u8[4] a` stays a constant (D249).
+- As a parameter, `str[20] a` is an error that suggests `str a`. As a result, `str` without a size is an error: the caller has to know how much space to provide.
+
+## Passing them
+
+| Parameter | At the call | Travels | The old text |
+|---|---|---|---|
+| `const str a` | `show(name)`, `show("hello")` | address | is only read |
+| `str a` | `add_ending(name)` | address, size | can be read and changed |
+| `out str a` | `create_name(out name)` | address, size | does not matter |
+
+The size is a normal byte directly behind its address, so the calling convention (D38) needs no new rule:
+
+| Function | Registers |
+|---|---|
+| `show(const str a)` | `HL` |
+| `add_ending(str a)` | `HL`, `A` |
+| `join(out str target, const str a, const str b)` | `HL`, `A`, `DE`, `BC` |
+| `split(const str text, out str a, out str b)` | `HL`, `DE`, `A`, `BC`, and the size of `b` on the stack |
+
+- A result `str[20] describe(u16 n)` is called exactly like `void describe(out str result, u16 n)`. The 20 is only used where the call has no target: `show(describe(5))` gets a
+  hidden place of 20 bytes in the frame of the caller. In `line = describe(5)`, the function writes directly into `line` and gets the size of `line`.
+- `const str get_name()` returns an address, which is right for a constant text.
+- `out` alone (D125) passes a hidden place of one byte. Only the 0 fits.
+- `out str` is an exception from "`out` is always a value" (D124): a text does not fit into registers. An `out` parameter has to be set before the function returns, as always. Passing it on, as `out` or
+  as a `char*`, counts as setting it.
+- An `extern` function has no hidden arguments. It has `char*` and `u8`, each with its register, and one writes what one means:
+
+```c
+extern void read_line(char* buffer, u8 size);
+
+void ask(out str answer) {
+    read_line(answer, sizeof(answer));
+}
+```
+
+## Conversions
+
+| From | To | |
+|---|---|---|
+| `str` | `const str`, `char*`, `const char*` | silent |
+| `const str` | `const char*` | silent |
+| `"hello"` | `const str` | silent |
+| `const char*` | `const str` | cast: the programmer promises a 0 |
+| `char*` | `str` | cast with the size: `(str[20])p`. `(str)p` is an error |
+| `char[8]` | `str`, `const str` | cast; the array may be full and have no 0 |
+
+## Writing
+
+`a = b` copies the characters, never the address. So do `return` and a start value.
+
+**Too long:** if the size and the text are both known, it is an error when compiling. Otherwise the text is cut off without notice when the program runs. There is always a 0 at the end.
+
+**`a + b`** is the same as `$"{a}{b}"`, and `a + b + c` is one text of three pieces, without results in between. **`a += b`** goes to the end of `a` and writes on from there.
+
+A text is written piece by piece. Each piece gets the *position* and the *room*, the number of characters that still fit without the 0, and returns both. For
+`str[20] line = $"n = {n}!"` with n = 123:
+
+| Step | Position | Room |
+|---|---|---|
+| start | `line` | 19 |
+| `append_str("n = ")` | `line + 4` | 15 |
+| `append_u16(n)` | `line + 7` | 12 |
+| `append_str("!")` | `line + 8` | 11 |
+| write the 0 | | |
+
+If the room is 0, a piece writes nothing. So a text that was cut off never goes on with a later piece.
+
+The functions are part of the library and have fixed names, as for the operators of structs (D128):
+
+```c
+char* append_str(char* position, u8 room, const str text, out u8 rest);
+char* append_u16(char* position, u8 room, u16 value, out u8 rest);
+char* find_end(char* position, u8 room, out u8 rest);
+bool is_equal_str(const str left, const str right);
+```
+
+With the usual calling convention, position and room arrive in `HL` and `A` and come back in `HL` and `A`. So they go from one piece to the next without being moved.
+
+## Comparing
+
+`a == b` and `a != b` compare the characters, if at least one side is a `str` or `const str` and the other one is a text, too. Between two `const char*`, `==` compares addresses, as in C.
+
+## Reading and writing the same text
+
+| Written | What happens |
+|---|---|
+| `a = $"{a}!"` | `a` is the first piece and not used again, so its text stays where it is, as in `a += "!"` |
+| `a = $"{b}{a}"`, `a += a` | the text is put together in a hidden place first, then copied. A warning says so (D262) |
+| `a = describe(a)`, `*p` as an argument while `a` is global | the same. Whether the two can meet is found out as for the warning C1009 |
+| two parameters that are the same buffer | not noticed. The programmer has to know |
+| a function that reads a global text while its result goes there | not noticed |
+
+The compiler looks for the place of the target in all pieces behind the first one, also inside of `{f(a)}`.
+
+Returning the address of a text in the own frame, `const str f() { str a = "x"; return a; }`, is a **warning** where the compiler sees it. A pointer can always be wrong, so there is no more than that.
+
+## Tried out
+
+On 2026-12-29, these functions were written by hand in today's ZC, in the way in which the compiler would translate them, and ran on the Spectrum in the emulator. For example:
+
+```c
+// str[20] describe(u16 n) { return $"{n} points"; }
+void describe(char* result, u8 result_size, u16 n) {
+    u8 room;
+    char* position = append_u16(result, result_size - 1, n, out room);
+
+    position = append_str(position, room, " points", out room);
+    *position = '\x00';
+}
+```
+
+| Tried | Shown |
+|---|---|
+| `line = describe(65535)` into 20 bytes | `65535 points` |
+| the same with 12345 into 8 bytes | `12345 p` |
+| `join(out line, "left ", "right")`, registers `HL`, `A`, `DE`, `BC` | `left right` |
+| `add_ending(line)` twice | `left right.tap.tap` |
+| `show(describe(5))` with a hidden place | `5 points` |
+| `split` with a size on the stack, into 20 and 8 bytes | `twelve chars`, `twelve ` |
+| `is_equal_str` with the same and with a cut-off text | equal, different |
+| `out` alone: a size of 1 | nothing |
+
+A call such as `line = describe(65535)` is `LD HL,line`, `LD A,20`, `LD DE,65535`, `CALL describe`. In ZC, `append_str` has 161 bytes and `append_u16` 235, so both should be written in assembly for the Z80.
+
+Noticed while writing it, not tried: `find_end` has to stop when the room is used up, which the version by hand does not do. Otherwise, a buffer without a 0 is read far beyond its end, and the room becomes wrong.
+
+## Open
+
+`*` marks the recommendation.
+
+**Settled by the owner on 2026-12-29:** the last brackets are the length of the text, `str[4][20]`, and all texts of an array have the same one (S1, D257). `const str` is always an address (S2, D258). A number behind `+` is an error (S3, D259).
+`str == char*` is an error (S4, D260). A `str` is checked like a value (S6, D261). A hidden place for the text of the target gives a warning (D262).
+
+**Also settled:** a hidden place of unknown size is an error, and a cast such as `(str[20])(prefix + name)` makes a local variable without a name (S5, D263). Stars for a number that does not fit (D264). The syntax of `$"..."` (D265):
+
+| Written | Result for 42 |
+|---|---|
+| `{n}` | `42` |
+| `{n,5}`, `{n,-5}` | right or left in 5 places |
+| `{n:D5}` | `00042` |
+| `{n:X4}` | `002A` |
+| `{n,8:X4}` | both |
+| `{{`, `}}` | `{` and `}` |
+
+**S7. How a value becomes a text.** Proposal, not confirmed: a function with a fixed name, whose result type gives the maximum: `str[6] format_u16(u16 value)`, `str[14] format_Point(in Point value)`. Each function with a result `str` also returns
+the place of its 0 in `HL` and the bytes that are left in `A`, so the next piece goes on there, and `$"<{describe(n)}>"` needs no hidden place. This would replace `append_u16` above. Tried by hand.
+
+**S8. Printing without a buffer.** From an idea of the owner: a function takes a callback that gives the pieces.
+
+```c
+function bool Piece(u8 number, out const char* text);
+
+void print(Piece get_piece) {
+    const char* text;
+
+    for (u8 i = 0; get_piece(i, out text); i++) {
+        write_text(text);
+    }
+}
+```
+
+- **Trigger (agreed, D266):** a text (`$"..."`, `a + b`, a `str` or a constant) is the argument for a parameter whose type is a function pointer with exactly this signature. The name of the type does not matter.
+- **One `print` for all texts (agreed, D267)**, not one for finished texts and one for pieces.
+- **The callback (agreed, D268, D270)** gets the number of the piece, from 0, and returns false behind the last one. So it needs no memory of its own, and a function can go through a text as often as it wants.
+- It returns the address of the piece, `out const char*`. With `out str` and a buffer, each piece would be copied, and a longer one cut off. A number is valid until the next call of the callback, because all numbers share one place.
+- `const str text;` without a start value is an error (D269), so nobody could call a function with `out const str`. That is an error, too, and the message suggests `out const char*` (D270).
+
+What the compiler passes:
+
+| Text | Callback | Producer |
+|---|---|---|
+| a constant | `CALL produce_constant` in front of the characters, 3 bytes in the program | one for all constants, an idea of the owner |
+| a finished `str` or `const str` | 6 bytes in the frame: `LD HL,text`, `JP produce_text` | one for all; it is `produce_constant` without its first instruction |
+| `$"..."` with values, `a + b` | 6 bytes in the frame: `LD HL,hidden`, `JP produce` | a hidden function for this text, `bool produce(Hidden* hidden, u8 number, out const char* text)` with a `switch` |
+
+```asm
+produce_constant:
+        POP HL              ; the text behind the CALL
+produce_text:               ; HL = text, A = number of the piece
+        OR A
+        LD A,1
+        RET Z               ; piece 0: this is it
+        DEC A
+        RET                 ; there is no other one
+```
+
+The `Hidden` struct is in the frame of the caller. It has the 6 bytes of code, the values from `{...}`, calculated once before the call, and space for the longest number. GCC does the same for nested functions and calls the code a *trampoline*. Everything else is normal ZC.
+The callback is only valid until the call ends.
+
+Not chosen so far: a marked parameter and `foreach`, with a loop body that the producer calls; one call of the function for each piece (wrong for `print_at`); a counter in the hidden struct instead of the number (then a constant needs a struct in RAM, too).
+
+Tried in today's ZC on the Spectrum, with the hidden parts written by hand, for all three rows of the table: printed, printed at a position, and centred by going through the text twice.
+
+## Order of work
+
+1. The type: declaring, `sizeof`, conversions, `const str`, reading single characters. **Done**, see [zc_implementation](zc_implementation.md).
+2. Hidden sizes: parameters, `out`, results, hidden places.
+3. Assigning, `==`, `+=` and `+`, with the library.
+4. `$"..."`.
+5. The debugger shows a `str` as a text up to its 0.
+
+The grammar has the first step: `str` is the name of a type and can no longer be the name of a variable, and a cast can have a size, `(str[20])p`.

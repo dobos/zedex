@@ -163,10 +163,9 @@ impl MemoryUse {
     pub fn has_local(&self, local: usize, kind: Option<&KnownKind>) -> bool {
         self.located.contains(&local)
             || self.statics.contains_key(&local)
-            || matches!(
-                kind,
-                Some(KnownKind::Array(..) | KnownKind::Structure(_))
-            )
+            || kind.is_some_and(|kind| {
+                kind.is_array() || matches!(kind, KnownKind::Structure(_))
+            })
     }
 }
 
@@ -357,7 +356,7 @@ impl Translator<'_> {
         let found = &self.source.locals[local];
         let known = found.known.as_ref();
         local < self.source.parameters
-            && (known.is_some_and(|k| matches!(k.kind, KnownKind::Array(..)))
+            && (known.is_some_and(|k| k.kind.is_array())
                 || (found.word == "in" && self.is_structure(local)))
     }
 
@@ -508,13 +507,13 @@ impl Translator<'_> {
         loop {
             let is_row = match &whole.kind {
                 TypedKind::Element(outer, index)
-                    if matches!(outer.known.kind, KnownKind::Array(..)) =>
+                    if outer.known.kind.is_array() =>
                 {
                     let size = self.checker.get_size(&whole.known.kind);
                     parts.push(Distance::Elements(index, size));
                     whole = outer;
                     matches!(&whole.kind, TypedKind::Element(outer, _)
-                        if matches!(outer.known.kind, KnownKind::Array(..)))
+                        if outer.known.kind.is_array())
                 }
                 TypedKind::Field(outer, name) => {
                     let kind = &outer.known.kind;

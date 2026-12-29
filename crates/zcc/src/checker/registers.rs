@@ -319,6 +319,8 @@ fn find_widths(
         KnownKind::Char | KnownKind::U8 | KnownKind::I8 => &[Width::Byte],
         KnownKind::U16
         | KnownKind::I16
+        | KnownKind::TextAddress
+        | KnownKind::Text(_)
         | KnownKind::Pointer(_)
         | KnownKind::Function(_) => &[Width::Word],
         KnownKind::Structure(_) | KnownKind::Array(..)

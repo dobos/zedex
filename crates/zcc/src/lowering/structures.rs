@@ -30,7 +30,7 @@
 //! the result can go to the place of `a`. A new variable needs none of this.
 
 use super::calls::Wanted;
-use super::{Gap, Translator};
+use super::{Gap, Translator, WRITTEN_TEXTS};
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
@@ -70,7 +70,7 @@ enum NumberPart<'a> {
 }
 
 impl Translator<'_> {
-    /// Translate an assignment of a whole struct.
+    /// Translate an assignment of a whole struct or text.
     ///
     /// # Arguments
     /// * `changed` - What stands in front of the `=`.
@@ -86,6 +86,9 @@ impl Translator<'_> {
         changed: &Typed,
         new: &Typed,
     ) -> Result<Value, Gap> {
+        if let KnownKind::Text(_) = changed.known.kind {
+            return Err(self.build_gap(WRITTEN_TEXTS));
+        }
         let target = self.translate_address(changed, false)?;
         let target = self.save_value(target, new);
         self.translate_whole(new, &changed.known.kind, target)?;

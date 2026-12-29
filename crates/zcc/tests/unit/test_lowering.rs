@@ -190,3 +190,68 @@ fn verify_gaps() {
     let expected = ("f", "numbers with a fraction");
     assert_eq!((gap.name.as_str(), gap.text), expected);
 }
+
+/// Verify that a `str` lies in memory as an array of characters, and that a
+/// `const str` is a pointer to one: both programs have the same steps.
+#[test]
+fn verify_texts() {
+    let texts = "struct Entry { str[8] name; u8 score; } str[20] line; \
+        str[3][10] names = { \"Ada\", \"Grace\" }; \
+        const str[2] WORDS = { \"one\", \"two\" }; \
+        const str HELLO = \"hello\"; \
+        u8 count(const str text) { u8 i = 0; \
+        while (text[i] != '\\x00') { i++; } return i; } \
+        const str get(u8 i) { return i == 0 ? WORDS[i] : \"none\"; } \
+        void fill(char* text) { *text = 'x'; } \
+        void f(u8 i, Entry entry) { str own = \"own\"; str[9] other; \
+        fill(other); fill(line); own[i] = names[i][2]; names[1][i] = own[0]; \
+        count(own); count(names[i]); count(HELLO); count(get(i)); \
+        count(entry.name); count(\"abc\"); const char* q = other; \
+        Entry copy = entry; copy.name[i] = q[sizeof(line)]; }";
+    let arrays = [
+        ("str own =", "char[] own ="),
+        ("const str[2]", "const char* const[2]"),
+        ("const str HELLO", "const char* const HELLO"),
+        ("const str", "const char*"),
+        ("str[", "char["),
+    ];
+    let arrays = arrays.iter().fold(texts.to_string(), |text, (from, to)| {
+        assert!(text.contains(from), "{from}");
+        text.replace(from, to)
+    });
+    let describe = |source: &str| {
+        let found = translate_file(source);
+        let data = found.data.iter().map(|d| d.as_ref().unwrap().to_string());
+        let functions = found.functions.iter();
+        let functions = functions.map(|f| f.as_ref().unwrap().to_string());
+        data.chain(functions).collect::<Vec<_>>()
+    };
+    assert_eq!(describe(texts), describe(&arrays));
+}
+
+/// Verify that everything that writes a text is a gap, and never steps that do
+/// something else.
+#[test]
+fn verify_text_gaps() {
+    let names = "struct E { str[8] name; u8 score; } \
+        str[20] a; str[20] b; E e; void show(const str text) {}";
+    let writing = "writing a str";
+    let passing = "a str as a parameter or result";
+    for (source, expected) in [
+        ("void f() { a = \"x\"; }", writing),
+        ("void f() { a = b; }", writing),
+        ("void f() { str[9] c = b; }", writing),
+        ("void f() { show(a = b); }", writing),
+        ("void f() { e.name = b; }", writing),
+        ("void f() { e = { b, 1 }; }", writing),
+        ("void f() { E c = { b, 1 }; }", writing),
+        ("void f() { str[2][9] c = { b, \"x\" }; }", writing),
+        ("void f(str c) {}", passing),
+        ("void f(out str c) { b[0] = 'x'; c[0] = 'x'; }", passing),
+        ("str[9] f() { return \"x\"; }", writing),
+    ] {
+        let functions = translate_text(&format!("{names} {source}"));
+        let gap = functions.last().unwrap().as_ref().unwrap_err();
+        assert_eq!(gap.text, expected, "{source}");
+    }
+}

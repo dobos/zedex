@@ -41,6 +41,7 @@ use std::collections::BTreeSet;
 
 use super::Checker;
 use super::scopes::Local;
+use super::texts::can_write_text;
 use super::typed::{CallForm, Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
 use crate::messages::{MessageKind, Place};
@@ -249,6 +250,11 @@ impl Checker<'_> {
                 let (yes, no) = self.follow_condition(value);
                 self.position.flow = yes.combine(no);
             }
+            TypedKind::Convert(inner) if can_write_text(value, inner) => {
+                // As with &, a function that gets this address can fill it.
+                self.follow_place(inner);
+                self.assign_place(inner);
+            }
             TypedKind::Unary(_, inner)
             | TypedKind::Convert(inner)
             | TypedKind::Step(_, inner)
@@ -343,10 +349,17 @@ impl Checker<'_> {
     /// Note that a place in memory has a value now.
     ///
     /// # Arguments
-    /// * `place` - The place. Only a whole variable matters.
+    /// * `place` - The place. Only a whole variable matters. A text also has a
+    ///   value if it is written character by character.
     fn assign_place(&mut self, place: &Typed) {
-        if let TypedKind::Name(name, _) = &place.kind {
-            self.assign_local(name);
+        match &place.kind {
+            TypedKind::Name(name, _) => self.assign_local(name),
+            TypedKind::Element(text, _)
+                if matches!(text.known.kind, KnownKind::Text(_)) =>
+            {
+                self.assign_place(text);
+            }
+            _ => {}
         }
     }
 
@@ -484,9 +497,12 @@ impl Checker<'_> {
 /// * `known` - The type.
 ///
 /// # Returns
-/// False for arrays and structs.
+/// False for arrays and structs. For the program, a text is a value.
 fn is_single_value(known: &KnownType) -> bool {
-    known.is_number() || known.is_condition() || known.is_address()
+    known.is_number()
+        || known.is_condition()
+        || known.is_address()
+        || known.kind.is_text()
 }
 
 #[cfg(test)]

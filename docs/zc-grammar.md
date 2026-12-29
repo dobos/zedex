@@ -92,11 +92,13 @@ primary        = NUMBER | FRACTION | CHARACTER | TEXT | "true" | "false"
 
 ```ebnf
 type           = [ "const" ] type_name { "*" [ "const" ] | "[" [ expression ] "]" } ;
-cast_type      = [ "const" ] type_name { "*" } ;
-type_name      = "void" | "bool" | "char" | "u8" | "i8" | "u16" | "i16" | NAME ;
+cast_type      = [ "const" ] type_name { "*" } | "str" "[" expression "]" ;
+type_name      = "void" | "bool" | "char" | "str" | "u8" | "i8" | "u16" | "i16" | NAME ;
 ```
 
 - The type is read from left to right: `u8*[4]` are four pointers, `u8[4]*` is a pointer to four bytes.
+- `str[20]` is a buffer for a text with 19 characters and a 0, `str[4][20]` are four of them: the last size is that of the text. `str a = "hello"` takes its size from the text, 6. `const str` is no buffer, but the address of a text, so `const str[12]` are twelve addresses. See [zc-strings](zc-strings.md).
+- `(str[20])p` says that a buffer of 20 bytes is at the address `p`.
 - `u32`, `i32` and `f4` are reserved for later. They are neither types nor possible names.
 - `u8[2][3]` are two arrays of three bytes, and `table[1][2]` has its indexes in the same order.
 - `u8[]` without a size is only possible for a variable whose start value gives it, `const u8[] LIST = { 1, 2 };`, for an `extern` variable, and for a parameter with `[atreturnaddress]` (D248). This is checked later.
@@ -229,4 +231,5 @@ constant_value = { "-" | "~" | "!" } ( NUMBER | CHARACTER | "true" | "false"
 
 ## Not agreed yet
 
+- Agreed, but not built: `$"x = {x}"`; see [zc_strings](agent/plan/zc_strings.md).
 - How a type like `f5` describes its format (R41, R42).

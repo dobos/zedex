@@ -13,6 +13,7 @@ use super::Checker;
 use super::function_types::describe_missing_call;
 use super::names::SymbolKind;
 use super::operators::{build_number, convert_array, has_values};
+use super::texts::{find_character, is_text};
 use super::typed::{Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
 use super::values::is_constant_number;
@@ -189,11 +190,13 @@ impl Checker<'_> {
             }
             Kind::TypeSize(measured) => {
                 let known = self.resolve_type(measured)?;
+                self.verify_measured(&known, measured.place)?;
                 let size = self.measure_type(&known, measured.place)?;
                 Some(build_number(size, place))
             }
             Kind::ValueSize(value) => {
                 let known = self.find_measured_type(value)?;
+                self.verify_measured(&known, place)?;
                 let size = self.measure_type(&known, place)?;
                 Some(build_number(size, place))
             }
@@ -417,6 +420,12 @@ impl Checker<'_> {
     ) -> Option<(Typed, Typed, KnownKind)> {
         self.verify_value(&yes)?;
         self.verify_value(&no)?;
+        if is_text(&yes) && is_text(&no) {
+            let known = KnownType::new(KnownKind::TextAddress);
+            let yes = self.convert(yes, &known)?;
+            let no = self.convert(no, &known)?;
+            return Some((yes, no, known.kind));
+        }
         let (yes, no) = (convert_array(yes), convert_array(no));
         let (yes, no) = self.convert_compared(yes, no)?;
         if let (KnownKind::Function(_), KnownKind::Function(_)) =
@@ -546,6 +555,10 @@ impl Checker<'_> {
                 self.build_binary(operation, old, value.clone(), place)?;
                 Some(value)
             }
+            KnownKind::Text(_) => {
+                self.report_text_operation(operation, target, &value, place);
+                None
+            }
             KnownKind::Pointer(_) if value.known.is_number() => {
                 let changed =
                     self.build_binary(operation, old, value, place)?;
@@ -635,7 +648,14 @@ impl Checker<'_> {
             let text = format!("{name} is in, it can only be read");
             (MessageKind::ReadOnly, text)
         } else if target.known.is_read_only() {
-            let text = format!("this is {}, it can only be read", target.known);
+            let hint = match target.known.kind {
+                KnownKind::TextAddress => {
+                    "; a const char* can lead to another text"
+                }
+                _ => "",
+            };
+            let text =
+                format!("this is {}, it can only be read{hint}", target.known);
             (MessageKind::ReadOnly, text)
         } else if let KnownKind::Array(..) = target.known.kind {
             let text = "an array cannot be changed as a whole, only its \
@@ -784,8 +804,10 @@ impl Checker<'_> {
     /// * `is_located` - Whether only its address is needed. The one behind the
     ///   last element is possible then, as the end of a loop.
     fn verify_index(&mut self, array: &Typed, index: &Typed, is_located: bool) {
-        let KnownKind::Array(_, Some(count)) = &array.known.kind else {
-            return;
+        let (count, word) = match &array.known.kind {
+            KnownKind::Array(_, Some(count)) => (count, "array"),
+            KnownKind::Text(Some(count)) => (count, "text"),
+            _ => return,
         };
         let Some(number) = index.get_value() else {
             return;
@@ -793,7 +815,7 @@ impl Checker<'_> {
         let end = count + i64::from(is_located);
         if index.known.is_number() && !(0..end).contains(&number) {
             let text = format!(
-                "this array has the elements 0 to {}, but not {number}; the \
+                "this {word} has the elements 0 to {}, but not {number}; the \
                  program will not check it",
                 count - 1
             );
@@ -812,10 +834,13 @@ impl Checker<'_> {
     /// The element, or nothing after a mistake.
     fn build_element(
         &mut self,
-        array: Typed,
+        mut array: Typed,
         mut index: Typed,
         place: Place,
     ) -> Option<Typed> {
+        if array.known.kind == KnownKind::TextAddress {
+            array = convert_array(array);
+        }
         let element = match &array.known.kind {
             KnownKind::Array(element, count) => {
                 // Lost bits cannot matter: C would leave the array here.
@@ -823,6 +848,10 @@ impl Checker<'_> {
                     index.is_cut = false;
                 }
                 (**element).clone()
+            }
+            KnownKind::Text(_) => {
+                index.is_cut = false;
+                find_character(&array.known)
             }
             KnownKind::Pointer(target) => self.verify_pointed(target, place)?,
             _ => {

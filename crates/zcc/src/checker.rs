@@ -73,6 +73,7 @@ mod results;
 pub(crate) mod scopes;
 mod sections;
 mod statements;
+mod texts;
 pub(crate) mod typed;
 pub(crate) mod types;
 mod values;

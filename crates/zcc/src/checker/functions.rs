@@ -403,6 +403,12 @@ impl Checker<'_> {
                 let typed = self.type_expression(value)?;
                 self.locate_array(typed, parameter, known)
             }
+            (Argument::Value(value), Some(known))
+                if matches!(known.kind, KnownKind::Text(_)) =>
+            {
+                let typed = self.type_expression(value)?;
+                self.locate_text(typed, name)
+            }
             (Argument::Value(value), Some(known)) => {
                 let typed = self.type_for(value, known)?;
                 if parameter.is_at_return_address {
@@ -414,7 +420,14 @@ impl Checker<'_> {
             (Argument::Result(value), Some(known)) => {
                 let target = self.type_expression(value)?;
                 self.verify_target(&target)?;
-                if target.known.kind == known.kind {
+                let is_same = match known.kind {
+                    // Its size travels with it, so any is possible.
+                    KnownKind::Text(_) => {
+                        matches!(target.known.kind, KnownKind::Text(_))
+                    }
+                    _ => target.known.kind == known.kind,
+                };
+                if is_same {
                     return Some(target);
                 }
                 let text = format!(

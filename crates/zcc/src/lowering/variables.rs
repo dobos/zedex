@@ -108,7 +108,7 @@ impl<'a> Describer<'a> {
             let variable =
                 variables.position(|v| !v.is_temporary && v.name == name);
             let has_address = is_parameter
-                && (matches!(known.kind, KnownKind::Array(..))
+                && (known.kind.is_array()
                     || source.locals[local].word == "in"
                         && matches!(known.kind, KnownKind::Structure(_)));
             let home = match (memory.statics.get(&local), item, variable) {
@@ -156,6 +156,13 @@ impl<'a> Describer<'a> {
             KnownKind::Pointer(target) => {
                 SourceType::Pointer(self.find_type(&target.kind))
             }
+            KnownKind::TextAddress => {
+                SourceType::Pointer(self.find_type(&KnownKind::Char))
+            }
+            KnownKind::Text(size) => SourceType::Array(
+                self.find_type(&KnownKind::Char),
+                size.unwrap_or(0),
+            ),
             KnownKind::Array(element, count) => SourceType::Array(
                 self.find_type(&element.kind),
                 count.unwrap_or(0),

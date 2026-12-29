@@ -26,6 +26,7 @@ reason for the change.
 | `typedef` as in C (D135) | `typedef f5 float;` lets the library choose the type behind `float` | A new type that does not mix with the old one |
 | No namespaces and no private global names (D83, D116) | Simple. Two things with the same name are an error, never a silent choice | `static` for private names as in C |
 | Any order of declarations (D82) | The compiler reads everything first, so nothing has to be declared in advance and files can import each other | |
+| Strings: `str`, a text with a 0 at the end in a buffer of the caller, whose size travels hidden (D250 to D270) | Without a heap, somebody has to provide the place, and the caller knows how much there is. See [zc_strings](zc_strings.md) | Size and length in front of the characters: an address inside of a text would be no text |
 
 Exceptions from any order: `#define` and `#if`, which are read from top to bottom in each file, and local variables. A circle, such as two constants that
 need each other, is an error.
@@ -115,7 +116,7 @@ then be tested directly: `if (read_rom_key(out key))`.
 
 Rules for `out`:
 
-- It is always a **value**, never the address of the variable. `out u8* place` gives an address, not a pointer to a pointer.
+- It is always a **value**, never the address of the variable, except for `out str` (D251). `out u8* place` gives an address, not a pointer to a pointer.
 - At the call, `out` is written again: `out key`, `out ball.x`, `out table[i]`. `out` alone ignores the result (D125). The variable has to exist (D168). C# writes `out _`; the `_` says nothing more, and here it is a normal name.
 - Our own functions have to set each `out` parameter before they return.
 - Without `[register]`, the return value comes first, then the free registers in the usual order. If there are not enough, it is an error.
