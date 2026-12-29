@@ -74,6 +74,9 @@ const REGISTERS: [Register; 39] = [
 /// 16.
 pub const RESULT_REGISTERS: [&str; 2] = ["A", "HL"];
 
+/// What a function never changes, unless its `[changes]` says so.
+pub const KEPT_REGISTERS: [&str; 2] = ["IX", "IY"];
+
 /// Build a register that can have a value.
 ///
 /// # Arguments

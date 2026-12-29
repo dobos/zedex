@@ -1,0 +1,60 @@
+// Calls through function pointers:
+//
+//     zcc examples/spectrum48/zc/curves.zc -L library --tap target/curves.tap
+//
+// It draws four curves. The function that draws does not know them, it only
+// gets the address of one. Then it returns to BASIC.
+
+import <arithmetic.zc>;
+import "original_rom.zc";
+
+// Beside BASIC, a program can have this part of the memory; see
+// ../../zc/instructions.zc.
+section PROGRAM {
+    start = 0x8000;
+    size = 0x7F58;
+    default;
+}
+
+// The height of a curve at x. 0 is at the bottom.
+function u8 Curve(u8 x);
+
+u8 get_line(u8 x) {
+    return x >> 1;
+}
+
+// Up and down again, every 128 points.
+u8 get_wave(u8 x) {
+    u8 height = x & 63;
+
+    return (x & 64) != 0 ? 163 - height : 100 + height;
+}
+
+u8 get_parabola(u8 x) {
+    i16 distance = (i16)x - 128;
+
+    return (u8)(distance * distance >> 7) + 20;
+}
+
+u8 get_stairs(u8 x) {
+    return (x & 0xE0) >> 1;
+}
+
+const u8 COUNT = 4;
+const Curve[COUNT] CURVES = { get_line, get_wave, get_parabola, get_stairs };
+
+void draw_curve(Curve curve) {
+    u8 x = 0;
+
+    do {
+        plot(x, curve(x));
+        x++;                                   // 0 follows after 255
+    } while (x != 0);
+}
+
+void main() {
+    clear_screen();
+    for (u8 i = 0; i < COUNT; i++) {
+        draw_curve(CURVES[i]);
+    }
+}

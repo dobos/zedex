@@ -224,8 +224,9 @@ fn verify_gaps() {
             "switch",
         ),
         (
-            "void f(H h) { h(); } function void H();",
-            "calls of function pointers",
+            "void f(H h) { h(1, 2, 3, 4); } function void H(u16 a, u16 b, \
+             u16 c, [register(IX)] u16 d);",
+            "a function pointer with arguments in BC, DE, HL and IX",
         ),
         ("void f() { [changes(A)] asm { NOP } }", "asm"),
         (
@@ -442,6 +443,110 @@ fn verify_call_instructions() {
             .map(|line| line.to_string().trim().to_string())
             .collect();
         assert_eq!(lines.join("; "), expected, "{source}");
+    }
+}
+
+/// Verify the instructions of calls through pointers.
+#[test]
+fn verify_pointer_instructions() {
+    let frame = "PUSH IX; LD IX,0; ADD IX,SP";
+    let end = "LD SP,IX; POP IX; RET";
+    for (source, expected) in [
+        // Both calls use the same jump.
+        (
+            "void f(H h) { h(1); h(2); } function void H(u8 a);",
+            "PUSH HL; LD A,1; LD L,(IX-2); LD H,(IX-1); CALL .jump_HL; \
+             LD A,2; LD L,(IX-2); LD H,(IX-1); CALL .jump_HL; \
+             END; .jump_HL:; JP (HL)",
+        ),
+        (
+            "void f(H h) { h(1); } function void H(u16 a);",
+            "PUSH HL; LD HL,1; LD E,(IX-2); LD D,(IX-1); CALL .jump_DE; \
+             END; .jump_DE:; PUSH DE; RET",
+        ),
+        // The frame is out of reach once IX has the address.
+        (
+            "void f(H h) { h(1, 2, 3); } \
+             function void H(u16 a, u16 b, u16 c);",
+            "PUSH HL; PUSH IX; LD L,(IX-2); LD H,(IX-1); PUSH HL; LD HL,1; \
+             LD DE,2; LD BC,3; POP IX; CALL .jump_IX; POP IX; \
+             END; .jump_IX:; JP (IX)",
+        ),
+    ] {
+        let expected = format!("{frame}; {}", expected.replace("END", end));
+        assert_eq!(list_instructions(source), Ok(expected));
+    }
+}
+
+/// Verify calls through pointers, with the address in each register that is
+/// possible, and with arguments on the stack.
+#[test]
+fn verify_pointers() {
+    let source = "function u8 One(u8 a); function u16 Two(u16 a, u8 b); \
+        function u16 Three(u16 a, u16 b, u8 c); \
+        function u16 Four(u16 a, u16 b, u16 c, u8 d); \
+        function u16 Six(u16 a, u16 b, u16 c, u16 d, u16 e, out u16 g); \
+        function u16 Named([register(BC)] u16 a, [register(H)] u8 b); \
+        function void Empty(); u8 count; \
+        u8 invert(u8 a) { return (u8)~a; } \
+        u8 increase(u8 a) { return a + 1; } \
+        u16 add_two(u16 a, u8 b) { return a + b; } \
+        u16 add_three(u16 a, u16 b, u8 c) { return a - b + c; } \
+        u16 add_four(u16 a, u16 b, u16 c, u8 d) \
+            { return a - b + (c << 1) + d; } \
+        u16 add_six(u16 a, u16 b, u16 c, u16 d, u16 e, out u16 g) \
+            { g = d - e; return a - b + (c << 1); } \
+        u16 add_named([register(BC)] u16 a, [register(H)] u8 b) \
+            { return a - b; } \
+        void note() { count += 3; } \
+        u8 use_one(u8 n, u8 a) { One one = n == 0 ? invert : increase; \
+            u8 b = one(a); return one(b) + b; } \
+        u16 use_two(u16 a) { Two two = add_two; return two(a, 7) + a; } \
+        u16 use_three(u16 a) \
+            { Three three = add_three; return three(a, 9, 7) + a; } \
+        u16 use_four(u16 a) \
+            { Four four = add_four; return four(a, 9, 500, 7) + a; } \
+        u16 use_six(u16 a) { Six six = add_six; u16 g; \
+            u16 h = six(a, 9, 500, a, 40, out g); return h + g + a; } \
+        u16 use_named(u16 a) \
+            { Named named = add_named; return named(a, 9) + a; } \
+        u8 use_empty(u8 a) { Empty empty = note; count = a; empty(); \
+            empty(); return count; } \
+        One select(u8 n) { return n == 0 ? invert : increase; } \
+        u8 use_result(u8 n, u8 a) { return select(n)(a); } \
+        u8 descend(One one, u8 a) \
+            { return a == 0 ? one(5) : descend(one, a - 1) + 1; } \
+        u8 use_argument(u8 a) { return descend(increase, a); }";
+    verify_results(
+        source,
+        &[
+            ("use_one", &[0, 200]),
+            ("use_one", &[1, 13]),
+            ("use_two", &[0x12FF]),
+            ("use_three", &[0x12FF]),
+            ("use_four", &[0x12FF]),
+            ("use_six", &[0x12FF]),
+            ("use_named", &[0x12FF]),
+            ("use_empty", &[40]),
+            ("use_result", &[0, 9]),
+            ("use_result", &[1, 9]),
+            ("use_argument", &[6]),
+        ],
+    );
+    let program = translate_file(source);
+    for (name, register) in [
+        ("use_one", "HL"),
+        ("use_two", "DE"),
+        ("use_three", "BC"),
+        ("use_four", "IX"),
+        ("use_six", "IX"),
+        ("use_named", "DE"),
+    ] {
+        let mut functions = program.functions.iter().flatten();
+        let function = functions.find(|f| f.name == name).unwrap();
+        let text = generate_function(function).unwrap().to_string();
+        assert!(text.contains(&format!("CALL .jump_{register}")), "{text}");
+        assert_eq!(text.matches("_{register}:").count(), 0, "{text}");
     }
 }
 

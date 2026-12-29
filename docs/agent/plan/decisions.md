@@ -276,3 +276,7 @@ Move each item to "Settled", with the date, once agreed.
 | D236 | VS Code: a build of a ZC program writes the assembly only if `zedex.build.results` has `assembly` | 2026-12-28 |
 | D237 | VS Code: `stopOnEntry` stops a ZC program at the first statement of `main`, not at its first instruction. There, the frame exists and variables are known | 2026-12-28 |
 | D238 | ZC variables can be changed in the debugger from the beginning, not only shown | 2026-12-28 |
+| D239 | `zcc --locals stack\|pinned\|register` chooses where local variables are. The three ways exist side by side and come before any optimizer. *Pinned* means at known addresses, shared between functions that are never active together. "Fixed" and "static" already mean other things in C | 2026-12-29 |
+| D240 | The default of `--locals` is `stack`, the safest and the easiest to debug. Better code is only generated on request, with `-O1`, `-O2` and so on. D5 stays valid for the default | 2026-12-29 |
+| D241 | `[changes]` must be right. The compiler relies on it and does not look into the function to find out, even where it could. A tool that checks these promises is an idea for later | 2026-12-29 |
+| D242 | A pass of its own, the *placement*, decides where each variable is, between the steps and the generator. The generator only follows its table of places. No code for the stack is generated first and rewritten: the best instructions depend on the place. `--locals` says what the pass may use. Order: function pointers, the table with frames only, `pinned`, `register` | 2026-12-29 |

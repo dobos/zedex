@@ -326,7 +326,7 @@ that travels as a `u16`.
   inverted first, so -128 to 127 become 0 to 255 in the same order. Not chosen: the flags for sign and overflow, which need two jumps.
 - **A comparison as a value:** `LD A,1`, a jump over `LD A,0` if it is true. `LD` does not change the flags.
 - **Blocks** follow each other in the order of the intermediate code, each with a label if something jumps there. A condition is two jumps, `JP C,.then` and `JP .end`. Leaving out a jump to the next line is the optimizer's work.
-- **Missing** is reported as a gap: `asm` in functions that are not `[naked]`, `[interrupt]`, `[atreturnaddress]`, calls of function pointers, the second set of registers and halves of `IX` and `IY` in attributes (9c), more results than registers, copied structs and lists, `switch` (10).
+- **Missing** is reported as a gap: `asm` in functions that are not `[naked]`, `[interrupt]`, `[atreturnaddress]`, the second set of registers and halves of `IX` and `IY` in attributes (9c), more results than registers, copied structs and lists, `switch` (10).
 - **Places are shared (7d).** `(IX+d)` only reaches 128 bytes, and with a place for each temporary value, 77 of 480 random functions needed more. Now values that are never needed at the same time share a place. All 800 functions of the same kind fit. An access costs the same as before.
   - *Which are needed at the same time?* `liveness.rs` goes backwards through each block. Reading a value begins its need, writing it ends it. What the next blocks need at their start is needed at the end of this one; because of loops, this is repeated until nothing changes. Whatever is needed while a value is written is in conflict with it. Registers need the same answer (step 11).
   - *Who gets which place?* In the order of the list, each value takes the highest place without a conflict. This is simple, not always the best.
@@ -399,6 +399,33 @@ that travels as a `u16`.
 - **`[changes]`** only matters for `IX` and `IY` now. With step 11, it also says which variables can stay in their registers.
 - **`IY` and interrupts:** the interrupt routine of the ROM expects its own `IY`. A routine that gets another one needs `DI` in the program.
 - **Tested** (2026-12-28): half of the called functions in the random programs have registers at random. Three runs with 60 programs each on the emulator and one against GCC: no difference. Routines written by hand in assembly check that the values are really in these registers, and `examples/spectrum48/zc/text.zc` uses the ROM. Six breaks on purpose: five are found, two of them only with new tests. The sixth, the lower byte of an address in the upper half of a pair, is in code that lowering never needs at present.
+
+### Calls through function pointers (9c-2)
+
+`generate_call` and `add_jumps` in `generator.rs`. Textbook knowledge; no source was read.
+
+The Z80 has no `CALL (HL)`. So the address of the function travels like one more argument, in the first of `HL`, `DE`, `BC` and `IX` that no argument needs, and the code calls a *jump* at the end of the same function:
+
+    LD A,1                      the argument
+    LD L,(IX-2) / LD H,(IX-1)   the address
+    CALL .jump_HL               the place to come back to is on the stack now
+    ...
+    .jump_HL:
+    JP (HL)                     the function returns behind the CALL
+
+| Address in | When | Jump | More than a direct call |
+|---|---|---|---|
+| `HL` | no argument with 16 bits, at most one with 8 | `JP (HL)` | 42 T |
+| `DE`, `BC` | up to two in pairs | `PUSH DE`, `RET` | 59 T |
+| `IX` | three in pairs | `JP (IX)` | 100 T, as `IX` is saved and comes over the stack |
+
+- **Each jump** is there once in a function that needs it, 1 or 2 bytes. It changes no register and no flag.
+- **`IY` is never used:** the interrupt routine of the original ROM expects its own value there. If arguments are also in `IX`, it is a gap.
+- **Both sides agree,** because the function and the type of the pointer have the same places for all values; the checker compares them.
+- **Corrected in the checker:** a function with `[changes(IX)]` did fit a type without `[changes]`. But the caller relies on `IX` then, which has the address of its frame. Now it is an error, `C0601`. The same for `IY`.
+- **An empty pointer** calls the address 0, which restarts the machine (D229).
+- **Tested** (2026-12-29): in the random programs, about every fourth call goes through a pointer, some of them to one of two functions. Four runs with 60 programs each on the emulator and two against GCC: no difference. Four breaks on purpose were all found.
+- **Open, in the debugger:** `calls` in the console shows `main.jump_HL` instead of the name of the function. And while `IX` has the address, `up` shows wrong values for the variables of the caller. That also happens with ROM routines that get a value in `IX`.
 
 ### `*`, `/` and `%` (9c-1)
 
@@ -698,12 +725,13 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 9a | Calls between functions: arguments, several results, recursion. Done | `zcc examples/zc/triangles.zc --tap FILE`; `draw_triangle` with `--show instructions` |
 | 9b | `[register]`, `[returns]`, `[stack]`, `[changes]`: routines of the ROM. Done | `zcc examples/spectrum48/zc/text.zc --tap FILE`: text on the screen |
 | 9c-1 | `*`, `/`, `%`, with `library/arithmetic.zc`; `[naked]` functions. Done | `zcc examples/spectrum48/zc/numbers.zc -L library --tap FILE` |
-| 9c-2 | `asm` in other functions; function pointers; `[atreturnaddress]`; `[interrupt]`; the second set of registers. The order is open | `calls.zc`, `pointers.zc` |
+| 9c-2 | Calls through function pointers. Done | `zcc examples/spectrum48/zc/curves.zc -L library --tap FILE` |
+| 9d | The table of places for variables, `pinned`, `register` (D239, D242), one after the other | the same programs with `--locals` |
+| 9e | `asm` in other functions; `[atreturnaddress]`; `[interrupt]`; the second set of registers. The order is open | `calls.zc`, `pointers.zc` |
 | 10 | Pointers, arrays, structs, `switch`, sections | the samples run |
 | 11 | Optimizations one by one, registers first | code before and after |
 
-**Open question for step 11: variables at fixed addresses?** A function that is never active twice needs no frame for its variables; see [optimizations](optimizations.md#variables-at-fixed-addresses).
-It contradicts D5, so nothing happens without the owner.
+**Before step 11: three places for local variables (D239).** `--locals stack|pinned|register`; see [optimizations](optimizations.md#variables-at-fixed-addresses). The default is the stack (D240).
 
 Steps 1 to 6 do not know the Z80. Before each step with an algorithm, it is explained with an example (wish of the owner).
 

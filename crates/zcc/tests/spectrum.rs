@@ -109,15 +109,42 @@ fn verify_triangles() {
         let row = usize::from(y).checked_sub(32);
         let row = row.and_then(|row| triangles.get(row));
         for x in 0..256 {
-            let address = 0x4000
-                | (y & 0xC0) << 5
-                | (y & 7) << 8
-                | (y & 0x38) << 2
-                | x >> 3;
-            let byte = machine.peek_memory(address);
-            let is_set = byte & 0x80 >> (x & 7) != 0;
+            let is_set = is_point_set(machine, x, y);
             let expected = row.is_some_and(|row| row[usize::from(x)]);
             assert_eq!(is_set, expected, "line {y}, column {x}");
+        }
+    }
+}
+
+/// Check whether a point of the screen is set.
+///
+/// # Arguments
+/// * `machine` - The machine.
+/// * `x` - The column, 0 to 255.
+/// * `y` - The line, 0 at the top.
+///
+/// # Returns
+/// True if it is.
+fn is_point_set(machine: &Machine, x: u16, y: u16) -> bool {
+    let address =
+        0x4000 | (y & 0xC0) << 5 | (y & 7) << 8 | (y & 0x38) << 2 | x >> 3;
+    machine.peek_memory(address) & 0x80 >> (x & 7) != 0
+}
+
+/// Verify curves whose functions are called through a table of pointers.
+#[test]
+fn verify_curves() {
+    let debugger = run_example("spectrum48/zc/curves");
+    for x in 0..256u16 {
+        let heights = [
+            x / 2,
+            100 + if x % 128 < 64 { x % 64 } else { 63 - x % 64 },
+            20 + (x.abs_diff(128) * x.abs_diff(128)) / 128,
+            x / 32 * 16,
+        ];
+        for y in 0..176 {
+            let is_set = is_point_set(debugger.get_machine(), x, 175 - y);
+            assert_eq!(is_set, heights.contains(&y), "x = {x}, y = {y}");
         }
     }
 }

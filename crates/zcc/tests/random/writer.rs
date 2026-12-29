@@ -16,11 +16,13 @@ const KINDS: [&str; 4] = ["u8", "i8", "u16", "i16"];
 const HELPER_COUNT: usize = 6;
 /// How many of them call nothing themselves.
 const LEAF_COUNT: usize = 3;
+/// The function that can have the same parameters as the one before it.
+const TWIN: usize = 2;
 /// How many functions a program has at most that are compared.
 const FUNCTION_COUNT: usize = 20;
 /// No more functions are added to a program with so many characters. Its code
-/// needs a little less than two bytes for each, and has to fit into memory.
-const MAXIMUM_LENGTH: usize = 16_000;
+/// needs two to three bytes for each, and has to fit into memory.
+const MAXIMUM_LENGTH: usize = 14_000;
 /// With how many different arguments each function is called.
 const CALL_COUNT: usize = 10;
 /// The global arrays with their types and sizes. Bytes can also be reached
@@ -134,6 +136,8 @@ struct Helper {
     /// Where the result travels, such as `[returns(BC)]`, or an empty text.
     attribute: String,
     parameters: Vec<HelperParameter>,
+    /// Another function that is called in the same way.
+    twin: Option<String>,
 }
 
 /// A helper parameter has a type, and goes in or comes out.
@@ -182,12 +186,18 @@ pub fn write_program(seed: u64, has_switch: bool) -> RandomProgram {
     let mut c = format!("#define WIDE {is_wide}{MACROS}");
     let (places, reset) = write_globals(&mut random, &mut zc, &mut c);
 
-    let mut helpers = vec![];
+    let mut helpers: Vec<Helper> = vec![];
     for index in 0..HELPER_COUNT {
         // Not too deep, because all of this can be in loops.
         let known = if index < LEAF_COUNT { 0 } else { LEAF_COUNT };
         let known = helpers[..known].to_vec();
-        let helper = select_helper(&mut random, index);
+        let mut helper = select_helper(&mut random, index);
+        // Two that are called in the same way, so one pointer fits both.
+        if index == TWIN && random.is_chosen(60) {
+            helper = helpers[index - 1].clone();
+            helper.name = format!("help{index}");
+            helper.twin = Some(format!("help{}", index - 1));
+        }
         let writer = FunctionWriter {
             result: helper.result,
             random: &mut random,
@@ -200,6 +210,7 @@ pub fn write_program(seed: u64, has_switch: bool) -> RandomProgram {
         let text = writer.write_helper(&helper, &places);
         zc += &text.zc;
         c += &text.c;
+        write_pointer(&helper, &mut zc, &mut c);
         helpers.push(helper);
     }
 
@@ -296,12 +307,48 @@ fn select_helper(random: &mut RandomSource, index: usize) -> Helper {
         result: random.select(&KINDS),
         attribute: String::new(),
         parameters,
+        twin: None,
     };
     // Every second one is called in the usual way.
     if index % 2 == 1 {
         select_registers(random, &mut helper);
     }
     helper
+}
+
+/// Write a type for the address of a helper, and a global variable with it.
+///
+/// # Arguments
+/// * `helper` - The function. The type is `Type3` for `help3`, and the
+///   variable `point3`.
+/// * `zc` - The program in ZC so far.
+/// * `c` - The same in C++.
+fn write_pointer(helper: &Helper, zc: &mut String, c: &mut String) {
+    let Helper { name, result, .. } = helper;
+    let number = name.trim_start_matches("help");
+    let (mut zc_kinds, mut c_kinds) = (vec![], vec![]);
+    for parameter in &helper.parameters {
+        let HelperParameter {
+            kind, attribute, ..
+        } = parameter;
+        let (word, sign) = match parameter.is_output {
+            true => ("out ", "&"),
+            false => ("", ""),
+        };
+        zc_kinds.push(format!("{attribute}{word}{kind}"));
+        c_kinds.push(format!("{kind}{sign}"));
+    }
+    let attribute = &helper.attribute;
+    *zc += &format!(
+        "{attribute}function {result} Type{number}({});\n\
+         Type{number} point{number} = {name};\n",
+        zc_kinds.join(", ")
+    );
+    *c += &format!(
+        "typedef {result} (*Type{number})({});\n\
+         Type{number} point{number} = {name};\n",
+        c_kinds.join(", ")
+    );
 }
 
 /// Select registers for some of the values that travel. ZC has the same rules
@@ -546,6 +593,20 @@ impl FunctionWriter<'_> {
     /// and are stored when the function is done.
     fn build_call(&mut self, depth: i64) -> Pair {
         let helper = self.random.select(&self.helpers);
+        let name = &helper.name;
+        // Some calls go through a pointer. It is calculated before
+        // the arguments.
+        let called = match (self.random.select_number(0, 3), &helper.twin) {
+            (0, _) => Pair::from_text(name.replace("help", "point")),
+            (1, Some(twin)) => {
+                let condition = self.build_condition(depth);
+                Pair {
+                    zc: format!("(({}) ? {name} : {twin})", condition.zc),
+                    c: format!("(({}) ? {name} : {twin})", condition.c),
+                }
+            }
+            _ => Pair::from_text(name.as_str()),
+        };
         let (mut zc, mut names) = (vec![], vec![]);
         let (mut start, mut end) = (String::new(), String::new());
         for (index, parameter) in helper.parameters.iter().enumerate() {
@@ -570,11 +631,13 @@ impl FunctionWriter<'_> {
             }
             names.push(name);
         }
-        let name = &helper.name;
         let names = names.join(", ");
         Pair {
-            zc: format!("{name}({})", zc.join(", ")),
-            c: format!("({{ {start}auto r_ = {name}({names}); {end}r_; }})"),
+            zc: format!("{}({})", called.zc, zc.join(", ")),
+            c: format!(
+                "({{ auto f_ = {}; {start}auto r_ = f_({names}); {end}r_; }})",
+                called.c
+            ),
         }
     }
 

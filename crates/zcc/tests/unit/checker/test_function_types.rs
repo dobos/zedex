@@ -16,6 +16,8 @@ const DECLARATIONS: &str = "function void H(u8 key); function u8 G(); \
     [noreturn] void stop() { while (true) {} } extern u16 usual(); \
     [returns(DE)] extern u16 other(); [interrupt] void frame() {} \
     extern void letter([register(A)] u8 a); \
+    [naked, changes(HL, IX)] void lose() { asm { RET } } \
+    function void P(); P p; \
     H pick() { return on; } H h; G g; D d; N n; O o; R r; A l; Same t; \
     S s; H* hp; H[4] hs; void* v; u16 w; u8 x; bool y;";
 
@@ -76,6 +78,7 @@ fn verify_differences() {
         ),
         ("o = on;", "on does not fit O: it has 1 parameter, not 2"),
         ("d = big;", "big does not fit D: it also changes HL"),
+        ("p = lose;", "lose does not fit P: it also changes IX"),
         (
             "d = none;",
             "none does not fit D: it has no changes, so it can change \

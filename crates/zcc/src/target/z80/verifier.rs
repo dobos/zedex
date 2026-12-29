@@ -410,8 +410,12 @@ impl<'a> Verifier<'a> {
             };
             Some(name)
         });
-        for target in targets {
-            self.enter_label(target, &state);
+        // The jump behind a call through a pointer belongs to the function that
+        // is called.
+        if instruction.operation != Operation::Call {
+            for target in targets {
+                self.enter_label(target, &state);
+            }
         }
         let has_condition =
             matches!(instruction.operands.first(), Some(Operand::Condition(_)));

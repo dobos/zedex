@@ -77,27 +77,112 @@ Conditions that the compiler has to check:
 
 ## Variables at fixed addresses
 
-An open question for step 11, noted on request of the owner (2026-12-28). **D5 decided against it:** locals are on the stack. So this could only be an optimization for some functions, and only if the owner agrees.
+**Wanted by the owner (D239), before any optimizer:** `--locals stack|pinned|register` chooses where parameters, local variables and temporary values are. All three ways stay, side by side. Nothing is built yet. Local `static` variables are not meant: they keep their values and have a place of their own already.
 
-A function that is never active twice at the same time does not need a new frame for each call. Its variables could always be at the same place:
+A function that is never active twice at the same time does not need a new frame for each call. Its variables can always be at the same place, they are *pinned*:
 
 | 16 bits | Load or store | Bytes |
 |---|---|---|
 | in the frame, `(IX+d)` | 38 T | 6 |
-| fixed, `LD HL,(nn)` | 16 T | 3 |
+| pinned, `LD HL,(nn)` | 16 T | 3 |
 
-The frame itself would go, too, with its instructions at the start and the end. Registers are still faster, so they come first, and this is for what does not fit into them.
+The frame itself goes, too, with its instructions at the start and the end.
 
-- **RAM:** every such function occupies its bytes all the time. Functions that are never active together can share them, which the tree of calls tells.
-- **Not possible** for a function that can call itself, also through others.
-- **Care is needed** with functions that an interrupt routine also calls, with function pointers, and with `extern` functions that call back: for all of them, the tree of calls is not complete.
-- **Not for code in ROM without RAM for it:** the variables need a section where something can be stored.
+Proposed, not confirmed by the owner:
 
-Questions for the owner:
+- **Falling back** is never an error. `pinned`: a function that cannot be pinned has a frame. `register`: each variable that finds no register is pinned, or in the frame if the function cannot be pinned. The compiler can show the choice and its reason.
+- **The call graph** tells who is active together. It does not exist yet, but the steps contain what it needs:
+  - A call by name leads to that function.
+  - A call through a pointer leads to every function of this type whose address is taken.
+  - A call of an `extern` function leads to every function whose address is known outside: taken, named in `asm`, or given by `[at]`. So `extern` functions need no promise. One like "does not call back" would only give better code.
+- **Not pinned:** functions on a circle of the graph, as they can be active twice.
+- **Shared memory:** the variables of a function begin behind those of its deepest caller. Functions that are never active together get the same bytes.
+- **Interrupts:** each `[interrupt]` function is a root like `main`, with memory of its own. A function that is reached from two roots has a frame at first.
+- **Several versions of a function** (idea of the owner): one for each root that reaches it, each calling the versions of its own root. It costs code. Later.
+- **Saving instead** (idea of the owner): an interrupt could save pinned variables as it saves registers. This is correct, but costs about as much as a frame, or more.
+- **Not without RAM:** the variables need a section where something can be stored.
+- **The same calling convention** in all three ways, so that functions of each kind can call each other.
 
-1. Is it wanted at all, in spite of D5?
-2. If so, by default, only for functions with a hint, or as an option of the command line?
-3. Measured first: how much is left to gain after the variables that fit are in registers?
+**The default stays the stack (D240),** the safest and the easiest to debug. Better code only comes on request, with `-O1`, `-O2` and so on.
+
+### The placement pass (D242)
+
+    steps -> [general optimizer, later] -> steps -> [placement] -> steps + table of places -> generator -> Z80
+
+1. Build the call graph and find the circles.
+2. Give out registers, from the called functions up to their callers: a caller must know what a call changes.
+3. Pin what is left, from the callers down. Variables in registers need no bytes.
+4. Use the frame for the rest.
+
+`--locals` only says which of these the pass may use. The graph and the pinning need only the steps and the sizes. For registers, the Z80 part has to say which ones each step needs for its own work.
+
+The generator must be right for any valid table, so tests can also use random places. Proposed: `--show places` prints the table with the reasons.
+
+### Pinned variables, step by step
+
+Nothing is built yet. The sizes are those of today's frames, without the byte that `PUSH` wastes for each parameter of one byte.
+
+**1. Collect the calls.** `numbers.zc` with the library in pure ZC, `-L examples/zc/pure`. Routines of the ROM are left out: no address of ours is known outside, so they cannot call back.
+
+| Function | Calls | Needs |
+|---|---|---|
+| `main` | `print_table`, `is_prime`, `print`, `print_digits`, `divide_i16` | 5 |
+| `print_table` | `multiply_u8` | 5 |
+| `is_prime` | `multiply_u8`, `divide_u8` | 3 |
+| `print` | - | 3 |
+| `print_digits` | `print_digits`, `divide_i16` | 4 |
+| `divide_i16` | `divide_u16` | 16 |
+| `multiply_u8` | - | 5 |
+| `divide_u8` | - | 8 |
+| `divide_u16` | - | 12 |
+
+**2. Find the circles.** Only `print_digits` calls itself. It keeps its frame and needs 0 pinned bytes. `divide_i16` can be pinned although `print_digits` calls it: it has always returned before `print_digits` goes on. What counts is whether the function *itself* is on a circle.
+
+**3. Assign the memory,** callers before the functions that they call. A function begins at the largest end of its callers:
+
+| Function | Ends of its callers | Bytes |
+|---|---|---|
+| `main` | - | 0-4 |
+| `print_table` | 5 | 5-9 |
+| `is_prime` | 5 | 5-7 |
+| `print` | 5 | 5-7 |
+| `print_digits` | 5 | frame, ends at 5 |
+| `divide_i16` | `main` 5, `print_digits` 5 | 5-20 |
+| `multiply_u8` | `print_table` 10, `is_prime` 8 | 10-14 |
+| `divide_u8` | `is_prime` 8 | 8-15 |
+| `divide_u16` | `divide_i16` 21 | 21-32 |
+
+33 bytes in all, and 57 if nothing were shared.
+
+**`triangles.zc`:** `main` 0-1, `draw_triangle` has a frame, `draw_point` 2-7, `find_point` 8-16. The function that calls itself is slow as before, but those that do the work for each point are pinned.
+
+**4. Write the instructions.** Only `A`, `HL`, `BC`, `DE` (also `IX`, `IY`, `SP`) can be loaded from an address directly. `LD B,(IX-4)` has no counterpart `LD B,(nn)`:
+
+| | Frame | Pinned |
+|---|---|---|
+| byte into `A` | 19 T, 3 bytes | 13 T, 3 bytes |
+| byte into `B` | 19 T, 3 bytes | 17 T, 4 bytes, through `A` or `HL` |
+| 16 bits into `HL` | 38 T, 6 bytes | 16 T, 3 bytes |
+| 16 bits into `BC`, `DE` | 38 T, 6 bytes | 20 T, 4 bytes |
+
+So the order matters: what goes through `A` has to be loaded before `A` gets its own value.
+
+**Expected** for `multiply_u8` in pure ZC, calculated and not measured: about 2200 T instead of 2838. A register version needs about 400. Bytes gain only a third for each access, 16 bits more than half. So `pinned` is a middle way, best for 16 bits and for what does not fit into registers.
+
+**Proposed for the first version:**
+
+- A function that takes arguments or returns results on the stack keeps its frame.
+- The pinned bytes are in the section that global variables without `[section]` go to.
+- The debugger needs little: it knows variables at addresses already. It must show them only while their function is active, as the bytes are shared.
+
+### Promises of `[changes]`
+
+`[changes]` is right by definition (D241): the compiler relies on it and does not look into the function. A function without it may change every register that the convention does not keep.
+
+An idea for later, of the owner: a tool that checks these promises.
+
+- **`[naked]` and `asm`:** from the text, with the table of effects that the verifier has.
+- **`extern`:** `zcc` does not see the code. But the debugger already copies all registers at each call. It could compare them at the return, and report a register that changed without being listed. This finds only what really happens in a run.
 
 ## Access to arrays: the plan
 

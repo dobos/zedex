@@ -21,6 +21,8 @@
 //! |---|---|---|
 //! | `[changes(AF, BC)]` | `[changes(AF)]` | yes |
 //! | `[changes(AF)]` | without `[changes]` | no, it can change anything |
+//! | without `[changes]` | `[changes(AF, BC)]` | yes |
+//! | without `[changes]` | `[changes(IX)]` | no, the caller relies on `IX` |
 //! | `[noreturn]` | without `[noreturn]` | no, it can come back |
 //! | without `[noreturn]` | `[noreturn]` | yes |
 
@@ -32,7 +34,7 @@ use super::registers::find_name;
 use super::typed::{Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
 use crate::messages::{MessageKind, Place};
-use crate::target::{RESULT_REGISTERS, find_register};
+use crate::target::{KEPT_REGISTERS, RESULT_REGISTERS, find_register};
 use crate::tree::{
     Attribute, BinaryOperation, ExpressionKind, Function, Parameter,
 };
@@ -289,19 +291,26 @@ fn find_attribute_difference(
     {
         return Some("it can come back, it is not noreturn".to_string());
     }
-    let allowed = find_attribute(wanted, "changes")?;
-    let Some(changes) = find_attribute(own, "changes") else {
+    let allowed = find_attribute(wanted, "changes");
+    let changes = find_attribute(own, "changes");
+    if allowed.is_some() && changes.is_none() {
         let text = "it has no changes, so it can change anything";
         return Some(text.to_string());
-    };
+    }
+    let changes = changes?;
     let find_parts = |value: &ExpressionKind| match value {
         ExpressionKind::Name(name) => {
             find_register(name).map_or(0, |register| register.parts)
         }
         _ => 0,
     };
-    let allowed = allowed.values.iter();
-    let allowed = allowed.fold(0, |all, value| all | find_parts(&value.kind));
+    let allowed = if let Some(allowed) = allowed {
+        let allowed = allowed.values.iter();
+        allowed.fold(0, |all, value| all | find_parts(&value.kind))
+    } else {
+        let kept = KEPT_REGISTERS.iter().filter_map(|name| find_register(name));
+        !kept.fold(0, |all, register| all | register.parts)
+    };
     let mut others = changes.values.iter().filter_map(|v| match &v.kind {
         ExpressionKind::Name(name) if find_parts(&v.kind) & !allowed != 0 => {
             Some(name)

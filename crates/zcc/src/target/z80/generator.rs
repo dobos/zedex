@@ -29,6 +29,20 @@
 //! A call puts its arguments where `convention` says. All registers can be
 //! different afterwards. That does not matter, because nothing is in them.
 //!
+//! A call through a pointer needs one register more, for the address of the
+//! function. The Z80 has no `CALL (HL)`, so it calls a *jump* at the end of the
+//! code, which goes on to this address. For `operation(1)`:
+//!
+//! ```text
+//! LD A,1           the argument
+//! LD L,(IX-2)      the address
+//! LD H,(IX-1)
+//! CALL .jump_HL    puts the place to come back to on the stack
+//! ...
+//! .jump_HL:
+//! JP (HL)          the function goes back behind the CALL
+//! ```
+//!
 //! `BC` helps with addresses in the frame and counts shifts. Keeping variables
 //! in registers, and leaving out what is not needed, is the work of the
 //! optimizer later.
@@ -47,8 +61,9 @@ use super::instructions::{
     RegisterName,
 };
 use crate::intermediate::{
-    Calculation, Call, CallArgument, Called, Comparison, Convention, End,
-    Function, NumberType, Parameter, Route, Step, StepKind, Value,
+    ADDRESS_TYPE, Calculation, Call, CallArgument, Called, Comparison,
+    Convention, End, Function, NumberType, Parameter, Route, Step, StepKind,
+    Value,
 };
 use crate::lowering::Gap;
 use crate::messages::Place;
@@ -57,6 +72,11 @@ use RegisterName::{A, B, BC, C, D, DE, E, H, HL, IX, IY, L, SP};
 
 /// What changes the sign of a number with 8 bits.
 const SIGN_BIT: i64 = 0x80;
+
+/// What can have the address for a call through a pointer, the fastest first.
+/// `IX` has to be saved, because it has the address of the frame. `IY` is not
+/// possible: the interrupt routine of a ROM can rely on it.
+const JUMPING: [RegisterName; 4] = [HL, DE, BC, IX];
 
 /// A generator writes the instructions of one function.
 struct Generator<'a> {
@@ -68,6 +88,8 @@ struct Generator<'a> {
     labels: usize,
     /// How many results inside of steps have a number.
     works: usize,
+    /// The registers that need a jump at the end of the code.
+    jumps: Vec<RegisterName>,
 }
 
 /// A test is what a comparison leaves in the flags.
@@ -146,6 +168,7 @@ pub fn generate_function(function: &Function) -> Result<Code, Gap> {
         lines: vec![],
         labels: 0,
         works: 0,
+        jumps: vec![],
     };
     generator.open_frame();
     let ends = function.blocks.iter().map(|block| &block.end);
@@ -164,6 +187,7 @@ pub fn generate_function(function: &Function) -> Result<Code, Gap> {
             .generate_end(&block.end, block.place)
             .map_err(|text| build_gap(text, block.place))?;
     }
+    generator.add_jumps();
     Ok(Code {
         name: function.name.clone(),
         lines: generator.lines,
@@ -438,9 +462,6 @@ impl Generator<'_> {
     /// LD (IX-5),A      the result
     /// ```
     fn generate_call(&mut self, call: &Call) -> Result<(), &'static str> {
-        let Called::Function(name) = &call.function else {
-            return Err("calls of function pointers");
-        };
         if !call.trailing.is_empty() {
             return Err("[atreturnaddress]");
         }
@@ -451,10 +472,24 @@ impl Generator<'_> {
             CallArgument::Value(value) => Ok(*value),
             CallArgument::Bytes(..) => Err("structs that are passed as copies"),
         });
-        let arguments = arguments.collect::<Result<Vec<_>, _>>()?;
+        let mut arguments = arguments.collect::<Result<Vec<_>, _>>()?;
         let sizes = call.argument_types.iter().map(|kind| kind.get_size());
-        let sizes: Vec<_> = sizes.collect();
-        let slots = assign_slots(&sizes, &convention.arguments)?;
+        let mut sizes: Vec<_> = sizes.collect();
+        let mut slots = assign_slots(&sizes, &convention.arguments)?;
+        let target = match &call.function {
+            Called::Function(name) => Operand::Address(name.clone(), 0),
+            Called::Pointer(address) => {
+                // It travels like one more argument.
+                let register = find_jump_register(&slots)?;
+                arguments.push(*address);
+                sizes.push(ADDRESS_TYPE.get_size());
+                slots.push(Slot::Register(register));
+                if !self.jumps.contains(&register) {
+                    self.jumps.push(register);
+                }
+                Operand::Label(name_jump(register))
+            }
+        };
         let changes = find_changes(convention, &results);
         let is_used = |register| {
             let mut used = slots.iter().chain(&results);
@@ -496,13 +531,28 @@ impl Generator<'_> {
         self.load_slots(&loaded)?;
         let size = 2 * stacked.len() as i64;
         self.lines.push(Line::Claim(Claim::Calls(size, changes)));
-        self.add(Operation::Call, [Operand::Address(name.clone(), 0)]);
+        self.add(Operation::Call, [target]);
         let results = results.into_iter().zip(&call.results);
         let results: Vec<_> = results
             .filter_map(|(slot, target)| Some((slot, (*target)?)))
             .collect();
         self.store_results(&results, stacked.len(), &saved);
         Ok(())
+    }
+
+    /// Add the jumps for calls through pointers. Nothing else changes, so the
+    /// function that is called finds all as its caller left it.
+    fn add_jumps(&mut self) {
+        for register in std::mem::take(&mut self.jumps) {
+            self.lines.push(Line::Label(name_jump(register)));
+            if matches!(register, HL | IX) {
+                self.add(Operation::Jump, [Operand::Pointed(register)]);
+            } else {
+                // RET takes the address as if it came from a CALL.
+                self.add(Operation::Push, [register.into()]);
+                self.add(Operation::Return, []);
+            }
+        }
     }
 
     /// Store the results of a call, and take away what it had on the stack.
@@ -1408,6 +1458,41 @@ fn find_result_slots(
         return Err("more results than registers");
     }
     Ok(slots)
+}
+
+/// Find a register for the address of a function that is called through a
+/// pointer.
+///
+/// # Arguments
+/// * `slots` - Where the arguments travel.
+///
+/// # Returns
+/// The first register that no argument needs.
+///
+/// # Errors
+/// Fails if there is none.
+fn find_jump_register(slots: &[Slot]) -> Result<RegisterName, &'static str> {
+    let is_free = |register: &RegisterName| {
+        slots.iter().all(|slot| match slot {
+            Slot::Register(other) => {
+                get_parts(*other) & get_parts(*register) == 0
+            }
+            Slot::Flag(_) | Slot::Stack => true,
+        })
+    };
+    let free = JUMPING.into_iter().find(is_free);
+    free.ok_or("a function pointer with arguments in BC, DE, HL and IX")
+}
+
+/// Name the label of a jump for calls through pointers.
+///
+/// # Arguments
+/// * `register` - The register with the address.
+///
+/// # Returns
+/// The name, such as `jump_HL`.
+fn name_jump(register: RegisterName) -> String {
+    format!("jump_{register:?}")
 }
 
 /// Find out what a called function changes.

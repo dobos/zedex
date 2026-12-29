@@ -19,7 +19,9 @@ pub use z80::generator::{generate_function, is_function_needed};
 pub use z80::instructions::Code;
 pub use z80::verifier::{CodeMistake, describe_contents, verify_code};
 pub use z80::writer::{Fault, find_start, write_program};
-pub use z80::{RESULT_REGISTERS, find_register, list_registers};
+pub use z80::{
+    KEPT_REGISTERS, RESULT_REGISTERS, find_register, list_registers,
+};
 
 /// Split a number into bytes, in the order in which they are in memory.
 ///
