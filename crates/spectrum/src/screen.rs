@@ -2,7 +2,7 @@
 //!
 //! The picture shows the memory at one moment.
 
-use emulator::video::Frame;
+use zemu::video::Frame;
 
 /// Address of the display memory.
 pub const DISPLAY_ADDRESS: u16 = 0x4000;

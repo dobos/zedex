@@ -64,7 +64,7 @@ program of its own, such as `spectrum48`, with everything linked in.
 
 | Crate | Contents |
 |---|---|
-| `emulator` | CPU, bus, device interface, common devices, debugger core, the thread that runs a machine. Gets ROM images as bytes; never reads the command line or opens files |
+| `zemu` | CPU, bus, device interface, common devices, debugger core, the thread that runs a machine. Gets ROM images as bytes; never reads the command line or opens files |
 | `terminal` | Command-line options, line editing, command history, Ctrl+C |
 | `debug_console` | The program `zdb`, which knows no machine |
 | `machine_driver` | What all machines share: run limits, debug modes, files, debugger commands, TCP |

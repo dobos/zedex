@@ -193,7 +193,7 @@ editing; procedures; strings and arrays; graphics, sound and tape commands.
 
 ### Later: `dzasm`, a disassembler for files
 Agreed as an item for later (2026-12-26); nothing depends on it. A small program on top of
-`emulator::disassembler`, which needs no running machine.
+`zemu::disassembler`, which needs no running machine.
 - Reads binary and TAP files, with a start address and names from a debug file.
 - Tells code from data by following jumps and calls from known entry points. What is never reached
   becomes `byte` lines. Bytes behind a call, as after `RST 8`, need special handling.
@@ -238,13 +238,13 @@ the command line with the same results.
 ## Proposed repository layout
 
     Cargo.toml            workspace
-    crates/emulator/      CPU, bus, devices, debugger core; no files, no command line
+    crates/zemu/          CPU, bus, devices, debugger core; no files, no command line
     crates/terminal/      command-line options, line editing and history
     crates/debug_console/ zdb, the console for a running emulator
     crates/machine_driver/  options, running, debugger commands, TCP
     crates/web_display/   HTTP server and page for picture and keyboard
     crates/spectrum/      Spectrum hardware and tools; one program per model
-    crates/assembler/     assembler
+    crates/zasm/          assembler; all about the Z80 is in `target/z80`
     crates/zcc/      ZC compiler
     scripts/              Python helpers, such as style checks
     examples/             programs that show how to use the tools

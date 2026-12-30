@@ -1,7 +1,7 @@
 //! Tests of the module `ula`.
 
-use emulator::devices::MemoryBlock;
-use emulator::machine::Machine;
+use zemu::devices::MemoryBlock;
+use zemu::machine::Machine;
 
 use super::*;
 

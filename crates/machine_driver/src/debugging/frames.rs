@@ -1,7 +1,7 @@
 //! Commands that show the calls and what they have left on the stack.
 
-use emulator::debugger::StackFrame;
-use emulator::debugger::symbols::Symbols;
+use zemu::debugger::StackFrame;
+use zemu::debugger::symbols::Symbols;
 
 use super::commands::{
     CommandResult, DEFAULT_LINES, check_count, parse_optional, take_raw_option,

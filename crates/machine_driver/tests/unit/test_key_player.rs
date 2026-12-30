@@ -1,6 +1,6 @@
 //! Tests of the module `key_player`.
 
-use emulator::device::{Device, MemoryRange};
+use zemu::device::{Device, MemoryRange};
 
 use super::*;
 

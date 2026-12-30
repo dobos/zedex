@@ -7,9 +7,9 @@
 use std::fmt::Display;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use emulator::drive::{Drive, DriveAction, DriveAnswer, Request};
-use emulator::machine::Machine;
 use machine_driver::files::{FileAccess, UserFile};
+use zemu::drive::{Drive, DriveAction, DriveAnswer, Request};
+use zemu::machine::Machine;
 
 use super::Tape;
 use super::profile::{Header, OriginalRom, RomProfile};

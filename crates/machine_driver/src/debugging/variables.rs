@@ -14,11 +14,11 @@
 use std::ops::Range;
 use std::str::Chars;
 
-use emulator::debugger::register_access::read_register;
-use emulator::debugger::variables::{
+use zemu::debugger::register_access::read_register;
+use zemu::debugger::variables::{
     SourceVariable, VariableField, VariablePlace, VariableTable, VariableType,
 };
-use emulator::debugger::{Debugger, StackFrame};
+use zemu::debugger::{Debugger, StackFrame};
 
 use super::commands::{CommandResult, check_count};
 use super::session::Session;

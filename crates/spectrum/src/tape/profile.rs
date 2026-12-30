@@ -3,7 +3,7 @@
 //! Copying the bytes is the same for all ROMs. Only the addresses and the
 //! header of a file are different, so each ROM has a small type here.
 
-use emulator::machine::Machine;
+use zemu::machine::Machine;
 
 /// A header tells what a file on a tape is.
 #[derive(Clone, Debug, PartialEq, Eq)]

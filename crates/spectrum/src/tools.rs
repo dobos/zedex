@@ -2,11 +2,11 @@
 
 use std::error::Error;
 
-use emulator::debugger::{Debugger, Tool, ToolError};
-use emulator::machine::Machine;
 use machine_driver::debugging::parse_address;
 use machine_driver::files::FileAccess;
 use machine_driver::pictures::encode_frame;
+use zemu::debugger::{Debugger, Tool, ToolError};
+use zemu::machine::Machine;
 
 use crate::screen::{DISPLAY_ADDRESS, DISPLAY_SIZE, decode_screen};
 

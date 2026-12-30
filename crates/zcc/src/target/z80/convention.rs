@@ -18,7 +18,7 @@
 //! The function that calls and the one that is called both ask here, so they
 //! always agree.
 
-use assembler::effects::{CARRY, PARITY, SIGN, ZERO};
+use zasm::target::z80::effects::{CARRY, PARITY, SIGN, ZERO};
 
 use super::find_register;
 use super::instructions::{Condition, RegisterName};

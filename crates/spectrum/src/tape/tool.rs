@@ -2,13 +2,11 @@
 
 use std::path::Path;
 
-use emulator::debugger::{
-    Debugger, Goal, StopReason, Suggestion, Tool, ToolError,
-};
-use emulator::drive::{DriveAction, Request};
-use emulator::keyboard::Key;
 use machine_driver::debugging::load_matching_symbols;
 use machine_driver::files::{FileAccess, UserFile};
+use zemu::debugger::{Debugger, Goal, StopReason, Suggestion, Tool, ToolError};
+use zemu::drive::{DriveAction, Request};
+use zemu::keyboard::Key;
 
 use super::drive::{DRIVE_NAME, RecordMode, TapeDrive};
 use crate::basic::{prepare_line, run_until_address};

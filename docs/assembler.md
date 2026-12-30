@@ -139,7 +139,7 @@ Both forms can be mixed. `NAME EQU 5` is the classic form of `const NAME = 5`. `
 
 ### Text
 
-- In quotes, `\n` is a new line (13), `\"` a quote, `\\` a backslash and `\x7F` any code.
+- In quotes, `\n` is a new line of the Spectrum (13), `\"` a quote, `\\` a backslash and `\x7F` any code.
 - Only ASCII characters are allowed. On the Spectrum, `\x60` is the pound sign and `\x7F` the copyright sign.
 - A letter directly in front of the quotes selects how the text ends: `z"Hello"` with 0, `c"Hello"` counted,
   `m"Hello"` marked. So `byte 5, z"Hello", z"World"` stores two texts that end with 0.

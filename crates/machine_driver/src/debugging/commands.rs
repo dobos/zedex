@@ -1,9 +1,9 @@
 //! The commands that work with every machine.
 
-use emulator::debugger::HistoryEvent;
-use emulator::debugger::register_access::{REGISTER_NAMES, write_register};
-use emulator::debugger::symbols::{LineLevel, SourcePlace, Symbols};
-use emulator::debugger::{Goal, LineMode, StopReason, ToolError};
+use zemu::debugger::HistoryEvent;
+use zemu::debugger::register_access::{REGISTER_NAMES, write_register};
+use zemu::debugger::symbols::{LineLevel, SourcePlace, Symbols};
+use zemu::debugger::{Goal, LineMode, StopReason, ToolError};
 
 use super::frames::{
     select_called, select_caller, show_calls, show_frame, show_stack,

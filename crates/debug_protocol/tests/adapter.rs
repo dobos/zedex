@@ -7,21 +7,21 @@ use std::path::{Path, PathBuf};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use assembler::assembler::assemble;
-use assembler::debug_file::build_debug_file;
-use assembler::results::ResultPaths;
-use assembler::tape::build_tape;
-use emulator::machine::Machine;
 use machine_driver::debugging::{DebugMode, debug_machine};
 use machine_driver::files::FileAccess;
 use serde_json::{Value, json};
 use spectrum::basic::BasicTool;
 use spectrum::spectrum_48k::build_machine;
 use spectrum::tape::{TapeDrive, TapeTool};
+use zasm::assembler::assemble;
+use zasm::debug_file::build_debug_file;
+use zasm::results::ResultPaths;
+use zasm::target::build_tape;
 use zcc::checker::Checker;
 use zcc::directives::Definitions;
 use zcc::lowering::translate_program;
 use zcc::results::{ResultSettings, write_files};
+use zemu::machine::Machine;
 
 const ROM_FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),

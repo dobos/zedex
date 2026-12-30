@@ -4,9 +4,9 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 use std::{fs, thread};
 
-use emulator::drive::Request;
-use emulator::machine::Machine;
-use emulator::runner::Runner;
+use zemu::drive::Request;
+use zemu::machine::Machine;
+use zemu::runner::Runner;
 
 use crate::options::{Options, UsageError};
 

@@ -1,10 +1,8 @@
 //! The ULA of the 48K Spectrum: picture, frame interrupt and keyboard.
 
-use emulator::device::{
-    Device, DeviceRegister, Effect, MemoryArea, MemoryRange,
-};
-use emulator::keyboard::Key;
-use emulator::video::Frame;
+use zemu::device::{Device, DeviceRegister, Effect, MemoryArea, MemoryRange};
+use zemu::keyboard::Key;
+use zemu::video::Frame;
 
 use crate::keyboard::{Keyboard, has_equivalent, list_strokes};
 use crate::screen::{DISPLAY_SIZE, add_border, decode_screen};

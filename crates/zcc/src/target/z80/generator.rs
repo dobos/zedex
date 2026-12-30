@@ -54,7 +54,7 @@
 //!
 //! What cannot be translated yet is a gap, as in lowering.
 
-use assembler::effects::{self, IXH, IXL, IYH, IYL};
+use zasm::target::z80::effects::{self, IXH, IXL, IYH, IYL};
 
 use super::convention::{Slot, assign_slots, get_pair, get_parts};
 use super::copies::compute_padded_size;

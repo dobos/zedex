@@ -14,9 +14,9 @@ use std::thread;
 use std::time::Duration;
 
 use browser_keys::BrowserKeys;
-use emulator::keyboard::KeyEvent;
-use emulator::video::Frame;
 use frame_format::encode_frame;
+use zemu::keyboard::KeyEvent;
+use zemu::video::Frame;
 
 /// The page that shows the picture.
 const PAGE: &str = include_str!("page.html");

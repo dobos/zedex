@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::{env, fs};
 
-use emulator::video::Frame;
 use spectrum::screen::{BORDER_HEIGHT, BORDER_WIDTH, HEIGHT, WIDTH};
 use spectrum::spectrum_48k::{build_machine, build_machine_without_ula};
 use spectrum::tools::encode_screen_memory;
+use zemu::video::Frame;
 
 const ROM_FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),

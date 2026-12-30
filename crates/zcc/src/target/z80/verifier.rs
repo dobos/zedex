@@ -38,7 +38,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use assembler::effects::{
+use zasm::target::z80::effects::{
     self, CARRY, IXH, IXL, IYH, IYL, MEMORY, PARITY, SIGN, ZERO, find_effects,
 };
 

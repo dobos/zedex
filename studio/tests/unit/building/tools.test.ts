@@ -35,7 +35,7 @@ test("a tool is chosen by the ending of the main file", () => {
 
 /** The sources in which each tool reads its options. */
 const TOOL_SOURCES = {
-    "demo.asm": "crates/assembler/src/main.rs",
+    "demo.asm": "crates/zasm/src/main.rs",
     "demo.zc": "crates/zcc/src/settings.rs",
 };
 

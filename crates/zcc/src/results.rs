@@ -12,12 +12,12 @@
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
-use assembler::assembler::assemble;
-use assembler::program::SourceMessage;
-use assembler::results::{
+use zasm::assembler::assemble;
+use zasm::program::SourceMessage;
+use zasm::results::{
     ResultFile, ResultPaths, build_results, describe_program, write_results,
 };
-use assembler::sizes::build_size_report;
+use zasm::sizes::build_size_report;
 
 use crate::lowering::Translation;
 use crate::target::{Fault, find_start, write_program};

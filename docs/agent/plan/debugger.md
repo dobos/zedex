@@ -79,7 +79,7 @@ All paths are below `crates/`.
 | Where | What |
 |---|---|
 | `emulator/src/debugger/` | Core: running, breakpoints, calls, history, registers by name |
-| `emulator/src/disassembler.rs` | Disassembler; uses the instruction decoder of the CPU |
+| `zemu/src/disassembler.rs` | Disassembler; uses the instruction decoder of the CPU |
 | `machine_driver/src/debugging/` | Console, TCP, commands and their text |
 | `terminal` | Line editing, history and Ctrl+C |
 | `machine_driver/src/client_link.rs` | Connection to a client, with commands and files |

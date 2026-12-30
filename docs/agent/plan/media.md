@@ -52,7 +52,7 @@ not have. Intercepting the address has the same effect, and
     +-- Request --------------------------------------->  shows it, inserts a file
 ```
 
-### Drive: interface in `emulator`, like `Device`
+### Drive: interface in `zemu`, like `Device`
 
 A drive holds one medium: a tape, later perhaps a disk. It can
 
@@ -73,7 +73,7 @@ The answer of a drive at an address is one of three:
 `TapeDrive` reads and writes files through `FileAccess` of `machine_driver`, so they can also be on the computer of `zdb`. The
 page of step 4 can become a further place there.
 
-### Request: a description for the user, in `emulator`
+### Request: a description for the user, in `zemu`
 
 - Drive: `tape`.
 - Action: load, compare or save.

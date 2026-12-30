@@ -1,8 +1,8 @@
 //! Commands that press keys of the machine.
 
-use emulator::debugger::{Debugger, Goal, StopReason};
-use emulator::keyboard::Key;
-use emulator::machine::Machine;
+use zemu::debugger::{Debugger, Goal, StopReason};
+use zemu::keyboard::Key;
+use zemu::machine::Machine;
 
 use super::commands::{CommandResult, check_count};
 use super::session::Session;

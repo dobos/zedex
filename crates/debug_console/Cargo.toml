@@ -12,9 +12,9 @@ terminal = { path = "../terminal" }
 
 # Only the tests know an emulator; zdb itself works with every machine.
 [dev-dependencies]
-emulator = { path = "../emulator" }
 machine_driver = { path = "../machine_driver" }
 spectrum = { path = "../spectrum" }
+zemu = { path = "../zemu" }
 
 [lints]
 workspace = true

@@ -1,9 +1,9 @@
 //! Tests of the module `completion`.
 
-use emulator::debugger::ToolError;
-use emulator::debugger::symbols::SymbolTable;
-use emulator::devices::MemoryBlock;
-use emulator::machine::Machine;
+use zemu::debugger::ToolError;
+use zemu::debugger::symbols::SymbolTable;
+use zemu::devices::MemoryBlock;
+use zemu::machine::Machine;
 
 use super::*;
 

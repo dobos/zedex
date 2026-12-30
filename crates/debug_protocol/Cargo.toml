@@ -8,11 +8,11 @@ serde_json = "1.0.157"
 
 # Only the tests know an emulator, the assembler and the compiler.
 [dev-dependencies]
-assembler = { path = "../assembler" }
-emulator = { path = "../emulator" }
 machine_driver = { path = "../machine_driver" }
 spectrum = { path = "../spectrum" }
+zasm = { path = "../zasm" }
 zcc = { path = "../zcc" }
+zemu = { path = "../zemu" }
 
 [lints]
 workspace = true

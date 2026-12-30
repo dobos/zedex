@@ -2,8 +2,8 @@
 
 use std::collections::VecDeque;
 
-use emulator::keyboard::{Key, KeyEvent};
-use emulator::machine::Machine;
+use zemu::keyboard::{Key, KeyEvent};
+use zemu::machine::Machine;
 
 /// Frames for which a key stays pressed at least, so that no program misses
 /// it. Over a network, press and release can arrive at the same time.

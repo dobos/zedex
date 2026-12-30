@@ -27,7 +27,7 @@ Such a device can offer its text as well, for tests and for copying.
 Character ROMs are not part of our repository. The owner supplies them, as with the 48K ROM.
 No direct source has been found yet; fonts that copy the TRS-80 characters exist.
 
-## Interfaces in `emulator`
+## Interfaces in `zemu`
 
 They name no machine.
 

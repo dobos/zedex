@@ -9,16 +9,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
-name = "assembler"
-version = "0.1.0"
-dependencies = [
- "emulator",
- "machine_driver",
- "spectrum",
- "terminal",
-]
-
-[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -78,22 +68,22 @@ dependencies = [
 name = "debug_console"
 version = "0.1.0"
 dependencies = [
- "emulator",
  "machine_driver",
  "spectrum",
  "terminal",
+ "zemu",
 ]
 
 [[package]]
 name = "debug_protocol"
 version = "0.1.0"
 dependencies = [
- "assembler",
- "emulator",
  "machine_driver",
  "serde_json",
  "spectrum",
+ "zasm",
  "zcc",
+ "zemu",
 ]
 
 [[package]]
@@ -107,10 +97,6 @@ dependencies = [
  "libc",
  "objc2",
 ]
-
-[[package]]
-name = "emulator"
-version = "0.1.0"
 
 [[package]]
 name = "error-code"
@@ -161,10 +147,10 @@ name = "machine_driver"
 version = "0.1.0"
 dependencies = [
  "debug_protocol",
- "emulator",
  "png",
  "terminal",
  "web_display",
+ "zemu",
 ]
 
 [[package]]
@@ -321,9 +307,9 @@ checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 name = "spectrum"
 version = "0.1.0"
 dependencies = [
- "emulator",
  "machine_driver",
  "png",
+ "zemu",
 ]
 
 [[package]]
@@ -373,7 +359,7 @@ checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
 name = "web_display"
 version = "0.1.0"
 dependencies = [
- "emulator",
+ "zemu",
 ]
 
 [[package]]
@@ -392,15 +378,29 @@ dependencies = [
 ]
 
 [[package]]
-name = "zcc"
+name = "zasm"
 version = "0.1.0"
 dependencies = [
- "assembler",
- "emulator",
  "machine_driver",
  "spectrum",
  "terminal",
+ "zemu",
 ]
+
+[[package]]
+name = "zcc"
+version = "0.1.0"
+dependencies = [
+ "machine_driver",
+ "spectrum",
+ "terminal",
+ "zasm",
+ "zemu",
+]
+
+[[package]]
+name = "zemu"
+version = "0.1.0"
 
 [[package]]
 name = "zlib-rs"

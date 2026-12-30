@@ -4,10 +4,10 @@
 //! `[ADDRESS] [COUNT] [--raw]`: words in capitals stand for something else,
 //! and all others are entered as they are.
 
-use emulator::debugger::register_access::REGISTER_NAMES;
-use emulator::debugger::{Debugger, Tool};
-use emulator::keyboard::Key;
 use terminal::completion::Completion;
+use zemu::debugger::register_access::REGISTER_NAMES;
+use zemu::debugger::{Debugger, Tool};
+use zemu::keyboard::Key;
 
 use super::commands::COMMANDS;
 

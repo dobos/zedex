@@ -1,0 +1,20 @@
+[package]
+name = "zasm"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "zasm"
+path = "src/main.rs"
+
+[dependencies]
+terminal = { path = "../terminal" }
+
+# Only the tests know the emulator: it checks the output of the assembler.
+[dev-dependencies]
+machine_driver = { path = "../machine_driver" }
+spectrum = { path = "../spectrum" }
+zemu = { path = "../zemu" }
+
+[lints]
+workspace = true

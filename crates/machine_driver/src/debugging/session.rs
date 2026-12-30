@@ -1,10 +1,8 @@
 //! A conversation between a user and the debugger.
 
-use emulator::debugger::HistoryEvent;
-use emulator::debugger::{
-    Debugger, Goal, RunTime, StopReason, Tool, ToolError,
-};
-use emulator::drive::{DriveAction, Request};
+use zemu::debugger::HistoryEvent;
+use zemu::debugger::{Debugger, Goal, RunTime, StopReason, Tool, ToolError};
+use zemu::drive::{DriveAction, Request};
 
 use super::commands::COMMANDS;
 use super::completion::complete_command;

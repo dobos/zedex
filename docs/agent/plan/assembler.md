@@ -176,7 +176,7 @@ The owner wants to know more before this is decided. Topics:
 No object files and no linker: all sources are assembled together.
 
 The debug file is text with one fact per line. The format is described in
-`crates/assembler/src/debug_file.rs`; the debugger reads it in `crates/emulator/src/debugger/symbols.rs`. It already
+`crates/zasm/src/debug_file.rs`; the debugger reads it in `crates/zemu/src/debugger/symbols.rs`. It already
 has the source line of each instruction, and each use of a macro with its code.
 
 ## Later on the Z80
@@ -225,20 +225,20 @@ For step 4, `demo.asm` had this at the end of the code, and `main` copied `PULSE
 
 The form of a `jump`, the optional routines and the texts at `strings` are only known at the end, but
 addresses depend on them. So `zasm` guesses, runs both passes, corrects the guess and starts again; see
-`crates/assembler/src/assembler/choices.rs`. A long jump never becomes short again, so this ends.
+`crates/zasm/src/assembler/choices.rs`. A long jump never becomes short again, so this ends.
 
 ## Numbers for messages
 
 Done (D63). Each error and warning has a fixed number: `demo.asm:12: error Z0203: the jump is too far: ...`
 
 - The list for users is [messages.md](../../messages.md), and the one in the code is the enum in
-  `crates/assembler/src/messages.rs`.
+  `crates/zasm/src/messages.rs`.
 - `Z` stands for `zasm`. The first two digits are the group: 01 lines and statements, 02 instructions, 03 names,
   04 expressions, 05 blocks, 06 addresses and sections, 07 macros, 08 texts and data, 09 files and results,
   10 warnings.
 - A number stands for a kind of mistake, not for a wording. It never changes and is never used again. A new
   kind gets the next free number of its group.
-- `crates/assembler/tests/messages.rs` has a wrong program for each number, and checks that each one is in the
+- `crates/zasm/tests/messages.rs` has a wrong program for each number, and checks that each one is in the
   manual. Tests compare numbers, and texts only where these contain a value.
 - Mistakes on the command line, such as an unknown option, have no number. All tools share that code.
 

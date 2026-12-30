@@ -1,6 +1,6 @@
 //! Translating the key events of a browser.
 
-use emulator::keyboard::{Key, KeyEvent};
+use zemu::keyboard::{Key, KeyEvent};
 
 /// Names that browsers give to keys without a character.
 const BROWSER_NAMES: [(&str, Key); 11] = [

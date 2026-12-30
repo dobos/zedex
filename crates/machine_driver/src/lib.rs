@@ -21,8 +21,8 @@ use std::process::ExitCode;
 use std::thread;
 use std::time::Instant;
 
-use emulator::debugger::Tool;
-use emulator::machine::Machine;
+use zemu::debugger::Tool;
+use zemu::machine::Machine;
 
 use debugging::{DebugMode, debug_machine};
 use display::{LiveDisplay, take_display_port};

@@ -1,6 +1,6 @@
 //! Tests of the crate `web_display`.
 
-use emulator::keyboard::Key;
+use zemu::keyboard::Key;
 
 use super::*;
 

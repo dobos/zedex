@@ -1,6 +1,6 @@
 //! Tests of the command line.
 
-use assembler::results::ResultPaths;
+use zasm::results::ResultPaths;
 
 use super::*;
 

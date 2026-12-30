@@ -1,7 +1,7 @@
 //! What the values on the stack mean.
 
-use emulator::debugger::Debugger;
-use emulator::debugger::symbols::Symbols;
+use zemu::debugger::Debugger;
+use zemu::debugger::symbols::Symbols;
 
 use super::text::{format_address, format_source_places};
 

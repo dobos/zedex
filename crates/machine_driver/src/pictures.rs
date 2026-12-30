@@ -2,8 +2,8 @@
 
 use std::error::Error;
 
-use emulator::machine::Machine;
-use emulator::video::Frame;
+use zemu::machine::Machine;
+use zemu::video::Frame;
 
 /// Encode what the screen of a machine shows as a PNG file.
 ///

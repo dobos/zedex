@@ -13,9 +13,9 @@ use std::rc::Rc;
 use debug_protocol::{
     Action, Breakpoint, Event, ProtocolLink, Reply, StopCause,
 };
-use emulator::debugger::symbols::{LineCode, SourcePlace};
-use emulator::debugger::{Debugger, Goal, LineMode, RunTime, StopReason, Tool};
-use emulator::drive::{DriveAction, Request};
+use zemu::debugger::symbols::{LineCode, SourcePlace};
+use zemu::debugger::{Debugger, Goal, LineMode, RunTime, StopReason, Tool};
+use zemu::drive::{DriveAction, Request};
 
 use super::console::SharedLink;
 use super::session::{Ending, describe_consequence};

@@ -2,9 +2,9 @@
 
 use std::path::PathBuf;
 
-use assembler::assembler::assemble;
-use assembler::debug_file::build_debug_file;
-use assembler::program::Program;
+use zasm::assembler::assemble;
+use zasm::debug_file::build_debug_file;
+use zasm::program::Program;
 
 use super::*;
 use crate::lowering::tests::translate_file;

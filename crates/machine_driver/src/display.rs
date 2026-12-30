@@ -4,8 +4,8 @@ use std::error::Error;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use emulator::machine::Machine;
 use web_display::WebDisplay;
+use zemu::machine::Machine;
 
 use crate::key_player::KeyPlayer;
 use crate::options::{Options, UsageError};

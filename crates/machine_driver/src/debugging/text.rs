@@ -1,11 +1,11 @@
 //! Turning text into numbers, and debugger data into text.
 
-use emulator::cpu::Registers;
-use emulator::debugger::register_access::read_register;
-use emulator::debugger::symbols::{SourcePlace, Symbols};
-use emulator::debugger::{Debugger, RunTime, StopReason};
-use emulator::disassembler::Disassembly;
-use emulator::machine::Machine;
+use zemu::cpu::Registers;
+use zemu::debugger::register_access::read_register;
+use zemu::debugger::symbols::{SourcePlace, Symbols};
+use zemu::debugger::{Debugger, RunTime, StopReason};
+use zemu::disassembler::Disassembly;
+use zemu::machine::Machine;
 
 /// Names of the flags from bit 7 to bit 0. Bits 5 and 3 have none.
 const FLAG_NAMES: [&str; 8] = ["S", "Z", "", "H", "", "P", "N", "C"];

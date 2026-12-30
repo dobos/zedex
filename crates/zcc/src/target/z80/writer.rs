@@ -35,7 +35,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, absolute};
 
-use assembler::is_reserved;
+use zasm::is_reserved;
 
 use super::generator::generate_function;
 use super::instructions::{Code, Line, Operand, Operation};
@@ -575,7 +575,7 @@ fn list_called(function: &Function) -> impl Iterator<Item = &str> {
 /// * `kind` - The type.
 ///
 /// # Returns
-/// The text; `assembler::debug_file` lists all of them.
+/// The text; `zasm::debug_file` lists all of them.
 fn describe_type(kind: &SourceType) -> String {
     match kind {
         SourceType::Plain(name) => (*name).to_string(),

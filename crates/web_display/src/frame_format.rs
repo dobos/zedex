@@ -1,6 +1,6 @@
 //! The form in which frames travel to the browser.
 
-use emulator::video::Frame;
+use zemu::video::Frame;
 
 /// Encode a frame for the browser.
 ///

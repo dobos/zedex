@@ -1,8 +1,8 @@
 //! Tests of the module `variables`.
 
-use emulator::debugger::symbols::SymbolTable;
-use emulator::devices::MemoryBlock;
-use emulator::machine::Machine;
+use zemu::debugger::symbols::SymbolTable;
+use zemu::devices::MemoryBlock;
+use zemu::machine::Machine;
 
 use super::*;
 

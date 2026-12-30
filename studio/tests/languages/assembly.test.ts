@@ -10,7 +10,7 @@ const EXAMPLES = new URL(
     "examples/z80/spectrum48/original/",
     PROJECT_DIRECTORY,
 );
-const ASSEMBLER = new URL("crates/assembler/src/", PROJECT_DIRECTORY);
+const ASSEMBLER = new URL("crates/zasm/src/", PROJECT_DIRECTORY);
 
 /** The scope of words that are neither instructions nor statements. */
 const MACRO_SCOPE = "entity.name.function.macro.use";
@@ -59,7 +59,7 @@ async function describeLine(line: string): Promise<string> {
 }
 
 test("every instruction of zasm has a colour", async () => {
-    const source = readAssemblerSource("instruction.rs");
+    const source = readAssemblerSource("target/z80/instruction.rs");
     const words = [
         ...findWords(source, "PLAIN_INSTRUCTIONS", "];"),
         ...findWords(source, "OPERAND_INSTRUCTIONS", "];"),
@@ -95,7 +95,7 @@ test("every statement of zasm has a colour", async () => {
 });
 
 test("every register and condition of zasm has a colour", async () => {
-    const source = readAssemblerSource("operand.rs");
+    const source = readAssemblerSource("target/z80/operand.rs");
     const words = findWords(source, "NAMED_OPERANDS", "];");
     assert.equal(words.length, 29);
     for (const word of words) {

@@ -23,7 +23,7 @@ mod switch;
 pub mod verifier;
 pub mod writer;
 
-use assembler::effects::{
+use zasm::target::z80::effects::{
     A, B, C, CARRY, D, E, F, H, IXH, IXL, IYH, IYL, L, PARITY, SECOND, SIGN,
     SP, ZERO,
 };

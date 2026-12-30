@@ -8,13 +8,13 @@ use std::process::{Command, Output, Stdio};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use emulator::debugger::Tool;
 use machine_driver::debugging::{DebugMode, debug_machine};
 use machine_driver::files::FileAccess;
 use spectrum::basic::BasicTool;
 use spectrum::spectrum_48k::{ROM_SIZE, build_machine};
 use spectrum::tape::{TapeDrive, TapeTool};
 use spectrum::tools::ScreenDumpTool;
+use zemu::debugger::Tool;
 
 const ROM_FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),

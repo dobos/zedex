@@ -5,9 +5,9 @@
 
 use std::path::Path;
 
-use assembler::assembler::assemble;
-use emulator::cpu::Cpu;
-use emulator::flat_memory::FlatMemory;
+use zasm::assembler::assemble;
+use zemu::cpu::Cpu;
+use zemu::flat_memory::FlatMemory;
 
 use super::*;
 use crate::directives::Definitions;

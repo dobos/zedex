@@ -22,8 +22,8 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 
 use debug_protocol::ProtocolLink;
-use emulator::debugger::{Debugger, Goal, StopReason, Tool};
-use emulator::machine::Machine;
+use zemu::debugger::{Debugger, Goal, StopReason, Tool};
+use zemu::machine::Machine;
 
 use crate::display::LiveDisplay;
 use crate::options::{Options, UsageError};

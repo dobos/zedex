@@ -733,7 +733,7 @@ Questions for the owner:
 `A`, `HL` or `DE`, calculates, and stores the result. Between two statements nothing is in a register, so nothing can be
 destroyed, and nothing has to be saved around a call or an `asm` block.
 
-**2. One table of effects.** Done (8a), `crates/assembler/src/effects.rs`. For each instruction: which parts of the processor it reads and which it
+**2. One table of effects.** Done (8a), `crates/zasm/src/target/z80/effects.rs`. For each instruction: which parts of the processor it reads and which it
 changes. A part is a register with 8 bits or one flag, also memory, ports and the state of the interrupts, so a set of parts is a number. `find_effects("ADD HL,DE")`
 takes a text, so it works for the instructions of `zcc` and for those in `asm` blocks. The encoder of `zasm` decides what exists, and the table has only the effects.
 
@@ -821,7 +821,7 @@ A target is mainly a table. For each simple step, it lists the ways to do it:
 - Also: registers with their size and what they overlap (`H` and `L` are `HL`), and the cost of moving a value between two places.
 - This answers "what can be done with a register" without rules in the program: the optimizer adds up the cost of
   the ways and moves, and takes the cheapest.
-- No simulator is needed for straight code: `timing.rs` of `zasm` already gives the T-states of each instruction, and they
+- No simulator is needed for straight code: `target/z80/timing.rs` of `zasm` already gives the T-states of each instruction, and they
   just add up. Loops need the number of rounds, which is known or estimated.
 - Trying all variants is possible for short sequences, on the PC and in advance; the results become fixed rules. See
   [optimizations](optimizations.md).
@@ -963,7 +963,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 7c+ | Debugging in `zdb`: lines of the source, `variables`, `print`. Done | [debugger](../../debugger.md#zc-programs) |
 | 4j | The same in VS Code: building, breakpoints, variables. Written | `F5` on `colours.zc`, see [vscode](vscode.md) |
 | 7d | Random programs as a test; values share places in the frame. Done | `cargo test -p zcc --test random`; `combine` in `zcc --show instructions examples/z80/spectrum48/instructions.zc` |
-| 8a | Table of effects, compared with the emulator. Done | `cargo test -p assembler --test effects` |
+| 8a | Table of effects, compared with the emulator. Done | `cargo test -p zasm --test effects` |
 | 8b | The verifier. Done | `zcc --show contents examples/z80/spectrum48/instructions.zc` |
 | 9a | Calls between functions: arguments, several results, recursion. Done | `zcc examples/z80/spectrum48/original/triangles.zc --tap FILE`; `draw_triangle` with `--show instructions` |
 | 9b | `[register]`, `[returns]`, `[stack]`, `[changes]`: routines of the ROM. Done | `zcc examples/z80/spectrum48/original/text.zc -L library --platform z80/spectrum48/original --tap FILE`: text on the screen |

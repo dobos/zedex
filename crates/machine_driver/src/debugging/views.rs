@@ -4,10 +4,10 @@ use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
 use debug_protocol::{Scope, SourceFrame, Variable};
-use emulator::cpu::Registers;
-use emulator::debugger::register_access::read_register;
-use emulator::debugger::symbols::{SourcePlace, Symbols};
-use emulator::debugger::{Debugger, RunTime, StackFrame};
+use zemu::cpu::Registers;
+use zemu::debugger::register_access::read_register;
+use zemu::debugger::symbols::{SourcePlace, Symbols};
+use zemu::debugger::{Debugger, RunTime, StackFrame};
 
 use super::stack::{StackEntry, list_stack};
 use super::text::{

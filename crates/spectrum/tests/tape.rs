@@ -3,14 +3,14 @@
 use std::fs;
 use std::path::PathBuf;
 
-use emulator::debugger::{Debugger, Goal, StopReason, Tool};
-use emulator::drive::DriveAction;
-use emulator::keyboard::Key;
 use machine_driver::debugging::hold_keys;
 use machine_driver::files::FileAccess;
 use spectrum::basic::BasicTool;
 use spectrum::spectrum_48k::build_machine;
 use spectrum::tape::{TapeDrive, TapeTool};
+use zemu::debugger::{Debugger, Goal, StopReason, Tool};
+use zemu::drive::DriveAction;
+use zemu::keyboard::Key;
 
 const ROM_FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),

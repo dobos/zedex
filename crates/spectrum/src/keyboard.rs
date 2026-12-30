@@ -1,6 +1,6 @@
 //! The keyboard of the 48K Spectrum with its 40 keys.
 
-use emulator::keyboard::Key;
+use zemu::keyboard::Key;
 
 /// A Spectrum key is one of the 40 real keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,9 +1,9 @@
 //! A debugger command that enters lines into the original ROM.
 
-use emulator::debugger::{Debugger, Goal, StopReason, Tool, ToolError};
-use emulator::keyboard::Key;
-use emulator::machine::Machine;
 use machine_driver::debugging::hold_keys;
+use zemu::debugger::{Debugger, Goal, StopReason, Tool, ToolError};
+use zemu::keyboard::Key;
+use zemu::machine::Machine;
 
 use crate::keywords::{KeywordKind, Part, PlacedPart, split_line};
 use crate::ula::FRAME_LENGTH;

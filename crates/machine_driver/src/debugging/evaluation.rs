@@ -2,9 +2,9 @@
 //! to watch, and changes of registers and the stack.
 
 use debug_protocol::{Ending as TextEnding, Event, Reply, Variable};
-use emulator::debugger::StopReason;
-use emulator::debugger::register_access::write_register;
 use terminal::completion::complete_line;
+use zemu::debugger::StopReason;
+use zemu::debugger::register_access::write_register;
 
 use super::adapter::{Adapter, Run};
 use super::completion::complete_command;

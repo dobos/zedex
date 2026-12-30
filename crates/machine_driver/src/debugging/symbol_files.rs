@@ -3,8 +3,8 @@
 
 use std::time::SystemTime;
 
-use emulator::debugger::Debugger;
-use emulator::debugger::symbols::SymbolTable;
+use zemu::debugger::Debugger;
+use zemu::debugger::symbols::SymbolTable;
 
 use crate::files::{FileAccess, UserFile};
 

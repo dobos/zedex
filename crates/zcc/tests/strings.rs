@@ -24,9 +24,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-use assembler::assembler::assemble;
-use emulator::cpu::Cpu;
-use emulator::flat_memory::FlatMemory;
+use zasm::assembler::assemble;
 use zcc::checker::Checker;
 use zcc::directives::Definitions;
 use zcc::intermediate::{CALLBACK_WRITER, Call, Called, NumberType, StepKind};
@@ -36,6 +34,8 @@ use zcc::lowering::{Translation, translate_program};
 use zcc::operators::prepare_functions;
 use zcc::program::Program;
 use zcc::target::write_program;
+use zemu::cpu::Cpu;
+use zemu::flat_memory::FlatMemory;
 
 use numbers::RandomSource;
 

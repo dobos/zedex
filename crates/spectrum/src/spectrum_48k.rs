@@ -1,7 +1,7 @@
 //! The hardware of the 48K Spectrum.
 
-use emulator::devices::{MemoryBlock, MemorySizeError};
-use emulator::machine::Machine;
+use zemu::devices::{MemoryBlock, MemorySizeError};
+use zemu::machine::Machine;
 
 use crate::ula::Ula;
 

@@ -5,16 +5,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use assembler::assembler::assemble;
-use assembler::program::Program as Assembly;
-use emulator::cpu::Cpu;
-use emulator::flat_memory::FlatMemory;
+use zasm::assembler::assemble;
+use zasm::program::Program as Assembly;
 use zcc::checker::Checker;
 use zcc::directives::Definitions;
 use zcc::libraries::list_directories;
 use zcc::lowering::translate_program;
 use zcc::program::Program;
 use zcc::target::write_program;
+use zemu::cpu::Cpu;
+use zemu::flat_memory::FlatMemory;
 
 const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
