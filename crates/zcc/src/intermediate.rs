@@ -18,7 +18,7 @@
 //! - Two steps are for memory: `x = load u8 at p` reads from an address, and
 //!   `store u8 5 at p` writes to one. Two more are for several bytes, as in a
 //!   struct: `copy 6 bytes from &a to &b` and `clear 3 bytes at p`.
-//! - Texts end with a 0, so only the running program knows how many bytes to
+//! - Strings end with a 0, so only the running program knows how many bytes to
 //!   copy. `t1, t2 = append_str(&line, 20, name)` writes one, and gives back
 //!   where its 0 is and how many bytes are left from there.
 //! - Arrays, fields and pointers are only calculations with addresses. An
@@ -94,11 +94,11 @@ impl NumberType {
 }
 
 /// Data are something with a place in memory that is always there: a global or
-/// `static` variable, a constant that is no number, or a text.
+/// `static` variable, a constant that is no number, or a string.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Data {
     /// Its name. No other data have it. For a `static` variable, that of its
-    /// function is in front, `f.count`, and a text is `text.1`.
+    /// function is in front, `f.count`, and a string is `string.1`.
     pub name: String,
     /// How many bytes it has. For an `extern u8[]`, nobody knows, and it is 0.
     pub size: i64,
@@ -184,8 +184,8 @@ pub enum DataKind {
 pub enum DataPart {
     /// One number.
     Number(NumberType, i64),
-    /// The characters of a text.
-    Text(Vec<u8>),
+    /// The characters of a string.
+    String(Vec<u8>),
     /// The address of other data or of a function, with a distance in bytes.
     Address(String, i64),
     /// So many bytes that are 0.
@@ -206,8 +206,8 @@ pub struct Function {
     pub is_interrupt: bool,
     /// What the source says about its calls.
     pub convention: Convention,
-    /// The type of its own result, or nothing for `void`. For a text, these are
-    /// two: where its 0 is, and how many bytes are left from there.
+    /// The type of its own result, or nothing for `void`. For a string, these
+    /// are two: where its 0 is, and how many bytes are left from there.
     pub results: Vec<NumberType>,
     /// What it gets and gives back, in the order of the source.
     pub parameters: Vec<Parameter>,
@@ -442,15 +442,15 @@ pub enum StepKind {
     /// So many bytes are copied, to the first address from the second one.
     /// Both can be the same, but the bytes never overlap in part.
     Copy(i64, Value, Value),
-    /// A text is copied with its 0, but not what is behind it: the size of its
-    /// place, how many bytes are left there from the 0 on, then the addresses
-    /// as for `Copy`.
-    CopyText(i64, Value, Value, Value),
+    /// A string is copied with its 0, but not what is behind it: the size of
+    /// its place, how many bytes are left there from the 0 on, then the
+    /// addresses as for `Copy`.
+    CopyString(i64, Value, Value, Value),
     /// So many bytes at an address become 0.
     Clear(i64, Value),
-    /// Something is done with a text: its values, and the variables for the
+    /// Something is done with a string: its values, and the variables for the
     /// results. Nothing stands for a result that is not needed.
-    Text(TextOperation, Vec<Value>, Vec<Option<usize>>),
+    String(StringOperation, Vec<Value>, Vec<Option<usize>>),
     /// A function runs.
     Call(Call),
     /// Text for the assembler, with the registers that it changes if they are
@@ -458,26 +458,26 @@ pub enum StepKind {
     Assembly(Option<Vec<String>>, Vec<u8>),
 }
 
-/// A text operation is what a step can do with texts.
+/// A string operation is what a step can do with strings.
 ///
 /// Those that write get an address and the number of bytes from there, at
 /// least 1. They leave a 0 at the end. The results are where this 0 is, and
 /// how many bytes are left from there. So the next one can go on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TextOperation {
-    /// Write a text. What does not fit is left out.
+pub enum StringOperation {
+    /// Write a string. What does not fit is left out.
     Append,
     /// Write a character.
     AppendCharacter,
-    /// Write the text of a value. If it does not fit, stars fill the place.
+    /// Write a value as a string. If it does not fit, stars fill the place.
     AppendValue,
-    /// Write nothing, but find the 0 of the text that is there.
+    /// Write nothing, but find the 0 of the string that is there.
     FindEnd,
-    /// Compare two texts. The result is 1 if they are equal, else 0.
+    /// Compare two strings. The result is 1 if they are equal, else 0.
     Compare,
 }
 
-impl TextOperation {
+impl StringOperation {
     /// All of them.
     pub const ALL: [Self; 5] = [
         Self::Append,
@@ -677,12 +677,12 @@ impl Function {
                 let target = self.describe_value(*target);
                 return format!("copy {size} from {source} to {target}");
             }
-            StepKind::CopyText(size, left, target, source) => {
+            StepKind::CopyString(size, left, target, source) => {
                 let size = count_units(*size, "byte");
                 let [left, target, source] = [left, target, source]
                     .map(|value| self.describe_value(*value));
                 return format!(
-                    "copy text of {size}, {left} left, from {source} to \
+                    "copy string of {size}, {left} left, from {source} to \
                      {target}"
                 );
             }
@@ -691,7 +691,7 @@ impl Function {
                 let address = self.describe_value(*address);
                 return format!("clear {size} at {address}");
             }
-            StepKind::Text(operation, values, results) => {
+            StepKind::String(operation, values, results) => {
                 let values = values.iter().map(|v| self.describe_value(*v));
                 let values = values.collect::<Vec<_>>().join(", ");
                 let text = format!("{}({values})", operation.get_name());
@@ -876,7 +876,9 @@ fn describe_parts(parts: &[DataPart]) -> String {
                 value.to_string()
             }
             DataPart::Number(kind, value) => format!("{kind} {value}"),
-            DataPart::Text(text) => format!("\"{}\"", text.escape_ascii()),
+            DataPart::String(characters) => {
+                format!("\"{}\"", characters.escape_ascii())
+            }
             DataPart::Address(name, distance) => {
                 describe_address(name, *distance)
             }

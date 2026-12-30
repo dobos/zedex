@@ -1,4 +1,4 @@
-//! Tests of texts with values.
+//! Tests of strings with values.
 
 use crate::checker::Checker;
 use crate::checker::tests::{build_program, list_mistakes, list_names};
@@ -31,7 +31,7 @@ fn list_problems(body: &str) -> Vec<(u16, String)> {
         .collect()
 }
 
-/// Verify what can be a value in a text.
+/// Verify what can be a value in a string.
 #[test]
 fn verify_values() {
     for body in [
@@ -130,7 +130,7 @@ fn verify_truncated_values() {
     }
 }
 
-/// Verify the messages for what has no text.
+/// Verify the messages for what has no string.
 #[test]
 fn verify_mistakes() {
     for (body, number, expected) in [
@@ -159,20 +159,21 @@ fn verify_mistakes() {
         (
             "line = $\"{p}\";",
             601,
-            "char* is an address, not a text; the cast (const str) says that \
-             there is a text with a 0 at its end, and (u16) gives the number",
+            "char* is an address, not a string; the cast (const str) says \
+             that there is a string with a 0 at its end, and (u16) gives the \
+             number",
         ),
         (
             "line = $\"{a}\";",
             601,
-            "char[4] is an address, not a text; the cast (const str) says \
-             that there is a text with a 0 at its end, and (u16) gives the \
+            "char[4] is an address, not a string; the cast (const str) says \
+             that there is a string with a 0 at its end, and (u16) gives the \
              number",
         ),
         (
             "show($\"{NAME}{b}\");",
             602,
-            "only the running program knows how long this text is, so its \
+            "only the running program knows how long this string is, so its \
              hidden place needs a size; a cast gives it one, as in \
              (str[20])(a + b)",
         ),
@@ -180,7 +181,7 @@ fn verify_mistakes() {
         let found = list_problems(body);
         assert_eq!(found, [(number, expected.to_string())], "{body}");
     }
-    // One parameter of the right type, and a text of a known size.
+    // One parameter of the right type, and a string of a known size.
     for (head, is_right) in [
         ("str[5] format_Size(in Size value)", true),
         ("str[5] format_Size(Size value)", true),

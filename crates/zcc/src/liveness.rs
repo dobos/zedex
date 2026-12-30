@@ -176,12 +176,12 @@ fn list_written(function: &Function, step: &Step) -> Vec<usize> {
     match &step.kind {
         StepKind::Calculate(target, _) => vec![*target],
         StepKind::Call(Call { results, .. })
-        | StepKind::Text(_, _, results) => {
+        | StepKind::String(_, _, results) => {
             results.iter().flatten().copied().collect()
         }
         StepKind::Store(..)
         | StepKind::Copy(..)
-        | StepKind::CopyText(..)
+        | StepKind::CopyString(..)
         | StepKind::Clear(..) => vec![],
         StepKind::Assembly(..) => list_named(function),
     }
@@ -206,11 +206,11 @@ fn list_read(function: &Function, step: &Step) -> Vec<usize> {
         },
         StepKind::Store(_, address, value) => vec![*address, *value],
         StepKind::Copy(_, target, source) => vec![*target, *source],
-        StepKind::CopyText(_, left, target, source) => {
+        StepKind::CopyString(_, left, target, source) => {
             vec![*left, *target, *source]
         }
         StepKind::Clear(_, address) => vec![*address],
-        StepKind::Text(_, values, _) => values.clone(),
+        StepKind::String(_, values, _) => values.clone(),
         StepKind::Call(call) => {
             let arguments = call.arguments.iter();
             let mut values: Vec<_> = arguments

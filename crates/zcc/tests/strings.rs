@@ -1,14 +1,15 @@
-//! Random programs with texts, calculated in three ways.
+//! Random programs with strings, calculated in three ways.
 //!
 //! Each statement is written in ZC and carried out in Rust at the same time.
 //! Then the program runs in the interpreter, and on the emulator with both
-//! versions of `import <strings.zc>`. In the end, all texts must be the same.
+//! versions of `import <strings.zc>`. In the end, all strings must be the same.
 //! Many of them are cut off, as the variables are small, and many are made from
 //! themselves. In every second program, numbers in `$"..."` that do not fit
 //! become stars.
 //!
-//! One thing is left out: a function that reads the target of its text without
-//! having it as an argument. The compiler does not look for that (D288).
+//! One thing is left out: a function that reads the target of its string
+//! without having it as an argument. The compiler does not look for that
+//! (D288).
 //!
 //! The programs are the same each time. For more of them:
 //!
@@ -52,7 +53,7 @@ const FUNCTION_COUNT: usize = 6;
 const STATEMENT_COUNT: i64 = 3;
 
 /// The variables outside of functions: how they are written, the variable, how
-/// many bytes are in front of the text, and its size.
+/// many bytes are in front of the string, and its size.
 const PLACES: [(&str, &str, usize, usize); 8] = [
     ("g0", "g0", 0, 7),
     ("g1", "g1", 0, 12),
@@ -64,7 +65,7 @@ const PLACES: [(&str, &str, usize, usize); 8] = [
     ("entry.last", "entry", 7, 9),
 ];
 
-/// What stands around the text of a value while its place is not known. With
+/// What stands around the string of a value while its place is not known. With
 /// `#pragma stroverflow(stars)`, it becomes stars if it does not fit there.
 const VALUE_MARKS: [char; 2] = ['\u{1}', '\u{2}'];
 
@@ -108,7 +109,7 @@ str[4] increase() { counter++; return $"{counter}"; }
 str[4] advance() { return increase(); }
 "#;
 
-/// An answer is a text in ZC with its characters.
+/// An answer is a string in ZC with its characters.
 #[derive(Clone)]
 struct Answer {
     zc: String,
@@ -121,7 +122,7 @@ struct Answer {
 }
 
 impl Answer {
-    /// Build a text.
+    /// Build a string.
     ///
     /// # Arguments
     /// * `zc` - How it is written.
@@ -199,11 +200,11 @@ struct Writer {
 }
 
 impl Writer {
-    /// Create a text.
+    /// Create a string.
     ///
     /// # Returns
     /// Up to six letters.
-    fn create_text(&mut self) -> String {
+    fn create_string(&mut self) -> String {
         let count = self.random.select_number(0, 6);
         let letters = (0..count).map(|_| {
             char::from(self.random.select_number(b'A'.into(), 90) as u8)
@@ -217,8 +218,8 @@ impl Writer {
     /// * `without` - A place that must not be used, if there is one.
     ///
     /// # Returns
-    /// A variable or a constant text.
-    fn select_text(&mut self, without: Option<usize>) -> Answer {
+    /// A variable or a constant string.
+    fn select_string(&mut self, without: Option<usize>) -> Answer {
         let place = self.random.select_number(0, self.places.len() as i64 - 1);
         if self.random.is_chosen(70) && without != Some(place as usize) {
             let place = &self.places[place as usize];
@@ -234,7 +235,7 @@ impl Writer {
             0 => Answer::new("TITLE", "Dr. "),
             1 => Answer::new("TITLES[i]", ["Sir ", ""][self.index]),
             _ => {
-                let text = self.create_text();
+                let text = self.create_string();
                 Answer::new(format!("\"{text}\""), text)
             }
         }
@@ -246,7 +247,7 @@ impl Writer {
     /// * `value` - The value.
     ///
     /// # Returns
-    /// Its text. It has marks if stars can take its place.
+    /// Its string. It has marks if stars can take its place.
     fn describe_value(&self, value: impl ToString) -> String {
         let [first, last] = VALUE_MARKS;
         match self.has_stars {
@@ -255,10 +256,10 @@ impl Writer {
         }
     }
 
-    /// Build a value that something else in the text can have an influence on.
+    /// Build a value that something else in the string can change.
     ///
     /// # Returns
-    /// How it is written, and its text.
+    /// How it is written, and its string.
     fn build_dependent(&mut self) -> (String, String) {
         let count = self.places.len() as i64;
         let place = self.random.select_number(0, count - 1) as usize;
@@ -310,11 +311,11 @@ impl Writer {
         }
     }
 
-    /// Build a text with values.
+    /// Build a string with values.
     ///
     /// # Returns
-    /// The text. At most 5 of its characters are known when compiling.
-    fn build_joined(&mut self) -> Answer {
+    /// The string. At most 5 of its characters are known when compiling.
+    fn build_interpolated(&mut self) -> Answer {
         let mut answer = Answer::new("$\"", "");
         for _ in 0..self.random.select_number(1, 3) {
             match self.random.select_number(0, 11) {
@@ -335,7 +336,7 @@ impl Writer {
                     answer.text.push(self.character);
                 }
                 3 => {
-                    let text = self.select_text(None);
+                    let text = self.select_string(None);
                     if !text.zc.starts_with('"') {
                         answer.zc += &format!("{{{}}}", text.zc);
                         answer.text += &text.text;
@@ -361,7 +362,7 @@ impl Writer {
         answer
     }
 
-    /// Build a piece of a text.
+    /// Build a piece of a string.
     ///
     /// # Arguments
     /// * `depth` - How many pieces can be inside of each other.
@@ -370,7 +371,7 @@ impl Writer {
     /// The piece.
     fn build_piece(&mut self, depth: i64) -> Answer {
         if self.random.is_chosen(25) {
-            return self.build_joined();
+            return self.build_interpolated();
         }
         let last = if depth > 0 { 9 } else { 5 };
         match self.random.select_number(0, last) {
@@ -389,28 +390,28 @@ impl Writer {
             7 => self.build_cast(depth - 1),
             8 => {
                 let (first, second) =
-                    (self.select_text(None), self.select_text(None));
+                    (self.select_string(None), self.select_string(None));
                 let zc = format!("pick(i, {}, {})", first.zc, second.zc);
                 let texts = [first.text, second.text];
                 Answer::new(zc, texts[self.index].clone())
             }
             9 => {
                 let (first, second) =
-                    (self.select_text(None), self.select_text(None));
+                    (self.select_string(None), self.select_string(None));
                 let zc = format!("(i == 0 ? {} : {})", first.zc, second.zc);
                 let texts = [first.text, second.text];
                 Answer::new(zc, texts[self.index].clone())
             }
-            _ => self.select_text(None),
+            _ => self.select_string(None),
         }
     }
 
-    /// Build the call of a function that writes a text.
+    /// Build the call of a function that writes a string.
     ///
     /// # Returns
-    /// The call. Its text is as long as the result type allows, or shorter.
+    /// The call. Its string is as long as the result type allows, or shorter.
     fn build_call(&mut self) -> Answer {
-        let argument = self.select_text(None);
+        let argument = self.select_string(None);
         let (zc, text) = (argument.zc, argument.text);
         match self.random.select_number(0, 3) {
             0 => {
@@ -437,7 +438,7 @@ impl Writer {
         }
     }
 
-    /// Build a copy of a text.
+    /// Build a copy of a string.
     ///
     /// # Arguments
     /// * `depth` - How many pieces can be inside of each other.
@@ -445,22 +446,22 @@ impl Writer {
     /// # Returns
     /// The copy.
     fn build_cast(&mut self, depth: i64) -> Answer {
-        let answer = self.build_text(depth);
+        let answer = self.build_string(depth);
         // The constant pieces have to fit.
         let size = self.random.select_number(8, 13) as usize;
         let text = remove_rest(&answer.text, size);
         Answer::new(format!("(str[{size}])({})", answer.zc), text)
     }
 
-    /// Build a text from up to three pieces.
+    /// Build a string from up to three pieces.
     ///
     /// # Arguments
     /// * `depth` - How many pieces can be inside of each other.
     ///
     /// # Returns
-    /// The text. It can be too long for each place, but its constant pieces
+    /// The string. It can be too long for each place, but its constant pieces
     /// have at most 7 characters.
-    fn build_text(&mut self, depth: i64) -> Answer {
+    fn build_string(&mut self, depth: i64) -> Answer {
         let counters = self.counters;
         loop {
             // What is not taken does not count.
@@ -471,7 +472,7 @@ impl Writer {
             let count = self.random.select_number(1, 3);
             let pieces: Vec<_> =
                 (0..count).map(|_| self.build_piece(depth)).collect();
-            // Two characters are a number, and one alone is no text.
+            // Two characters are a number, and one alone is no string.
             if pieces.iter().take(2).all(|piece| piece.is_character) {
                 continue;
             }
@@ -488,7 +489,7 @@ impl Writer {
         }
     }
 
-    /// Write a statement that changes a text.
+    /// Write a statement that changes a string.
     fn write_change(&mut self) {
         let count = self.places.len() as i64;
         let index = self.random.select_number(0, count - 1) as usize;
@@ -496,13 +497,13 @@ impl Writer {
         let kind = self.random.select_number(0, 10);
         let counters = self.counters;
         let answer = match kind {
-            0 | 1 | 10 => self.select_text(Some(index)),
+            0 | 1 | 10 => self.select_string(Some(index)),
             2 if self.random.is_chosen(50) => {
                 let mut answer = self.build_piece(0);
                 answer.is_character = false;
                 answer
             }
-            _ => self.build_text(1),
+            _ => self.build_string(1),
         };
         let new = answer.text;
         // The compiler does not see that these read their target.
@@ -540,16 +541,16 @@ impl Writer {
         self.zc += &format!("    {statement}\n");
     }
 
-    /// Write a statement that compares two texts.
+    /// Write a statement that compares two strings.
     ///
     /// # Returns
     /// Whether they are equal.
     fn write_comparison(&mut self) -> bool {
         let first = match self.random.is_chosen(30) {
             true => self.build_cast(0),
-            false => self.select_text(None),
+            false => self.select_string(None),
         };
-        let mut second = self.select_text(None);
+        let mut second = self.select_string(None);
         if self.random.is_chosen(50) {
             second = Answer::new(format!("\"{}\"", first.text), first.text);
         } else if first.zc.starts_with('"') {
@@ -566,10 +567,10 @@ impl Writer {
         true
     }
 
-    /// Add the comparison of a constant text with `g1`.
+    /// Add the comparison of a constant string with `g1`.
     ///
     /// # Arguments
-    /// * `zc` - The text.
+    /// * `zc` - The string.
     /// * `is_equal` - Whether both are equal.
     ///
     /// # Returns
@@ -586,9 +587,9 @@ impl Writer {
 /// A random program with what it does.
 struct RandomProgram {
     zc: String,
-    /// The texts in the end: the variable, how many bytes are in front of it,
+    /// The strings in the end: the variable, how many bytes are in front of it,
     /// and the characters.
-    texts: Vec<(String, usize, String)>,
+    strings: Vec<(String, usize, String)>,
     /// The results of the comparisons in each function.
     bits: Vec<u8>,
 }
@@ -637,13 +638,13 @@ fn write_random(seed: u64) -> RandomProgram {
             declarations.collect::<String>()
         ),
     };
-    let (mut texts, mut bits) = (vec![], vec![]);
+    let (mut strings, mut bits) = (vec![], vec![]);
     let mut main = String::from("void main() {\n");
     for index in 0..FUNCTION_COUNT {
         writer.index = writer.random.select_number(0, 1) as usize;
         writer.character = writer.random.select(&['1', '2', '3']);
         writer.counters[2] = 0;
-        let start = writer.build_text(0);
+        let start = writer.build_string(0);
         let sizes = [0, 1].map(|_| writer.random.select_number(8, 12));
         writer.zc += &format!(
             "str[24] kept{index};\nu8 bits{index};\n\
@@ -656,8 +657,8 @@ fn write_random(seed: u64) -> RandomProgram {
             "    fun{index}({}, '{}');\n",
             writer.index, writer.character
         );
-        let texts_of_locals = [start.text, "local".to_string()];
-        for (local, text) in texts_of_locals.into_iter().enumerate() {
+        let strings_of_locals = [start.text, "local".to_string()];
+        for (local, text) in strings_of_locals.into_iter().enumerate() {
             let size = sizes[local] as usize;
             writer.places.push(Place {
                 zc: format!("l{local}"),
@@ -678,16 +679,16 @@ fn write_random(seed: u64) -> RandomProgram {
         );
         let locals = writer.places.split_off(PLACES.len());
         let kept = format!("{}/{}", locals[0].text, locals[1].text);
-        texts.push((format!("kept{index}"), 0, kept));
+        strings.push((format!("kept{index}"), 0, kept));
         bits.push(found);
     }
     let globals = PLACES.iter().zip(&writer.places);
-    texts.extend(globals.map(|((_, name, offset, _), place)| {
+    strings.extend(globals.map(|((_, name, offset, _), place)| {
         ((*name).to_string(), *offset, place.text.clone())
     }));
     RandomProgram {
         zc: format!("{}{main}}}\n", writer.zc),
-        texts,
+        strings,
         bits,
     }
 }
@@ -724,7 +725,7 @@ fn translate_source(
     translate_program(&checker)
 }
 
-/// Read a text from memory.
+/// Read a string from memory.
 ///
 /// # Arguments
 /// * `address` - Where it begins.
@@ -732,7 +733,7 @@ fn translate_source(
 ///
 /// # Returns
 /// The characters in front of the 0.
-fn read_text(address: usize, read_byte: impl Fn(usize) -> u8) -> String {
+fn read_string(address: usize, read_byte: impl Fn(usize) -> u8) -> String {
     let bytes = (address..address + 0x200).map(read_byte);
     let bytes = bytes.take_while(|byte| *byte != 0);
     bytes.map(char::from).collect()
@@ -843,8 +844,8 @@ fn verify_program(
     get_address: impl Fn(&str) -> usize,
     read_byte: impl Fn(usize) -> u8,
 ) {
-    for (variable, offset, expected) in &program.texts {
-        let found = read_text(get_address(variable) + offset, &read_byte);
+    for (variable, offset, expected) in &program.strings {
+        let found = read_string(get_address(variable) + offset, &read_byte);
         let zc = &program.zc[HEAD.len()..];
         assert_eq!(found, *expected, "{name}: {variable}+{offset}\n{zc}");
     }
@@ -855,9 +856,9 @@ fn verify_program(
     }
 }
 
-/// Verify random programs with texts.
+/// Verify random programs with strings.
 #[test]
-fn verify_random_texts() {
+fn verify_random_strings() {
     let get_setting = |name: &str, default: u64| {
         let text = env::var(name).ok();
         text.map_or(default, |text| text.parse().expect("a number"))
@@ -888,7 +889,7 @@ fn verify_random_texts() {
 
 /// Verify the largest size, where the counter has its largest value.
 #[test]
-fn verify_long_texts() {
+fn verify_long_strings() {
     let long = "0123456789".repeat(30);
     let source = format!(
         "import <strings.zc>;
@@ -910,7 +911,7 @@ fn verify_long_texts() {
         .replace("* 2 +", "<< 1 |");
     let program = RandomProgram {
         zc: format!("{HEAD}{source}"),
-        texts: [
+        strings: [
             ("all", remove_rest(&long, 255)),
             ("twice", "ab".repeat(127)),
             ("few", "01".to_string()),
@@ -931,7 +932,7 @@ fn verify_long_texts() {
     }
 }
 
-/// Verify the texts of numbers. In assembly, all of them are tried, and in ZC
+/// Verify the strings of numbers. In assembly, all of them are tried, and in ZC
 /// some, as this takes longer.
 #[test]
 fn verify_numbers() {
@@ -969,7 +970,7 @@ fn verify_numbers() {
                 cpu.registers.set_de(value);
                 run_function(&mut cpu, &mut memory, names[name]);
                 let place = usize::from(place);
-                let found = read_text(place, |index| memory.bytes[index]);
+                let found = read_string(place, |index| memory.bytes[index]);
                 let expected = remove_rest(&text, size.into());
                 assert_eq!(found, expected, "{platform:?}: {name}({number})");
                 // The next piece goes on where the 0 is.

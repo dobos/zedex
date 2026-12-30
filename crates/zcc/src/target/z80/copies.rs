@@ -11,8 +11,8 @@
 //! LDI
 //! ```
 //!
-//! **A text** in a hidden place is copied only up to its 0. The step before has
-//! left in a variable how many bytes are not used, here of 20, where the 0
+//! **A string** in a hidden place is copied only up to its 0. The step before
+//! has left in a variable how many bytes are not used, here of 20, where the 0
 //! counts as one of them:
 //!
 //! ```text
@@ -96,14 +96,14 @@ impl Generator<'_> {
         self.add_moves(size);
     }
 
-    /// Copy a text up to its 0.
+    /// Copy a string up to its 0.
     ///
     /// # Arguments
     /// * `size` - How many bytes its place has, at most 255.
     /// * `left` - How many of them are left, from the 0 on.
     /// * `target` - Where the first character goes.
     /// * `source` - Where it is.
-    pub(super) fn copy_text(
+    pub(super) fn copy_string(
         &mut self,
         size: i64,
         left: Value,

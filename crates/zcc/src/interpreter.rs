@@ -204,7 +204,7 @@ pub fn run_call(
     let parameters = &function.parameters;
     if let Some(Parameter::ResultAddress(_)) = parameters.first() {
         return Err(format!(
-            "{name} returns a struct or a text, which has no number"
+            "{name} returns a struct or a string, which has no number"
         ));
     }
     if arguments.len() != parameters.len() {
@@ -387,7 +387,7 @@ impl Machine<'_, '_> {
                 self.runner.memory.copy_bytes(*size, target, source);
                 return Ok(());
             }
-            StepKind::CopyText(size, left, target, source) => {
+            StepKind::CopyString(size, left, target, source) => {
                 let left = self.read_value(*left, place)?;
                 let target = self.read_value(*target, place)?;
                 let source = self.read_value(*source, place)?;
@@ -400,11 +400,11 @@ impl Machine<'_, '_> {
                 self.runner.memory.write_zeros(*size, address);
                 return Ok(());
             }
-            StepKind::Text(operation, values, results) => {
+            StepKind::String(operation, values, results) => {
                 let values = values.iter().map(|v| self.read_value(*v, place));
                 let values = values.collect::<Result<Vec<_>, _>>()?;
                 let memory = &mut self.runner.memory;
-                let found = memory.execute_text(*operation, &values);
+                let found = memory.execute_string(*operation, &values);
                 let found = found.map_err(|text| Fault { place, text })?;
                 for (result, value) in results.iter().zip(found) {
                     if let Some(result) = result {

@@ -12,7 +12,7 @@ use crate::lexer::write_escaped;
 
 use super::{
     Argument, BinaryOperation, Expression, ExpressionKind, StepOperation,
-    TextPart, Type, TypeKind, UnaryOperation,
+    StringPart, Type, TypeKind, UnaryOperation,
 };
 
 mod declarations;
@@ -141,14 +141,16 @@ fn build_node(expression: &Expression) -> Node {
             ));
             node
         }
-        Kind::JoinedText(parts) => {
+        Kind::InterpolatedString(parts) => {
             let children = parts.iter().filter_map(|part| match part {
-                TextPart::Characters(text) if text.is_empty() => None,
-                TextPart::Characters(text) => {
-                    let label = format!("\"{}\"", write_escaped(text));
+                StringPart::Characters(characters) if characters.is_empty() => {
+                    None
+                }
+                StringPart::Characters(characters) => {
+                    let label = format!("\"{}\"", write_escaped(characters));
                     Some(Node::from_label(label, vec![]))
                 }
-                TextPart::Value(value) => Some(build_node(value)),
+                StringPart::Value(value) => Some(build_node(value)),
             });
             Node::from_label("$".to_string(), children.collect())
         }
@@ -156,7 +158,7 @@ fn build_node(expression: &Expression) -> Node {
     }
 }
 
-/// Write a text with values.
+/// Write a string with values.
 ///
 /// # Arguments
 /// * `formatter` - Where to write.
@@ -167,19 +169,19 @@ fn build_node(expression: &Expression) -> Node {
 ///
 /// # Errors
 /// Fails if the text cannot be written.
-fn write_joined_text(
+fn write_interpolated_string(
     formatter: &mut Formatter<'_>,
-    parts: &[TextPart],
+    parts: &[StringPart],
 ) -> fmt::Result {
     formatter.write_str("$\"")?;
     for part in parts {
         match part {
-            TextPart::Characters(text) => {
-                let text = write_escaped(text);
+            StringPart::Characters(characters) => {
+                let text = write_escaped(characters);
                 let text = text.replace('{', "{{").replace('}', "}}");
                 formatter.write_str(&text)?;
             }
-            TextPart::Value(value) => write!(formatter, "{{{value}}}")?,
+            StringPart::Value(value) => write!(formatter, "{{{value}}}")?,
         }
     }
     formatter.write_str("\"")
@@ -218,10 +220,12 @@ impl Display for Expression {
             Kind::Character(byte) => {
                 write!(formatter, "'{}'", write_escaped(&[*byte]))
             }
-            Kind::Text(text) => {
-                write!(formatter, "\"{}\"", write_escaped(text))
+            Kind::StringConstant(characters) => {
+                write!(formatter, "\"{}\"", write_escaped(characters))
             }
-            Kind::JoinedText(parts) => write_joined_text(formatter, parts),
+            Kind::InterpolatedString(parts) => {
+                write_interpolated_string(formatter, parts)
+            }
             Kind::Truth(value) => write!(formatter, "{value}"),
             Kind::List(values) => {
                 formatter.write_str("{")?;
@@ -352,7 +356,7 @@ impl Display for Type {
             TypeKind::I8 => "i8",
             TypeKind::U16 => "u16",
             TypeKind::I16 => "i16",
-            TypeKind::Text => "str",
+            TypeKind::String => "str",
             TypeKind::Named(name) => name,
             TypeKind::Pointer(_) | TypeKind::Array(..) => "",
         };

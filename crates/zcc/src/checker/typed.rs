@@ -57,8 +57,8 @@ pub(crate) enum TypedKind {
     Constant(i64),
     /// A number with a fraction, as it was written.
     Fraction(String),
-    /// A text. A 0 follows in memory.
-    Text(Vec<u8>),
+    /// A string. A 0 follows in memory.
+    StringConstant(Vec<u8>),
     /// A variable or parameter. If it is a local one, with its place among the
     /// locals of the function: two blocks can have variables with one name.
     Name(String, Option<usize>),
@@ -66,16 +66,16 @@ pub(crate) enum TypedKind {
     Function(String),
     /// The size of the buffer behind a parameter `str`, by its place among the
     /// locals. The caller passes it, so only the running program knows it.
-    TextSize(usize),
+    StringSize(usize),
     /// The values of an array or struct. If there are too few, 0 follows.
     List(Vec<Typed>),
-    /// Texts and characters that become one text.
-    Join(Vec<Typed>),
-    /// A value as a text, made by this call, and what happens if it does not
-    /// fit. With stars, it can also be a constant text.
-    Formatted(Box<Typed>, Overflow),
-    /// A copy of a text in a place of its own, made by a cast.
-    TextCopy(Box<Typed>),
+    /// Strings and characters that become one string.
+    Concatenation(Vec<Typed>),
+    /// A value as a string, made by this call, and what happens if it does not
+    /// fit. With stars, it can also be a constant string.
+    FormattedValue(Box<Typed>, Overflow),
+    /// A copy of a string in a place of its own, made by a cast.
+    StringCopy(Box<Typed>),
     /// An operation with one value.
     Unary(UnaryOperation, Box<Typed>),
     /// An operation with two values.
@@ -195,16 +195,16 @@ impl Typed {
         match &self.kind {
             TypedKind::Constant(_)
             | TypedKind::Fraction(_)
-            | TypedKind::Text(_)
+            | TypedKind::StringConstant(_)
             | TypedKind::Name(..)
             | TypedKind::Function(_)
-            | TypedKind::TextSize(_)
+            | TypedKind::StringSize(_)
             | TypedKind::IgnoredResult => vec![],
             TypedKind::Step(_, inner)
             | TypedKind::Unary(_, inner)
             | TypedKind::Convert(inner)
-            | TypedKind::TextCopy(inner)
-            | TypedKind::Formatted(inner, _)
+            | TypedKind::StringCopy(inner)
+            | TypedKind::FormattedValue(inner, _)
             | TypedKind::Field(inner, _) => vec![inner],
             TypedKind::Assign(_, first, second)
             | TypedKind::Binary(_, first, second)
@@ -219,7 +219,7 @@ impl Typed {
                 std::iter::once(&**pointer).chain(values).collect()
             }
             TypedKind::List(values)
-            | TypedKind::Join(values)
+            | TypedKind::Concatenation(values)
             | TypedKind::Call(_, values, _) => values.iter().collect(),
         }
     }

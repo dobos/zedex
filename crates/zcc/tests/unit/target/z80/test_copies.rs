@@ -56,10 +56,10 @@ fn verify_instructions() {
     }
 }
 
-/// Verify how a text is copied up to its 0. For 255 bytes, the calculation has
-/// only 8 bits.
+/// Verify how a string is copied up to its 0. For 255 bytes, the calculation
+/// has only 8 bits.
 #[test]
-fn verify_texts() {
+fn verify_strings() {
     for (size, first) in [(20, 21), (255, 0)] {
         let text = format!(
             "#pragma warning(C1010, off)\n\

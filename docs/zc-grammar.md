@@ -30,11 +30,11 @@ rules are in [zc_design](agent/plan/zc_design.md).
 | `NUMBER` | `25`, `0xFF`, `0b1010` | `010` is an error, because it means 8 in C |
 | `FRACTION` | `1.5`, `1.5e-3`, `1e6` | digits on both sides of the point |
 | `CHARACTER` | `'A'`, `'\n'` | exactly one |
-| `TEXT` | `"Hello\n"` | ends in its line. `\n`, `\"`, `\'`, `\\` and `\x41` are possible. A 0 is added at the end |
-| `TEXT` | `$"Hello"` | the same, but `{{` and `}}` stand for `{` and `}` |
-| `TEXT_START` | `$"n = {` | the start of a text with values |
-| `TEXT_MIDDLE` | `}, m = {` | what stands between two of its values |
-| `TEXT_END` | `}!"` | what stands behind the last one. The whole text ends in its line |
+| `STRING` | `"Hello\n"` | ends in its line. `\n`, `\"`, `\'`, `\\` and `\x41` are possible. A 0 is added at the end |
+| `STRING` | `$"Hello"` | the same, but `{{` and `}}` stand for `{` and `}` |
+| `STRING_START` | `$"n = {` | the start of a string with values |
+| `STRING_MIDDLE` | `}, m = {` | what stands between two of its values |
+| `STRING_END` | `}!"` | what stands behind the last one. The whole string ends in its line |
 | `LIBRARY_PATH` | `<rom/text.zc>` | only behind `import` |
 | `ASSEMBLY` | `{ LD A,5 }` | only behind `asm`; the inside is for `zasm` |
 | `CONSTANT` | `SIZE` | a `NAME` that is a number, from `#define` or `-D` |
@@ -78,19 +78,20 @@ postfix        = primary { "[" expression "]"
 arguments      = "(" [ argument { "," argument } ] ")" ;
 argument       = value
                | "out" [ unary ] ;
-primary        = NUMBER | FRACTION | CHARACTER | TEXT | joined_text | "true" | "false"
+primary        = NUMBER | FRACTION | CHARACTER | STRING | interpolated_string | "true" | "false"
                | NAME
                | "(" expression ")"
                | "sizeof" "(" ( type | expression ) ")" ;
-joined_text    = TEXT_START expression { TEXT_MIDDLE expression } TEXT_END ;
+interpolated_string
+               = STRING_START expression { STRING_MIDDLE expression } STRING_END ;
 ```
 
-- **`(name)`** can be a cast or a value in brackets. It is a cast if a name, a number, a character, a text, `true`, `false`, `sizeof`, `(`, `!` or `~` follows, as in
+- **`(name)`** can be a cast or a value in brackets. It is a cast if a name, a number, a character, a string, `true`, `false`, `sizeof`, `(`, `!` or `~` follows, as in
   C#. So `(f5)-x` subtracts, and `(f5)(-x)` is a cast. `(name)(x)` is always a cast, never a call: a function is called without brackets around its name.
 - **Order:** everything is calculated from left to right, as in C#. In `i + i++`, the first `i` is the old value. In C, that is not defined.
 - `a = b = c` is `a = (b = c)`. The value of an assignment is what was stored, after it was fitted to the type of the target.
 - `x++` has the old value of `x`, `++x` the new one. `*p++` is `*(p++)`: it reads what is at the address, and moves the pointer.
-- `$"n = {n}!"` is a text with values, as in C#. Each value is a whole `expression`, which can also have a text in it: `$"{(is_on ? "on" : "off")}"`. `{{` and `}}` stand for braces.
+- `$"n = {n}!"` is a string with values, as in C#. Each value is a whole `expression`, which can also have a string in it: `$"{(is_on ? "on" : "off")}"`. `{{` and `}}` stand for braces.
 - `out key` stores a result in a variable that exists already, `out` alone drops it. A call cannot declare a variable, unlike in C#.
 - `a + b = c` is an error: only a `unary` can stand in front of `=`.
 
@@ -103,7 +104,7 @@ type_name      = "void" | "bool" | "char" | "str" | "u8" | "i8" | "u16" | "i16" 
 ```
 
 - The type is read from left to right: `u8*[4]` are four pointers, `u8[4]*` is a pointer to four bytes.
-- `str[20]` is a buffer for a text with 19 characters and a 0, `str[4][20]` are four of them: the last size is that of the text. `str a = "hello"` takes its size from the text, 6. `const str` is no buffer, but the address of a text, so `const str[12]` are twelve addresses. See [zc-strings](zc-strings.md).
+- `str[20]` is a buffer for a string with 19 characters and a 0, `str[4][20]` are four of them: the last size is that of the string. `str a = "hello"` takes its size from the string, 6. `const str` is no buffer, but the address of a string, so `const str[12]` are twelve addresses. See [zc-strings](zc-strings.md).
 - `(str[20])p` says that a buffer of 20 bytes is at the address `p`.
 - `u32`, `i32` and `f4` are reserved for later. They are neither types nor possible names.
 - `u8[2][3]` are two arrays of three bytes, and `table[1][2]` has its indexes in the same order.
@@ -113,7 +114,7 @@ type_name      = "void" | "bool" | "char" | "str" | "u8" | "i8" | "u16" | "i16" 
 
 ```ebnf
 file           = {# import } [ "use" "section" NAME ";" ] {# declaration } ;
-import         = "import" ( TEXT | LIBRARY_PATH ) ";" ;
+import         = "import" ( STRING | LIBRARY_PATH ) ";" ;
 declaration    = section | enumeration | alias
                | { attributes } ( structure | function_type | function | variable ) ;
 
@@ -221,7 +222,7 @@ constant_value = { "-" | "~" | "!" } ( NUMBER | CHARACTER | "true" | "false"
 | `#pragma fallthrough on` | the same for: a `case` can run into the next one, and the `default` can be missing |
 | `#pragma unreturned on` | a function with a result can end without a `return` |
 | `#pragma unassigned on` | a variable can be read before it has a value |
-| `#pragma stroverflow(stars)` | from here on, a value in `$"{n}"` that does not fit into its text becomes stars. With `truncate`, it is cut off as any text, which is the default |
+| `#pragma stroverflow(stars)` | from here on, a value in `$"{n}"` that does not fit into its string becomes stars. With `truncate`, it is cut off as any string, which is the default |
 
 - `#define` is a number, not a text: after `#define SIZE 2 + 3`, `SIZE * 2` is 10. It counts from its line to the end of the file. Nothing else in this file can have the name.
 - A `constant` is calculated with 64 bits and a sign.
@@ -239,5 +240,5 @@ constant_value = { "-" | "~" | "!" } ( NUMBER | CHARACTER | "true" | "false"
 
 ## Not agreed yet
 
-- Agreed, but not built: a width and a format in a text, `$"{x,8:F2}"`; see [zc_strings](agent/plan/zc_strings.md).
+- Agreed, but not built: a width and a format in a string, `$"{x,8:F2}"`; see [zc_strings](agent/plan/zc_strings.md).
 - How a type like `f5` describes its format (R41, R42).

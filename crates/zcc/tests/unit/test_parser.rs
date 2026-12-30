@@ -71,9 +71,9 @@ fn verify_single_values() {
     ]);
 }
 
-/// Verify texts with values.
+/// Verify strings with values.
 #[test]
-fn verify_joined_texts() {
+fn verify_interpolated_strings() {
     verify_cases(&[
         (r#"$"n = {n}!""#, r#"$"n = {n}!""#),
         (r#"$"{a + b * c}{d}""#, r#"$"{(a + (b * c))}{d}""#),

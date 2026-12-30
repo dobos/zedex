@@ -88,8 +88,8 @@ fn verify_different_places() {
     );
 }
 
-/// What the tests of texts can use. It is one line.
-const TEXTS: &str = "struct E { str[8] name; u8 n; } str[20] line; \
+/// What the tests of strings can use. It is one line.
+const STRINGS: &str = "struct E { str[8] name; u8 n; } str[20] line; \
     str[4][20] lines; E entry; str[8] other; const char* q; char* p; \
     const str TITLE = \"T\"; const str[2] TITLES = { \"T\", \"U\" }; \
     str[20] make(const str text) { return make(text); } \
@@ -126,7 +126,7 @@ fn verify_lost_addresses() {
         ("u8*", "return &entry.n;", false),
     ] {
         let source = format!(
-            "{TEXTS}\n{kind} f(str a, const str b, u8 i, E copy) {{ \
+            "{STRINGS}\n{kind} f(str a, const str b, u8 i, E copy) {{ \
              str[9] own = \"\"; static str[9] kept; u8[3] numbers; {body} }}"
         );
         let expected = if is_expected { &warning[..] } else { &[] };

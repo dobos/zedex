@@ -233,7 +233,7 @@ fn verify_endless_function() {
     )]);
 }
 
-/// Verify lists and texts that are written in a call.
+/// Verify lists and strings that are written in a call.
 #[test]
 fn verify_lists() {
     verify_functions(&[

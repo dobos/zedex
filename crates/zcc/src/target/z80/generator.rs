@@ -432,14 +432,14 @@ impl Generator<'_> {
             StepKind::Copy(size, target, source) => {
                 self.copy_bytes(*size, *target, *source);
             }
-            StepKind::CopyText(size, left, target, source) => {
-                self.copy_text(*size, *left, *target, *source);
+            StepKind::CopyString(size, left, target, source) => {
+                self.copy_string(*size, *left, *target, *source);
             }
             StepKind::Clear(size, address) => {
                 self.reset_bytes(*size, *address);
             }
             // `operators` has made calls of them.
-            StepKind::Text(operation, ..) => return Err(operation.get_name()),
+            StepKind::String(operation, ..) => return Err(operation.get_name()),
             StepKind::Call(call) => self.generate_call(call)?,
             StepKind::Assembly(..) => return Err("asm"),
         }

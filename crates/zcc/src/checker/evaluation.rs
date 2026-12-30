@@ -17,7 +17,7 @@
 //! the depth and the number of calls are limited.
 //!
 //! **Start values** of variables outside of functions are stored with the
-//! program. They can be numbers, texts, lists and also addresses, which only
+//! program. They can be numbers, strings, lists and also addresses, which only
 //! the assembler knows: `u8* place = &display[32];`.
 
 use super::Checker;
@@ -263,7 +263,7 @@ impl Checker<'_> {
     /// * `value` - The start value of a variable.
     ///
     /// # Returns
-    /// The value, in which only numbers, texts and addresses are left.
+    /// The value, in which only numbers, strings and addresses are left.
     /// Nothing after a mistake.
     pub(super) fn evaluate_data(&mut self, value: Typed) -> Option<Typed> {
         let result = self.evaluate_stored(value);
@@ -291,7 +291,7 @@ impl Checker<'_> {
                 if !is_simple || inner.known.is_address() =>
             {
                 let is_place = inner.known.kind.is_array()
-                    && !matches!(inner.kind, TypedKind::Text(_));
+                    && !matches!(inner.kind, TypedKind::StringConstant(_));
                 TypedKind::Convert(Box::new(if is_place {
                     self.evaluate_place(*inner)?
                 } else {
@@ -303,7 +303,7 @@ impl Checker<'_> {
                 TypedKind::Constant(number)
             }
             TypedKind::Fraction(_)
-            | TypedKind::Text(_)
+            | TypedKind::StringConstant(_)
             | TypedKind::Function(_) => value.kind,
             TypedKind::List(values) => {
                 let values = values.into_iter();
@@ -315,7 +315,7 @@ impl Checker<'_> {
                 let place = Box::new(self.evaluate_place(*place)?);
                 TypedKind::Unary(UnaryOperation::Locate, place)
             }
-            // Text + 1, or an address and a number in any order.
+            // String + 1, or an address and a number in any order.
             TypedKind::Binary(operation, left, right) => TypedKind::Binary(
                 operation,
                 Box::new(self.evaluate_stored(*left)?),
@@ -395,10 +395,10 @@ fn report_no_constant(value: &Typed) -> Problem {
         TypedKind::Call(..) => "a call without a number as its result",
         TypedKind::Unary(UnaryOperation::Locate, _) => "an address",
         TypedKind::Convert(inner) if inner.known.is_address() => "an address",
-        TypedKind::Join(_)
-        | TypedKind::TextCopy(_)
-        | TypedKind::Formatted(..) => "joining texts",
-        TypedKind::TextSize(_) => {
+        TypedKind::Concatenation(_)
+        | TypedKind::StringCopy(_)
+        | TypedKind::FormattedValue(..) => "joining strings",
+        TypedKind::StringSize(_) => {
             "the size of a parameter str, which the caller passes,"
         }
         TypedKind::Binary(..) | TypedKind::Conditional(..) => {

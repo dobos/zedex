@@ -104,7 +104,7 @@ impl Checker<'_> {
             format!("{name} is extern, it exists already; it has no = here")
         } else if !is_external && is_read_only && variable.value.is_none() {
             let hint = match known.map(|known| &known.kind) {
-                Some(KnownKind::TextAddress) => "; a const char* can",
+                Some(KnownKind::StringAddress) => "; a const char* can",
                 _ => "",
             };
             format!(

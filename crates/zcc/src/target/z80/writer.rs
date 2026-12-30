@@ -27,8 +27,8 @@
 //! # Names
 //!
 //! `zasm` does not allow every name that ZC has: `a` is a register there, and
-//! `f.count` and `text.1` are the names of the compiler for a `static`
-//! variable and a text. In these, `_` takes the place of the point, and more
+//! `f.count` and `string.1` are the names of the compiler for a `static`
+//! variable and a string. In these, `_` takes the place of the point, and more
 //! are put behind it until nobody else has the name (D235). All names that can
 //! stay are given first, so a new name never takes one of them away.
 
@@ -50,8 +50,8 @@ use crate::operators::prepare_functions;
 
 /// How many bytes one line of data has.
 const LINE_SIZE: usize = 16;
-/// How many characters of a text one line has.
-const TEXT_SIZE: usize = 48;
+/// How many characters of a string one line has.
+const STRING_SIZE: usize = 48;
 
 /// A fault is a reason why a program cannot be written.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -492,9 +492,9 @@ impl<'a> Writer<'a> {
                     let address = Operand::Address(name, *distance);
                     values.add(&mut text, 2, &address.to_string());
                 }
-                DataPart::Text(bytes) => {
+                DataPart::String(bytes) => {
                     values.finish(&mut text);
-                    text += &write_text(bytes);
+                    text += &write_string(bytes);
                 }
                 DataPart::Zeros(count) => {
                     values.finish(&mut text);
@@ -611,14 +611,14 @@ impl ValueLine {
     }
 }
 
-/// Write the characters of a text.
+/// Write the characters of a string.
 ///
 /// # Arguments
 /// * `bytes` - The characters.
 ///
 /// # Returns
 /// One or more lines. What cannot be printed is there as a number.
-fn write_text(bytes: &[u8]) -> String {
+fn write_string(bytes: &[u8]) -> String {
     let is_plain =
         |byte: u8| matches!(byte, b' '..=b'~') && byte != b'"' && byte != b'\\';
     let write_run = |run: &[u8]| {
@@ -634,7 +634,7 @@ fn write_text(bytes: &[u8]) -> String {
         let runs = runs.map(write_run).collect::<Vec<_>>();
         format!("    text {}\n", runs.join(", "))
     };
-    bytes.chunks(TEXT_SIZE).map(write_line).collect()
+    bytes.chunks(STRING_SIZE).map(write_line).collect()
 }
 
 /// Check whether the assembler allows a name.
@@ -657,10 +657,10 @@ fn is_possible_name(name: &str) -> bool {
 /// * `name` - Its name in the intermediate code.
 ///
 /// # Returns
-/// The name, but `this text` for one that the source does not have.
+/// The name, but `this string` for one that the source does not have.
 fn describe_name(name: &str) -> &str {
-    if name.starts_with("text.") {
-        "this text"
+    if name.starts_with("string.") {
+        "this string"
     } else if name.starts_with("value.") {
         "this value"
     } else {

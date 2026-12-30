@@ -64,9 +64,9 @@ fn verify_missing() {
     }
 }
 
-/// Verify the functions for steps with texts.
+/// Verify the functions for steps with strings.
 #[test]
-fn verify_texts() {
+fn verify_strings() {
     let functions = "extern char* append_str([register(HL)] char* a, \
         [register(A)] u8 b, [register(DE)] const str c, \
         [register(A)] out u8 d); ";
@@ -87,17 +87,17 @@ fn verify_texts() {
     );
     assert_eq!(
         prepare(program),
-        "writing a text needs the function append_str; import <strings.zc>; \
-         has it, with the option -L library"
+        "writing a string needs the function append_str; import \
+         <strings.zc>; has it, with the option -L library"
     );
     let source = "bool f(const str a, const str b) { return a == b; } \
                   bool is_equal_str(char* a, const str b) { return true; }";
     assert_eq!(
         prepare(source),
-        "comparing texts needs the function is_equal_str with other types: \
-         bool is_equal_str(const str, const str)"
+        "comparing strings needs the function is_equal_str with other \
+         types: bool is_equal_str(const str, const str)"
     );
-    let descriptions = TextOperation::ALL.map(describe_text_function);
+    let descriptions = StringOperation::ALL.map(describe_string_function);
     assert_eq!(
         descriptions,
         [

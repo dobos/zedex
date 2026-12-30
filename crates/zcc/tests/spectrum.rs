@@ -198,7 +198,7 @@ fn verify_scores() {
     }
 }
 
-/// Verify buffers with texts, and addresses of texts.
+/// Verify buffers with strings, and addresses of strings.
 #[test]
 fn verify_people() {
     let debugger = run_example("z80/spectrum48/original/people");
@@ -225,7 +225,7 @@ fn verify_people() {
 
 /// Verify routines of the ROM with values in many registers.
 #[test]
-fn verify_text() {
+fn verify_string() {
     let debugger = run_example("z80/spectrum48/original/text");
     let machine = debugger.get_machine();
     let rom: Vec<u8> = (0..0x4000).map(|at| machine.peek_memory(at)).collect();

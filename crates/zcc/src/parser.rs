@@ -344,9 +344,11 @@ fn describe_token(kind: &TokenKind) -> String {
         TokenKind::Number(value) => value.to_string(),
         TokenKind::Sign(sign) => sign.to_string(),
         TokenKind::Character(_) => "a character".to_string(),
-        TokenKind::Text(_) | TokenKind::TextStart(_) => "a text".to_string(),
-        TokenKind::TextMiddle(_) | TokenKind::TextEnd(_) => {
-            "the } behind a value in a text".to_string()
+        TokenKind::String(_) | TokenKind::StringStart(_) => {
+            "a string".to_string()
+        }
+        TokenKind::StringMiddle(_) | TokenKind::StringEnd(_) => {
+            "the } behind a value in a string".to_string()
         }
         TokenKind::Directive(word) => format!("#{word}"),
         TokenKind::DirectiveEnd => "the end of the line".to_string(),

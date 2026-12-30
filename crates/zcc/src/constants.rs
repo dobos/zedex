@@ -186,7 +186,7 @@ fn report_wrong_result(place: Place) -> Problem {
 fn report_no_constant(expression: &Expression) -> Problem {
     let found = match &expression.kind {
         ExpressionKind::Fraction(_) => "a number with a fraction",
-        ExpressionKind::Text(_) => "a text",
+        ExpressionKind::StringConstant(_) => "a string",
         ExpressionKind::List(_) => "a list",
         ExpressionKind::Assign(None, ..) => "= (== compares)",
         ExpressionKind::Assign(..) | ExpressionKind::Step(..) => {

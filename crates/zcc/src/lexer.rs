@@ -22,11 +22,11 @@
 //! - So does the path in `import <rom/text.zc>`, where `<` is no comparison.
 //! - `<<=` could be `<`, `<` and `=`. The longest sign always wins.
 //!
-//! **A text with values**, `$"n = {n}!"`, becomes several tokens: the start
+//! **A string with values**, `$"n = {n}!"`, becomes several tokens: the start
 //! `n = `, then those of the value, and the end `!`. With more values, there
 //! is a middle between them. So a value can be any expression, also with a
-//! text in it. The lexer only has to find the `}` that ends it, and counts all
-//! other braces for that.
+//! string in it. The lexer only has to find the `}` that ends it, and counts
+//! all other braces for that.
 
 use std::fmt;
 use std::num::IntErrorKind;
@@ -55,14 +55,14 @@ pub enum TokenKind {
     Fraction(String),
     /// A character in single quotes.
     Character(u8),
-    /// A text in double quotes, without a 0 at its end.
-    Text(Vec<u8>),
-    /// The start of a text with values, up to the first `{`.
-    TextStart(Vec<u8>),
+    /// A string in double quotes, without a 0 at its end.
+    String(Vec<u8>),
+    /// The start of a string with values, up to the first `{`.
+    StringStart(Vec<u8>),
     /// What stands between two of its values.
-    TextMiddle(Vec<u8>),
+    StringMiddle(Vec<u8>),
     /// What stands behind the last one.
-    TextEnd(Vec<u8>),
+    StringEnd(Vec<u8>),
     /// An operator, a bracket or the like.
     Sign(Sign),
     /// A `#` at the start of a line, with the word behind it.
@@ -85,17 +85,17 @@ impl fmt::Display for TokenKind {
             Self::Character(byte) => {
                 write!(formatter, "character  {}", write_escaped(&[*byte]))
             }
-            Self::Text(text) => {
-                write!(formatter, "text       {}", write_escaped(text))
+            Self::String(characters) => {
+                write!(formatter, "string     {}", write_escaped(characters))
             }
-            Self::TextStart(text) => {
-                write!(formatter, "text start {}", write_escaped(text))
+            Self::StringStart(characters) => {
+                write!(formatter, "str start  {}", write_escaped(characters))
             }
-            Self::TextMiddle(text) => {
-                write!(formatter, "text next  {}", write_escaped(text))
+            Self::StringMiddle(characters) => {
+                write!(formatter, "str next   {}", write_escaped(characters))
             }
-            Self::TextEnd(text) => {
-                write!(formatter, "text end   {}", write_escaped(text))
+            Self::StringEnd(characters) => {
+                write!(formatter, "str end    {}", write_escaped(characters))
             }
             Self::Sign(sign) => write!(formatter, "sign       {sign}"),
             Self::Directive(word) => write!(formatter, "directive  #{word}"),
@@ -133,15 +133,15 @@ struct Lexer<'a> {
     is_line_empty: bool,
     /// Whether this line began with `#`.
     is_in_directive: bool,
-    /// The values in texts that are open here, the inner one last.
+    /// The values in strings that are open here, the inner one last.
     holes: Vec<Hole>,
     tokens: Vec<Token>,
     problems: Vec<Problem>,
 }
 
-/// A hole is a value in a text, `{n}`.
+/// A hole is a value in a string, `{n}`.
 struct Hole {
-    /// Where the text begins.
+    /// Where the string begins.
     place: Place,
     /// How many other braces are open in it.
     braces: usize,
@@ -274,7 +274,7 @@ impl<'a> Lexer<'a> {
                 }
             }
             [b'0'..=b'9', ..] => self.read_number(),
-            [b'"', ..] => TokenKind::Text(self.read_text()),
+            [b'"', ..] => TokenKind::String(self.read_string()),
             [b'$', b'"', ..] => {
                 self.position += 1;
                 self.read_part(place, true)
@@ -441,45 +441,45 @@ impl<'a> Lexer<'a> {
             [character] if is_closed => character,
             _ => {
                 let text = "single quotes need exactly one character; \
-                            a text has double quotes";
+                            a string has double quotes";
                 self.report(place, MessageKind::WrongCharacterValue, text);
                 0
             }
         }
     }
 
-    /// Read a text in double quotes.
+    /// Read a string in double quotes.
     ///
     /// # Returns
     /// The characters.
-    fn read_text(&mut self) -> Vec<u8> {
+    fn read_string(&mut self) -> Vec<u8> {
         let place = self.find_place();
-        let (text, is_closed) = self.read_quoted(b'"');
+        let (characters, is_closed) = self.read_quoted(b'"');
         if !is_closed {
-            let text = "the text has no \" at its end";
-            self.report(place, MessageKind::OpenText, text);
+            let text = "the string has no \" at its end";
+            self.report(place, MessageKind::OpenString, text);
         }
-        text
+        characters
     }
 
-    /// Read a part of a text with values.
+    /// Read a part of a string with values.
     ///
     /// # Arguments
-    /// * `start` - Where the whole text begins.
+    /// * `start` - Where the whole string begins.
     /// * `is_first` - Whether this is its first part.
     ///
     /// # Returns
-    /// The characters up to the next value or up to the end. A text without a
+    /// The characters up to the next value or up to the end. A string without a
     /// value is like any other.
     fn read_part(&mut self, start: Place, is_first: bool) -> TokenKind {
-        let mut text = Vec::new();
+        let mut characters = Vec::new();
         // The quote, or the } behind a value.
         self.position += 1;
         let has_value = loop {
             match self.get_rest() {
                 [] | [b'\r' | b'\n', ..] => {
-                    let problem = "the text has no \" at its end";
-                    self.report(start, MessageKind::OpenText, problem);
+                    let problem = "the string has no \" at its end";
+                    self.report(start, MessageKind::OpenString, problem);
                     break false;
                 }
                 [b'"', ..] => {
@@ -488,19 +488,19 @@ impl<'a> Lexer<'a> {
                 }
                 [brace @ (b'{' | b'}'), second, ..] if brace == second => {
                     self.position += 2;
-                    text.push(*brace);
+                    characters.push(*brace);
                 }
                 [b'{', ..] => {
                     self.position += 1;
                     break true;
                 }
                 [b'}', ..] => {
-                    let problem = "a } in a text with $ is written as }}";
+                    let problem = "a } in a string with $ is written as }}";
                     let place = self.find_place();
                     self.report(place, MessageKind::WrongEscape, problem);
                     self.position += 1;
                 }
-                _ => text.extend(self.read_text_character()),
+                _ => characters.extend(self.read_string_character()),
             }
         };
         if has_value {
@@ -510,30 +510,30 @@ impl<'a> Lexer<'a> {
             });
         }
         match (is_first, has_value) {
-            (true, true) => TokenKind::TextStart(text),
-            (true, false) => TokenKind::Text(text),
-            (false, true) => TokenKind::TextMiddle(text),
-            (false, false) => TokenKind::TextEnd(text),
+            (true, true) => TokenKind::StringStart(characters),
+            (true, false) => TokenKind::String(characters),
+            (false, true) => TokenKind::StringMiddle(characters),
+            (false, false) => TokenKind::StringEnd(characters),
         }
     }
 
-    /// End all texts whose values are still open at the end of the line.
+    /// End all strings whose values are still open at the end of the line.
     fn close_holes(&mut self) {
         while let Some(hole) = self.holes.pop() {
-            // The text inside is only open because of the one around it.
+            // The string inside is only open because of the one around it.
             if self.holes.is_empty() {
-                let text = "a value in this text has no } in the same line";
-                self.report(hole.place, MessageKind::OpenText, text);
+                let text = "a value in this string has no } in the same line";
+                self.report(hole.place, MessageKind::OpenString, text);
             }
-            self.add_token(self.find_place(), TokenKind::TextEnd(vec![]));
+            self.add_token(self.find_place(), TokenKind::StringEnd(vec![]));
         }
     }
 
-    /// Read one character of a text.
+    /// Read one character of a string.
     ///
     /// # Returns
     /// The character, or nothing if it is not allowed, which is reported.
-    fn read_text_character(&mut self) -> Option<u8> {
+    fn read_string_character(&mut self) -> Option<u8> {
         match self.get_rest() {
             [b'\\', ..] => Some(self.read_escape()),
             [byte, ..] if byte.is_ascii() => {
@@ -554,7 +554,7 @@ impl<'a> Lexer<'a> {
     ///
     /// # Returns
     /// The characters, and whether there was a quote at the end. Without it,
-    /// the text ends with the line.
+    /// the string ends with the line.
     fn read_quoted(&mut self, quote: u8) -> (Vec<u8>, bool) {
         let mut text = Vec::new();
         self.position += 1;
@@ -565,7 +565,7 @@ impl<'a> Lexer<'a> {
                     self.position += 1;
                     return (text, true);
                 }
-                _ => text.extend(self.read_text_character()),
+                _ => text.extend(self.read_string_character()),
             }
         }
     }

@@ -30,7 +30,7 @@
 //! the result can go to the place of `a`. A new variable needs none of this.
 
 use super::calls::Wanted;
-use super::texts::TextStart;
+use super::strings::StringStart;
 use super::{Gap, Translator};
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
@@ -46,16 +46,19 @@ use crate::tree::BinaryOperation;
 /// * `value` - The value.
 ///
 /// # Returns
-/// True for numbers, texts, addresses of texts and functions, and lists of
+/// True for numbers, strings, addresses of strings and functions, and lists of
 /// them. Addresses
 /// of variables do not count here, they only cost one step.
 pub(super) fn is_known(value: &Typed) -> bool {
     match &value.kind {
         TypedKind::Constant(_)
-        | TypedKind::Text(_)
+        | TypedKind::StringConstant(_)
         | TypedKind::Function(_) => true,
         TypedKind::Convert(inner) => {
-            matches!(inner.kind, TypedKind::Text(_) | TypedKind::Function(_))
+            matches!(
+                inner.kind,
+                TypedKind::StringConstant(_) | TypedKind::Function(_)
+            )
         }
         TypedKind::List(values) => values.iter().all(is_known),
         _ => false,
@@ -71,10 +74,10 @@ enum NumberPart<'a> {
 }
 
 impl Translator<'_> {
-    /// Translate an assignment of a whole struct or text.
+    /// Translate an assignment of a whole struct or string.
     ///
     /// # Arguments
-    /// * `operation` - `+` if a text goes behind the one that is there. For
+    /// * `operation` - `+` if a string goes behind the one that is there. For
     ///   structs, the checker has made a call of it.
     /// * `changed` - What stands in front of the `=`.
     /// * `new` - What stands behind it.
@@ -93,13 +96,13 @@ impl Translator<'_> {
         let target = self.translate_address(changed, false)?;
         let target = self.save_value(target, new);
         let kind = &changed.known.kind;
-        if let KnownKind::Text(_) = kind {
-            let size = self.find_text_size(changed);
+        if let KnownKind::String(_) = kind {
+            let size = self.find_string_size(changed);
             let start = match operation {
-                Some(_) => TextStart::Behind,
-                None => TextStart::New,
+                Some(_) => StringStart::Behind,
+                None => StringStart::New,
             };
-            self.translate_whole_text(new, kind, target, size, start)?;
+            self.translate_whole_string(new, kind, target, size, start)?;
         } else {
             self.translate_whole(new, kind, target)?;
         }
@@ -156,12 +159,14 @@ impl Translator<'_> {
         target: Value,
         size: i64,
     ) -> Result<(), Gap> {
-        if let KnownKind::Text(_) = kind {
+        if let KnownKind::String(_) = kind {
             let size = Value::Constant(size);
-            return self.translate_text(value, target, size);
+            return self.translate_string(value, target, size);
         }
-        if matches!(value.kind, TypedKind::List(_) | TypedKind::Text(_))
-            && is_known(value)
+        if matches!(
+            value.kind,
+            TypedKind::List(_) | TypedKind::StringConstant(_)
+        ) && is_known(value)
         {
             let parts = self.list_data(value, kind)?;
             if parts.iter().all(is_zero) {
@@ -392,7 +397,9 @@ impl Translator<'_> {
 fn is_zero(part: &DataPart) -> bool {
     match part {
         DataPart::Number(_, number) => *number == 0,
-        DataPart::Text(text) => text.iter().all(|byte| *byte == 0),
+        DataPart::String(characters) => {
+            characters.iter().all(|byte| *byte == 0)
+        }
         DataPart::Address(..) => false,
         DataPart::Zeros(_) => true,
     }

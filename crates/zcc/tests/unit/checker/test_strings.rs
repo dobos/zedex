@@ -10,7 +10,7 @@ const NAMES: &str = "struct Entry { str[8] name; u8 score; } str[20] line; \
     void fill(char* text) {} void change(str text) {} \
     void make(out str text) { fill(text); } const str get() { return \"a\"; }";
 
-/// List the mistakes in statements with texts.
+/// List the mistakes in statements with strings.
 ///
 /// # Arguments
 /// * `body` - The statements.
@@ -121,7 +121,7 @@ fn verify_received_sizes() {
     ] {
         let source = format!("{NAMES} void f(str text) {{ {body} }}");
         assert_eq!(list_mistakes(&source), [], "{body}");
-        // It is known, although the text has no value yet.
+        // It is known, although the string has no value yet.
         let source =
             format!("{NAMES} void f(out str text) {{ {body} fill(text); }}");
         assert_eq!(list_mistakes(&source), [], "{body}");
@@ -162,7 +162,7 @@ fn verify_result_sizes() {
     }
 }
 
-/// Verify which types become a text, and what a text becomes.
+/// Verify which types become a string, and what a string becomes.
 #[test]
 fn verify_conversions() {
     for body in [
@@ -219,7 +219,7 @@ fn verify_changes() {
     assert_eq!(list_numbers("line = \"19 characters fit..\";"), []);
 }
 
-/// Verify that a text needs a value before it is read, unlike an array.
+/// Verify that a string needs a value before it is read, unlike an array.
 #[test]
 fn verify_values() {
     for body in [

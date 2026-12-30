@@ -114,7 +114,7 @@ impl Translator<'_> {
             }
             TypedKind::Binary(operation, left, right)
                 if operation.is_comparison()
-                    && left.known.kind != KnownKind::TextAddress =>
+                    && left.known.kind != KnownKind::StringAddress =>
             {
                 let (kind, left, right) = self.translate_sides(left, right)?;
                 Comparison {

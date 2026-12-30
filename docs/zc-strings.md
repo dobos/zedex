@@ -15,7 +15,7 @@ Everything here works, except for what is in [Not built yet](#not-built-yet). A 
 import <strings.zc>;                    // for =, +, +=, == and $"..."
 
 str[20] name = "Ada";                   // a buffer: 19 characters and the 0
-name += " L.";                          // goes on behind the text
+name += " L.";                          // goes on behind the characters
 u16 points = 120;
 str line = $"{name} has {points}";      // the compiler finds the size, 30 bytes
 if (name == "Ada L.") { ... }           // compares the characters
@@ -42,9 +42,25 @@ const str text = name;       // an address, 2 bytes. The characters are somewher
 | `const str a` | `const char* a` | the address of a string to read |
 
 - **`a = b`** with a `str` on the left copies the characters. With a `const str` on the left, it copies the address.
-- **A buffer has 1 to 255 bytes.** `sizeof(a)` is this size, not the length of the text, which is not stored anywhere.
+- **A buffer has 1 to 255 bytes.** `sizeof(a)` is this size, not the length of the string, which is not stored anywhere.
 - **A `const char*`** becomes a string with a cast, `(const str)p`. You promise that there is a 0 at its end. `(str[20])p` says that there are 20 bytes to write to.
-- **Single characters** are used as in an array, `name[0]`. The program does not check the index, and does not protect the 0.
+- **Single characters** are used as in an array, `name[0]`, see [below](#single-characters).
+
+## Single characters
+
+`line[i]` is one `char`, a number of one byte. **Nothing in the rest of this document about writing strings applies to it**, no matter what is on the right side:
+
+```c
+str[20] line = "Ada";
+
+line[0] = 'E';                          // Eda
+line[i] = line[j];                      // reads one byte, writes one byte
+line[0] = find_last(line);              // a function that returns a char
+```
+
+The value is calculated first, is then in a register, and is stored. There is no second buffer, no copy of the string and no warning, also if `line` is on both sides.
+
+The program does not check the index, and does not protect the 0: after `line[3] = '!'`, the string `Ada` has no end where it was.
 
 ## Values in strings
 
@@ -131,7 +147,19 @@ line += line;
 
 This is always right. But it needs memory and time, so there is the warning `C1010`. The buffer is on the stack, as large as `line`. If you use another variable on the left, there is none: `other = "a" + wrap(line)`.
 
-**Other parts of the same variable** are something else, if one can see it: `entry.first = "a" + entry.last` and `lines[0] = "a" + lines[1]` are case 1. For `lines[i] = "a" + lines[j]`, nobody can see it, so this is case 2.
+Both cases are only about a **whole string** on the left. For a [single character](#single-characters) such as `line[0] = line[1]`, there is never a second buffer.
+
+**Several strings in one variable.** An array of strings or a struct can have more than one. Two of them are different strings, if one can see it in the line:
+
+```c
+str[3][10] names;                       // three strings, so names[0] is a string
+struct Entry { str[8] first; str[8] last; }
+Entry entry;
+
+names[0] = "a" + names[1];              // case 1: two different strings
+entry.first = "a" + entry.last;         // case 1
+names[i] = "a" + names[j];              // case 2: i and j can be equal
+```
 
 ### What you have to look after
 
@@ -200,17 +228,27 @@ All are explained in [zcc-messages](zcc-messages.md). A warning is switched off 
 ```text
 if the target is named in a piece, other than as the very first piece of a `=`:
     make a second buffer
-    write all pieces into it (for +=, the old text is the first piece)
+    write all pieces into it (for +=, the old string is the first piece)
     copy it to the target
 else:
     write all pieces into the target
 ```
 
-*Named* means that the variable stands in the source text of the piece, at any depth. The checker compares the way to both: the variable, then each field and index. If two fields or two constant indexes are different, the target is not named. This needs no knowledge about other functions. The code is in `checker/buffers.rs`.
+*Named* means that the variable stands in the source text of the piece, at any depth. The checker compares the way to both: the variable, then each field and index. If two fields or two constant indexes are different, the target is not named. This needs no knowledge about other functions.
+
+This is only done if the target is a string. `line[i] = ...` has the type `char`, so it is an ordinary assignment of a number: `t = load u8 at ...`, `store u8 t at ...`.
 
 A piece that is a cast such as `(str[20])(...)` is a buffer of its own. If it comes first, everything in it is finished before the target is touched, so it does not count.
 
 A `return` writes into a buffer that only the caller knows, always directly. The caller decides about a second buffer.
+
+| Part of the compiler, in `crates/zcc/src` | What it does |
+|---|---|
+| `checker/strings.rs` | the type `str`: sizes, casts, `const str` |
+| `checker/strings/concatenation.rs` | `+`, `+=`, `==`, and the list of pieces |
+| `checker/strings/interpolation.rs` | `$"..."`, which finds a function such as `format_u16` for each value |
+| `checker/strings/buffers.rs` | the rule above |
+| `lowering/strings.rs` | makes the steps below from the pieces |
 
 ## The agreement between two pieces
 
@@ -269,14 +307,14 @@ line = "a" + wrap(line);
     store u8 97 at &t1                            t1 is the second buffer, 20 bytes
     -, t2 = call wrap(&t1 + 1, 10, &line)
     t3 = t2 + 9
-    copy text of 20 bytes, t3 left, from &t1 to &line
+    copy string of 20 bytes, t3 left, from &t1 to &line
 ```
 
 The last step copies only the characters and the 0, not all 20 bytes.
 
 ## What it costs
 
-Measured on the emulated Z80, with texts of 3 characters:
+Measured on the emulated Z80, with strings of 3 characters:
 
 | | T-states |
 |---|---|

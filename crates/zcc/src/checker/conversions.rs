@@ -10,8 +10,8 @@
 //! | a value of an `enum` | `char`, if it is 0 to 255. No other number does |
 //! | `u8*` | `const u8*`, `void*` |
 //! | a constant from 0 to 65535 | any address, `u8* screen = 0x4000;` |
-//! | an array, a text | the address of its first element |
-//! | a `str`, a constant text | `const str` |
+//! | an array, a string | the address of its first element |
+//! | a `str`, a constant string | `const str` |
 //! | a function, a function pointer | a pointer type with the same signature |
 //! | a number | a struct such as `f5`, if there is a function for it |
 //!
@@ -27,8 +27,8 @@
 use super::Checker;
 use super::function_types::describe_missing_call;
 use super::operators::{TYPES, has_values};
-use super::texts::{
-    convert_array_for, convert_text, describe_text_cast, is_text,
+use super::strings::{
+    convert_array_for, convert_string, describe_string_cast, is_string,
 };
 use super::typed::{Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
@@ -55,10 +55,11 @@ impl Checker<'_> {
                 ExpressionKind::List(values),
                 KnownKind::Array(..) | KnownKind::Structure(_),
             ) => self.type_list(values, wanted, expression.place),
-            (ExpressionKind::Text(text), KnownKind::Array(element, count))
-                if element.kind == KnownKind::Char =>
-            {
-                let size = text.len() as i64 + 1;
+            (
+                ExpressionKind::StringConstant(characters),
+                KnownKind::Array(element, count),
+            ) if element.kind == KnownKind::Char => {
+                let size = characters.len() as i64 + 1;
                 self.verify_count(size, *count, expression.place)?;
                 let mut typed = self.type_expression(expression)?;
                 typed.known = KnownType::new(wanted.kind.clone());
@@ -142,7 +143,7 @@ impl Checker<'_> {
             return Some(());
         };
         let text = format!(
-            "these are {size} values, but only {count} are possible; a text \
+            "these are {size} values, but only {count} are possible; a string \
              has a 0 at its end, too"
         );
         self.report(place, MessageKind::WrongSize, text);
@@ -164,7 +165,7 @@ impl Checker<'_> {
         wanted: &KnownType,
     ) -> bool {
         match (&known.kind, &wanted.kind) {
-            (KnownKind::TextAddress, KnownKind::Pointer(to)) => {
+            (KnownKind::StringAddress, KnownKind::Pointer(to)) => {
                 to.is_constant
                     && matches!(to.kind, KnownKind::Char | KnownKind::Void)
             }
@@ -211,16 +212,16 @@ impl Checker<'_> {
         wanted: &KnownType,
     ) -> Option<Typed> {
         self.verify_value(&value)?;
-        if let KnownKind::Text(size) = wanted.kind
-            && is_text(&value)
+        if let KnownKind::String(size) = wanted.kind
+            && is_string(&value)
         {
             return self.convert_to_buffer(value, size);
         }
-        if let KnownKind::TextAddress | KnownKind::Pointer(_) = wanted.kind {
-            self.verify_text_place(&value)?;
+        if let KnownKind::StringAddress | KnownKind::Pointer(_) = wanted.kind {
+            self.verify_string_place(&value)?;
         }
-        if wanted.kind.is_text() && is_text(&value) {
-            return Some(convert_text(value));
+        if wanted.kind.is_string() && is_string(&value) {
+            return Some(convert_string(value));
         }
         let value = convert_array_for(value, wanted);
         let is_number = value.known.is_number();
@@ -338,7 +339,7 @@ impl Checker<'_> {
             || (known.is_number() && wanted.is_address())
             || (known.is_address() && has_address(&wanted.kind))
         {
-            let hint = describe_text_cast(value, wanted);
+            let hint = describe_string_cast(value, wanted);
             let text = format!("{known} only becomes {name} with a cast{hint}");
             (MessageKind::MissingCast, text)
         } else if let KnownKind::Structure(structure) = &known.kind
@@ -352,7 +353,7 @@ impl Checker<'_> {
             (MessageKind::MissingCast, text)
         } else {
             let call = describe_missing_call(value);
-            let hint = describe_text_cast(value, wanted);
+            let hint = describe_string_cast(value, wanted);
             let text =
                 format!("{name} is needed here, not {known}{call}{hint}");
             (MessageKind::WrongType, text)
@@ -376,12 +377,12 @@ impl Checker<'_> {
         place: Place,
     ) -> Option<Typed> {
         self.verify_value(&value)?;
-        if let KnownKind::Text(size) = wanted.kind {
-            return self.build_text_cast(value, size, place);
+        if let KnownKind::String(size) = wanted.kind {
+            return self.build_string_cast(value, size, place);
         }
-        self.verify_text_place(&value)?;
-        if wanted.kind == KnownKind::TextAddress && is_text(&value) {
-            return Some(convert_text(value));
+        self.verify_string_place(&value)?;
+        if wanted.kind == KnownKind::StringAddress && is_string(&value) {
+            return Some(convert_string(value));
         }
         let mut value = convert_array_for(value, wanted);
         let mut is_known = value.known.is_number();

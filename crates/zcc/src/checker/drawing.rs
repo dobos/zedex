@@ -193,7 +193,9 @@ pub(super) fn build_node(value: &Typed) -> Node {
             return Node::from_label(text.clone(), vec![]);
         }
         Kind::Name(text, _) | Kind::Function(text) => (text.clone(), vec![]),
-        Kind::Text(text) => (format!("\"{}\"", write_escaped(text)), vec![]),
+        Kind::StringConstant(characters) => {
+            (format!("\"{}\"", write_escaped(characters)), vec![])
+        }
         Kind::List(values) => ("{ }".to_string(), values.iter().collect()),
         Kind::Unary(operation, inner) => {
             (format!("{operation} (one value)"), vec![inner])
@@ -221,11 +223,13 @@ pub(super) fn build_node(value: &Typed) -> Node {
         Kind::Call(name, arguments, _) => {
             (format!("call {name}"), arguments.iter().collect())
         }
-        Kind::Join(pieces) => ("join".to_string(), pieces.iter().collect()),
-        Kind::Formatted(inner, _) => ("value".to_string(), vec![inner]),
-        Kind::TextCopy(inner) => ("copy".to_string(), vec![inner]),
+        Kind::Concatenation(pieces) => {
+            ("join".to_string(), pieces.iter().collect())
+        }
+        Kind::FormattedValue(inner, _) => ("value".to_string(), vec![inner]),
+        Kind::StringCopy(inner) => ("copy".to_string(), vec![inner]),
         Kind::IgnoredResult => ("out".to_string(), vec![]),
-        Kind::TextSize(_) => ("size of a str".to_string(), vec![]),
+        Kind::StringSize(_) => ("size of a str".to_string(), vec![]),
     };
     let children = parts.into_iter().map(build_node).collect();
     Node::from_label(format!("{label}: {}", value.known), children)

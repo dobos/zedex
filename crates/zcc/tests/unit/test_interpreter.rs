@@ -212,7 +212,7 @@ fn verify_impossible_calls() {
         ),
         (
             "make()",
-            "make returns a struct or a text, which has no number",
+            "make returns a struct or a string, which has no number",
         ),
         ("get(1)", "only numbers are possible here"),
         ("split(1)", "a is a result, so write out"),

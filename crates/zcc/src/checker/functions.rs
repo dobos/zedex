@@ -53,14 +53,14 @@ pub(crate) struct KnownParameter {
 }
 
 impl KnownParameter {
-    /// Check whether the function gets a buffer for a text.
+    /// Check whether the function gets a buffer for a string.
     ///
     /// # Returns
     /// True for `str` and `out str`. Then the address goes in, also with
     /// `out`, and the size behind it.
     pub fn is_buffer(&self) -> bool {
         let known = self.known.as_ref();
-        known.is_some_and(|known| matches!(known.kind, KnownKind::Text(_)))
+        known.is_some_and(|known| matches!(known.kind, KnownKind::String(_)))
     }
 }
 
@@ -182,9 +182,9 @@ impl Checker<'_> {
             Some(KnownKind::Structure(_)) => {
                 convention.arguments.push(Route::Usual);
             }
-            // For a text, its size follows. Where the text ends comes back,
+            // For a string, its size follows. Where the string ends comes back,
             // with the number of bytes that are left there.
-            Some(KnownKind::Text(_)) => {
+            Some(KnownKind::String(_)) => {
                 convention.arguments.extend([Route::Usual; 2]);
                 convention.results.extend([Route::Usual; 2]);
             }
@@ -418,17 +418,18 @@ impl Checker<'_> {
                     && !parameter.is_at_return_address
                     && !matches!(
                         value.kind,
-                        ExpressionKind::List(_) | ExpressionKind::Text(_)
+                        ExpressionKind::List(_)
+                            | ExpressionKind::StringConstant(_)
                     ) =>
             {
                 let typed = self.type_expression(value)?;
                 self.locate_array(typed, parameter, known)
             }
             (Argument::Value(value), Some(known))
-                if matches!(known.kind, KnownKind::Text(_)) =>
+                if matches!(known.kind, KnownKind::String(_)) =>
             {
                 let typed = self.type_expression(value)?;
-                self.locate_text(typed, name)
+                self.locate_string(typed, name)
             }
             (Argument::Value(value), Some(known)) => {
                 let typed = self.type_for(value, known)?;
@@ -443,8 +444,8 @@ impl Checker<'_> {
                 self.verify_target(&target)?;
                 let is_same = match known.kind {
                     // Its size travels with it, so any is possible.
-                    KnownKind::Text(_) => {
-                        matches!(target.known.kind, KnownKind::Text(_))
+                    KnownKind::String(_) => {
+                        matches!(target.known.kind, KnownKind::String(_))
                     }
                     _ => target.known.kind == known.kind,
                 };

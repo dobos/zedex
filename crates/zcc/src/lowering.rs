@@ -41,8 +41,8 @@ mod blocks;
 mod calls;
 mod conditions;
 mod data;
+mod strings;
 mod structures;
-mod texts;
 mod variables;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -73,8 +73,8 @@ use variables::Describer;
 /// What is missing for constants such as `1.5`.
 const FRACTIONS: &str = "numbers with a fraction";
 
-/// What is missing for a text that is copied or put together.
-const WRITTEN_TEXTS: &str = "writing a str";
+/// What is missing for a string that is copied or put together.
+const WRITTEN_STRINGS: &str = "writing a str";
 
 /// A gap is something that lowering cannot do yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -191,7 +191,7 @@ struct Translator<'a> {
     source: &'a CheckedFunction<'a>,
     /// Which locals are in memory.
     memory: &'a MemoryUse,
-    /// The data of the program so far. Texts are added.
+    /// The data of the program so far. Strings are added.
     data: &'a mut Vec<Result<Data, Gap>>,
     /// All that the function uses in memory so far.
     items: Vec<Item>,
@@ -200,12 +200,12 @@ struct Translator<'a> {
     /// The variable for each local of the source.
     locals: BTreeMap<usize, usize>,
     /// The variable with the address for the result, if it is a struct or a
-    /// text.
+    /// string.
     result_address: Option<usize>,
-    /// The variable with the size of the place there, if it is a text.
+    /// The variable with the size of the place there, if it is a string.
     result_size: Option<usize>,
     /// The variable with the size of each parameter `str`.
-    text_sizes: BTreeMap<usize, usize>,
+    string_sizes: BTreeMap<usize, usize>,
     /// How many names for temporary variables were tried.
     temporaries: usize,
     /// All blocks, also those that are not written yet.
@@ -244,7 +244,7 @@ impl<'a> Translator<'a> {
             locals: BTreeMap::new(),
             result_address: None,
             result_size: None,
-            text_sizes: BTreeMap::new(),
+            string_sizes: BTreeMap::new(),
             temporaries: 0,
             blocks: Blocks::new(),
             targets: vec![],
@@ -270,23 +270,23 @@ impl<'a> Translator<'a> {
                 parameters.push(Parameter::ResultAddress(address));
                 vec![]
             }
-            KnownKind::Text(_) => {
+            KnownKind::String(_) => {
                 let address = translator.add_result_address();
-                let size = translator.add_text_size(address);
+                let size = translator.add_string_size(address);
                 translator.result_size = Some(size);
                 parameters.push(Parameter::ResultAddress(address));
                 parameters.push(Parameter::Input(size));
-                // Where the text ends, and how many bytes are left there.
+                // Where the string ends, and how many bytes are left there.
                 vec![ADDRESS_TYPE, NumberType::U8]
             }
             kind => vec![translator.find_type(kind)?],
         };
         for local in 0..source.parameters {
-            if translator.is_text(local) {
+            if translator.is_string(local) {
                 // The characters stay with the caller, also for out.
                 let address = translator.find_variable(local)?;
-                let size = translator.add_text_size(address);
-                translator.text_sizes.insert(local, size);
+                let size = translator.add_string_size(address);
+                translator.string_sizes.insert(local, size);
                 parameters.push(Parameter::Input(address));
                 parameters.push(Parameter::Input(size));
                 continue;
@@ -323,10 +323,10 @@ impl<'a> Translator<'a> {
             translator.end_block(End::Nowhere);
         } else if *source.result == KnownKind::Void {
             translator.return_values(vec![]);
-        } else if let KnownKind::Text(_) = source.result {
-            // The caller goes on at the end of the text, so there has to be
+        } else if let KnownKind::String(_) = source.result {
+            // The caller goes on at the end of the string, so there has to be
             // one, even if a return was forgotten.
-            let end = translator.return_empty_text();
+            let end = translator.return_empty_string();
             translator.return_values(end);
         } else {
             translator.end_block(End::Return(vec![]));
@@ -367,7 +367,7 @@ impl<'a> Translator<'a> {
     ///
     /// # Returns
     /// The variable, `line.size` for `line`. No name of the source has a point.
-    fn add_text_size(&mut self, address: usize) -> usize {
+    fn add_string_size(&mut self, address: usize) -> usize {
         let name = format!("{}.size", self.variables[address].name);
         self.variables.push(Variable {
             name,
@@ -377,7 +377,7 @@ impl<'a> Translator<'a> {
         self.variables.len() - 1
     }
 
-    /// Add the parameter for the address of a result that is a struct or text.
+    /// Add the parameter for the address of a struct or string as result.
     ///
     /// # Returns
     /// The variable.
@@ -403,8 +403,9 @@ impl<'a> Translator<'a> {
     /// * `values` - Its own results. Those of `out` are added.
     fn return_values(&mut self, mut values: Vec<Value>) {
         for local in 0..self.source.parameters {
-            // A text is where the caller wants it already.
-            if self.source.locals[local].word != "out" || self.is_text(local) {
+            // A string is where the caller wants it already.
+            if self.source.locals[local].word != "out" || self.is_string(local)
+            {
                 continue;
             }
             let Some(variable) = self.locals.get(&local).copied() else {
@@ -465,7 +466,7 @@ impl<'a> Translator<'a> {
                         let target = Value::Variable(result);
                         if let Some(size) = self.result_size {
                             let size = Value::Variable(size);
-                            self.translate_returned_text(value, target, size)?
+                            self.translate_returned_string(value, target, size)?
                         } else {
                             let kind = self.source.result;
                             self.translate_whole(value, kind, target)?;
@@ -529,7 +530,7 @@ impl<'a> Translator<'a> {
                     self.translate_to(value, Some(variable))?;
                 }
             } else if let Some(value) = &new.value {
-                // For a text, the value is an address, but not the variable.
+                // For a string, the value is an address, but not the variable.
                 let known = self.source.locals[new.local].known.as_ref();
                 let kind = known.map_or(&value.known.kind, |k| &k.kind);
                 let size = self.checker.get_size(kind);
@@ -601,8 +602,8 @@ impl<'a> Translator<'a> {
                 let address = Value::Address(self.find_item(name, 0, false), 0);
                 return Ok(self.place_value(address, target));
             }
-            TypedKind::TextSize(local) => {
-                let size = Value::Variable(self.text_sizes[local]);
+            TypedKind::StringSize(local) => {
+                let size = Value::Variable(self.string_sizes[local]);
                 return Ok(self.place_value(size, target));
             }
             TypedKind::Name(_, Some(local)) if !self.is_in_memory(*local) => {
@@ -678,9 +679,9 @@ impl<'a> Translator<'a> {
                 return self.translate_choice(condition, yes, no, kind, target);
             }
             TypedKind::Binary(BinaryOperation::Equal, left, right)
-                if left.known.kind == KnownKind::TextAddress =>
+                if left.known.kind == KnownKind::StringAddress =>
             {
-                return self.translate_text_comparison(left, right, target);
+                return self.translate_string_comparison(left, right, target);
             }
             TypedKind::Binary(operation, left, right)
                 if !operation.is_comparison()
@@ -704,10 +705,10 @@ impl<'a> Translator<'a> {
             }
             TypedKind::Fraction(_)
             | TypedKind::IgnoredResult
-            | TypedKind::Text(_)
-            | TypedKind::Join(_)
-            | TypedKind::TextCopy(_)
-            | TypedKind::Formatted(..)
+            | TypedKind::StringConstant(_)
+            | TypedKind::Concatenation(_)
+            | TypedKind::StringCopy(_)
+            | TypedKind::FormattedValue(..)
             | TypedKind::List(_) => return Err(self.build_gap(FRACTIONS)),
         };
         let result = match target {
@@ -762,7 +763,8 @@ impl<'a> Translator<'a> {
         changed: &Typed,
         new: &Typed,
     ) -> Result<Value, Gap> {
-        if let KnownKind::Structure(_) | KnownKind::Text(_) = changed.known.kind
+        if let KnownKind::Structure(_) | KnownKind::String(_) =
+            changed.known.kind
         {
             return self.translate_copy(operation, changed, new);
         }
@@ -1003,8 +1005,8 @@ impl<'a> Translator<'a> {
             KnownKind::I16 => Ok(NumberType::I16),
             KnownKind::Pointer(_)
             | KnownKind::Function(_)
-            | KnownKind::TextAddress => Ok(ADDRESS_TYPE),
-            KnownKind::Text(_) => Err(self.build_gap(WRITTEN_TEXTS)),
+            | KnownKind::StringAddress => Ok(ADDRESS_TYPE),
+            KnownKind::String(_) => Err(self.build_gap(WRITTEN_STRINGS)),
             // Structs and arrays are never values, only their addresses.
             KnownKind::Void
             | KnownKind::Array(..)

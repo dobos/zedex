@@ -157,7 +157,7 @@ fn verify_data() {
         "byte 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16",
         "byte 17, 18, 19, 20",
         "word row+3",
-        "word text_1",
+        "word string_1",
         "text \"Say \", 34, \"a\", 92, \"b\", 34, 13",
         "space 2",
     ] {
@@ -166,7 +166,7 @@ fn verify_data() {
     let program = assemble_text(&text);
     let get_address = |name: &str| program.names[name].value as usize - 0x8000;
     let bytes = &program.image.as_ref().unwrap().bytes;
-    let start = get_address("text_1");
+    let start = get_address("string_1");
     assert_eq!(&bytes[start..start + 11], b"Say \"a\\b\"\r\0");
     let start = get_address("large");
     assert_eq!(bytes[start..start + 2], [0xD4, 0xFE]);
@@ -179,7 +179,7 @@ fn verify_data() {
 #[test]
 fn verify_characters() {
     let bytes: Vec<u8> = (0..=255).chain(0..=255).collect();
-    let text = write_text(&bytes);
+    let text = write_string(&bytes);
     let program = assemble_text(&format!("org 0x8000\n{text}"));
     assert_eq!(program.image.unwrap().bytes, bytes);
     assert!(text.lines().all(|line| line.len() < 250));

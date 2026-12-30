@@ -8,7 +8,7 @@ use crate::lowering::tests::translate_file;
 /// * `source` - The program.
 ///
 /// # Returns
-/// One line for each variable, constant or text, or for its gap.
+/// One line for each variable, constant or string, or for its gap.
 fn describe_data(source: &str) -> Vec<String> {
     let data = translate_file(source).data.into_iter();
     let texts = data.map(|data| match data {
@@ -60,9 +60,9 @@ fn verify_addresses() {
         "variable q, 2 bytes: &a + 4",
         "variable n, 2 bytes: &a",
         "variable m, 2 bytes: &a + 2",
-        "constant text.1, 2 bytes: \"x\", 1 zero",
-        "constant text.2, 3 bytes: \"yz\", 1 zero",
-        "variable t, 4 bytes: &text.1, &text.2",
+        "constant string.1, 2 bytes: \"x\", 1 zero",
+        "constant string.2, 3 bytes: \"yz\", 1 zero",
+        "variable t, 4 bytes: &string.1, &string.2",
         "variable f.c, 1 byte: u8 1",
         "variable f.c.2, 2 bytes: &a + 1",
     ];

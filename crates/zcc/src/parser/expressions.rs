@@ -32,7 +32,7 @@ use crate::lexer::TokenKind;
 use crate::messages::{MessageKind, Problem};
 use crate::tree::{
     Argument, BinaryOperation, Expression, ExpressionKind, StepOperation,
-    TextPart, UnaryOperation,
+    StringPart, UnaryOperation,
 };
 use crate::words::{Keyword, Sign};
 
@@ -290,8 +290,8 @@ impl Parser<'_> {
                 | TokenKind::Number(_)
                 | TokenKind::Fraction(_)
                 | TokenKind::Character(_)
-                | TokenKind::Text(_)
-                | TokenKind::TextStart(_),
+                | TokenKind::String(_)
+                | TokenKind::StringStart(_),
             ) => true,
             _ => false,
         }
@@ -319,7 +319,7 @@ impl Parser<'_> {
     /// # Details
     /// `(name)` can be both, because the type may be declared later. The rule
     /// is that of C#: it is a cast if a value follows that begins with a word,
-    /// a number, a text, `(`, `!` or `~`. In `(a)-b` and `(a)*b` it is not.
+    /// a number, a string, `(`, `!` or `~`. In `(a)-b` and `(a)*b` it is not.
     fn is_cast(&self) -> bool {
         if !self.has_sign(0, Sign::OpenBracket) {
             return false;
@@ -357,8 +357,8 @@ impl Parser<'_> {
                     | TokenKind::Number(_)
                     | TokenKind::Fraction(_)
                     | TokenKind::Character(_)
-                    | TokenKind::Text(_)
-                    | TokenKind::TextStart(_),
+                    | TokenKind::String(_)
+                    | TokenKind::StringStart(_),
                 ) => true,
                 _ => false,
             }
@@ -424,10 +424,12 @@ impl Parser<'_> {
             Some(TokenKind::Character(byte)) => {
                 ExpressionKind::Character(*byte)
             }
-            Some(TokenKind::Text(text)) => ExpressionKind::Text(text.clone()),
-            Some(TokenKind::TextStart(text)) => {
+            Some(TokenKind::String(characters)) => {
+                ExpressionKind::StringConstant(characters.clone())
+            }
+            Some(TokenKind::StringStart(characters)) => {
                 self.position += 1;
-                let kind = self.parse_joined_text(text)?;
+                let kind = self.parse_interpolated_string(characters)?;
                 return Ok(Expression { kind, place });
             }
             Some(TokenKind::Name(name)) => self.find_name_value(name)?,
@@ -443,39 +445,41 @@ impl Parser<'_> {
         Ok(Expression { kind, place })
     }
 
-    /// Parse a text with values, behind its start.
+    /// Parse a string with values, behind its start.
     ///
     /// # Arguments
     /// * `start` - The characters in front of the first value.
     ///
     /// # Returns
-    /// The text.
+    /// The string.
     ///
     /// # Errors
     /// Fails at the first mistake.
-    fn parse_joined_text(
+    fn parse_interpolated_string(
         &mut self,
         start: &[u8],
     ) -> Result<ExpressionKind, Problem> {
-        let mut parts = vec![TextPart::Characters(start.to_vec())];
+        let mut parts = vec![StringPart::Characters(start.to_vec())];
         loop {
             self.begin_level()?;
-            parts.push(TextPart::Value(self.parse_expression()?));
+            parts.push(StringPart::Value(self.parse_expression()?));
             self.depth -= 1;
-            let (text, is_last) = match self.peek(0) {
-                Some(TokenKind::TextMiddle(text)) => (text, false),
-                Some(TokenKind::TextEnd(text)) => (text, true),
+            let (characters, is_last) = match self.peek(0) {
+                Some(TokenKind::StringMiddle(characters)) => {
+                    (characters, false)
+                }
+                Some(TokenKind::StringEnd(characters)) => (characters, true),
                 Some(TokenKind::Sign(Sign::Comma | Sign::Colon)) => {
                     let text = "zcc does not know a width or a format in a \
-                                text yet";
+                                string yet";
                     return Err(self.report_text(text));
                 }
                 _ => return Err(self.report_unexpected("}")),
             };
             self.position += 1;
-            parts.push(TextPart::Characters(text.clone()));
+            parts.push(StringPart::Characters(characters.clone()));
             if is_last {
-                return Ok(ExpressionKind::JoinedText(parts));
+                return Ok(ExpressionKind::InterpolatedString(parts));
             }
         }
     }

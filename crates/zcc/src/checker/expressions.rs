@@ -11,10 +11,10 @@
 
 use super::Checker;
 use super::function_types::describe_missing_call;
-use super::joins::is_piece;
 use super::names::SymbolKind;
 use super::operators::{build_number, convert_array, has_values};
-use super::texts::{find_character, is_text};
+use super::strings::concatenation::is_piece;
+use super::strings::{find_character, is_string};
 use super::typed::{Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
 use super::values::is_constant_number;
@@ -144,8 +144,12 @@ impl Checker<'_> {
                 let known = KnownType::new(KnownKind::Fraction);
                 Some(Typed::new(kind, known, place))
             }
-            Kind::Text(text) => Some(build_text(text, place)),
-            Kind::JoinedText(parts) => self.type_joined_text(parts, place),
+            Kind::StringConstant(characters) => {
+                Some(build_string(characters, place))
+            }
+            Kind::InterpolatedString(parts) => {
+                self.type_interpolated_string(parts, place)
+            }
             Kind::Name(name) => self.type_name(name, place),
             Kind::List(_) => {
                 self.type_lost_expression(expression);
@@ -198,7 +202,8 @@ impl Checker<'_> {
             }
             Kind::ValueSize(value) => {
                 let known = self.find_measured_type(value)?;
-                if let Some(size) = self.build_text_size(value, &known, place) {
+                if let Some(size) = self.build_string_size(value, &known, place)
+                {
                     return Some(size);
                 }
                 self.verify_measured(&known, place)?;
@@ -425,8 +430,8 @@ impl Checker<'_> {
     ) -> Option<(Typed, Typed, KnownKind)> {
         self.verify_value(&yes)?;
         self.verify_value(&no)?;
-        if is_text(&yes) && is_text(&no) {
-            let known = KnownType::new(KnownKind::TextAddress);
+        if is_string(&yes) && is_string(&no) {
+            let known = KnownType::new(KnownKind::StringAddress);
             let yes = self.convert(yes, &known)?;
             let no = self.convert(no, &known)?;
             return Some((yes, no, known.kind));
@@ -571,16 +576,16 @@ impl Checker<'_> {
                 let value = self.convert(value, &known)?;
                 self.build_binary(operation, old, value, place)
             }
-            KnownKind::Text(size)
+            KnownKind::String(size)
                 if operation == BinaryOperation::Add && is_piece(&value) =>
             {
                 self.verify_least_size(&value, *size)?;
-                // How long the text in front of it is, nobody knows.
+                // How long the string in front of it is, nobody knows.
                 self.warn_truncated_value(&value, None);
                 Some(value)
             }
-            KnownKind::Text(_) => {
-                self.report_text_operation(operation, target, &value, place);
+            KnownKind::String(_) => {
+                self.report_string_operation(operation, target, &value, place);
                 None
             }
             KnownKind::Pointer(_) if value.known.is_number() => {
@@ -673,8 +678,8 @@ impl Checker<'_> {
             (MessageKind::ReadOnly, text)
         } else if target.known.is_read_only() {
             let hint = match target.known.kind {
-                KnownKind::TextAddress => {
-                    "; a const char* can lead to another text"
+                KnownKind::StringAddress => {
+                    "; a const char* can lead to another string"
                 }
                 _ => "",
             };
@@ -748,7 +753,7 @@ impl Checker<'_> {
     /// # Returns
     /// The expression, or nothing after a mistake.
     fn build_follow(&mut self, value: Typed, place: Place) -> Option<Typed> {
-        self.verify_text_place(&value)?;
+        self.verify_string_place(&value)?;
         let value = convert_array(value);
         if let KnownKind::Function(_) = value.known.kind {
             return Some(follow_function(value));
@@ -815,7 +820,7 @@ impl Checker<'_> {
             self.report(place, MessageKind::ReadOnly, text);
             return None;
         }
-        if value.known.kind == KnownKind::Text(None) {
+        if value.known.kind == KnownKind::String(None) {
             let name = value.find_variable().unwrap_or_default();
             let text = format!(
                 "the size of {name} is only known when the program runs, so \
@@ -841,7 +846,7 @@ impl Checker<'_> {
     fn verify_index(&mut self, array: &Typed, index: &Typed, is_located: bool) {
         let (count, word) = match &array.known.kind {
             KnownKind::Array(_, Some(count)) => (count, "array"),
-            KnownKind::Text(Some(count)) => (count, "text"),
+            KnownKind::String(Some(count)) => (count, "string"),
             _ => return,
         };
         let Some(number) = index.get_value() else {
@@ -873,8 +878,8 @@ impl Checker<'_> {
         mut index: Typed,
         place: Place,
     ) -> Option<Typed> {
-        self.verify_text_place(&array)?;
-        if array.known.kind == KnownKind::TextAddress {
+        self.verify_string_place(&array)?;
+        if array.known.kind == KnownKind::StringAddress {
             array = convert_array(array);
         }
         let element = match &array.known.kind {
@@ -885,7 +890,7 @@ impl Checker<'_> {
                 }
                 (**element).clone()
             }
-            KnownKind::Text(_) => {
+            KnownKind::String(_) => {
                 index.is_cut = false;
                 find_character(&array.known)
             }
@@ -1009,7 +1014,7 @@ impl Checker<'_> {
     /// Find the type of what `sizeof` measures.
     ///
     /// # Arguments
-    /// * `expression` - A name, a text or a part of something in memory.
+    /// * `expression` - A name, a string or a part of something in memory.
     ///
     /// # Returns
     /// The type, or nothing after a mistake.
@@ -1020,7 +1025,7 @@ impl Checker<'_> {
         let place = expression.place;
         match &expression.kind {
             ExpressionKind::Name(name) => self.find_name_type(name, place),
-            ExpressionKind::Text(_)
+            ExpressionKind::StringConstant(_)
             | ExpressionKind::Field(..)
             | ExpressionKind::PointedField(..)
             | ExpressionKind::Element(..)
@@ -1112,23 +1117,23 @@ impl Checker<'_> {
     }
 }
 
-/// Build a text. It is an array of characters that can only be read.
+/// Build a string. It is an array of characters that can only be read.
 ///
 /// # Arguments
-/// * `text` - Its characters.
+/// * `characters` - Its characters.
 /// * `place` - Where it is.
 ///
 /// # Returns
-/// The text. Its type has room for the 0 that follows.
-pub(super) fn build_text(text: &[u8], place: Place) -> Typed {
+/// The string. Its type has room for the 0 that follows.
+pub(super) fn build_string(characters: &[u8], place: Place) -> Typed {
     let element = KnownType {
         kind: KnownKind::Char,
         is_constant: true,
     };
-    let count = text.len() as i64 + 1;
+    let count = characters.len() as i64 + 1;
     let kind = KnownKind::Array(Box::new(element), Some(count));
-    let text = TypedKind::Text(text.to_vec());
-    Typed::new(text, KnownType::new(kind), place)
+    let value = TypedKind::StringConstant(characters.to_vec());
+    Typed::new(value, KnownType::new(kind), place)
 }
 
 /// Build the function that a pointer leads to, as in `(*handler)(5)`.

@@ -1,4 +1,4 @@
-//! Tests of the places where texts are written.
+//! Tests of the places where strings are written.
 
 use crate::checker::Checker;
 use crate::checker::tests::{build_program, list_mistakes};
@@ -58,7 +58,7 @@ fn verify_short_functions() {
     }
 }
 
-/// Verify which texts go to a second buffer first. Only what the statement
+/// Verify which strings go to a second buffer first. Only what the statement
 /// names counts.
 #[test]
 fn verify_second_buffers() {
@@ -93,7 +93,15 @@ fn verify_second_buffers() {
         ("line = number(1, out line[0]);", true),
         ("line = \"a\" + pick(b, line);", true),
         ("line = \"a\" + (const str)&line[2];", true),
-        // Its size is no part of the text.
+        // One character is a number, whatever it is made from.
+        ("line[0] = 'x';", false),
+        ("line[0] = line[1];", false),
+        ("line[i] = line[i + 1];", false),
+        ("line[0] = (char)measure(line);", false),
+        ("line[measure(line)] = line[0];", false),
+        ("lines[i][0] = lines[i][1];", false),
+        ("entry.first[0] = entry.first[1];", false),
+        // Its size is no part of the string.
         ("line = $\"{(u8)sizeof(line)}\";", false),
         // Other parts of the same variable.
         ("entry.first = \"a\" + entry.last;", false),

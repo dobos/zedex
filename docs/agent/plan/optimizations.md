@@ -277,6 +277,16 @@ To find element `i`, the index has to be multiplied by the size of an element:
 If the new language compiled to machine code in RAM instead of bytecode, it could use all of this. The
 compiler would have to fit into the ROM, and programs would need more memory (D14).
 
+## Easy ones: to do
+
+Small, well understood, and each one independent of the others. Built when the owner says so.
+
+| What | Today | Better |
+|---|---|---|
+| `line = $"Length {measure(line)}"` (owner, 2026-12-30: "leave it as it is for now") | `line` is named, so the whole string goes to a second buffer as large as `line`, and is copied: 2871 T | The piece is a number. Calculate it before anything is written and keep it, 1 or 2 bytes instead of 20. Then write directly: 2474 T and 34 bytes less code, as measured with the version before D288 |
+
+The same is true for all pieces that are numbers or single characters and come from the target: `line = other + line[1]`, `line = $"{line[0]}: {n}"`. Two things to mind: a number that is calculated early must not overtake a function in front of it that changes something (each piece at its turn, D288), so this is only for pieces with nothing but constants or simple reads in front. And a piece that is a string itself still needs the second buffer.
+
 ## Suggested order
 
 1. Registers, unused routines, `CALL` and `RET`, small replacements: with the first compiler.

@@ -32,8 +32,8 @@
 
 use super::Checker;
 use super::function_types::describe_missing_call;
-use super::joins::is_about_characters;
-use super::texts::find_character;
+use super::strings::concatenation::is_about_characters;
+use super::strings::find_character;
 use super::typed::{Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
 use super::values::calculate_cast;
@@ -107,9 +107,10 @@ impl Checker<'_> {
         );
         if is_about_characters(operation, &left, &right)
             || (!is_logical
-                && (left.known.kind.is_text() || right.known.kind.is_text()))
+                && (left.known.kind.is_string()
+                    || right.known.kind.is_string()))
         {
-            return self.build_text_operation(operation, left, right, place);
+            return self.build_string_operation(operation, left, right, place);
         }
         let left = convert_array(left);
         let right = convert_array(right);
@@ -802,7 +803,7 @@ impl Checker<'_> {
     }
 }
 
-/// Turn an array or a text into the address of its first element, as C does.
+/// Turn an array or a string into the address of its first element, as C does.
 ///
 /// # Arguments
 /// * `value` - Any value.
@@ -812,7 +813,7 @@ impl Checker<'_> {
 pub(super) fn convert_array(value: Typed) -> Typed {
     let element = match &value.known.kind {
         KnownKind::Array(element, _) => element.clone(),
-        kind if kind.is_text() => Box::new(find_character(&value.known)),
+        kind if kind.is_string() => Box::new(find_character(&value.known)),
         _ => return value,
     };
     let known = KnownType::new(KnownKind::Pointer(element));

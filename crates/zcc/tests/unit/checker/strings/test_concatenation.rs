@@ -1,4 +1,4 @@
-//! Tests of joined and compared texts.
+//! Tests of joined and compared strings.
 
 use crate::checker::tests::{list_mistakes, list_names};
 
@@ -9,7 +9,7 @@ const NAMES: &str = "struct Entry { str[8] name; u8 score; } str[20] line; \
     void show(const str text) {} void read(const char* text) {} \
     void change(str text) {} str[10] make() { return \"a\"; }";
 
-/// List the mistakes in statements with texts.
+/// List the mistakes in statements with strings.
 ///
 /// # Arguments
 /// * `body` - The statements.
@@ -24,7 +24,7 @@ fn list_numbers(body: &str) -> Vec<u16> {
 
 /// Verify what is possible.
 #[test]
-fn verify_joins() {
+fn verify_concatenations() {
     for body in [
         "line = other;",
         "line = other + GREETING;",
@@ -105,9 +105,9 @@ fn verify_unknown_sizes() {
     assert_eq!(list_numbers(body), []);
 }
 
-/// Verify that a text that surely does not fit is an error.
+/// Verify that a string that surely does not fit is an error.
 #[test]
-fn verify_long_texts() {
+fn verify_long_strings() {
     for (body, is_right) in [
         ("other = \"1234567\";", true),
         ("other = \"12345678\";", false),

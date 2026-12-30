@@ -125,7 +125,7 @@ fn verify_numbers() {
     );
 }
 
-/// Verify characters and texts, with everything a backslash can do.
+/// Verify characters and strings, with everything a backslash can do.
 #[test]
 fn verify_quotes() {
     assert_eq!(
@@ -134,8 +134,8 @@ fn verify_quotes() {
             TokenKind::Character(b'a'),
             TokenKind::Character(b'\''),
             TokenKind::Character(b'"'),
-            TokenKind::Text(vec![]),
-            TokenKind::Text(b"// \"\x7F\\\r".to_vec()),
+            TokenKind::String(vec![]),
+            TokenKind::String(b"// \"\x7F\\\r".to_vec()),
         ]
     );
     for source in ["''", "'ab'", "'a"] {
@@ -154,14 +154,14 @@ fn verify_quotes() {
     );
 }
 
-/// Verify texts with values. What is in one of them can be anything, also a
-/// text or a list.
+/// Verify strings with values. What is in one of them can be anything, also a
+/// string or a list.
 #[test]
-fn verify_joined_texts() {
-    let start = |text: &str| TokenKind::TextStart(text.into());
-    let middle = |text: &str| TokenKind::TextMiddle(text.into());
-    let end = |text: &str| TokenKind::TextEnd(text.into());
-    let text = |text: &str| TokenKind::Text(text.into());
+fn verify_interpolated_strings() {
+    let start = |text: &str| TokenKind::StringStart(text.into());
+    let middle = |text: &str| TokenKind::StringMiddle(text.into());
+    let end = |text: &str| TokenKind::StringEnd(text.into());
+    let text = |text: &str| TokenKind::String(text.into());
     assert_eq!(
         read_kinds("$\"n = {n}, {m}!\" + n"),
         [
@@ -201,14 +201,17 @@ fn verify_joined_texts() {
         ]
     );
     for (source, expected) in [
-        ("$\"a", vec![(MessageKind::OpenText, 1, 1)]),
-        (" $\"a{b", vec![(MessageKind::OpenText, 1, 2)]),
+        ("$\"a", vec![(MessageKind::OpenString, 1, 1)]),
+        (" $\"a{b", vec![(MessageKind::OpenString, 1, 2)]),
         (
             "$\"a{b\nc}\";",
-            vec![(MessageKind::OpenText, 1, 1), (MessageKind::OpenText, 2, 3)],
+            vec![
+                (MessageKind::OpenString, 1, 1),
+                (MessageKind::OpenString, 2, 3),
+            ],
         ),
-        ("$\"a{b}c", vec![(MessageKind::OpenText, 1, 1)]),
-        ("$\"{$\"{a", vec![(MessageKind::OpenText, 1, 1)]),
+        ("$\"a{b}c", vec![(MessageKind::OpenString, 1, 1)]),
+        ("$\"{$\"{a", vec![(MessageKind::OpenString, 1, 1)]),
         ("$\"a}b\"", vec![(MessageKind::WrongEscape, 1, 4)]),
         ("$ \"a\"", vec![(MessageKind::WrongCharacter, 1, 1)]),
     ] {
@@ -273,7 +276,7 @@ fn verify_library_paths() {
             TokenKind::LibraryPath(b"48k/my-rom.zc".to_vec()),
             TokenKind::Sign(Sign::Semicolon),
             TokenKind::Keyword(Keyword::Import),
-            TokenKind::Text(b"a.zc".to_vec()),
+            TokenKind::String(b"a.zc".to_vec()),
             TokenKind::Sign(Sign::Semicolon),
             build_name("a"),
             TokenKind::Sign(Sign::Less),
@@ -309,7 +312,7 @@ fn verify_several_problems() {
         [
             (MessageKind::WrongCharacter, 1, 3),
             (MessageKind::WrongCharacter, 1, 5),
-            (MessageKind::OpenText, 2, 1),
+            (MessageKind::OpenString, 2, 1),
             (MessageKind::WrongNumber, 3, 5),
             (MessageKind::WrongCharacter, 4, 1),
             (MessageKind::OpenComment, 4, 5),
@@ -325,11 +328,11 @@ fn verify_several_problems() {
 
 /// Verify that the lexer reads every character as it was written.
 #[test]
-fn verify_escaped_texts() {
+fn verify_escaped_strings() {
     let all: Vec<u8> = (0..=255).collect();
     let source = format!("\"{}\"", write_escaped(&all));
     let (tokens, problems) = read_tokens(source.as_bytes());
     assert_eq!(problems, []);
-    assert_eq!(tokens[0].kind, TokenKind::Text(all));
+    assert_eq!(tokens[0].kind, TokenKind::String(all));
     assert_eq!(write_escaped(b"a\n'"), "a\\x0A\\'");
 }

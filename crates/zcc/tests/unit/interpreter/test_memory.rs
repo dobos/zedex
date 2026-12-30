@@ -64,7 +64,7 @@ fn verify_use() {
         void f() { u8[10] a; a[0] = 1; } void h() { u8[4] a; a[0] = 1; } \
         u8 k(u8 a) { return a; }";
     let expected = "memory used for variables: 11 bytes\n\
-        memory used for constants and texts: 3 bytes\n";
+        memory used for constants and strings: 3 bytes\n";
     let results = run_calls(source, &["f()", "h()", "f()", "k(1)"]);
     assert_eq!(results.last().unwrap(), expected);
     assert_eq!(run_calls("u8 k(u8 a) { return a; }", &["k(1)"]), ["1", ""]);
@@ -156,9 +156,9 @@ fn verify_use_of_calls() {
     assert_eq!(results, ["8", "4", expected]);
 }
 
-/// Verify the operations with texts, and that a missing 0 is noticed.
+/// Verify the operations with strings, and that a missing 0 is noticed.
 #[test]
-fn verify_texts() {
+fn verify_strings() {
     let source = "str[4] a = \"xy\"; char[2] b = { 'p', 'q' }; \
         u8 add(char c) { a += c; return sizeof(a); } \
         char get(u8 i) { return a[i]; } \

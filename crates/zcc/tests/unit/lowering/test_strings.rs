@@ -1,4 +1,4 @@
-//! Tests of steps with texts.
+//! Tests of steps with strings.
 
 use crate::lowering::tests::translate_text;
 
@@ -40,20 +40,33 @@ fn verify_steps(pairs: &[(&str, &str)]) {
     }
 }
 
-/// Verify how a text is copied.
+/// Verify that one character is stored like any number, without a buffer.
+#[test]
+fn verify_characters() {
+    verify_steps(&[
+        ("line[0] = 'x';", "store u8 120 at &line"),
+        (
+            "line[0] = line[1];",
+            "t1 = load u8 at &line + 1 / store u8 t1 at &line",
+        ),
+        ("line[1] = (char)sizeof(line);", "store u8 20 at &line + 1"),
+    ]);
+}
+
+/// Verify how a string is copied.
 #[test]
 fn verify_copies() {
     verify_steps(&[
         ("line = other;", "append_str(&line, 20, &other)"),
         ("line = a;", "append_str(&line, 20, a)"),
         ("b = a;", "append_str(b, b.size, a)"),
-        ("line = \"ab\";", "copy 3 bytes from &text.1 to &line"),
+        ("line = \"ab\";", "copy 3 bytes from &string.1 to &line"),
         ("line = \"\";", "clear 1 byte at &line"),
         ("b = \"\";", "clear 1 byte at b"),
-        ("b = \"ab\";", "append_str(b, b.size, &text.1)"),
+        ("b = \"ab\";", "append_str(b, b.size, &string.1)"),
         ("line = line;", ""),
         ("str[6] d = a;", "append_str(&d, 6, a)"),
-        ("str[6] d = \"ab\";", "copy 3 bytes from &text.1 to &d"),
+        ("str[6] d = \"ab\";", "copy 3 bytes from &string.1 to &d"),
         (
             "show(line = other);",
             "append_str(&line, 20, &other) / call show(&line)",
@@ -67,7 +80,8 @@ fn verify_copies() {
     for (source, expected) in [
         (
             "str[9] f() { return \"ab\"; }",
-            "t1, t2 = append_str(result, result.size, &text.1) / return t1, t2",
+            "t1, t2 = append_str(result, result.size, &string.1) / return t1, \
+             t2",
         ),
         (
             "str[9] f() { return \"\"; }",
@@ -96,7 +110,7 @@ fn verify_copies() {
 
 /// Verify how pieces follow each other.
 #[test]
-fn verify_joins() {
+fn verify_concatenations() {
     verify_steps(&[
         (
             "line = a + other + c;",
@@ -106,7 +120,7 @@ fn verify_joins() {
         // The length of a constant is known. The last piece brings the 0.
         (
             "str[9] d; d = \"ab\" + a;",
-            "copy 2 bytes from &text.1 to &d / append_str(&d + 2, 7, a)",
+            "copy 2 bytes from &string.1 to &d / append_str(&d + 2, 7, a)",
         ),
         (
             "str[9] d; d = 'x' + a;",
@@ -117,7 +131,7 @@ fn verify_joins() {
             "store u8 120 at &d / \
              t1, t2 = append_str(&d + 1, 8, a) / append_char(t1, t2, 121)",
         ),
-        // The text is there already.
+        // The string is there already.
         (
             "line = line + other;",
             "t1, t2 = find_end(&line, 20) / append_str(t1, t2, &other)",
@@ -145,7 +159,7 @@ fn verify_joins() {
         (
             "line = c + make(line);",
             "t2, t3 = append_char(&t1, 20, c) / -, t4 = call make(t2, t3, \
-             &line) / copy text of 20 bytes, t4 left, from &t1 to &line",
+             &line) / copy string of 20 bytes, t4 left, from &t1 to &line",
         ),
         (
             "line += make(other);",
@@ -168,8 +182,8 @@ fn verify_stars() {
         // At most 3 digits, and there are 16 bytes.
         (
             "line = $\"n = {n}!\";",
-            "copy 4 bytes from &text.1 to &line / t3 = load u8 at &n / t1, t2 \
-             = call format_u8(&line + 4, 16, t3) / append_char(t1, t2, 33)",
+            "copy 4 bytes from &string.1 to &line / t3 = load u8 at &n / t1, \
+             t2 = call format_u8(&line + 4, 16, t3) / append_char(t1, t2, 33)",
         ),
         (
             "str[4] d = $\"{n}\";",
@@ -198,15 +212,15 @@ fn verify_stars() {
         ),
         (
             "line += $\"{12}\";",
-            "t1, t2 = find_end(&line, 20) / append_value(t1, t2, &text.1)",
+            "t1, t2 = find_end(&line, 20) / append_value(t1, t2, &string.1)",
         ),
         // The value has to know the place that there really is.
         (
             "line += $\"{n}\" + line;",
             "t2, t3 = append_str(&t1, 20, &line) / t5 = load u8 at &n / call \
              format_u8(&t4, 4, t5) / t6, t7 = append_value(t2, t3, &t4) / -, \
-             t8 = append_str(t6, t7, &line) / copy text of 20 bytes, t8 left, \
-             from &t1 to &line",
+             t8 = append_str(t6, t7, &line) / copy string of 20 bytes, t8 \
+             left, from &t1 to &line",
         ),
     ] {
         let source = format!(
@@ -231,7 +245,7 @@ fn verify_values() {
         ),
         (
             "line = $\"{5}{'x'}\";",
-            "copy 3 bytes from &text.1 to &line",
+            "copy 3 bytes from &string.1 to &line",
         ),
         // Each value is calculated when it is its turn.
         (
@@ -270,30 +284,30 @@ fn verify_hidden_places() {
             "line = a + line;",
             "t2, t3 = append_str(&t1, 20, a) / \
              -, t4 = append_str(t2, t3, &line) / \
-             copy text of 20 bytes, t4 left, from &t1 to &line",
+             copy string of 20 bytes, t4 left, from &t1 to &line",
         ),
         (
             "line = \"x\" + (str[9])a + line + '.';",
             "store u8 120 at &t1 / append_str(&t2, 9, a) / t3, t4 = \
              append_str(&t1 + 1, 19, &t2) / t5, t6 = append_str(t3, t4, \
-             &line) / -, t7 = append_char(t5, t6, 46) / copy text of 20 \
+             &line) / -, t7 = append_char(t5, t6, 46) / copy string of 20 \
              bytes, t7 left, from &t1 to &line",
         ),
         (
             "line += line;",
             "t2, t3 = append_str(&t1, 20, &line) / -, t4 = append_str(t2, t3, \
-             &line) / copy text of 20 bytes, t4 left, from &t1 to &line",
+             &line) / copy string of 20 bytes, t4 left, from &t1 to &line",
         ),
         // How large b is, only the running program knows.
         (
             "b = make(b);",
             "call make(&t1, 9, b) / append_str(b, b.size, &t1)",
         ),
-        // The function says where its text ends.
+        // The function says where its string ends.
         (
             "line = make(line);",
             "-, t2 = call make(&t1, 9, &line) / \
-             copy text of 9 bytes, t2 left, from &t1 to &line",
+             copy string of 9 bytes, t2 left, from &t1 to &line",
         ),
         (
             "show(other + c);",
@@ -388,7 +402,7 @@ fn verify_comparisons() {
             "t = line != a;",
             "t1 = is_equal_str(&line, a) / t2 = t1 == 0 / store u8 t2 at &t",
         ),
-        ("bool d = a == \"x\";", "d = is_equal_str(a, &text.1)"),
+        ("bool d = a == \"x\";", "d = is_equal_str(a, &string.1)"),
         (
             "if (a != b) { c = 'x'; }",
             "t1 = is_equal_str(a, b) / if t1 != 0 go to end, else then / \

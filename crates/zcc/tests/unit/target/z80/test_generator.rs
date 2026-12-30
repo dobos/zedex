@@ -726,9 +726,9 @@ fn verify_calls() {
     );
 }
 
-/// Verify that texts arrive with their sizes, in registers and on the stack.
+/// Verify that strings arrive with their sizes, in registers and on the stack.
 #[test]
-fn verify_texts() {
+fn verify_strings() {
     let source = "str[20] line; str[8] small; \
         void fill(out str text, char c) { u8 i = 0; \
             while (i < sizeof(text) - 1) { text[i] = c; i++; } \
@@ -748,11 +748,11 @@ fn verify_texts() {
     verify_results(source, &[("run", &[0]), ("run", &[3])]);
 }
 
-/// Verify texts as results. The interpreter cannot run the assembly that writes
-/// them, so what is expected is given here. Assembly code also has to give back
-/// where the text ends.
+/// Verify strings as results. The interpreter cannot run the assembly that
+/// writes them, so what is expected is given here. Assembly code also has to
+/// give back where the string ends.
 #[test]
-fn verify_text_results() {
+fn verify_string_results() {
     let source = "#pragma warning(C1010, off)\n\
         str[20] line; struct Entry { char before; str[8] name; char after; } \
         Entry entry; \

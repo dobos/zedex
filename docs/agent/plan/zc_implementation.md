@@ -427,15 +427,15 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **Tested** (2026-12-29): in the random programs, about every fourth call goes through a pointer, some of them to one of two functions. Four runs with 60 programs each on the emulator and two against GCC: no difference. Four breaks on purpose were all found.
 - **Open, in the debugger:** `calls` in the console shows `main.jump_HL` instead of the name of the function. And while `IX` has the address, `up` shows wrong values for the variables of the caller. That also happens with ROM routines that get a value in `IX`.
 
-### Texts (9c-6)
+### Strings (9c-6)
 
-`checker/texts.rs`, and small changes where types are compared. The design is in [zc_strings](zc_strings.md), its reasons in [zc-strings](../../zc-strings.md). **Steps 1 to 3 of 5 are done: the types, texts on their way, and copying, joining and comparing.**
+`checker/strings.rs`, and small changes where types are compared. The design is in [zc_strings](zc_strings.md), its reasons in [zc-strings](../../zc-strings.md). **Steps 1 to 3 of 5 are done: the types, texts on their way, and copying, joining and comparing.**
 
 | Written | Known type | In memory |
 |---|---|---|
-| `str[20] name` | `Text(20)` | the same as `char[20]` |
-| `str name`, a parameter | `Text` without a size | an address, and a byte with the size |
-| `const str name` | `TextAddress` | the same as `const char*` |
+| `str[20] name` | `String(20)` | the same as `char[20]` |
+| `str name`, a parameter | `String` without a size | an address, and a byte with the size |
+| `const str name` | `StringAddress` | the same as `const char*` |
 
 - **The parser** knows `str` as the name of a type, and `[20]` behind it as for an array. The checker makes a size of the last brackets, except for `const str`, which has none.
 - **Behind the checker, little is new.** A `str[20]` is an array of characters whose address stands for it, a `const str` is a pointer. A test translates one program with `str` and one with `char`, and both give the same steps.
@@ -453,18 +453,18 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 | `return describe(n - 1)` | `call describe(result, result.size, t1)` | the same |
 | `sizeof(text)` | the variable `text.size` | |
 
-- **`sizeof` of a parameter** is a kind of expression of its own (`TextSize`), a `u8` from 1 to 255. It is no constant, so `u8[sizeof(text)] list;` is an error. `&text` is one, too: its type would need the size.
+- **`sizeof` of a parameter** is a kind of expression of its own (`StringSize`), a `u8` from 1 to 255. It is no constant, so `u8[sizeof(text)] list;` is an error. `&text` is one, too: its type would need the size.
 - **`out str`** goes *in*, unlike all other `out`: its address does. So it cannot share a register with another argument.
 - **The hidden place for `a = f(a)`** (D262): `checker/results.rs` searched for structs that share a place with an argument already (C1009). The same search now covers texts, for all functions and not only foreign ones. It notes the call for lowering, and gives the warning C1010. New in it, also for structs: an address from the caller cannot lead to a local variable that is not `static`.
 - **Tested** (2026-12-29): one program with `str`, and one in which address and size are passed by hand, have the same steps. On the emulator, results from assembly code that fills exactly the size it gets: into variables, fields, hidden places, through function pointers and two functions, and a function that reads its argument while it writes. 25 cases for the warning. Six breaks on purpose, all found.
 - **Corrected in the random programs:** two tests wrote files with the same names at the same time. If one read a file that the other had just emptied, that program had no functions and was silently not compared.
 
-**Step 3, copying, joining, comparing.** `checker/joins.rs`, `lowering/texts.rs`, `library/generic/strings.zc` and `library/z80/strings.zc`. Textbook knowledge; no source was read. There is one new kind of step, for four operations. For `str[20] line; const str name;`:
+**Step 3, copying, joining, comparing.** `checker/strings/concatenation.rs`, `lowering/strings.rs`, `library/generic/strings.zc` and `library/z80/strings.zc`. Textbook knowledge; no source was read. There is one new kind of step, for four operations. For `str[20] line; const str name;`:
 
 | Source | Steps |
 |---|---|
 | `line = name;` | `append_str(&line, 20, name)` |
-| `line = "* " + name + '!';` | `copy 2 bytes from &text.1 to &line`, `t1, t2 = append_str(&line + 2, 18, name)`, `append_char(t1, t2, 33)` |
+| `line = "* " + name + '!';` | `copy 2 bytes from &string.1 to &line`, `t1, t2 = append_str(&line + 2, 18, name)`, `append_char(t1, t2, 33)` |
 | `line += name;` | `t1, t2 = find_end(&line, 20)`, `append_str(t1, t2, name)` |
 | `line == name` | `t1 = is_equal_str(&line, name)` |
 
@@ -478,15 +478,15 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **Corrected from step 2:** the search took a `str[8]` and a `str[9]` for different places. But the caller can put the result of a function `str[9]` into a `str[8]`. So `return make(other);` with a global `other` could destroy `other` while it was read.
 - **Corrected from 9c-5:** `a += b` with structs copied `b` to `a`, without a message. Lowering forgot the operator. Now the checker makes the call `add_P(a, b)` of it. In `l[i++] += b`, the place would be calculated twice, so this is an error.
 - **Tested** (2026-12-29): `tests/strings.rs` writes random programs and calculates each text in Rust at the same time. The interpreter and the emulator, with both versions of the library, give the same texts: about 7000 programs. They found two flaws: `"a" == "a"` compared addresses, and S9 in [zc_strings](zc_strings.md). Eight breaks on purpose in the compiler and in both libraries: the random programs find all of them.
-- **Afterwards (2026-12-29):** the smaller size travels (D271), `find_passed_size` in `lowering/texts.rs`. From a hidden place, a joined text is copied only up to its 0, with a step of its own: the last piece says how many bytes are left, so `LDIR` gets `size - left + 1`. For 10 characters in a `str[255]`, the statement `mine = "* " + name + '!'` needs 1472 T instead of 6483 T. The `verifier` cannot know this number, so the generator claims the largest one. The text of a function is still copied with its whole place, because it does not say where it ends. It will with S7. Seven more breaks, all found; 3500 more random programs without a difference.
+- **Afterwards (2026-12-29):** the smaller size travels (D271), `find_passed_size` in `lowering/strings.rs`. From a hidden place, a joined text is copied only up to its 0, with a step of its own: the last piece says how many bytes are left, so `LDIR` gets `size - left + 1`. For 10 characters in a `str[255]`, the statement `mine = "* " + name + '!'` needs 1472 T instead of 6483 T. The `verifier` cannot know this number, so the generator claims the largest one. The text of a function is still copied with its whole place, because it does not say where it ends. It will with S7. Seven more breaks, all found; 3500 more random programs without a difference.
 - **Speed of the two libraries**, for each character: `append_str` 50 T in assembly, 525 T in ZC (865 T with `text[i]`, before it used a pointer); `find_end` 33 and 300; `is_equal_str` 49 and 498. The compiler keeps all variables in the frame. With registers, the loop in ZC would need about 71 T, counted by hand. A good measure for the optimizer.
 
-**Values in texts, `$"n = {n}!"`** (first part of step 4, 2026-12-29). Lexer, `parser/expressions.rs`, `checker/formats.rs`, `lowering/texts.rs`. The syntax is that of C#; no source was read.
+**Values in texts, `$"n = {n}!"`** (first part of step 4, 2026-12-29). Lexer, `parser/expressions.rs`, `checker/strings/interpolation.rs`, `lowering/strings.rs`. The syntax is that of C#; no source was read.
 
 - **The lexer cuts the text into parts:** `$"n = {n}!"` gives *start* `n = `, the word `n`, and *end* `!`. With more values, there is a *middle* between them. What stands in `{}` are normal tokens, so it can be any expression, also with another text in it. The lexer keeps a list of the texts that are open, with the number of braces that are open in each value, to know which `}` is the last one.
-- **The checker makes the same list of pieces as for `+`.** A constant becomes characters at once. For any other value, it looks for `format_` and the name of the type, and marks the piece with `Formatted`.
+- **The checker makes the same list of pieces as for `+`.** A constant becomes characters at once. For any other value, it looks for `format_` and the name of the type, and marks the piece with `FormattedValue`.
 - **One step for a value:** `t1, t2 = call format_u16(&line + 4, 16, n)`. Each function with a text as its result gives back where the 0 is and how many bytes are left. So it writes directly where the text goes on.
-- **Each piece at its turn (D288, 2026-12-30).** `write_text` in `lowering/texts.rs` calculates a piece and writes it before it looks at the next one. So a function that changes something needs no special care. `checker/buffers.rs` compares the *names* in the source: if the target is named, other than as the first piece of a `=`, the whole text goes to a second buffer (C1010). It replaces `checker/direct.rs`, which looked for functions that could run late, and the search for texts in `checker/results.rs`. What a line does not show, such as a function that reads the global target, is up to the programmer.
+- **Each piece at its turn (D288, 2026-12-30).** `write_string` in `lowering/strings.rs` calculates a piece and writes it before it looks at the next one. So a function that changes something needs no special care. `checker/strings/buffers.rs` compares the *names* in the source: if the target is named, other than as the first piece of a `=`, the whole text goes to a second buffer (C1010). It replaces `checker/direct.rs`, which looked for functions that could run late, and the search for texts in `checker/results.rs`. What a line does not show, such as a function that reads the global target, is up to the programmer.
 - **Short functions** never write more than their type allows, such as `format_u16`. They get all the space that is left. Others get at most the size of their type (D271), and the difference is added afterwards: `t3 = t2 + 10`. If only the running program knows the space, a comparison finds the smaller size. One trap: a short function can itself get more than its type says, so it must not take its own type for the limit. The first try limited the size inside of each function, but this made `join` in `people.zc` larger by 68 bytes.
 - **Without a `return`** (`#pragma unreturned on`), such a function now gives back an empty text. The caller goes on at the end, so there has to be one.
 - **Stars** (`#pragma stroverflow(stars)`, D277): a hidden place, `call format_u16(&t1, 6, n)`, `append_value(&line + 4, 16, &t1)`. `append_value` goes on as `append_str` does, but if the 0 has not been reached at the end of the place, it begins again and writes stars. Where a value always fits, this is not needed, and the direct way is taken.
@@ -889,23 +889,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 - *Parameters and local variables* are in the way, too: a program with a global `value`, `position`, `row` or (generic library) `count` gets `C0502` in a file of the library. Renaming them one by one does not end, as every library has such names.
 Proposed, not decided: a local name only collides with global names of its own file and of the files that this one imports.
 
-**To do: names in the Rust code for `str` (owner, 2026-12-30), after the formats are finished.** Names such as `buffers.rs`, `joins.rs` and `texts.rs` do not say that they are about `str`, and "text" can also be the text of a message. So the files move into a module `strings`, and the types follow. Nothing else changes in this step.
-
-| Now | Later |
-|---|---|
-| `checker/texts.rs` | `checker/strings.rs` (the type `str`), with the others below it |
-| `checker/joins.rs` | `checker/strings/concatenation.rs` |
-| `checker/formats.rs` | `checker/strings/interpolation.rs` |
-| `checker/buffers.rs` | `checker/strings/buffers.rs` |
-| `lowering/texts.rs` | `lowering/strings.rs` |
-| `KnownKind::Text`, `TextAddress`; `TypeKind::Text` | `String`, `StringAddress`; `String` |
-| `TypedKind::Text`, `Join`, `Formatted`, `TextSize`, `TextCopy` | `StringConstant`, `Concatenation`, `FormattedValue`, `StringSize`, `StringCopy` |
-| `ExpressionKind::Text`, `JoinedText`; `TextPart` | `StringConstant`, `InterpolatedString`; `StringPart` |
-| `StepKind::Text`, `CopyText`; `TextOperation` | `String`, `CopyString`; `StringOperation` |
-| `Wanted::Text`; `Piece`, `TextStart`, `WantedEnd` in the lowering | `String`; `StringPiece`, `StringStart`, `StringEnd` |
-| functions such as `is_text`, `translate_text`, `write_text` | `is_string`, `translate_string`, `write_string` |
-
-The files with unit tests get the same names. There are no traits for `str`, only enums and structs.
+**Done: names in the Rust code for `str` (owner, 2026-12-30).** "Text" can also be the text of a message or of a source file, so everything about `str` is called *string* now, also in the messages, in `--show`, and in the grammar (`STRING`, `interpolated_string`). The files are `checker/strings.rs` with `concatenation`, `interpolation` and `buffers` below it, and `lowering/strings.rs`; the unit tests follow. "Text" stays for messages, source files and assembly. The programs that the compiler makes are the same, byte for byte. The library still says `text` in its comments and parameters; that belongs to the names in the library, above.
 
 **To do: a paper about strings without a heap (owner, 2026-12-30, D287).** First a deeper look at the literature, above all C#, Rust and GCC: is the combination new? Plan and notes: [strings_paper](strings_paper.md).
 

@@ -187,7 +187,7 @@ impl Checker<'_> {
                 _ => "variables = RAM",
             },
             ("file", Some(value)) => match &value.kind {
-                ExpressionKind::Text(name) if !name.is_empty() => {
+                ExpressionKind::StringConstant(name) if !name.is_empty() => {
                     area.file = Some(String::from_utf8_lossy(name).into());
                     return;
                 }
@@ -402,7 +402,7 @@ impl Checker<'_> {
     }
 
     /// Find where the constants without a name go that something needs, such
-    /// as its texts.
+    /// as its strings.
     ///
     /// # Arguments
     /// * `index` - The symbol of a function or a global variable.

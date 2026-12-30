@@ -34,7 +34,7 @@ const SEVERAL_ADDRESSES: &str = "a start value from several addresses";
 /// # Arguments
 /// * `checker` - The checked program.
 /// * `variable` - The variable.
-/// * `data` - All data so far. Texts in the start value are added.
+/// * `data` - All data so far. Strings in the start value are added.
 ///
 /// # Returns
 /// Its data.
@@ -87,7 +87,7 @@ pub(super) fn translate_variable(
 /// * `source` - The function with the variable.
 /// * `memory` - Which of its locals are in memory.
 /// * `new` - The variable.
-/// * `data` - All data so far. Texts in the start value are added.
+/// * `data` - All data so far. Strings in the start value are added.
 ///
 /// # Returns
 /// Its data, or nothing if there is a mistake in its type.
@@ -163,9 +163,11 @@ impl Translator<'_> {
                 }
                 missing
             }
-            (TypedKind::Text(text), kind) if kind.is_array() => {
-                parts.push(DataPart::Text(text.clone()));
-                self.checker.get_size(kind) - text.len() as i64
+            (TypedKind::StringConstant(characters), kind)
+                if kind.is_array() =>
+            {
+                parts.push(DataPart::String(characters.clone()));
+                self.checker.get_size(kind) - characters.len() as i64
             }
             // (i16)&a has the same two bytes as &a.
             (TypedKind::Convert(inner), _)

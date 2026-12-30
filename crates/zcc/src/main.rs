@@ -276,7 +276,7 @@ fn describe_fault(fault: &Fault, translation: &Translation) -> String {
 /// * `translation` - The program.
 ///
 /// # Returns
-/// One line for each variable, constant or text in memory, then several
+/// One line for each variable, constant or string in memory, then several
 /// lines for each function, with an empty one between two of them. A gap has
 /// one line.
 fn describe_translation(translation: &Translation) -> String {

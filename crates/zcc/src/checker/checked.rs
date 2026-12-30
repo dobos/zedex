@@ -26,7 +26,7 @@ pub(crate) struct CheckedFunction<'a> {
     pub name: &'a str,
     /// Where it is.
     pub location: Location,
-    /// Where its texts and other constants without a name go.
+    /// Where its strings and other constants without a name go.
     pub constants: Option<Placement>,
     /// How many of the locals are parameters. They are the first ones.
     pub parameters: usize,
@@ -132,7 +132,7 @@ pub(crate) struct CheckedVariable<'a> {
     pub name: &'a str,
     /// Where it is.
     pub location: Location,
-    /// Where the texts in its start value go.
+    /// Where the strings in its start value go.
     pub constants: Option<Placement>,
     /// Its type.
     pub known: &'a KnownType,

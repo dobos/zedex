@@ -177,7 +177,7 @@ Noticed while writing it, not tried: `find_end` has to stop when the room is use
 **S7. How a value becomes a text.** Settled for integers (D272) and built: a function with a fixed name, whose result type gives the maximum: `str[6] format_u16(u16 value)`, `str[14] format_Point(in Point value)`.
 
 - Each function with a result `str` also returns the place of its 0 in `HL` and the bytes that are left in `A`. So it can write directly into the text, and the next piece goes on there. `[naked]` functions have to do the same.
-- Directly, each piece at its turn (D288). See `checker/buffers.rs`.
+- Directly, each piece at its turn (D288). See `checker/strings/buffers.rs`.
 - With `#pragma stroverflow(stars)` (D277), a value that may not fit goes to a hidden place of the size of its type, and `append_value` copies it from there or writes stars.
 - `line = change(line)` also copies only the text now, not the whole place.
 

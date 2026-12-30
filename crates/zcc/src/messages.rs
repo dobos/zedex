@@ -21,9 +21,9 @@ pub enum MessageKind {
     WrongCharacter = 101,
     /// Single quotes without exactly one character.
     WrongCharacterValue = 102,
-    /// A text without a quote at its end.
-    OpenText = 103,
-    /// A backslash in a text with something unknown behind it.
+    /// A string without a quote at its end.
+    OpenString = 103,
+    /// A backslash in a string with something unknown behind it.
     WrongEscape = 104,
     /// A comment without an end.
     OpenComment = 105,
@@ -165,11 +165,11 @@ pub enum MessageKind {
     Banana = 1008,
     /// A struct as result that can be at the place of an argument.
     SharedResult = 1009,
-    /// A text that goes to a second buffer, as its target is in it.
+    /// A string that goes to a second buffer, as its target is in it.
     HiddenCopy = 1010,
     /// The address of something that is gone when the function has ended.
     LostAddress = 1011,
-    /// A value in a text for which there may be too little space.
+    /// A value in a string for which there may be too little space.
     CutValue = 1012,
 }
 

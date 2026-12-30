@@ -62,7 +62,7 @@ impl File {
         })
     }
 
-    /// Find what becomes of a value that does not fit into its text.
+    /// Find what becomes of a value that does not fit into its string.
     ///
     /// # Arguments
     /// * `place` - Where the value is.
@@ -89,10 +89,10 @@ pub struct OverflowChange {
 }
 
 /// An overflow says what becomes of a value in `$"{n}"` that does not fit into
-/// its text.
+/// its string.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Overflow {
-    /// It is cut off, as any other text. This is what usually happens.
+    /// It is cut off, as any other string. This is what usually happens.
     Truncate,
     /// Stars take its place, so nobody reads a wrong number.
     Stars,
@@ -458,12 +458,12 @@ pub struct Expression {
     pub place: Place,
 }
 
-/// A text part is a piece of a text with values.
+/// A string part is a piece of a string with values.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TextPart {
+pub enum StringPart {
     /// Characters that are always the same. There can be none.
     Characters(Vec<u8>),
-    /// `{n}`, a value that becomes a text.
+    /// `{n}`, a value that becomes a string.
     Value(Expression),
 }
 
@@ -477,9 +477,9 @@ pub enum ExpressionKind {
     /// `'A'`
     Character(u8),
     /// `"Hello"`, without a 0 at its end.
-    Text(Vec<u8>),
+    StringConstant(Vec<u8>),
     /// `$"n = {n}!"`
-    JoinedText(Vec<TextPart>),
+    InterpolatedString(Vec<StringPart>),
     /// `true` or `false`
     Truth(bool),
     /// `lives`, a variable, constant or function.
@@ -635,8 +635,8 @@ pub enum TypeKind {
     U16,
     /// `i16`
     I16,
-    /// `str`, a text. The size of `str[20]` is that of an array around it.
-    Text,
+    /// `str`, a string. The size of `str[20]` is that of an array around it.
+    String,
     /// `Ball`, a struct or a name from `typedef`.
     Named(String),
     /// `u8*`

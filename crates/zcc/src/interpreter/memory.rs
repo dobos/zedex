@@ -16,7 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::intermediate::{
-    ADDRESS_TYPE, Data, DataKind, DataPart, NumberType, TextOperation,
+    ADDRESS_TYPE, Data, DataKind, DataPart, NumberType, StringOperation,
     count_units,
 };
 use crate::lowering::Translation;
@@ -41,7 +41,7 @@ pub struct Memory {
     functions: BTreeMap<i64, String>,
     /// How many bytes the variables of the whole program have.
     variables: i64,
-    /// How many bytes constants and texts have.
+    /// How many bytes constants and strings have.
     constants: i64,
     /// How many bytes all functions have that run at the moment.
     local: i64,
@@ -144,7 +144,7 @@ impl Memory {
                 DataPart::Number(kind, value) => {
                     split_number(*value, kind.get_size())
                 }
-                DataPart::Text(text) => text.clone(),
+                DataPart::String(characters) => characters.clone(),
                 DataPart::Address(name, distance) => {
                     let value = self.find_address(name)? + distance;
                     split_number(value, ADDRESS_TYPE.get_size())
@@ -336,7 +336,7 @@ impl Memory {
         self.write_bytes(address, &vec![0; size as usize]);
     }
 
-    /// Do something with a text.
+    /// Do something with a string.
     ///
     /// # Arguments
     /// * `operation` - What to do.
@@ -347,15 +347,15 @@ impl Memory {
     ///
     /// # Errors
     /// Fails if a byte is read that was never written.
-    pub fn execute_text(
+    pub fn execute_string(
         &mut self,
-        operation: TextOperation,
+        operation: StringOperation,
         values: &[i64],
     ) -> Result<Vec<i64>, String> {
         let kind = NumberType::U8;
         let mut position = values[0];
         let mut other = *values.last().expect("each one has values");
-        if operation == TextOperation::Compare {
+        if operation == StringOperation::Compare {
             loop {
                 let first = self.load(kind, position)?;
                 if first != self.load(kind, other)? {
@@ -372,26 +372,26 @@ impl Memory {
         let start = (position, left);
         while left > 1 {
             let character = match operation {
-                TextOperation::FindEnd => self.load(kind, position)?,
-                TextOperation::Append | TextOperation::AppendValue => {
+                StringOperation::FindEnd => self.load(kind, position)?,
+                StringOperation::Append | StringOperation::AppendValue => {
                     self.load(kind, other)?
                 }
                 _ => other,
             };
-            if character == 0 && operation != TextOperation::AppendCharacter {
+            if character == 0 && operation != StringOperation::AppendCharacter {
                 break;
             }
-            if operation != TextOperation::FindEnd {
+            if operation != StringOperation::FindEnd {
                 self.store(kind, position, character);
             }
             position += 1;
             left -= 1;
-            if operation == TextOperation::AppendCharacter {
+            if operation == StringOperation::AppendCharacter {
                 break;
             }
             other += 1;
         }
-        if operation == TextOperation::AppendValue
+        if operation == StringOperation::AppendValue
             && self.load(kind, other)? != 0
         {
             (position, left) = start;
@@ -401,7 +401,7 @@ impl Memory {
                 left -= 1;
             }
         }
-        if operation != TextOperation::FindEnd {
+        if operation != StringOperation::FindEnd {
             self.store(kind, position, 0);
         }
         Ok(vec![ADDRESS_TYPE.convert_value(position), left])
@@ -448,7 +448,7 @@ impl Memory {
         let mut text = String::new();
         for (name, size) in [
             ("variables", variables),
-            ("constants and texts", self.constants),
+            ("constants and strings", self.constants),
         ] {
             if size > 0 {
                 let size = count_units(size, "byte");

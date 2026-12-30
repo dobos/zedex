@@ -2,7 +2,7 @@
 //!
 //! The way of a program through the modules, as far as they exist:
 //!
-//! 1. `lexer` splits a file into tokens: names, numbers, texts and signs. It
+//! 1. `lexer` splits a file into tokens: names, numbers, strings and signs. It
 //!    uses the lists of `words`.
 //! 2. `directives` reads the lines with `#` and decides what is compiled. It
 //!    calculates numbers with `constants`.

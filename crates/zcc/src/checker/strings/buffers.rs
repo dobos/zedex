@@ -1,6 +1,6 @@
-//! Where a text is written: directly to its target, or to a second buffer.
+//! Where a string is written: directly to its target, or to a second buffer.
 //!
-//! A text is written piece by piece, from left to right, and each piece gets
+//! A string is written piece by piece, from left to right, and each piece gets
 //! its value when it is its turn. There are two cases, and only what is written
 //! in the source counts (D288):
 //!
@@ -14,43 +14,47 @@
 //! **1. The target is not named**, or it is the very first piece. Then nothing
 //! is hidden from the programmer, and nothing costs more than it seems to.
 //!
-//! **2. The target is named elsewhere.** Then the whole text goes to a second
+//! **2. The target is named elsewhere.** Then the whole string goes to a second
 //! buffer first. The warning `C1010` says so, as it costs memory.
 //!
 //! Two parts of a variable that are visibly different do not count as the same:
-//! `entry.first` and `entry.last`, or `lines[0]` and `lines[1]`. For `lines[i]`
-//! and `lines[j]`, nobody can see it, so they do.
+//! `entry.first` and `entry.last`, or `lines[0]` and `lines[1]` in an array of
+//! strings, `str[4][8] lines`. For `lines[i]` and `lines[j]`, nobody can see
+//! it, so they do.
+//!
+//! All this is about whole strings. `line[i] = line[j]` stores one character.
+//! It is an assignment like that of any number, and never comes here.
 //!
 //! **What this does not find:** a function that reads the target without having
-//! it as an argument, and an address that leads there. The text is wrong then,
-//! but nothing is written outside of the target. The programmer has to know it,
-//! and can make a copy first. `line = (str[20])("a" + wrap(line))` is such a
-//! copy, so there is no other one.
+//! it as an argument, and an address that leads there. The string is wrong
+//! then, but nothing is written outside of the target. The programmer has to
+//! know it, and can make a copy first. `line = (str[20])("a" + wrap(line))` is
+//! such a copy, so there is no other one.
 //!
 //! A `return` writes to a place that only the caller knows, always directly.
 //!
-//! **Short functions** never make a longer text than the type of their result
+//! **Short functions** never make a longer string than the type of their result
 //! allows: `format_u16` has a `str[6]` and writes at most 5 digits. They can
 //! get all the space that is left. Others have to be stopped, as here with 9
 //! characters, so the caller passes at most 10 (D271):
 //!
 //! ```text
-//! str[10] wrap(const str text) { return "<" + text + '>'; }
+//! str[10] wrap(const str name) { return "<" + name + '>'; }
 //! ```
 
 use std::collections::BTreeSet;
 
-use super::Checker;
-use super::checked::{CheckedKind, CheckedStatement};
-use super::joins::find_length;
-use super::results::{Finder, Turn};
-use super::texts::{get_text_call, list_pieces};
-use super::typed::{CallForm, Typed, TypedKind};
-use super::types::KnownKind;
+use super::concatenation::find_length;
+use super::{get_string_call, list_pieces};
+use crate::checker::Checker;
+use crate::checker::checked::{CheckedKind, CheckedStatement};
+use crate::checker::results::{Finder, Turn};
+use crate::checker::typed::{CallForm, Typed, TypedKind};
+use crate::checker::types::KnownKind;
 use crate::messages::{MessageKind, Problem};
 use crate::tree::{BinaryOperation, UnaryOperation};
 
-/// How the names of functions begin that make a text of a value.
+/// How the names of functions begin that make a string of a value.
 const FORMAT_START: &str = "format_";
 
 /// A path is the way to something in memory, as it is written.
@@ -80,7 +84,7 @@ impl Path<'_> {
     }
 }
 
-/// Get the call that writes a piece of a text.
+/// Get the call that writes a piece of a string.
 ///
 /// # Arguments
 /// * `piece` - The piece.
@@ -89,8 +93,8 @@ impl Path<'_> {
 /// The call, or nothing if the characters come from somewhere else.
 pub(crate) fn get_piece_call(piece: &Typed) -> Option<&Typed> {
     match &piece.kind {
-        TypedKind::Formatted(inner, _) => get_text_call(inner),
-        _ => get_text_call(piece),
+        TypedKind::FormattedValue(inner, _) => get_string_call(inner),
+        _ => get_string_call(piece),
     }
 }
 
@@ -98,16 +102,16 @@ pub(crate) fn get_piece_call(piece: &Typed) -> Option<&Typed> {
 ///
 /// # Arguments
 /// * `statement` - The statement, with those inside of it.
-/// * `texts` - Gets the values.
+/// * `values` - Gets the values.
 fn list_returned<'a>(
     statement: &'a CheckedStatement,
-    texts: &mut Vec<&'a Typed>,
+    values: &mut Vec<&'a Typed>,
 ) {
     if let CheckedKind::Return(Some(value)) = &statement.kind {
-        texts.push(value);
+        values.push(value);
     }
     for inner in statement.kind.list_parts().0 {
-        list_returned(inner, texts);
+        list_returned(inner, values);
     }
 }
 
@@ -182,7 +186,7 @@ impl Checker<'_> {
     /// Check whether a call never writes more than the type of its result says.
     ///
     /// # Arguments
-    /// * `call` - The call of a function that makes a text.
+    /// * `call` - The call of a function that makes a string.
     ///
     /// # Returns
     /// False if it has to be told where to stop.
@@ -204,18 +208,18 @@ impl Checker<'_> {
         self.short_functions.contains(name)
     }
 
-    /// Find all functions whose text is never longer than its type.
+    /// Find all functions whose string is never longer than its type.
     ///
     /// # Returns
     /// Their names.
-    pub(super) fn find_short_functions(&self) -> BTreeSet<String> {
+    pub(in crate::checker) fn find_short_functions(&self) -> BTreeSet<String> {
         let mut short = BTreeSet::new();
         let mut calls = Vec::new();
         for index in 0..self.symbols.len() {
             let name = self.symbols[index].name;
             let signature = self.get_signature(name);
             let result = signature.and_then(|found| found.result.as_ref());
-            let Some(KnownKind::Text(Some(size))) = result.map(|r| &r.kind)
+            let Some(KnownKind::String(Some(size))) = result.map(|r| &r.kind)
             else {
                 continue;
             };
@@ -228,16 +232,16 @@ impl Checker<'_> {
             let Some(statements) = self.statements.get(&index) else {
                 continue;
             };
-            let mut texts = Vec::new();
+            let mut values = Vec::new();
             for statement in statements {
-                list_returned(statement, &mut texts);
+                list_returned(statement, &mut values);
             }
-            if texts.iter().all(|text| {
-                find_length(text).is_some_and(|length| length < *size)
+            if values.iter().all(|value| {
+                find_length(value).is_some_and(|length| length < *size)
             }) {
                 short.insert(name.to_string());
                 // Such a call gets all that this function gets.
-                let called = texts.into_iter().filter_map(get_text_call);
+                let called = values.into_iter().filter_map(get_string_call);
                 calls.push((name, called.collect::<Vec<_>>()));
             }
         }
@@ -261,13 +265,13 @@ impl Checker<'_> {
 }
 
 impl<'a> Finder<'a> {
-    /// Find out whether a text needs a second buffer.
+    /// Find out whether a string needs a second buffer.
     ///
     /// # Arguments
-    /// * `operation` - `+` if it goes behind the text that is there.
-    /// * `new` - The text.
+    /// * `operation` - `+` if it goes behind the string that is there.
+    /// * `new` - The string.
     /// * `target` - The variable that gets it.
-    pub(super) fn verify_text(
+    pub(in crate::checker) fn verify_string(
         &mut self,
         operation: Option<BinaryOperation>,
         new: &'a Typed,
@@ -280,10 +284,10 @@ impl<'a> Finder<'a> {
         let is_first_harmless =
             pieces.first().is_some_and(|piece| match piece.kind {
                 // It is a second buffer itself.
-                TypedKind::TextCopy(_) => true,
+                TypedKind::StringCopy(_) => true,
                 _ => {
                     operation.is_none()
-                        && matches!(piece.known.kind, KnownKind::Text(_))
+                        && matches!(piece.known.kind, KnownKind::String(_))
                         && piece.is_in_memory()
                 }
             });
@@ -296,11 +300,11 @@ impl<'a> Finder<'a> {
             "{} is also on the right side, and not only at its beginning",
             path.variable.0
         );
-        let call = get_text_call(new).filter(|_| operation.is_none());
+        let call = get_string_call(new).filter(|_| operation.is_none());
         let size = self.checker.find_buffer_size(&target.known.kind, call);
         if size == 0 {
             let text = format!(
-                "{reason}, so the text needs a second buffer, and only the \
+                "{reason}, so the string needs a second buffer, and only the \
                  running program knows its size; a cast gives it one, as in \
                  (str[20])(a + b)"
             );
@@ -309,7 +313,7 @@ impl<'a> Finder<'a> {
             return;
         }
         let text = format!(
-            "{reason}, so the text goes to a second buffer of {size} bytes \
+            "{reason}, so the string goes to a second buffer of {size} bytes \
              first and is copied"
         );
         self.copies.push((new.place, text));
@@ -317,5 +321,5 @@ impl<'a> Finder<'a> {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/checker/test_buffers.rs"]
+#[path = "../../../tests/unit/checker/strings/test_buffers.rs"]
 mod tests;

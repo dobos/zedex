@@ -59,9 +59,9 @@ impl Checker<'_> {
                 continue;
             };
             let known = self.resolve_type(&parameter.wanted);
-            // Of an array or a text, only the address travels.
+            // Of an array or a string, only the address travels.
             let direction = match known.as_ref().map(|known| &known.kind) {
-                Some(KnownKind::Array(..) | KnownKind::Text(_)) => {
+                Some(KnownKind::Array(..) | KnownKind::String(_)) => {
                     Direction::In
                 }
                 _ => parameter.direction,
@@ -112,10 +112,12 @@ impl Checker<'_> {
             }
             return None;
         }
-        // The caller says where a struct or text goes, so it does not come
+        // The caller says where a struct or string goes, so it does not come
         // back.
-        let is_copied =
-            matches!(known.kind, KnownKind::Structure(_) | KnownKind::Text(_));
+        let is_copied = matches!(
+            known.kind,
+            KnownKind::Structure(_) | KnownKind::String(_)
+        );
         let widths = find_widths(Some(&known), Direction::Copy);
         if let Some(value) = value {
             return self.check_register(
@@ -324,17 +326,19 @@ fn find_widths(
         KnownKind::Char | KnownKind::U8 | KnownKind::I8 => &[Width::Byte],
         KnownKind::U16
         | KnownKind::I16
-        | KnownKind::TextAddress
+        | KnownKind::StringAddress
         | KnownKind::Pointer(_)
         | KnownKind::Function(_) => &[Width::Word],
-        KnownKind::Structure(_) | KnownKind::Array(..) | KnownKind::Text(_)
+        KnownKind::Structure(_)
+        | KnownKind::Array(..)
+        | KnownKind::String(_)
             if direction == Direction::In =>
         {
             &[Width::Word]
         }
-        KnownKind::Structure(_) | KnownKind::Array(..) | KnownKind::Text(_) => {
-            &[]
-        }
+        KnownKind::Structure(_)
+        | KnownKind::Array(..)
+        | KnownKind::String(_) => &[],
         KnownKind::Void | KnownKind::Fraction => return None,
     })
 }

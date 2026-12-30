@@ -156,10 +156,10 @@ impl<'a> Describer<'a> {
             KnownKind::Pointer(target) => {
                 SourceType::Pointer(self.find_type(&target.kind))
             }
-            KnownKind::TextAddress => {
+            KnownKind::StringAddress => {
                 SourceType::Pointer(self.find_type(&KnownKind::Char))
             }
-            KnownKind::Text(size) => SourceType::Array(
+            KnownKind::String(size) => SourceType::Array(
                 self.find_type(&KnownKind::Char),
                 size.unwrap_or(0),
             ),

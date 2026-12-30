@@ -68,7 +68,7 @@ impl Parser<'_> {
         self.position += 1;
         let place = self.find_place();
         let (path, is_library) = match self.peek(0) {
-            Some(TokenKind::Text(path)) => (path.clone(), false),
+            Some(TokenKind::String(path)) => (path.clone(), false),
             Some(TokenKind::LibraryPath(path)) => (path.clone(), true),
             _ => {
                 let expected = "a path such as \"sprite.zc\" or <sprite.zc>";

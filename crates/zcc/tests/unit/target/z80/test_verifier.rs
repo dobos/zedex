@@ -179,9 +179,9 @@ fn verify_loops() {
     assert!(found.starts_with("A should hold a"), "{found}");
 }
 
-/// Verify that a text of unknown length only changes its own place.
+/// Verify that a string of unknown length only changes its own place.
 #[test]
-fn verify_text_copies() {
+fn verify_string_copies() {
     let source = "#pragma warning(C1010, off)\n\
         u8 f(char c, u8 n) { str[20] a = \"x\"; a = \"\" + c + a; \
         return n + (u8)a[0]; } \

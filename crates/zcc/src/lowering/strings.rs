@@ -1,10 +1,10 @@
-//! Writing and comparing texts.
+//! Writing and comparing strings.
 //!
-//! Only the running program knows where a text ends. So each step that writes
+//! Only the running program knows where a string ends. So each step that writes
 //! a piece says where the next one goes on, and nothing is searched twice:
 //!
 //! ```text
-//! line = "* " + name + '!';      copy 2 bytes from &text.1 to &line
+//! line = "* " + name + '!';      copy 2 bytes from &string.1 to &line
 //!                                t1, t2 = append_str(&line + 2, 18, &name)
 //!                                append_char(t1, t2, 33)
 //! line += name;                  t3, t4 = find_end(&line, 20)
@@ -16,25 +16,25 @@
 //! only its end is needed.
 //!
 //! **Order:** each piece is calculated and written before the next one is
-//! looked at, from left to right. A function that makes a text also says where
-//! it ends. So it can write a piece, and the next one goes on there:
+//! looked at, from left to right. A function that makes a string also says
+//! where it ends. So it can write a piece, and the next one goes on there:
 //!
 //! ```text
-//! line = $"n = {n}!";            copy 4 bytes from &text.1 to &line
+//! line = $"n = {n}!";            copy 4 bytes from &string.1 to &line
 //!                                t1, t2 = call format_u16(&line + 4, 16, n)
 //!                                append_char(t1, t2, 33)
 //! ```
 //!
 //! **A second buffer** is needed if the target is also named on the right side,
-//! see the module `buffers` of the checker. It gets the whole text, which is
+//! see the module `buffers` of the checker. It gets the whole string, which is
 //! copied then. The last step says how many bytes are left there, so only the
-//! text is copied and not the whole buffer. `line += name + line` is
+//! string is copied and not the whole buffer. `line += name + line` is
 //! `line = line + name + line` here:
 //!
 //! ```text
 //! line = name + line;            t2, t3 = append_str(&t1, 20, &name)
 //!                                _, t4 = append_str(t2, t3, &line)
-//!                                copy text of 20 bytes, t4 left, ...
+//!                                copy string of 20 bytes, t4 left, ...
 //! ```
 //!
 //! **The type of the result** is a promise: from `str[10] wrap()` come at most
@@ -56,7 +56,7 @@
 //! it goes to a hidden place, except where it always fits:
 //!
 //! ```text
-//! line = $"{text}{n}";           t1, t2 = append_str(&line, 20, text)
+//! line = $"{name}{n}";           t1, t2 = append_str(&line, 20, &name)
 //!                                call format_u16(&t3, 6, n)
 //!                                append_value(t1, t2, &t3)
 //! ```
@@ -66,43 +66,43 @@
 //! No instruction does any of this. `operators` makes calls of these steps.
 
 use super::calls::Wanted;
-use super::{Gap, Translator, WRITTEN_TEXTS};
-use crate::checker::buffers::get_piece_call;
-use crate::checker::joins::find_length;
-use crate::checker::texts::{get_text_call, list_pieces};
+use super::{Gap, Translator, WRITTEN_STRINGS};
+use crate::checker::strings::buffers::get_piece_call;
+use crate::checker::strings::concatenation::find_length;
+use crate::checker::strings::{get_string_call, list_pieces};
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
     ADDRESS_TYPE, Calculation, Comparison, End, NumberType, StepKind,
-    TextOperation, Value,
+    StringOperation, Value,
 };
 use crate::tree::{BinaryOperation, Overflow};
 
-/// A piece is a part of a text whose value is calculated.
-enum Piece<'a> {
+/// A piece is a part of a string whose value is calculated.
+enum StringPiece<'a> {
     /// These characters.
     Constant(&'a [u8]),
-    /// The text at this address.
-    Text(Value),
-    /// The same, but it is the text of a value, which becomes stars if it does
-    /// not fit.
-    Formatted(Value),
+    /// The string at this address.
+    String(Value),
+    /// The same, but it is the string of a value, which becomes stars if it
+    /// does not fit.
+    FormattedValue(Value),
     /// One character.
     Character(Value),
 }
 
-/// A text start says where a text goes.
+/// A string start says where a string goes.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum TextStart {
+pub(super) enum StringStart {
     /// To the beginning of the place. What was there is gone.
     New,
-    /// Behind the text that is there.
+    /// Behind the string that is there.
     Behind,
 }
 
-/// A wanted end says what is needed about the end of a text.
+/// A wanted end says what is needed about the end of a string.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum WantedEnd {
+enum StringEnd {
     /// Nothing follows.
     Nothing,
     /// How many bytes are left from the 0 on.
@@ -112,34 +112,34 @@ enum WantedEnd {
 }
 
 impl Translator<'_> {
-    /// Write a text to a variable, which can also be named in the text.
+    /// Write a string to a variable, which can also be named in the string.
     ///
     /// # Arguments
-    /// * `value` - The text.
+    /// * `value` - The string.
     /// * `kind` - The type of the place.
     /// * `target` - Its address.
     /// * `size` - How many bytes are there.
-    /// * `start` - Where the text goes.
+    /// * `start` - Where the string goes.
     ///
     /// # Errors
     /// Fails at a gap.
-    pub(super) fn translate_whole_text(
+    pub(super) fn translate_whole_string(
         &mut self,
         value: &Typed,
         kind: &KnownKind,
         target: Value,
         size: Value,
-        start: TextStart,
+        start: StringStart,
     ) -> Result<(), Gap> {
         let place = (target, size);
-        self.write_whole_text(value, kind, place, start, WantedEnd::Nothing)?;
+        self.write_whole_string(value, kind, place, start, StringEnd::Nothing)?;
         Ok(())
     }
 
-    /// Write the text that the function gives back.
+    /// Write the string that the function gives back.
     ///
     /// # Arguments
-    /// * `value` - The text.
+    /// * `value` - The string.
     /// * `target` - The address where the caller wants it.
     /// * `size` - How many bytes are there.
     ///
@@ -148,25 +148,25 @@ impl Translator<'_> {
     ///
     /// # Errors
     /// Fails at a gap.
-    pub(super) fn translate_returned_text(
+    pub(super) fn translate_returned_string(
         &mut self,
         value: &Typed,
         target: Value,
         size: Value,
     ) -> Result<Vec<Value>, Gap> {
         let kind = self.source.result;
-        let (start, end) = (TextStart::New, WantedEnd::Both);
+        let (start, end) = (StringStart::New, StringEnd::Both);
         let (position, left) =
-            self.write_whole_text(value, kind, (target, size), start, end)?;
+            self.write_whole_string(value, kind, (target, size), start, end)?;
         Ok(vec![position, left])
     }
 
-    /// Write an empty text at the end of a function without a `return`.
+    /// Write an empty string at the end of a function without a `return`.
     ///
     /// # Returns
     /// Where the 0 is, and how many bytes are left from there. Nothing if the
     /// function never comes here.
-    pub(super) fn return_empty_text(&mut self) -> Vec<Value> {
+    pub(super) fn return_empty_string(&mut self) -> Vec<Value> {
         let (Some(target), Some(size), true) =
             (self.result_address, self.result_size, self.blocks.is_open())
         else {
@@ -177,14 +177,14 @@ impl Translator<'_> {
         vec![target, Value::Variable(size)]
     }
 
-    /// Find the size that a function gets for its text.
+    /// Find the size that a function gets for its string.
     ///
     /// ```text
     /// line = wrap();      call wrap(&line, 10)
-    /// text = wrap();      t1 = 10
-    ///                     if text.size < 10 go to then, else end
-    ///                     then:  t1 = text.size
-    ///                     end:   call wrap(text, t1)
+    /// string = wrap();      t1 = 10
+    ///                     if string.size < 10 go to then, else end
+    ///                     then:  t1 = string.size
+    ///                     end:   call wrap(string, t1)
     /// ```
     ///
     /// # Arguments
@@ -265,7 +265,7 @@ impl Translator<'_> {
     fn find_most_bytes(&self, size: Value) -> Option<i64> {
         match size {
             Value::Constant(bytes) => Some(bytes),
-            // A function gets no more for its text than its type says, unless
+            // A function gets no more for its string than its type says, unless
             // it is short.
             Value::Variable(variable)
                 if self.result_size == Some(variable)
@@ -277,13 +277,13 @@ impl Translator<'_> {
         }
     }
 
-    /// Write a text, through a second buffer if this is needed.
+    /// Write a string, through a second buffer if this is needed.
     ///
     /// # Arguments
-    /// * `value` - The text.
+    /// * `value` - The string.
     /// * `kind` - The type of the place.
     /// * `place` - Its address, and how many bytes are there.
-    /// * `start` - Where the text goes.
+    /// * `start` - Where the string goes.
     /// * `wanted` - What is needed about the end. For a place whose size is
     ///   known, nothing is.
     ///
@@ -293,50 +293,50 @@ impl Translator<'_> {
     ///
     /// # Errors
     /// Fails at a gap.
-    fn write_whole_text(
+    fn write_whole_string(
         &mut self,
         value: &Typed,
         kind: &KnownKind,
         place: (Value, Value),
-        start: TextStart,
-        wanted: WantedEnd,
+        start: StringStart,
+        wanted: StringEnd,
     ) -> Result<(Value, Value), Gap> {
         let checker = self.checker;
         let file = self.source.location.source;
-        let call = get_text_call(value).filter(|_| start == TextStart::New);
+        let call = get_string_call(value).filter(|_| start == StringStart::New);
         let is_careful = call.is_some_and(|call| self.is_call_careful(call));
         if !is_careful && !checker.is_buffer_needed(file, value.place) {
-            return self.write_text(value, place, start, wanted);
+            return self.write_string(value, place, start, wanted);
         }
-        // It has the size of the target, so the text is cut off as there. That
-        // of a function can be shorter.
+        // It has the size of the target, so the string is cut off as there.
+        // That of a function can be shorter.
         let bytes = checker.find_buffer_size(kind, call);
         if bytes == 0 {
-            return Err(self.build_gap(WRITTEN_TEXTS));
+            return Err(self.build_gap(WRITTEN_STRINGS));
         }
         let source = self.add_temporary_item(bytes);
         let mut buffer = (source, Value::Constant(bytes));
-        if start == TextStart::Behind {
-            let old = Piece::Text(place.0);
-            buffer = self.write_piece(&old, buffer, WantedEnd::Both);
+        if start == StringStart::Behind {
+            let old = StringPiece::String(place.0);
+            buffer = self.write_piece(&old, buffer, StringEnd::Both);
         }
-        // Then the text is copied with all that is known about it.
+        // Then the string is copied with all that is known about it.
         let is_known = matches!(place.1, Value::Constant(_));
         let wanted_left = match is_known {
-            true => WantedEnd::Left,
-            false => WantedEnd::Nothing,
+            true => StringEnd::Left,
+            false => StringEnd::Nothing,
         };
-        let new = TextStart::New;
-        let (_, left) = self.write_text(value, buffer, new, wanted_left)?;
+        let new = StringStart::New;
+        let (_, left) = self.write_string(value, buffer, new, wanted_left)?;
         if is_known {
-            let kind = StepKind::CopyText(bytes, left, place.0, source);
+            let kind = StepKind::CopyString(bytes, left, place.0, source);
             self.add_step_kind(kind);
             return Ok(place);
         }
-        Ok(self.write_piece(&Piece::Text(source), place, wanted))
+        Ok(self.write_piece(&StringPiece::String(source), place, wanted))
     }
 
-    /// Check whether a function asks for a place of its own for its text.
+    /// Check whether a function asks for a place of its own for its string.
     ///
     /// # Arguments
     /// * `call` - The call.
@@ -348,54 +348,55 @@ impl Translator<'_> {
             if self.checker.is_careful(name))
     }
 
-    /// Write a text to a place that has nothing to do with it.
+    /// Write a string to a place that has nothing to do with it.
     ///
     /// # Arguments
-    /// * `value` - The text.
+    /// * `value` - The string.
     /// * `target` - The address of the place.
     /// * `size` - How many bytes are there.
     ///
     /// # Errors
     /// Fails at a gap.
-    pub(super) fn translate_text(
+    pub(super) fn translate_string(
         &mut self,
         value: &Typed,
         target: Value,
         size: Value,
     ) -> Result<(), Gap> {
-        let (start, end) = (TextStart::New, WantedEnd::Nothing);
-        self.write_text(value, (target, size), start, end)?;
+        let (start, end) = (StringStart::New, StringEnd::Nothing);
+        self.write_string(value, (target, size), start, end)?;
         Ok(())
     }
 
-    /// Write a text directly, one piece after the other.
+    /// Write a string directly, one piece after the other.
     ///
     /// # Arguments
-    /// * `value` - The text.
+    /// * `value` - The string.
     /// * `place` - The address of the place, and how many bytes are there.
-    /// * `start` - Where the text goes.
+    /// * `start` - Where the string goes.
     /// * `wanted` - What is needed about the end.
     ///
     /// # Returns
-    /// The same as `write_whole_text`.
+    /// The same as `write_whole_string`.
     ///
     /// # Errors
     /// Fails at a gap.
-    fn write_text(
+    fn write_string(
         &mut self,
         value: &Typed,
         place: (Value, Value),
-        start: TextStart,
-        wanted: WantedEnd,
+        start: StringStart,
+        wanted: StringEnd,
     ) -> Result<(Value, Value), Gap> {
         let mut pieces = list_pieces(value);
-        // An empty text adds nothing.
-        pieces.retain(
-            |piece| !matches!(&piece.kind, TypedKind::Text(t) if t.is_empty()),
-        );
+        // An empty string adds nothing.
+        pieces.retain(|piece| {
+            !matches!(&piece.kind, TypedKind::StringConstant(characters)
+                if characters.is_empty())
+        });
         let (target, size) = place;
         if pieces.is_empty() {
-            if start == TextStart::New {
+            if start == StringStart::New {
                 self.add_step_kind(StepKind::Clear(1, target));
             }
             return Ok(place);
@@ -403,20 +404,20 @@ impl Translator<'_> {
         let most = self.find_most_bytes(size);
         // How many bytes are left at least, or nothing if nobody knows.
         let mut least = match (size, start) {
-            (Value::Constant(bytes), TextStart::New) => Some(bytes),
+            (Value::Constant(bytes), StringStart::New) => Some(bytes),
             _ => None,
         };
         let mut end = place;
-        // Whether the next piece goes behind a text whose end is not known.
-        let mut is_behind = start == TextStart::Behind;
+        // Whether the next piece goes behind a string whose end is not known.
+        let mut is_behind = start == StringStart::Behind;
         let count = pieces.len();
         for (index, piece) in pieces.into_iter().enumerate() {
             let is_last = index + 1 == count;
-            let is_first = index == 0 && start == TextStart::New;
-            let wanted = if is_last { wanted } else { WantedEnd::Both };
+            let is_first = index == 0 && start == StringStart::New;
+            let wanted = if is_last { wanted } else { StringEnd::Both };
             if is_behind {
                 let values = vec![end.0, end.1];
-                end = self.add_text_step(TextOperation::FindEnd, values);
+                end = self.add_string_step(StringOperation::FindEnd, values);
                 is_behind = false;
             }
             let length = find_length(piece);
@@ -426,7 +427,7 @@ impl Translator<'_> {
             let has_stars = !is_fitting
                 && matches!(
                     piece.kind,
-                    TypedKind::Formatted(_, Overflow::Stars)
+                    TypedKind::FormattedValue(_, Overflow::Stars)
                 );
             // A careful function needs a place of its own, unless this is one.
             let is_alone = is_first && is_last;
@@ -439,13 +440,16 @@ impl Translator<'_> {
             }
             let piece = self.translate_piece(piece, has_stars)?;
             match (&piece, size) {
-                (Piece::Constant(text), Value::Constant(bytes))
-                    if is_first && (text.len() as i64) < bytes =>
+                (StringPiece::Constant(characters), Value::Constant(bytes))
+                    if is_first && (characters.len() as i64) < bytes =>
                 {
-                    end = self.write_start(text, (target, bytes), is_last);
+                    end =
+                        self.write_start(characters, (target, bytes), is_last);
                 }
-                // The text is there already.
-                (Piece::Text(source), _) if is_first && *source == target => {
+                // The string is there already.
+                (StringPiece::String(source), _)
+                    if is_first && *source == target =>
+                {
                     is_behind = !is_last;
                 }
                 _ => end = self.write_piece(&piece, end, wanted),
@@ -469,25 +473,31 @@ impl Translator<'_> {
         &mut self,
         piece: &'b Typed,
         has_stars: bool,
-    ) -> Result<Piece<'b>, Gap> {
+    ) -> Result<StringPiece<'b>, Gap> {
         let found = match (&piece.kind, &piece.known.kind) {
-            (TypedKind::Text(text), _) => return Ok(Piece::Constant(text)),
-            (TypedKind::Formatted(inner, _), kind) => {
-                if let TypedKind::Text(text) = &inner.kind {
+            (TypedKind::StringConstant(characters), _) => {
+                return Ok(StringPiece::Constant(characters));
+            }
+            (TypedKind::FormattedValue(inner, _), kind) => {
+                if let TypedKind::StringConstant(characters) = &inner.kind {
                     return Ok(match has_stars {
-                        true => Piece::Formatted(self.add_text(text)),
-                        false => Piece::Constant(text),
+                        true => StringPiece::FormattedValue(
+                            self.add_string(characters),
+                        ),
+                        false => StringPiece::Constant(characters),
                     });
                 }
-                self.translate_hidden_text(inner, kind)?
+                self.translate_hidden_string(inner, kind)?
             }
-            (_, KnownKind::Text(_)) => self.translate_address(piece, false)?,
+            (_, KnownKind::String(_)) => {
+                self.translate_address(piece, false)?
+            }
             _ => self.translate_value(piece)?,
         };
         Ok(match piece.known.kind {
-            _ if has_stars => Piece::Formatted(found),
-            KnownKind::Char => Piece::Character(found),
-            _ => Piece::Text(found),
+            _ if has_stars => StringPiece::FormattedValue(found),
+            KnownKind::Char => StringPiece::Character(found),
+            _ => StringPiece::String(found),
         })
     }
 
@@ -500,7 +510,7 @@ impl Translator<'_> {
     /// * `wanted` - What is needed about the end.
     ///
     /// # Returns
-    /// The same as `write_whole_text`.
+    /// The same as `write_whole_string`.
     ///
     /// # Errors
     /// Fails at a gap.
@@ -509,22 +519,22 @@ impl Translator<'_> {
         call: &Typed,
         place: (Value, Value),
         most: Option<i64>,
-        wanted: WantedEnd,
+        wanted: StringEnd,
     ) -> Result<(Value, Value), Gap> {
         let (target, size) = place;
         let passed = self.find_passed_size(size, most, call);
         let (results, mut end) = self.add_end(place, wanted);
-        self.translate_call(call, Wanted::Text(target, passed, results))?;
-        if wanted != WantedEnd::Nothing {
+        self.translate_call(call, Wanted::String(target, passed, results))?;
+        if wanted != StringEnd::Nothing {
             end.1 = self.add_rest(end.1, size, passed);
         }
         Ok(end)
     }
 
-    /// Write a constant text to the beginning of a place, where it fits.
+    /// Write a constant string to the beginning of a place, where it fits.
     ///
     /// # Arguments
-    /// * `text` - The characters.
+    /// * `characters` - The characters.
     /// * `place` - The address of the place, and how many bytes are there.
     /// * `is_last` - Whether nothing follows. Then it also brings the 0.
     ///
@@ -532,17 +542,17 @@ impl Translator<'_> {
     /// Where the next piece goes, and how many bytes are left there.
     fn write_start(
         &mut self,
-        text: &[u8],
+        characters: &[u8],
         place: (Value, i64),
         is_last: bool,
     ) -> (Value, Value) {
         let (target, bytes) = place;
-        let count = text.len() as i64;
-        if let ([character], false) = (text, is_last) {
+        let count = characters.len() as i64;
+        if let ([character], false) = (characters, is_last) {
             let character = Value::Constant((*character).into());
             self.store_value(NumberType::U8, target, character);
         } else {
-            let source = self.add_text(text);
+            let source = self.add_string(characters);
             let count = count + i64::from(is_last);
             self.add_step_kind(StepKind::Copy(count, target, source));
         }
@@ -553,10 +563,10 @@ impl Translator<'_> {
         (end, Value::Constant(bytes - count))
     }
 
-    /// Write a text to a hidden place.
+    /// Write a string to a hidden place.
     ///
     /// # Arguments
-    /// * `value` - The text.
+    /// * `value` - The string.
     /// * `kind` - Its type, with a size.
     ///
     /// # Returns
@@ -564,25 +574,25 @@ impl Translator<'_> {
     ///
     /// # Errors
     /// Fails at a gap. The checker has reported a type without a size.
-    pub(super) fn translate_hidden_text(
+    pub(super) fn translate_hidden_string(
         &mut self,
         value: &Typed,
         kind: &KnownKind,
     ) -> Result<Value, Gap> {
         let bytes = self.checker.get_size(kind);
         if bytes == 0 {
-            return Err(self.build_gap(WRITTEN_TEXTS));
+            return Err(self.build_gap(WRITTEN_STRINGS));
         }
         let target = self.add_temporary_item(bytes);
         let size = Value::Constant(bytes);
-        self.translate_text(value, target, size)?;
+        self.translate_string(value, target, size)?;
         Ok(target)
     }
 
-    /// Compare the characters of two texts.
+    /// Compare the characters of two strings.
     ///
     /// # Arguments
-    /// * `left` - The first text, as an address.
+    /// * `left` - The first string, as an address.
     /// * `right` - The second one.
     /// * `target` - The variable that gets the result, if there is one.
     ///
@@ -591,7 +601,7 @@ impl Translator<'_> {
     ///
     /// # Errors
     /// Fails at a gap.
-    pub(super) fn translate_text_comparison(
+    pub(super) fn translate_string_comparison(
         &mut self,
         left: &Typed,
         right: &Typed,
@@ -600,8 +610,8 @@ impl Translator<'_> {
         let (_, left, right) = self.translate_sides(left, right)?;
         let target =
             target.unwrap_or_else(|| self.add_temporary(NumberType::U8));
-        self.add_step_kind(StepKind::Text(
-            TextOperation::Compare,
+        self.add_step_kind(StepKind::String(
+            StringOperation::Compare,
             vec![left, right],
             vec![Some(target)],
         ));
@@ -616,21 +626,21 @@ impl Translator<'_> {
     /// * `wanted` - What is needed about the end.
     ///
     /// # Returns
-    /// The same as `write_whole_text`.
+    /// The same as `write_whole_string`.
     fn write_piece(
         &mut self,
-        piece: &Piece,
+        piece: &StringPiece,
         place: (Value, Value),
-        wanted: WantedEnd,
+        wanted: StringEnd,
     ) -> (Value, Value) {
         let (results, end) = self.add_end(place, wanted);
         let (operation, value) = self.find_piece_step(piece);
         let values = vec![place.0, place.1, value];
-        self.add_step_kind(StepKind::Text(operation, values, results.into()));
+        self.add_step_kind(StepKind::String(operation, values, results.into()));
         end
     }
 
-    /// Add the variables for the end of a text.
+    /// Add the variables for the end of a string.
     ///
     /// # Arguments
     /// * `place` - The address of the place, and how many bytes are there.
@@ -642,11 +652,11 @@ impl Translator<'_> {
     fn add_end(
         &mut self,
         place: (Value, Value),
-        wanted: WantedEnd,
+        wanted: StringEnd,
     ) -> ([Option<usize>; 2], (Value, Value)) {
-        let position = (wanted == WantedEnd::Both)
+        let position = (wanted == StringEnd::Both)
             .then(|| self.add_temporary(ADDRESS_TYPE));
-        let left = (wanted != WantedEnd::Nothing)
+        let left = (wanted != StringEnd::Nothing)
             .then(|| self.add_temporary(NumberType::U8));
         let end = (
             position.map_or(place.0, Value::Variable),
@@ -662,23 +672,30 @@ impl Translator<'_> {
     ///
     /// # Returns
     /// What the step does, and its last value.
-    fn find_piece_step(&mut self, piece: &Piece) -> (TextOperation, Value) {
+    fn find_piece_step(
+        &mut self,
+        piece: &StringPiece,
+    ) -> (StringOperation, Value) {
         match piece {
-            // This is shorter than a text with one character.
-            Piece::Constant([character]) => {
+            // This is shorter than a string with one character.
+            StringPiece::Constant([character]) => {
                 let character = Value::Constant((*character).into());
-                (TextOperation::AppendCharacter, character)
+                (StringOperation::AppendCharacter, character)
             }
-            Piece::Constant(text) => {
-                (TextOperation::Append, self.add_text(text))
+            StringPiece::Constant(characters) => {
+                (StringOperation::Append, self.add_string(characters))
             }
-            Piece::Text(address) => (TextOperation::Append, *address),
-            Piece::Formatted(address) => (TextOperation::AppendValue, *address),
-            Piece::Character(value) => (TextOperation::AppendCharacter, *value),
+            StringPiece::String(address) => (StringOperation::Append, *address),
+            StringPiece::FormattedValue(address) => {
+                (StringOperation::AppendValue, *address)
+            }
+            StringPiece::Character(value) => {
+                (StringOperation::AppendCharacter, *value)
+            }
         }
     }
 
-    /// Add a step for a text behind which another one goes on.
+    /// Add a step for a string behind which another one goes on.
     ///
     /// # Arguments
     /// * `operation` - What the step does.
@@ -686,19 +703,19 @@ impl Translator<'_> {
     ///
     /// # Returns
     /// Where the 0 is, and how many bytes are left from there.
-    fn add_text_step(
+    fn add_string_step(
         &mut self,
-        operation: TextOperation,
+        operation: StringOperation,
         values: Vec<Value>,
     ) -> (Value, Value) {
         let position = self.add_temporary(ADDRESS_TYPE);
         let left = self.add_temporary(NumberType::U8);
         let results = vec![Some(position), Some(left)];
-        self.add_step_kind(StepKind::Text(operation, values, results));
+        self.add_step_kind(StepKind::String(operation, values, results));
         (Value::Variable(position), Value::Variable(left))
     }
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/lowering/test_texts.rs"]
+#[path = "../../tests/unit/lowering/test_strings.rs"]
 mod tests;

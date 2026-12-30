@@ -299,7 +299,9 @@ impl Translator<'_> {
                 let size = self.checker.get_size(&value.known.kind);
                 Ok(Value::Address(self.find_item(name, size, false), 0))
             }
-            TypedKind::Text(text) => Ok(self.add_text(text)),
+            TypedKind::StringConstant(characters) => {
+                Ok(self.add_string(characters))
+            }
             TypedKind::Unary(UnaryOperation::Follow, address) => {
                 self.translate_value(address)
             }
@@ -333,11 +335,11 @@ impl Translator<'_> {
             TypedKind::Assign(operation, changed, new) => {
                 self.translate_copy(*operation, changed, new)
             }
-            TypedKind::Join(_) => {
-                self.translate_hidden_text(value, &value.known.kind)
+            TypedKind::Concatenation(_) => {
+                self.translate_hidden_string(value, &value.known.kind)
             }
-            TypedKind::TextCopy(text) => {
-                self.translate_hidden_text(text, &value.known.kind)
+            TypedKind::StringCopy(text) => {
+                self.translate_hidden_string(text, &value.known.kind)
             }
             TypedKind::Conditional(condition, yes, no) => {
                 self.translate_structure_choice(condition, yes, no)
@@ -346,9 +348,11 @@ impl Translator<'_> {
                 let size = self.checker.get_size(&value.known.kind);
                 let address = self.add_temporary_item(size);
                 let wanted = match value.known.kind {
-                    KnownKind::Text(_) => {
-                        Wanted::Text(address, Value::Constant(size), [None; 2])
-                    }
+                    KnownKind::String(_) => Wanted::String(
+                        address,
+                        Value::Constant(size),
+                        [None; 2],
+                    ),
                     _ => Wanted::Bytes(address),
                 };
                 self.translate_call(value, wanted)
@@ -372,16 +376,16 @@ impl Translator<'_> {
                 || (found.word == "in" && self.is_structure(local)))
     }
 
-    /// Check whether a local is a buffer for a text.
+    /// Check whether a local is a buffer for a string.
     ///
     /// # Arguments
     /// * `local` - Its place among the locals.
     ///
     /// # Returns
     /// True for a `str`. For a parameter, a second one has its size.
-    pub(super) fn is_text(&self, local: usize) -> bool {
+    pub(super) fn is_string(&self, local: usize) -> bool {
         let known = self.source.locals[local].known.as_ref();
-        known.is_some_and(|k| matches!(k.kind, KnownKind::Text(_)))
+        known.is_some_and(|k| matches!(k.kind, KnownKind::String(_)))
     }
 
     /// Check whether a local is a struct.
@@ -834,20 +838,20 @@ impl Translator<'_> {
         })
     }
 
-    /// Add data for a text.
+    /// Add data for a string.
     ///
     /// # Arguments
-    /// * `text` - Its characters, without the 0 at the end.
+    /// * `characters` - Its characters, without the 0 at the end.
     ///
     /// # Returns
     /// Its address.
-    pub(super) fn add_text(&mut self, text: &[u8]) -> Value {
+    pub(super) fn add_string(&mut self, characters: &[u8]) -> Value {
         // No name of the source ends with a number behind a point, except for
         // a second static variable with the same name.
         let count = self.data.iter().flatten();
-        let count = count.filter(|data| data.name.starts_with("text."));
-        let name = format!("text.{}", count.count() + 1);
-        let size = text.len() as i64 + 1;
+        let count = count.filter(|data| data.name.starts_with("string."));
+        let name = format!("string.{}", count.count() + 1);
+        let size = characters.len() as i64 + 1;
         let location = self.locate_constant();
         self.data.push(Ok(Data {
             name: name.clone(),
@@ -855,7 +859,7 @@ impl Translator<'_> {
             location,
             kind: DataKind::Constant,
             parts: Some(vec![
-                DataPart::Text(text.to_vec()),
+                DataPart::String(characters.to_vec()),
                 DataPart::Zeros(1),
             ]),
         }));

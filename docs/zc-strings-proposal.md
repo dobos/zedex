@@ -483,7 +483,7 @@ For `str[20] line = $"n = {n}!";` with n = 123:
 | | `line + 8` | 12 | |
 
 ```text
-copy 4 bytes from &text.1 to &line
+copy 4 bytes from \&string.1 to &line
 t1, t2 = call format_u16(&line + 4, 16, n)
 append_char(t1, t2, 33)
 ```
@@ -572,7 +572,7 @@ str[12] describe(const str name, u8 age) { return $"{name}: {age}"; }
 
 u16, u8 describe(result, result.size, name, age)
   t1, t2 = append_str(result, result.size, name)
-  t3, t4 = append_str(t1, t2, &text.1)
+  t3, t4 = append_str(t1, t2, \&string.1)
   t5, t6 = call format_u8(t3, t4, age)
   return t5, t6
 ```
@@ -780,11 +780,11 @@ void show(const str name, u16 points) {
 
 ```text
 t1, t2 = append_str(&line, 24, name)
-t3, t4 = append_str(t1, t2, &text.1)       ": "
+t3, t4 = append_str(t1, t2, \&string.1)       ": "
 call format_u16(t3, t4, points)
 
 append_str(&t5, 24, &line)                 the second buffer
-copy 2 bytes from &text.2 to &line         "> "
+copy 2 bytes from \&string.2 to &line         "> "
 append_str(&line + 2, 22, &t5)
 
 call print_at(0, 0, &line)

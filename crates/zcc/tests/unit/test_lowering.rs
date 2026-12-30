@@ -194,7 +194,7 @@ fn verify_gaps() {
 /// Verify that a `str` lies in memory as an array of characters, and that a
 /// `const str` is a pointer to one: both programs have the same steps.
 #[test]
-fn verify_texts() {
+fn verify_strings() {
     let texts = "struct Entry { str[8] name; u8 score; } str[20] line; \
         str[3][10] names = { \"Ada\", \"Grace\" }; \
         const str[2] WORDS = { \"one\", \"two\" }; \
@@ -228,10 +228,10 @@ fn verify_texts() {
     assert_eq!(describe(texts), describe(&arrays));
 }
 
-/// Verify that the size of a text travels as if the source had a parameter for
-/// it: both programs have the same steps.
+/// Verify that the size of a string travels as if the source had a parameter
+/// for it: both programs have the same steps.
 #[test]
-fn verify_text_sizes() {
+fn verify_string_sizes() {
     let texts = "struct Entry { str[8] name; u8 score; } str[20] line; \
         Entry entry; const str[2] WORDS = { \"one\", \"two\" }; \
         function str[9] Maker(u16 n); \
@@ -284,7 +284,7 @@ fn verify_text_sizes() {
     };
     let (mut found, mut expected) = (describe(texts), describe(numbers));
     assert_eq!(found.len(), expected.len());
-    // What makes a text also gives back where it ends. No function of the
+    // What makes a string also gives back where it ends. No function of the
     // source could have two results of its own.
     let index = found.iter().position(|text| text.contains(" make("));
     let made = found.remove(index.unwrap());
@@ -305,7 +305,7 @@ fn verify_text_sizes() {
     }
 }
 
-/// Verify the hidden place for a text whose function reads the same place.
+/// Verify the hidden place for a string whose function reads the same place.
 #[test]
 fn verify_hidden_places() {
     let names = "#pragma warning(C1010, off)\nstr[20] line; \
@@ -316,20 +316,20 @@ fn verify_hidden_places() {
         (
             "line = make(line);",
             "-, t2 = call make(&t1, 9, &line)\n\
-             copy text of 9 bytes, t2 left, from &t1 to &line",
+             copy string of 9 bytes, t2 left, from &t1 to &line",
         ),
         ("line = make(other);", "call make(&line, 20, &other)"),
         (
             "line = copy(other);",
             "-, t2 = call copy(&t1, 9, &other)\n\
-             copy text of 9 bytes, t2 left, from &t1 to &line",
+             copy string of 9 bytes, t2 left, from &t1 to &line",
         ),
         (
             "line = make(make(line));",
             "call make(&t3, 9, &line)\n-, t2 = call make(&t1, 9, &t3)\n\
-             copy text of 9 bytes, t2 left, from &t1 to &line",
+             copy string of 9 bytes, t2 left, from &t1 to &line",
         ),
-        // The address is that of before the call, for the text and the result.
+        // Both addresses are those of before the call.
         (
             "char* p = other; set((str[9])p, *p++);",
             "p = &other\nt1 = p\nt2 = p\np = p + 1\nt3 = load u8 at t2\n\
@@ -339,7 +339,7 @@ fn verify_hidden_places() {
             "char* p = other; (str[9])p = make((const str)p++);",
             "p = &other\nt1 = p\nt4 = p\np = p + 1\n\
              -, t3 = call make(&t2, 9, t4)\n\
-             copy text of 9 bytes, t3 left, from &t2 to t1",
+             copy string of 9 bytes, t3 left, from &t2 to t1",
         ),
     ] {
         let source =

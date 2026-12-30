@@ -35,7 +35,7 @@
 //! stored in memory behind the call: in `a = split(out a.x)`, `a` has to be
 //! the last.
 //!
-//! **A text as result** goes to an address, too, and the size of the place is
+//! **A string as result** goes to an address, too, and the size of the place is
 //! the second argument. The caller always says which place that is:
 //!
 //! | Call | Place |
@@ -81,9 +81,9 @@ pub(super) enum Wanted {
     Number(Option<usize>),
     /// It is a struct and goes to this address.
     Bytes(Value),
-    /// It is a text and goes to this address, where so many bytes are. The
+    /// It is a string and goes to this address, where so many bytes are. The
     /// variables get where it ends, and how many bytes are left there.
-    Text(Value, Value, [Option<usize>; 2]),
+    String(Value, Value, [Option<usize>; 2]),
 }
 
 /// Check whether a struct is the result of a call, or a part of one.
@@ -119,10 +119,10 @@ impl Translator<'_> {
         if let KnownKind::Structure(_) = call.known.kind {
             // The function writes it, so it needs a place.
             self.translate_address(call, false)?;
-        } else if let KnownKind::Text(_) = call.known.kind {
+        } else if let KnownKind::String(_) = call.known.kind {
             let address = self.add_temporary_item(1);
             let size = Value::Constant(1);
-            let wanted = Wanted::Text(address, size, [None; 2]);
+            let wanted = Wanted::String(address, size, [None; 2]);
             self.translate_call(call, wanted)?;
         } else {
             self.translate_call(call, Wanted::Nothing)?;
@@ -142,7 +142,7 @@ impl Translator<'_> {
     /// * `wanted` - What becomes of its result.
     ///
     /// # Returns
-    /// Where the result is: a variable, or the address of a struct or text.
+    /// Where the result is: a variable, or the address of a struct or string.
     /// Without a result, this means nothing.
     ///
     /// # Errors
@@ -168,11 +168,11 @@ impl Translator<'_> {
         }
         let mut arguments = Vec::new();
         let mut argument_types = Vec::new();
-        if let Wanted::Bytes(address) | Wanted::Text(address, ..) = wanted {
+        if let Wanted::Bytes(address) | Wanted::String(address, ..) = wanted {
             arguments.push(CallArgument::Value(address));
             argument_types.push(ADDRESS_TYPE);
         }
-        if let Wanted::Text(_, size, _) = wanted {
+        if let Wanted::String(_, size, _) = wanted {
             arguments.push(CallArgument::Value(size));
             argument_types.push(NumberType::U8);
         }
@@ -225,11 +225,11 @@ impl Translator<'_> {
         let mut result_types = Vec::new();
         if !matches!(
             call.known.kind,
-            KnownKind::Void | KnownKind::Structure(_) | KnownKind::Text(_)
+            KnownKind::Void | KnownKind::Structure(_) | KnownKind::String(_)
         ) {
             result_types.push(self.find_type(&call.known.kind)?);
         }
-        if let Wanted::Text(..) = wanted {
+        if let Wanted::String(..) = wanted {
             result_types.extend([ADDRESS_TYPE, NumberType::U8]);
         }
         for parameter in parameters {
@@ -246,7 +246,7 @@ impl Translator<'_> {
         let mut found = Value::Constant(0);
         match wanted {
             Wanted::Bytes(address) => found = address,
-            Wanted::Text(address, _, end) => {
+            Wanted::String(address, _, end) => {
                 found = address;
                 results.extend(end);
             }
@@ -346,12 +346,12 @@ impl Translator<'_> {
     /// Translate an argument for a parameter `str`.
     ///
     /// # Arguments
-    /// * `value` - The text, or `out` alone.
+    /// * `value` - The string, or `out` alone.
     /// * `later` - The arguments that are calculated after it. If they change
     ///   its address, that is saved.
     ///
     /// # Returns
-    /// The address of the text, and the size of the place there.
+    /// The address of the string, and the size of the place there.
     ///
     /// # Errors
     /// Fails at a gap.
@@ -368,24 +368,24 @@ impl Translator<'_> {
         for next in later {
             address = self.save_value(address, next);
         }
-        Ok((address, self.find_text_size(value)))
+        Ok((address, self.find_string_size(value)))
     }
 
     /// Find the size of a buffer.
     ///
     /// # Arguments
-    /// * `text` - A `str`.
+    /// * `string` - A `str`.
     ///
     /// # Returns
     /// The number of bytes, or the variable that has it for a parameter.
-    pub(super) fn find_text_size(&self, text: &Typed) -> Value {
-        match text.kind {
+    pub(super) fn find_string_size(&self, string: &Typed) -> Value {
+        match string.kind {
             TypedKind::Name(_, Some(local))
-                if self.text_sizes.contains_key(&local) =>
+                if self.string_sizes.contains_key(&local) =>
             {
-                Value::Variable(self.text_sizes[&local])
+                Value::Variable(self.string_sizes[&local])
             }
-            _ => Value::Constant(self.checker.get_size(&text.known.kind)),
+            _ => Value::Constant(self.checker.get_size(&string.known.kind)),
         }
     }
 
@@ -418,13 +418,13 @@ impl Translator<'_> {
         let is_copy = matches!(kind, KnownKind::Structure(_))
             && parameter.direction == Direction::Copy;
         let mut address = match (&value.kind, kind) {
-            (TypedKind::List(_) | TypedKind::Text(_), _)
+            (TypedKind::List(_) | TypedKind::StringConstant(_), _)
                 if is_known(value) && (is_copy || is_kept) =>
             {
                 let parts = self.list_data(value, kind)?;
                 self.add_constant(parts, size)
             }
-            (TypedKind::List(_) | TypedKind::Text(_), _) => {
+            (TypedKind::List(_) | TypedKind::StringConstant(_), _) => {
                 self.translate_own(value, kind, size)?
             }
             (_, KnownKind::Structure(_)) => {
@@ -460,7 +460,7 @@ impl Translator<'_> {
     ///
     /// # Returns
     /// The type of the parameter. For `u8[]`, the argument says how many
-    /// elements there are, and as everywhere, a 0 follows a text.
+    /// elements there are, and as everywhere, a 0 follows a string.
     fn find_argument_type(
         &self,
         value: &Typed,
@@ -473,8 +473,11 @@ impl Translator<'_> {
             _ => &value.known.kind,
         };
         match (&value.kind, kind) {
-            (TypedKind::Text(text), KnownKind::Array(element, None)) => {
-                let count = text.len() as i64 + 1;
+            (
+                TypedKind::StringConstant(characters),
+                KnownKind::Array(element, None),
+            ) => {
+                let count = characters.len() as i64 + 1;
                 KnownKind::Array(element.clone(), Some(count))
             }
             _ => kind.clone(),

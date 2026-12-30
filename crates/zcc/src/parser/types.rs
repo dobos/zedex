@@ -22,7 +22,7 @@ const TYPE_WORDS: [(Keyword, TypeKind); 8] = [
     (Keyword::I8, TypeKind::I8),
     (Keyword::U16, TypeKind::U16),
     (Keyword::I16, TypeKind::I16),
-    (Keyword::Str, TypeKind::Text),
+    (Keyword::Str, TypeKind::String),
 ];
 
 /// Words that may become types later. No program can use them as names.
