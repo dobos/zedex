@@ -193,6 +193,9 @@ pub enum DataPart {
     /// Code at the beginning of the data that calls this function and tells it
     /// where the next part is. It has `CALLBACK_HEAD_SIZE` bytes.
     Callback(String),
+    /// Code that goes on to this function, with the address of other data and a
+    /// distance in bytes as its first argument. It has `CALLBACK_SIZE` bytes.
+    Jump(String, String, i64),
 }
 
 /// A function in simple steps.
@@ -478,6 +481,11 @@ pub const STRING_PRODUCER: &str = "produce_str";
 /// The same for all constant strings. It finds the characters behind the code
 /// that has called it, so it only gets the number.
 pub const CONSTANT_PRODUCER: &str = "produce_constant";
+
+/// The function of the library that writes the code of a callback for a string:
+/// it gets the place and the string. Without it, the target writes the code
+/// itself, which needs more bytes for each string.
+pub const CALLBACK_WRITER: &str = "store_str_callback";
 
 /// A string operation is what a step can do with strings.
 ///
@@ -936,6 +944,10 @@ fn describe_parts(parts: &[DataPart]) -> String {
             }
             DataPart::Zeros(count) => count_units(*count, "zero"),
             DataPart::Callback(name) => format!("callback {name}"),
+            DataPart::Jump(function, name, distance) => {
+                let address = describe_address(name, *distance);
+                format!("callback {function}({address}, ...)")
+            }
         });
         last = kind;
     }

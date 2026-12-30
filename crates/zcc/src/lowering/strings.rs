@@ -389,8 +389,9 @@ impl Translator<'_> {
     /// * `string` - The string: a `const str`, or a concatenated one in pieces.
     ///
     /// # Returns
-    /// The address of the callback. For a constant, it is in the program, for
-    /// all others in a place that exists until the statement ends.
+    /// The address of the callback. For a string that is always at the same
+    /// address, it is in the program, for all others in a place that exists
+    /// until the statement ends.
     ///
     /// # Errors
     /// Fails at a gap.
@@ -408,6 +409,12 @@ impl Translator<'_> {
             return Ok(self.add_string_callback(characters));
         }
         let string = self.translate_value(string)?;
+        if let Value::Address(item, distance) = string
+            && !self.items[item].is_local
+        {
+            let name = self.items[item].name.clone();
+            return Ok(self.add_fixed_callback(&name, distance));
+        }
         let address = self.add_temporary_item(CALLBACK_SIZE);
         let name = STRING_PRODUCER.to_string();
         self.add_step_kind(StepKind::Callback(name, address, string));

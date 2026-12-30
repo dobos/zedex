@@ -13,20 +13,23 @@
 //!
 //! **The stack** is known here, except for one byte too many for a character in
 //! a string inside of a string. **The program** is estimated, since the checker
-//! writes no code: a hidden function needs about 20 bytes more than the
-//! steps that write a buffer, 45 more for each value that it loads from the
-//! block, and 25 more for each piece that it writes. Measured for the Z80 with
-//! about 30 strings, this is mostly less than 25 bytes wrong:
+//! writes no code: a hidden function needs about 35 bytes more than the steps
+//! that write a buffer, 45 more for each value that it loads from the block,
+//! and 25 more for each piece that it writes. Without a value and a written
+//! piece, there is no block, and both ways need the same. Measured for the Z80
+//! with 28 strings, this is mostly less than 20 bytes wrong:
 //!
 //! | String | Estimated | Measured |
 //! |---|---|---|
-//! | `{n}` | 90 | 104 |
-//! | `{n}{n}{n}` | 230 | 248 |
-//! | `{entry}` outside of functions | 45 | 56 |
-//! | `{name}: and a long constant` | 20 | 14 |
+//! | `{n}` | 105 | 120 |
+//! | `{n}{n}{n}` | 245 | 264 |
+//! | `{name}!` with a `name` in the function | 80 | 80 |
+//! | `{entry}` outside of functions | 60 | 72 |
+//! | `{name}!` outside of functions | 0 | -3 |
 //!
-//! So most strings with numbers go to a buffer, and long ones with few values
-//! come in pieces. A buffer is always faster, but time does not count here
+//! So most strings with numbers go to a buffer. Long ones with few values come
+//! in pieces, and always those with nothing but what is outside of functions. A
+//! buffer is faster for strings with numbers, but time does not count here
 //! (D299).
 //!
 //! The stack is used again by the next string, and the code is not. So a byte
@@ -38,8 +41,9 @@ use crate::checker::strings::concatenation::find_length;
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
 
-/// How many bytes a hidden function has more than the steps for a buffer.
-const FUNCTION_COST: i64 = 20;
+/// How many bytes a hidden function with a block has more than the steps for a
+/// buffer.
+const FUNCTION_COST: i64 = 35;
 
 /// How many bytes it has more for each value in the block.
 const VALUE_COST: i64 = 45;
@@ -75,6 +79,9 @@ impl Costs {
     /// # Returns
     /// The estimated number.
     fn get_code_size(&self) -> i64 {
+        if self.values == 0 && self.written == 0 {
+            return 0;
+        }
         FUNCTION_COST + VALUE_COST * self.values + WRITTEN_COST * self.written
     }
 }

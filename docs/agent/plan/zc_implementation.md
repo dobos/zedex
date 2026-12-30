@@ -549,12 +549,27 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 
 **A buffer or pieces** (D300, 2026-12-30): `checker/strings/costs.rs`.
 
-- **The rule:** a buffer if the length is known, at most 255 bytes, and `size - values - longest written piece <= 20 + 45 * values + 25 * written pieces`. On the left is the stack that pieces save, on the right the program that they cost. The numbers come from about 30 measured strings.
+- **The rule:** a buffer if the length is known, at most 255 bytes, and `size - values - longest written piece <= 35 + 45 * values + 25 * written pieces`, but pieces if there is neither a value nor a written piece. On the left is the stack that pieces save, on the right the program that they cost. The numbers come from about 30 measured strings, and were measured again after the callbacks became shorter; the 35 was 20 before.
 - **In the checker,** because a buffer needs no copies of what can change. `verify_string_pieces` makes the pieces with their copies first, compares, and takes the original string for the buffer.
 - **Without `produce_str`** in the library, it stays pieces, so the rule causes no new error.
 - **Measured** before and after, with `print` of the ROM: `$"Score {n}"` 20640 and 19343 T, 64 and 68 bytes of stack, 814 and 711 bytes of program.
 - **Tested:** the limit of 16 kinds of pieces to the character; the stack against what lowering makes; random programs, more than half of the strings with a piece of unknown length, so that pieces are still tested; ten breaks on purpose. One was only found after another test: an address with a changing index that counted as fixed.
 - **An idea:** a table for each string and one function in the library that goes through it, instead of a hidden function for each string.
+
+**Strings in pieces, part 4** (2026-12-30): `print` and `print_at` in `library/z80/spectrum48/original/rom.zc` take a `Piece` (D267).
+
+- **In assembly,** 26 and 12 bytes. In ZC, a `print` with pieces would need about 150. `rom.zc` imports `<strings.zc>` now, so `Piece` and the other names there are taken in each program that prints.
+- **Examples:** `print_centred` passes its `get_piece` on to `print_at`. In `scores.zc`, `name` was a `char[8]` and is a `str[8]`, as a `char*` is no string without a cast.
+- **Size of the examples,** before and after: `centred` 1054 and 908 bytes, `game` 3910 and 3843, `months` 568 and 537, `numbers` 920 and 880, `scores` 1148 and 1096, `text` 595 and 534. Only `people` is larger, 1917 and 2233: it prints ten strings from memory, and each one needs 31 bytes more. The next step improves this.
+- **Tested** on the Spectrum: `verify_print` with all kinds of strings, a function of the program as a `Piece`, and one that passes its `Piece` on; `verify_centred`; six breaks on purpose, all found.
+
+**Shorter callbacks** (2026-12-30), agreed with the owner after part 4.
+
+- **A string that is always at the same address** has its callback in the program: `add_fixed_callback` in `lowering/addresses.rs`, a new `DataPart::Jump`. Two calls with the same string share it, unless their constants go to different sections. `print(name)` twice: 551 and 497 bytes, 42 and 36 bytes of stack.
+- **A string in pieces with nothing in its block** needs no block. The hidden function gets only the number, so it is an ordinary `Piece`, and its address is passed directly. `$"{name}!"` with a `name` outside of functions: 560 and 541 bytes, 58 and 36 bytes of stack.
+- **All others:** `store_str_callback` in `library/z80/strings.zc` writes the 6 bytes. `operators` makes a call of the step if the program has the function and at least two such steps. Ten bytes less for each one, 17 once. `print(l)` three times: 602 and 589 bytes. The interpreter still sees the step.
+- **Size of the examples:** `people` 2233 and 2126 bytes, `centred` 908 and 873; the others are the same.
+- **Tested:** 4000 random programs; the routine with all registers; ten breaks on purpose. Three were only found after more tests, and one is harmless.
 
 **`#pragma strbuffer(library)`** (D281, D289, 2026-12-30). Only second buffers, not those without a name.
 
@@ -957,7 +972,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 9c-3 | Libraries for platforms. Done | `zcc examples/z80/spectrum48/original/numbers.zc -L library --sizes`, then the same with `--platform z80/spectrum48/original` |
 | 9c-4 | `switch`: comparisons or a table (D216). Done | `zcc examples/z80/spectrum48/original/months.zc -L library --platform z80/spectrum48/original --show instructions`; the same with `--tap FILE`; `game.zc` can be played |
 | 9c-5 | Structs and lists: copying, by value, as results. Done | `zcc examples/z80/spectrum48/original/scores.zc -L library --platform z80/spectrum48/original --show instructions`; the same with `--tap FILE` |
-| 9c-6 | Texts: `str`, in five steps (see [zc_strings](zc_strings.md)). Steps 1 to 3, the types, the hidden sizes, and copying, joining and comparing, and values in texts from step 4, done | `zcc examples/z80/spectrum48/original/people.zc -L library --platform z80/spectrum48/original --tap FILE` |
+| 9c-6 | Texts: `str`, in five steps (see [zc_strings](zc_strings.md)). Steps 1 to 3, the types, the hidden sizes, and copying, joining and comparing, and step 4, values in strings and `print` in pieces, done | `zcc examples/z80/spectrum48/original/people.zc -L library --platform z80/spectrum48/original --tap FILE` |
 | 9d | The table of places for variables, `pinned`, `register` (D239, D242), one after the other | the same programs with `--locals` |
 | 9e | `asm` in other functions; `[atreturnaddress]`; `[interrupt]`; the second set of registers. The order is open | `calls.zc`, `pointers.zc` |
 | 10 | `inline`, the rest of sections (`noload`, `[at]` without `extern`) | the samples run |

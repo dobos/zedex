@@ -29,10 +29,11 @@ use emulator::cpu::Cpu;
 use emulator::flat_memory::FlatMemory;
 use zcc::checker::Checker;
 use zcc::directives::Definitions;
-use zcc::intermediate::NumberType;
+use zcc::intermediate::{CALLBACK_WRITER, Call, Called, NumberType, StepKind};
 use zcc::interpreter::{Memory, run_call};
 use zcc::libraries::list_directories;
 use zcc::lowering::{Translation, translate_program};
+use zcc::operators::prepare_functions;
 use zcc::program::Program;
 use zcc::target::write_program;
 
@@ -1326,6 +1327,50 @@ fn verify_shared_buffers() {
         let (get_address, read_byte) = run_program(&steps).unwrap();
         verify_program(&program, "emulator", get_address, read_byte);
     }
+}
+
+/// Verify the routine that writes a callback. It is only allowed to change what
+/// it says, `DE` and `HL`.
+#[test]
+fn verify_callback_routine() {
+    let source = "import <strings.zc>;
+        section TEST { start = 0x4000; size = 0x8000; default; }
+        void show(Piece get_piece) {}
+        void main(const str a) { show(a); show(a); }";
+    let steps = translate_source("strings_callback.zc", source, Some("z80"));
+    let functions = prepare_functions(&steps);
+    let functions = functions.iter().map(|found| found.as_ref().unwrap());
+    let blocks = functions.flat_map(|function| &function.blocks);
+    let calls = blocks.flat_map(|block| &block.steps);
+    let changes = calls.filter_map(|step| match &step.kind {
+        StepKind::Call(Call {
+            function,
+            convention,
+            ..
+        }) if *function == Called::Function(CALLBACK_WRITER.to_string()) => {
+            convention.changes.clone()
+        }
+        _ => None,
+    });
+    let changes: Vec<Vec<_>> = changes
+        .map(|list| list.iter().map(|register| register.name).collect())
+        .collect();
+    assert_eq!(changes, [["DE", "HL"]; 2]);
+    let (mut memory, names) = assemble_program(&steps).unwrap();
+    let mut cpu = Cpu::new();
+    cpu.registers.set_hl(0x9000);
+    cpu.registers.set_de(0x1234);
+    cpu.registers.set_bc(0x5678);
+    cpu.registers.set_af(0x9AFF);
+    let kept = (cpu.registers.ix, cpu.registers.iy);
+    run_function(&mut cpu, &mut memory, names["store_str_callback"]);
+    let [low, high] = names["produce_str"].to_le_bytes();
+    let bytes = [0x9000, 0x9001, 0x9002, 0x9003, 0x9004, 0x9005, 0x9006]
+        .map(|address| memory.bytes[address]);
+    assert_eq!(bytes, [0x21, 0x34, 0x12, 0xC3, low, high, 0]);
+    assert_eq!(cpu.registers.get_bc(), 0x5678);
+    assert_eq!(cpu.registers.get_af(), 0x9AFF);
+    assert_eq!((cpu.registers.ix, cpu.registers.iy), kept);
 }
 
 /// Verify the largest size, where the counter has its largest value.

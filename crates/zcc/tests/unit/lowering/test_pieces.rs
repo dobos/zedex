@@ -90,8 +90,6 @@ fn verify_conventions() {
 #[test]
 fn verify_blocks() {
     for (string, size) in [
-        // Everything has an address that never changes.
-        ("$\"a{g}b{rows[1]}c{entry.name}\"", 6),
         ("$\"{rows[n]}!\"", 8),
         ("$\"{NAME}{l}{'x'}\"", 8),
         ("$\"{c}\"", 8),
@@ -134,6 +132,44 @@ fn verify_blocks() {
     }
 }
 
+/// Verify a string without a block: everything in it has an address that never
+/// changes. Its function is called directly.
+#[test]
+fn verify_missing_block() {
+    let source = "void f() { print(5, $\"{NAME}{g}b{rows[1]}{entry.name}\"); }";
+    let functions = list_functions(source);
+    assert_eq!(
+        functions[0],
+        "void f() / start: / call print(5, &f.1.pieces) / return"
+    );
+    assert!(
+        functions[1].starts_with(
+            "u8 f.1.pieces(u8 number, out u16 text) / variables: u16 t1 / \
+             start: / switch number / 0: go to piece / "
+        ),
+        "{}",
+        functions[1]
+    );
+    for text in ["return 1, &g", "return 1, &rows + 4", "return 0, 0"] {
+        assert!(functions[1].contains(text), "{text}: {}", functions[1]);
+    }
+    assert_eq!(functions.len(), 2);
+}
+
+/// Verify that a block that is not needed leaves no gap between the buffers of
+/// a statement. Each one goes below the one before it.
+#[test]
+fn verify_order_without_block() {
+    let source = "void three(const str a, Piece p, Piece q) {} \
+        void f(const str a) { three(make(1), $\"{NAME}{g}\", a); }";
+    let program = translate_file(&format!("{NAMES}{source}"));
+    let functions = program.functions.iter().map(|f| f.as_ref().unwrap());
+    let function = functions.into_iter().find(|f| f.name == "f").unwrap();
+    let items = function.items.iter().filter(|item| item.is_temporary);
+    let previous: Vec<_> = items.map(|item| item.previous).collect();
+    assert_eq!(previous, [None, Some(0)]);
+}
+
 /// Verify that each string has a function of its own, also in one statement
 /// and one inside of another. Its name depends on the function with it.
 #[test]
@@ -165,14 +201,15 @@ fn verify_single_pieces() {
         ("print(read(g), $\"{g}\");", 1),
         ("print(5, $\"{NAME}{read(g)}\");", 2),
         ("print(5, NAME + g);", 2),
+        ("print(5, \"a\" + g);", 2),
         // A buffer is smaller here.
-        ("print(5, \"a\" + g);", 1),
         ("print(5, $\"{g}{read(g)}\");", 1),
         ("print(5, $\"{g,5}\");", 1),
     ] {
         let functions = list_functions(&format!("void f() {{ {body} }}"));
         assert_eq!(functions.len(), count, "{body}");
-        let is_whole = functions[0].contains("callback produce_str(");
+        let is_whole = functions[0].contains("callback produce_str(")
+            || functions[0].contains("&callback.1)");
         assert_eq!(is_whole, count == 1, "{body}");
     }
 }

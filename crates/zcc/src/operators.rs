@@ -16,6 +16,10 @@
 //! What is done with strings is never an instruction. So these steps have the
 //! names of their functions already.
 //!
+//! The code of a callback for a string can be written by the target, but a call
+//! of `store_str_callback` is shorter from the second one on. So this one is
+//! used if it exists.
+//!
 //! This happens after lowering and before the generator. So the interpreter
 //! still sees the operators, and the generator treats the calls like all
 //! others. The functions come from `import <arithmetic.zc>` and `import
@@ -26,8 +30,9 @@ use std::collections::BTreeMap;
 use crate::checker::Checker;
 use crate::checker::types::{KnownKind, KnownType};
 use crate::intermediate::{
-    Calculation, Call, CallArgument, Called, Convention, Function, NumberType,
-    StepKind, StringOperation, Value,
+    ADDRESS_TYPE, CALLBACK_WRITER, Calculation, Call, CallArgument, Called,
+    Convention, Function, NumberType, STRING_PRODUCER, StepKind,
+    StringOperation, Value,
 };
 use crate::lowering::Translation;
 use crate::messages::{MessageKind, Problem};
@@ -79,7 +84,41 @@ impl Operators {
             let found = find_function(checker, name, &result, &parameters);
             functions.extend(found.map(|found| (name.to_string(), found)));
         }
+        let character = Box::new(KnownType::new(KnownKind::Char));
+        let parameters = [
+            (Direction::Copy, KnownKind::Pointer(character)),
+            (Direction::Copy, KnownKind::StringAddress),
+        ];
+        let name = CALLBACK_WRITER;
+        let found = find_function(checker, name, &KnownKind::Void, &parameters);
+        functions.extend(found.map(|found| (name.to_string(), found)));
         Self { functions }
+    }
+
+    /// Build the call that writes the code of a callback for a string.
+    ///
+    /// # Arguments
+    /// * `address` - Where the code goes.
+    /// * `string` - The address of the string.
+    ///
+    /// # Returns
+    /// The call, or nothing if the program does not have the function. Then
+    /// the target writes the code itself.
+    fn build_callback_call(
+        &self,
+        address: Value,
+        string: Value,
+    ) -> Option<Call> {
+        let convention = self.functions.get(CALLBACK_WRITER)?.clone()?;
+        Some(Call {
+            function: Called::Function(CALLBACK_WRITER.to_string()),
+            arguments: [address, string].map(CallArgument::Value).into(),
+            argument_types: vec![ADDRESS_TYPE; 2],
+            results: vec![],
+            result_types: vec![],
+            convention,
+            trailing: vec![],
+        })
     }
 
     /// Build the call for a step with a string.
@@ -144,6 +183,8 @@ impl Operators {
     ///
     /// # Arguments
     /// * `function` - The function in simple steps.
+    /// * `has_many_callbacks` - Whether the program writes more than one
+    ///   callback for a string, so that a function for it is shorter.
     ///
     /// # Returns
     /// The same with calls instead of operators that the target does not have.
@@ -153,6 +194,7 @@ impl Operators {
     pub fn prepare_function(
         &self,
         function: &Function,
+        has_many_callbacks: bool,
     ) -> Result<Function, Fault> {
         let mut function = function.clone();
         for block in &mut function.blocks {
@@ -167,6 +209,15 @@ impl Operators {
                         Fault::Mistake(function.location.source, problem)
                     });
                     step.kind = StepKind::Call(call?);
+                    continue;
+                }
+                if let StepKind::Callback(name, address, string) = &step.kind
+                    && has_many_callbacks
+                    && name == STRING_PRODUCER
+                    && let Some(call) =
+                        self.build_callback_call(*address, *string)
+                {
+                    step.kind = StepKind::Call(call);
                     continue;
                 }
                 let StepKind::Calculate(
@@ -223,8 +274,15 @@ impl Operators {
 pub fn prepare_functions(
     program: &Translation,
 ) -> Vec<Result<Function, Fault>> {
+    let blocks = program.functions.iter().flatten().flat_map(|f| &f.blocks);
+    let steps = blocks.flat_map(|block| &block.steps);
+    let callbacks = steps.filter(|step| {
+        matches!(&step.kind, StepKind::Callback(name, ..)
+            if name == STRING_PRODUCER)
+    });
+    let has_many = callbacks.count() > 1;
     let functions = program.functions.iter().map(|function| match function {
-        Ok(function) => program.operators.prepare_function(function),
+        Ok(function) => program.operators.prepare_function(function, has_many),
         Err(gap) => Err(Fault::Gap(gap.clone())),
     });
     functions.collect()

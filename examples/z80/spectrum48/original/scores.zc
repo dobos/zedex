@@ -22,7 +22,7 @@ const u8 SCORE_COLUMN = 10;
 
 // 10 bytes. All of them travel together.
 struct Entry {
-    char[8] name;
+    str[8] name;
     u16 score;
 }
 
@@ -39,9 +39,9 @@ Entry[COUNT] entries = {
     { "Edsger", 77 },
 };
 
-// The caller says where the result goes. All other letters are 0.
+// The caller says where the result goes.
 Entry make_entry(char letter, u16 score) {
-    return { { letter, '.' }, score };
+    return { $"{letter}.", score };
 }
 
 // Both structs are copies on the stack. The function can change its own one,

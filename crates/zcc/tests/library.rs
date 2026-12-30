@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use zcc::checker::Checker;
 use zcc::directives::Definitions;
-use zcc::intermediate::CONSTANT_PRODUCER;
+use zcc::intermediate::{CALLBACK_WRITER, CONSTANT_PRODUCER};
 use zcc::lexer::read_tokens;
 use zcc::libraries::list_directories;
 use zcc::parser::parse_file;
@@ -65,8 +65,8 @@ fn describe_function(function: &Function) -> String {
 }
 
 /// Verify that all versions of a file offer the same functions, so that a
-/// program works with each of them. One is an exception: only the compiler uses
-/// it, and it does without it where it does not exist.
+/// program works with each of them. Two are an exception: only the compiler
+/// uses them, and it does without them where they do not exist.
 #[test]
 fn verify_versions() {
     let mut versions: BTreeMap<_, Vec<(PathBuf, Vec<String>)>> =
@@ -76,7 +76,8 @@ fn verify_versions() {
         let functions = file.declarations.iter();
         let functions = functions.filter_map(|found| match &found.kind {
             DeclarationKind::Function(function)
-                if function.name != CONSTANT_PRODUCER =>
+                if ![CONSTANT_PRODUCER, CALLBACK_WRITER]
+                    .contains(&&*function.name) =>
             {
                 Some(describe_function(function))
             }

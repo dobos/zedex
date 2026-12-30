@@ -225,15 +225,25 @@ fn verify_callbacks() {
         b = \"\"; return false; } ";
     for (more, body, expected) in [
         (constant, "print(5, \"hello\");", "call print(5, &string.3)"),
+        ("", "print(5, \"hello\");", "call print(5, &callback.1)"),
+        // Always at the same address, so the callback is in the program. Two
+        // for the same string share it.
+        (constant, "print(5, line);", "call print(5, &callback.1)"),
         (
-            "",
-            "print(5, \"hello\");",
-            "callback produce_str(&string.2, ...) at &t1 / call print(5, &t1)",
+            constant,
+            "print(5, line); print(6, line);",
+            "call print(5, &callback.1) / call print(6, &callback.1)",
         ),
         (
             constant,
-            "print(5, line);",
-            "callback produce_str(&line, ...) at &t1 / call print(5, &t1)",
+            "print(5, line); print(6, other); print(7, line);",
+            "call print(5, &callback.1) / call print(6, &callback.2) / call \
+             print(7, &callback.1)",
+        ),
+        (
+            constant,
+            "static str[4] kept; print(5, kept);",
+            "call print(5, &callback.1)",
         ),
         (
             constant,

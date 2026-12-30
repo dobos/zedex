@@ -5,7 +5,7 @@
 //
 // print_centred does not get a string, but a function that says where its
 // pieces are. So it can go through the string twice: first to measure it, then
-// to print it. The compiler makes this function from each string.
+// print_at prints it. The compiler makes this function from each string.
 
 import <rom.zc>;
 import <strings.zc>;
@@ -32,10 +32,7 @@ void print_centred(u8 row, Piece get_piece) {
     for (u8 i = 0; get_piece(i, out text); i++) {
         length += measure(text);
     }
-    print_at(row, (u8)(COLUMNS - length) >> 1, "");
-    for (u8 i = 0; get_piece(i, out text); i++) {
-        print(text);
-    }
+    print_at(row, (u8)(COLUMNS - length) >> 1, get_piece);
 }
 
 str[14] greet(const str name) {

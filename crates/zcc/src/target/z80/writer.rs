@@ -267,11 +267,12 @@ impl<'a> Writer<'a> {
         let functions = self.codes.iter();
         used.extend(functions.flat_map(|(function, _)| list_called(function)));
         let parts = self.data.iter().filter_map(|data| data.parts.as_ref());
-        used.extend(parts.flatten().filter_map(|part| match part {
+        used.extend(parts.flatten().flat_map(|part| match part {
             DataPart::Address(name, _) | DataPart::Callback(name) => {
-                Some(&**name)
+                vec![&**name]
             }
-            _ => None,
+            DataPart::Jump(function, name, _) => vec![&**function, name],
+            _ => vec![],
         }));
         let data = self.data.iter();
         let data = data.filter(|data| data.kind == DataKind::External);
@@ -502,6 +503,14 @@ impl<'a> Writer<'a> {
                     values.finish(&mut text);
                     let name = self.names[&**name].clone();
                     text += &format!("    call {name}\n");
+                }
+                DataPart::Jump(function, name, distance) => {
+                    values.finish(&mut text);
+                    let name = self.names[&**name].clone();
+                    let address = Operand::Address(name, *distance);
+                    let function = &self.names[&**function];
+                    text += &format!("    ld hl,{address}\n");
+                    text += &format!("    jp {function}\n");
                 }
                 DataPart::Zeros(count) => {
                     values.finish(&mut text);

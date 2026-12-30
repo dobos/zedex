@@ -44,30 +44,24 @@ fn has_buffer(producer: &str, string: &str) -> bool {
 #[test]
 fn verify_limits() {
     for (piece, count) in [
-        // 20 bytes for the function, and nothing in the block. The buffer has
-        // 9 bytes and the constant.
-        ("{line}", 11),
-        ("{entry.title}{line}", 4),
-        // The block has an address: 9 + count - 2 <= 65.
-        ("{own}", 58),
-        ("{p->title}", 59),
-        // Only a constant index is always the same address.
-        ("{rows[1]}", 11),
-        ("{rows[i]}", 58),
-        // A value and a piece that is written, 90 bytes: count + 4 - 5.
-        ("{n}", 91),
-        ("{w}", 92),
-        ("{n}{w}", 160),
+        // The block has an address: 9 + count - 2 <= 80.
+        ("{own}", 73),
+        ("{p->title}", 74),
+        ("{rows[i]}", 73),
+        // A value and a piece that is written, 105 bytes: count + 4 - 5.
+        ("{n}", 106),
+        ("{w}", 107),
+        ("{n}{w}", 175),
         // Only the longest piece counts for the place: 13 + count - 1 - 11.
-        ("{line,10}{n,2}", 114),
-        ("{c}", 65),
+        ("{line,10}{n,2}", 129),
+        ("{c}", 80),
         // The bytes of a result and of a copy are in the block.
-        ("{wrap(line)}", 65),
-        ("{own}{read(own)}", 137),
-        ("{entry}", 45),
-        ("{(str[5])line}", 65),
+        ("{wrap(line)}", 80),
+        ("{own}{read(own)}", 152),
+        ("{entry}", 60),
+        ("{(str[5])line}", 80),
         // A struct as a result is somewhere, whatever happens.
-        ("{make()}", 90),
+        ("{make()}", 105),
     ] {
         for (length, expected) in [(count, true), (count + 1, false)] {
             let string = format!("$\"{piece}{}\"", "x".repeat(length));
@@ -88,6 +82,11 @@ fn verify_forced_choices() {
             PRODUCER,
             "$\"{large}{large}{n}{n}{n}{n}{n}{n}{n}{n}\"",
         ),
+        // Without a value, there is no block, which is always better.
+        (false, PRODUCER, "$\"{line}!\""),
+        (false, PRODUCER, "$\"{entry.title}{line}\""),
+        (false, PRODUCER, "$\"{rows[1]}!\""),
+        (true, PRODUCER, "$\"{rows[i]}!\""),
         // The library has no function for it, which is no mistake.
         (false, "", "$\"{n}\""),
         (true, PRODUCER, "$\"{n}\""),

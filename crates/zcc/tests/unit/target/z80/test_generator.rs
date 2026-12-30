@@ -467,16 +467,17 @@ fn verify_pointer_instructions() {
 /// Verify the code that writes a callback: `LD HL,line` and `JP produce_str`.
 #[test]
 fn verify_callback_instructions() {
-    let source = "void f() { show(line); } str[9] line; \
+    let source = "void f(const str line) { show(line); } \
         function bool Piece(u8 number, out const char* text); \
         void show(Piece p) {} \
         bool produce_str(const str a, u8 k, out const char* b) { \
         b = a; return k == 0; }";
-    let expected = "PUSH IX; LD IX,0; ADD IX,SP; LD HL,-6; ADD HL,SP; \
-        LD SP,HL; LD DE,line; PUSH IX; POP HL; LD BC,-6; ADD HL,BC; \
+    let expected = "PUSH IX; LD IX,0; ADD IX,SP; PUSH HL; LD HL,-6; \
+        ADD HL,SP; LD SP,HL; LD E,(IX-2); LD D,(IX-1); PUSH IX; POP HL; \
+        LD BC,-8; ADD HL,BC; \
         LD (HL),33; INC HL; LD (HL),E; INC HL; LD (HL),D; INC HL; \
         LD (HL),195; LD DE,produce_str; INC HL; LD (HL),E; INC HL; \
-        LD (HL),D; PUSH IX; POP HL; LD BC,-6; ADD HL,BC; CALL show; \
+        LD (HL),D; PUSH IX; POP HL; LD BC,-8; ADD HL,BC; CALL show; \
         LD SP,IX; POP IX; RET";
     assert_eq!(list_instructions(source).as_deref(), Ok(expected));
 }

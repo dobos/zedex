@@ -199,6 +199,54 @@ fn verify_callback_data() {
     assert_eq!(bytes, [0xCD, low, high, b'A', b'd', b'a', 0]);
 }
 
+/// Verify the code of a callback in the program, also for a string inside of
+/// other data and outside of the program.
+#[test]
+fn verify_fixed_callbacks() {
+    let text = write_source(
+        "function bool Piece(u8 a, out const char* b);\n\
+         bool produce_str(const str a, u8 k, out const char* b) {\n\
+         b = a; return k == 0; }\n\
+         str[3][5] rows; [at(0x5C00)] extern str[8] far;\n\
+         void show(Piece p) {}\n\
+         void main() { show(rows[2]); show(far); show(rows[2]); }\n",
+    );
+    let program = assemble_text(&text);
+    let get_address = |name: &str| program.names[name].value as u16;
+    let [low, high] = get_address("produce_str").to_le_bytes();
+    let bytes = &program.image.as_ref().unwrap().bytes;
+    for (name, address) in [
+        ("callback_1", get_address("rows") + 10),
+        ("callback_2", 0x5C00),
+    ] {
+        let start = usize::from(get_address(name) - 0x8000);
+        let [first, second] = address.to_le_bytes();
+        let expected = [0x21, first, second, 0xC3, low, high];
+        assert_eq!(bytes[start..start + 6], expected, "{name}");
+    }
+    assert!(!program.names.contains_key("callback_3"));
+}
+
+/// Verify that a callback goes with the function that needs it, so two
+/// functions only share one if they are in the same section.
+#[test]
+fn verify_callback_sections() {
+    let source = format!(
+        "{SECTION}section OTHER {{ start = 0x9000; size = 0x100; }}\n\
+         function bool Piece(u8 a, out const char* b);\n\
+         bool produce_str(const str a, u8 k, out const char* b) {{\n\
+         b = a; return k == 0; }}\n\
+         str[5] line; void show(Piece p) {{}}\n\
+         void f() {{ show(line); }}\n\
+         [section(OTHER)] void g() {{ show(line); }}\n\
+         void h() {{ show(line); }}\n"
+    );
+    let text = write_program(&translate_file(&source), true).unwrap();
+    let (first, other) = text.split_once("section OTHER").unwrap();
+    assert_eq!(first.matches("jp produce_str").count(), 1, "{text}");
+    assert_eq!(other.matches("jp produce_str").count(), 1, "{text}");
+}
+
 /// Verify that all characters come out of the assembler as they went in.
 #[test]
 fn verify_characters() {

@@ -48,6 +48,9 @@
 //! | a string or struct in a variable | its address |
 //! | a `Copy` of one, or the result of a function | all its bytes |
 //!
+//! If the block has nothing but its code, there is none. The hidden function
+//! only gets the number then, and `print` calls it directly.
+//!
 //! In GCC, the code in the block is known as a *trampoline*. It leads to nested
 //! functions there, and to a hidden one here.
 
@@ -84,6 +87,7 @@ impl Translator<'_> {
         &mut self,
         pieces: &[Typed],
     ) -> Result<Value, Gap> {
+        let previous = self.last_temporary_item;
         let block = self.add_temporary_item(CALLBACK_SIZE);
         let mut stored = Vec::new();
         for piece in pieces {
@@ -96,11 +100,24 @@ impl Translator<'_> {
         let sizes = stored.iter().map(|piece| self.find_written_size(piece));
         let size = sizes.max().unwrap_or(0);
         let place = self.add_bytes(block, size);
+        // Without a value, the function does not need the block.
+        let has_block = place + size > CALLBACK_SIZE;
         // No name of the source has a number behind the first point.
         let count = self.hidden.len() + 1;
         let name = format!("{}.{count}.pieces", self.source.name);
-        let function = self.build_hidden_function(&name, &stored, place)?;
+        let function =
+            self.build_hidden_function(&name, &stored, place, has_block)?;
         self.hidden.push(function);
+        if !has_block {
+            // Usually, it is the last one, and nobody has seen it.
+            if let Value::Address(item, _) = block
+                && item + 1 == self.items.len()
+            {
+                self.items.pop();
+                self.last_temporary_item = previous;
+            }
+            return Ok(Value::Address(self.find_item(&name, 0, false), 0));
+        }
         self.add_step_kind(StepKind::Callback(name, block, block));
         Ok(block)
     }
@@ -331,6 +348,8 @@ impl Translator<'_> {
     /// * `pieces` - The pieces as it finds them.
     /// * `place` - How many bytes of the block are in front of the common
     ///   place.
+    /// * `has_block` - Whether it gets the address of a block. Without one, it
+    ///   has the same parameters as each function that gives pieces.
     ///
     /// # Returns
     /// The function.
@@ -342,9 +361,12 @@ impl Translator<'_> {
         name: &str,
         pieces: &[Typed],
         place: i64,
+        has_block: bool,
     ) -> Result<Function, Gap> {
         let kinds = [build_byte_pointer(), KnownKind::U8, build_byte_pointer()];
-        let locals = PARAMETERS.iter().zip(kinds).map(|(name, kind)| Local {
+        let parameters = PARAMETERS.iter().zip(kinds);
+        let parameters = parameters.skip(usize::from(!has_block));
+        let locals = parameters.map(|(name, kind)| Local {
             name: (*name).to_string(),
             place: self.place,
             word: "",
@@ -358,12 +380,12 @@ impl Translator<'_> {
             // It goes where the constants of the function go.
             location: self.locate_constant(),
             constants: self.source.constants.clone(),
-            parameters: PARAMETERS.len(),
+            parameters: locals.len(),
             result: &KnownKind::Bool,
             is_naked: false,
             is_interrupt: false,
             convention: Convention {
-                arguments: vec![Route::Usual; 2],
+                arguments: vec![Route::Usual; locals.len() - 1],
                 results: vec![Route::Usual; 2],
                 changes: None,
             },
@@ -396,7 +418,7 @@ impl Translator<'_> {
     ) -> Result<Function, Gap> {
         let mut translator = self;
         let mut variables = Vec::new();
-        for local in 0..PARAMETERS.len() {
+        for local in 0..translator.source.parameters {
             variables.push(translator.find_variable(local)?);
         }
         let others = translator.blocks.add_label("none");
@@ -404,7 +426,8 @@ impl Translator<'_> {
             pieces.iter().map(|_| translator.blocks.add_label("piece"));
         let labels: Vec<_> = labels.collect();
         let cases = (0..).zip(labels.iter().copied()).collect();
-        let number = Value::Variable(variables[1]);
+        let text = variables.pop().expect("it has a result");
+        let number = Value::Variable(variables[variables.len() - 1]);
         translator.end_block(End::Switch(number, cases, others));
         for (label, piece) in labels.into_iter().zip(pieces) {
             translator.begin_block(label);
@@ -415,11 +438,8 @@ impl Translator<'_> {
         }
         translator.begin_block(others);
         translator.end_block(End::Return(vec![Value::Constant(0); 2]));
-        let parameters = vec![
-            Parameter::Input(variables[0]),
-            Parameter::Input(variables[1]),
-            Parameter::Output(variables[2]),
-        ];
+        let parameters = variables.into_iter().map(Parameter::Input);
+        let parameters = parameters.chain([Parameter::Output(text)]).collect();
         Ok(translator
             .finish_function(vec![NumberType::U8], parameters)
             .0)

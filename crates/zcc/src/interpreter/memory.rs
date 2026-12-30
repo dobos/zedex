@@ -21,7 +21,7 @@ use crate::intermediate::{
 };
 use crate::lowering::Translation;
 use crate::target::{
-    CALLBACK_HEAD_SIZE, MEMORY_SIZE, combine_bytes, split_number,
+    CALLBACK_HEAD_SIZE, CALLBACK_SIZE, MEMORY_SIZE, combine_bytes, split_number,
 };
 
 /// How many bytes a function gets. They are never written, only the address
@@ -164,6 +164,12 @@ impl Memory {
                     let start = address;
                     address += CALLBACK_HEAD_SIZE;
                     self.add_callback(start, name, address);
+                    continue;
+                }
+                DataPart::Jump(function, name, distance) => {
+                    let value = self.find_address(name)? + distance;
+                    self.add_callback(address, function, value);
+                    address += CALLBACK_SIZE;
                     continue;
                 }
                 DataPart::Number(kind, value) => {

@@ -64,6 +64,40 @@ fn verify_missing() {
     }
 }
 
+/// Verify the function that writes callbacks. It is only used if there are at
+/// least two, and if it has the right types.
+#[test]
+fn verify_callbacks() {
+    let names = "function bool Piece(u8 k, out const char* b); \
+        void show(Piece p) {} bool produce_str(const str a, u8 k, \
+        out const char* b) { b = a; return k == 0; } ";
+    let writer = "extern void store_str_callback([register(HL)] char* a, \
+        [register(DE)] const str b); ";
+    let direct = "callback produce_str(b, ...) at &t1";
+    for (writer, body, expected) in [
+        (
+            writer,
+            "show(b); show(b);",
+            "call store_str_callback(&t1, b)",
+        ),
+        (writer, "show(b);", direct),
+        ("", "show(b); show(b);", direct),
+        (
+            "extern void store_str_callback(u16 a, const str b); ",
+            "show(b); show(b);",
+            direct,
+        ),
+    ] {
+        let source = format!("{names}{writer}void f(const str b) {{ {body} }}");
+        let functions = prepare_functions(&translate_file(&source));
+        let Some(Ok(function)) = functions.into_iter().last() else {
+            panic!("{body}");
+        };
+        let step = function.describe_step(&function.blocks[0].steps[0]);
+        assert_eq!(step, expected, "{writer}{body}");
+    }
+}
+
 /// Verify the functions for steps with strings.
 #[test]
 fn verify_strings() {

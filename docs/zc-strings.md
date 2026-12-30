@@ -19,7 +19,7 @@ name += " L.";                          // goes on behind the characters
 u16 points = 120;
 str line = $"{name} has {points}";      // the compiler finds the size, 30 bytes
 if (name == "Ada L.") { ... }           // compares the characters
-print_at(0, 0, $"Score {points}");      // a buffer without a name
+print_at(0, 0, $"Score {points}");      // no variable is needed
 ```
 
 1. A `str[20]` is a **buffer in memory**, for 19 characters and a 0 at the end. It never grows, and nothing is allocated while the program runs.
@@ -182,7 +182,7 @@ void show(Piece get_piece) {
     const char* text;
 
     for (u8 i = 0; get_piece(i, out text); i++) {   // false: there are no more
-        print(text);
+        print((const str)text);
     }
 }
 
@@ -190,6 +190,10 @@ show("hello");                          // the caller only writes the string
 show(name);
 show(wrap(name));
 ```
+
+**`print` and `print_at` of the Spectrum are such functions,** so all of this works with them. They are in `<rom.zc>`. A function that gets a `Piece` can also pass it on, as `print_centred` in [centred.zc](../examples/z80/spectrum48/original/centred.zc): it measures the string, and then calls `print_at(row, column, get_piece)`.
+
+A `const char*` is not a string for the compiler, as it can also lead to a single character. The cast `(const str)` says that there is a 0 at the end.
 
 The compiler sees that a string is given where such a function is expected, and makes the function itself, a *callback*. A function can go through the string as often as it wants, for example to measure it first and then print it in the middle.
 
@@ -202,10 +206,11 @@ The compiler sees that a string is given where such a function is expected, and 
 | | On the stack | In the program |
 |---|---|---|
 | Buffer | the whole string | little |
-| Pieces | the values, and a place for the longest number | about 20 bytes more for each string, 45 for each value, and 25 for each piece that has to be made, such as a number |
+| Pieces | the values, and a place for the longest number | about 35 bytes more for each string, 45 for each value, and 25 for each piece that has to be made, such as a number |
+| Pieces that are all constants or strings outside of functions | nothing | the same as a buffer |
 
 - **Most strings with numbers go to a buffer,** such as `$"Score {n}"`.
-- **Long constants with few values come in pieces,** such as `$"{name}: and then a long sentence"` with a `name` outside of functions. The constants are in the program anyway, so they need no stack.
+- **Strings without a value always come in pieces,** such as `$"{name}: and then a long sentence"` with a `name` outside of functions. All its characters are somewhere in memory anyway, so nothing is needed on the stack. The same is true for long constants with few values.
 - **If nobody knows the length, it is always pieces,** for example with a parameter `const str name`. The same is true for more than 254 characters. So there is no limit for the length.
 - **To decide it yourself,** a cast makes a buffer: `show((str[40])$"...")`.
 
@@ -330,7 +335,7 @@ line = (str[20])greet();                // the same, without a name
 
 ## Buffers without a name
 
-In `print_at(0, 0, $"n = {n}!")`, there is no variable for the string, so the compiler makes a buffer. There are three ways to write the same:
+In `print_at(0, 0, $"n = {n}!")`, there is no variable for the string, so the compiler makes a buffer, or gives it [in pieces](#functions-that-ask-for-pieces) if this needs less memory. There are three ways to write the same:
 
 ```c
 str[10] line = $"n = {n}!";                 // 1. a buffer with a name
@@ -342,7 +347,7 @@ print_at(0, 0, $"n = {n}!");                // 3. the compiler finds the size: 1
 
 - **The third is usually the best.** It is the shortest, and everything fits.
 - **The first** is for a string that is needed again, or changed later.
-- **The second** is for a string whose length only the running program knows, such as `$"I am {name}"` with a `const str name`. There, the third is the error `C0602`.
+- **The second** is for a string whose length only the running program knows, such as `$"I am {name}"` with a `const str name`. `print_at` does not need it, because this comes in pieces. But for a parameter `const str`, the third is the error `C0602`.
 
 **Such a buffer ends with its statement.** The next statement uses the same memory again, so ten lines with `print_at(..., $"...")` need no more of it than the longest one:
 
@@ -485,13 +490,15 @@ Afterwards the next piece begins exactly 5 characters further, whatever the numb
 
 ## A callback for a string
 
-`show` calls an address, and only passes the number of the piece. So at this address, there has to be code that knows which string is meant. There are three kinds:
+`show` calls an address, and only passes the number of the piece. So at this address, there has to be code that knows which string is meant. There are these kinds:
 
 | String | Code | Where |
 |---|---|---|
 | a constant | `CALL produce_constant`, then the characters | in the program, 3 bytes more than the string |
-| any other in one piece, also a buffer | `LD HL,name` and `JP produce_str` | on the stack, 6 bytes, written before the call |
+| one that is always at the same address | `LD HL,name` and `JP produce_str` | in the program, 6 bytes, once for all calls with it |
+| any other in one piece, also a buffer | the same | on the stack, 6 bytes, written before the call |
 | one with values, in pieces | `LD HL,block` and `JP main.1.pieces` | on the stack, 6 bytes at the beginning of the block |
+| one in pieces that needs no block | the function `main.1.pieces` itself | in the program |
 
 ```text
 show("hello")
@@ -509,16 +516,27 @@ show("hello")
                     RET
 ```
 
-For a variable, the same without the `POP`: the 6 bytes load `HL` and jump. The caller writes them for each call:
+For a variable outside of functions, the same without the `POP`: the 6 bytes load `HL` and jump.
 
 ```text
 show(name);
 
-    callback produce_str(&name, ...) at &t1    t1 are the 6 bytes
+    call show(&callback.1)
+
+    callback_1      LD HL,name
+                    JP produce_str
+```
+
+If only the running program knows the address, the caller writes them for each call. For the Z80, a routine in the library does it, `store_str_callback`, from the second callback in a program on:
+
+```text
+void greet(const str name) { show(name); }
+
+    callback produce_str(name, ...) at &t1     t1 are the 6 bytes
     call show(&t1)
 ```
 
-Both functions are in `<strings.zc>`. The version without assembly only has `produce_str`, so constants need the 6 bytes there, too.
+`produce_constant` and `produce_str` are in `<strings.zc>`. The version without assembly only has `produce_str`, so constants need the 6 bytes there, too.
 
 **A string with values** has two parts. In the *block*, the caller stores all that is not known when compiling. The *hidden function* is made by the compiler, one for each string. For `show($"{name}: {n}!")` in `print_line(const str name, u16 n)`:
 
@@ -545,7 +563,7 @@ the block, 16 bytes on the stack            the hidden function print_line.1.pie
 |---|---|
 | `checker/strings/pieces.rs` | finds the parameters that want pieces, and copies what can change |
 | `checker/strings/costs.rs` | chooses between a buffer and pieces |
-| `lowering/strings.rs`, `translate_string_pieces` | chooses one of the three kinds |
+| `lowering/strings.rs`, `translate_string_pieces` | chooses one of these kinds |
 | `lowering/pieces.rs` | makes the block and the hidden function |
 | `target/z80/generator.rs`, `write_callback` | writes the 6 bytes |
 
@@ -613,29 +631,40 @@ For a function that asks for pieces, compared with the same work with a paramete
 | `take(name);` | 1832 | 9 bytes |
 | `show(name);` | 2835 | 27 bytes |
 
-And with values, printed by the ROM of the Spectrum: `show` calls `print` for each piece. `name` and `entry` are outside of functions. The stack is the deepest point below the caller, and the program is the whole one:
+And `print` of the Spectrum, which prints with the ROM. The first four have no values. Before, `print` had a parameter `const char*` and was written in ZC; now it takes pieces and is written in assembly, 26 bytes:
+
+| | Before: T-states | Stack | Now: T-states | Stack |
+|---|---|---|---|---|
+| `print("hello");` | 9993 | 37 | 8751 | 36 |
+| `print(name);` | 9993 | 37 | 8737 | 36 |
+| `print(wrap(name));` | 14774 | 47 | 13174 | 52 |
+| `print_at(1, 2, "hello");` | 11245 | 45 | 9820 | 34 |
+
+In the program, a string needs a few bytes more than before: a constant 3, and a `name` outside of functions 6, once for all calls with it. A `name` in the function needs 21 for each call, as its callback is written to the stack, and 17 once for the routine that does this.
+
+With values, both ways with `print`. `name` and `entry` are outside of functions. The stack is the deepest point below the caller, and the program is the whole one:
 
 | | Buffer: T-states | Stack | Program | Pieces: T-states | Stack | Program | Chosen |
 |---|---|---|---|---|---|---|---|
-| `$"{n}"` | 8288 | 62 | 688 | 9003 | 64 | 792 | buffer |
-| `$"Score {n}"` | 19343 | 68 | 711 | 20640 | 64 | 814 | buffer |
-| `$"{entry}"` | 12691 | 66 | 672 | 13105 | 76 | 728 | buffer |
-| `$"{name}!"` | 13357 | 70 | 695 | 13867 | 54 | 712 | buffer |
-| `$"{n} of {k} points"` | 35605 | 81 | 789 | 38119 | 66 | 947 | buffer |
-| `$"{name}: {n} of {k} points today"` | 60170 | 100 | 846 | 63321 | 66 | 986 | buffer |
-| `$"{name,-10}{n,6}{entry} {wrap(name)}"` | 59720 | 96 | 883 | 64509 | 112 | 1115 | buffer |
-| `$"{name}: {n} points, this is a long text with a constant in it, two lines"` | 136381 | 139 | 825 | 135499 | 64 | 902 | buffer |
-| `$"{n}{n}{n}{n}{n}{n}{n}{n}{n}{n}{n}"` | 72835 | 115 | 1088 | 85281 | 84 | 1894 | buffer |
-| `$"{name}: this is a long text with a constant!!"` | | | | 83176 | 54 | 750 | pieces |
+| `$"{n}"` | 6682 | 38 | 522 | 7397 | 44 | 626 | buffer |
+| `$"Score {n}"` | 16153 | 44 | 545 | 17030 | 44 | 648 | buffer |
+| `$"{entry}"` | 10557 | 42 | 506 | 10971 | 59 | 562 | buffer |
+| `$"{name}!"` | | | | 10641 | 22 | 493 | pieces |
+| `$"{n} of {k} points"` | 30303 | 57 | 623 | 31557 | 46 | 781 | buffer |
+| `$"{name}: {n} of {k} points today"` | 51436 | 76 | 680 | 52487 | 46 | 820 | buffer |
+| `$"{name,-10}{n,6}{entry} {wrap(name)}"` | 51250 | 72 | 717 | 54359 | 95 | 949 | buffer |
+| `$"{name}: this is a long text with a constant!!"` | | | | 69918 | 22 | 531 | pieces |
+| `$"{name}: {n} points, this is a long text with a constant in it, two lines"` | 116823 | 115 | 659 | 114681 | 44 | 736 | buffer |
+| `$"{n}{n}{n}{n}{n}{n}{n}{n}{n}{n}{n}"` | 63309 | 91 | 922 | 71555 | 64 | 1728 | buffer |
 
-- **Pieces need more program:** 17 to 230 bytes for each string here, and over 800 for one with eleven numbers.
-- **Pieces need less stack only for longer strings.** For a short one, it is about the same: the functions that make the characters run while `show` is active, so their stack comes on top of its own.
+- **Pieces with values need more program:** 56 to 232 bytes for each string here, and over 800 for one with eleven numbers.
+- **Pieces need less stack only for longer strings.** For a short one, it is about the same: the functions that make the characters run while `print` is active, so their stack comes on top of its own.
 - **The next string uses the same stack again,** but each string has its own code in the program.
 
-The rule is in `checker/strings/costs.rs`. It estimates the program, mostly less than 25 bytes wrong.
+The rule is in `checker/strings/costs.rs`. It estimates the program, mostly less than 20 bytes wrong.
 
 ## Not built yet
 
-- **`print` and `print_at` of the Spectrum in pieces.** They still take a `const char*`.
+- **The debugger** does not show a `str` as text yet.
 
 The plan for it is in the [proposal](zc-strings-proposal.md).

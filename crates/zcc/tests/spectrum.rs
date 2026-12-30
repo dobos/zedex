@@ -210,6 +210,90 @@ fn verify_scores() {
     }
 }
 
+/// Verify that a function can go through a string twice.
+#[test]
+fn verify_centred() {
+    let debugger = run_example("z80/spectrum48/original/centred");
+    let machine = debugger.get_machine();
+    let rom: Vec<u8> = (0..0x4000).map(|at| machine.peek_memory(at)).collect();
+    for (row, expected) in [
+        (4, "           a constant"),
+        (6, "             ZEDEX"),
+        (8, "              Ada"),
+        (10, "           Hello, Ada"),
+        (12, "           well done"),
+        (14, "           120 points"),
+    ] {
+        assert_eq!(read_line(machine, &rom, row), expected);
+    }
+}
+
+/// Verify `print` and `print_at` with all kinds of strings, and with functions
+/// that change many registers.
+#[test]
+fn verify_print() {
+    let source = "import <rom.zc>;
+        section PROGRAM { start = 0x8000; size = 0x7F58; default; }
+        const str TITLE = \"Dr.\";
+        str[8] name = \"Ada\"; struct Entry { str[6] title; u8 count; }
+        Entry entry = { \"abc\", 7 };
+        str[12] format_Entry(in Entry value) {
+            return $\"{value.title}:{value.count}\";
+        }
+        bool count(u8 number, out const char* text) {
+            str[4] digits = $\"{number}\";
+            name = digits;
+            text = &name[0];
+            return number < 12;
+        }
+        void show(u8 row, const str text, u16 n, const char* address) {
+            str[6] own = \"own\";
+            print_at(row, 1, $\"{text} {n} {own}!\");
+            print($\"<{n,6}|{entry}|{'c'}>\");
+            print((const str)address);
+        }
+        void forward(Piece get_piece) {
+            print_at(9, 31, get_piece);
+            print(get_piece);
+        }
+        void main() {
+            clear_screen();
+            open_stream(2);
+            print(\"first\");
+            print(\"\");
+            print(TITLE);
+            print(name);
+            print_at(2, 3, name + \"-\" + TITLE);
+            print_at(3, 0, \"\");
+            print($\"{name}{name}\");
+            show(5, name, 65535, &name[1]);
+            forward($\"{name}{TITLE}\");
+            print_at(12, 2, count);
+            print_at(21, 31, \"x\");
+        }";
+    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let path = directory.join("print.zc");
+    fs::write(&path, source).unwrap();
+    let debugger = run_source(path.to_str().unwrap(), "print", "0 OK, 10:3");
+    let machine = debugger.get_machine();
+    let rom: Vec<u8> = (0..0x4000).map(|at| machine.peek_memory(at)).collect();
+    for (row, expected) in [
+        (0, "firstDr.Ada"),
+        (1, ""),
+        (2, "   Ada-Dr."),
+        (3, "AdaAda"),
+        (5, " Ada 65535 own!< 65535|abc:7|c>d"),
+        (6, "a"),
+        (9, "                               A"),
+        // The rest goes on in the next line.
+        (10, "daDr.AdaDr."),
+        (12, "  01234567891011"),
+        (21, "                               x"),
+    ] {
+        assert_eq!(read_line(machine, &rom, row), expected, "{row}");
+    }
+}
+
 /// Verify buffers with strings, and addresses of strings.
 #[test]
 fn verify_people() {

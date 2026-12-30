@@ -268,10 +268,10 @@ fn verify_samples() {
     let library = [PathBuf::from(PROJECT).join("library")];
     let libraries = list_directories(&library, Some(platform)).unwrap();
     for (main, count) in [
-        ("original/game", 6),
+        ("original/game", 7),
         ("line_editor", 4),
-        ("original/curve", 3),
-        ("original/numbers", 5),
+        ("original/curve", 4),
+        ("original/numbers", 6),
     ] {
         let path = format!("{PROJECT}/examples/z80/spectrum48/{main}.zc");
         let path = Path::new(&path);

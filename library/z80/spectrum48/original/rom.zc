@@ -7,6 +7,8 @@
 // [changes(...)] lists all registers that change. Without it, ZC expects that
 // all of them do, except IX and IY. Results do not have to be in the list.
 
+import <strings.zc>;
+
 [at(0x0010), changes(AF)]
 extern void print_character(
     [register(A)]
@@ -118,20 +120,63 @@ extern u8* find_next_line(
     out u16 size
 );
 
-// Row and column follow as two more characters.
-const char CONTROL_AT = '\x16';
-
-// Print a text that ends with 0.
-void print(const char* text) {
-    while (*text != '\x00') {
-        print_character(*text);
-        text++;
+// Print a string of any kind: print("hello"), print(name), print($"{n}!").
+//
+// The compiler makes a function of it that says where its pieces are; see
+// Piece in <strings.zc>. A const char* needs a cast: print((const str)text).
+[naked]
+void print(
+    [register(HL)]
+    Piece get_piece
+) {
+    asm {
+        XOR A               ; the number of the first piece
+    .next:
+        PUSH HL
+        PUSH AF
+        CALL .ask           ; HL = the piece; A = 0: there are no more
+        OR A
+        JR Z,.end
+    .character:
+        LD A,(HL)
+        INC HL
+        OR A
+        JR Z,.done
+        RST 0x10            ; print_character keeps HL
+        JR .character
+    .done:
+        POP AF
+        POP HL
+        INC A
+        JR .next
+    .end:
+        POP AF
+        POP HL
+        RET
+    .ask:
+        JP (HL)             ; its RET goes back to who has called .ask
     }
 }
 
-void print_at(u8 row, u8 column, const char* text) {
-    print_character(CONTROL_AT);
-    print_character((char)row);
-    print_character((char)column);
-    print(text);
+// The same at a place. With "", only the place changes.
+[naked]
+void print_at(
+    [register(A)]
+    u8 row,
+    [register(L)]
+    u8 column,
+    [register(DE)]
+    Piece get_piece
+) {
+    asm {
+        PUSH AF
+        LD A,0x16           ; row and column follow as two more characters
+        RST 0x10
+        POP AF
+        RST 0x10
+        LD A,L
+        RST 0x10
+        EX DE,HL
+        JP print
+    }
 }

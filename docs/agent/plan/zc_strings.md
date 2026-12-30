@@ -283,7 +283,7 @@ Only a plan (2026-12-30), nothing is decided. The owner wants to add a heap in t
       1. Constants and finished strings, `show("hello")`, `show(name)`. **Done.**
       2. `$"..."` with strings, characters and numbers, also with formats: the block on the stack and the hidden function. **Done.**
       3. Everything else in `{}`: widths, structs, `bool`, functions (D296). Only what can change is copied. **Done.**
-      4. `print` and `print_at` of the Spectrum take pieces; measuring; documentation.
+      4. `print` and `print_at` of the Spectrum take pieces; measuring; documentation. **Done.**
 5. The debugger shows a `str` as a text up to its 0.
 
 The grammar has the first step: `str` is the name of a type and can no longer be the name of a variable, and a cast can have a size, `(str[20])p`.

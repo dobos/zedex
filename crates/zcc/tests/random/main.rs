@@ -175,7 +175,7 @@ fn generate_code(
     let operators = &steps.operators;
     steps.functions.retain(|function| {
         let function = function.as_ref().unwrap();
-        let prepared = operators.prepare_function(function).unwrap();
+        let prepared = operators.prepare_function(function, true).unwrap();
         let gap = generate_function(&prepared).err();
         // Anything else that is missing would be a mistake of the test.
         gap.inspect(|gap| assert!(gap.text.contains("128"), "{}", gap.text))

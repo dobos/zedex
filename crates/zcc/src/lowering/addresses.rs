@@ -54,9 +54,9 @@ use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
     ADDRESS_TYPE, CONSTANT_PRODUCER, Calculation, Data, DataKind, DataPart,
-    Item, NumberType, StepKind, Value,
+    Item, NumberType, STRING_PRODUCER, StepKind, Value,
 };
-use crate::target::CALLBACK_HEAD_SIZE;
+use crate::target::{CALLBACK_HEAD_SIZE, CALLBACK_SIZE};
 use crate::tree::{BinaryOperation, UnaryOperation};
 
 /// How many bytes a small array can have.
@@ -873,6 +873,47 @@ impl Translator<'_> {
     pub(super) fn add_string_callback(&mut self, characters: &[u8]) -> Value {
         let head = DataPart::Callback(CONSTANT_PRODUCER.to_string());
         self.add_string_behind(characters, Some(head))
+    }
+
+    /// Add a callback for a string that is always at the same address, or find
+    /// the one that is there already.
+    ///
+    /// # Arguments
+    /// * `name` - The data with the string.
+    /// * `distance` - How many bytes are in front of it there.
+    ///
+    /// # Returns
+    /// The address of the callback.
+    pub(super) fn add_fixed_callback(
+        &mut self,
+        name: &str,
+        distance: i64,
+    ) -> Value {
+        let function = STRING_PRODUCER.to_string();
+        let part = DataPart::Jump(function, name.to_string(), distance);
+        let parts = Some(vec![part]);
+        let location = self.locate_constant();
+        let data = self.data.iter().flatten();
+        let found = data.clone().find(|data| {
+            data.parts == parts && data.location.placement == location.placement
+        });
+        let name = match found {
+            Some(data) => data.name.clone(),
+            None => {
+                // No name of the source has a number behind a point here.
+                let found = data.filter(|d| d.name.starts_with("callback."));
+                let name = format!("callback.{}", found.count() + 1);
+                self.data.push(Ok(Data {
+                    name: name.clone(),
+                    size: CALLBACK_SIZE,
+                    location,
+                    kind: DataKind::Constant,
+                    parts,
+                }));
+                name
+            }
+        };
+        Value::Address(self.find_item(&name, CALLBACK_SIZE, false), 0)
     }
 
     /// Add data for a string, with or without something in front of it.

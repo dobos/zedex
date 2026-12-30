@@ -284,8 +284,39 @@ Small, well understood, and each one independent of the others. Built when the o
 | What | Today | Better |
 |---|---|---|
 | `line = $"Length {measure(line)}"` (owner, 2026-12-30: "leave it as it is for now") | `line` is named, so the whole string goes to a second buffer as large as `line`, and is copied: 2871 T | The piece is a number. Calculate it before anything is written and keep it, 1 or 2 bytes instead of 20. Then write directly: 2474 T and 34 bytes less code, as measured with the version before D288 |
+| `print(name)` with a `name` in the function | Its address is calculated from `IX` twice, 7 bytes each: for the 6 bytes of the callback, and for `print`. Each call needs 21 bytes more than with a `const char*` | Calculate it once. The same helps everywhere with addresses in the frame |
 
 The same is true for all pieces that are numbers or single characters and come from the target: `line = other + line[1]`, `line = $"{line[0]}: {n}"`. Two things to mind: a number that is calculated early must not overtake a function in front of it that changes something (each piece at its turn, D288), so this is only for pieces with nothing but constants or simple reads in front. And a piece that is a string itself still needs the second buffer.
+
+## A goal: ZC as good as assembly
+
+**To test (owner, 2026-12-30):** can `print` and `print_at`, written in ZC, be optimized automatically so that they compete with the assembly in `rom.zc`? Both are short and have all that matters: a call through a pointer, two loops, a value that has to survive a call, and a routine of the ROM that keeps some registers.
+
+```c
+void print(Piece get_piece) {
+    const char* text;
+
+    for (u8 i = 0; get_piece(i, out text); i++) {
+        while (*text != '\x00') {
+            print_character(*text);
+            text++;
+        }
+    }
+}
+
+void print_at(u8 row, u8 column, Piece get_piece) {
+    print_character('\x16');
+    print_character((char)row);
+    print_character((char)column);
+    print(get_piece);
+}
+```
+
+| | ZC today | Assembly |
+|---|---|---|
+| `print` | about 150 bytes | 26 bytes |
+
+What the assembly does, and the compiler would have to find: `text` stays in `HL` in the inner loop, as `[changes(AF)]` allows it; `i` and `get_piece` only go to the stack around the inner loop, with `PUSH` and `POP` instead of a frame with `IX`; the comparison with 0 is an `OR A`; the call at the end is a jump. If the result is good enough, the version in ZC can replace the assembly.
 
 ## Suggested order
 
