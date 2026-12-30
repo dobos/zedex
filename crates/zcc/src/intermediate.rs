@@ -480,6 +480,12 @@ pub enum StringOperation {
     AppendCharacter,
     /// Write a value as a string. If it does not fit, stars fill the place.
     AppendValue,
+    /// Move a string to the right end of its place, and write spaces in front
+    /// of it. It gets the end of the string, not the beginning, and how many
+    /// characters there are in the end.
+    AlignRight,
+    /// Write spaces behind a string until its place is full.
+    AlignLeft,
     /// Write nothing, but find the 0 of the string that is there.
     FindEnd,
     /// Compare two strings. The result is 1 if they are equal, else 0.
@@ -493,10 +499,12 @@ pub enum StringOperation {
 
 impl StringOperation {
     /// All of them.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Append,
         Self::AppendCharacter,
         Self::AppendValue,
+        Self::AlignRight,
+        Self::AlignLeft,
         Self::FindEnd,
         Self::Compare,
         Self::Reserve,
@@ -512,6 +520,8 @@ impl StringOperation {
             Self::Append => "append_str",
             Self::AppendCharacter => "append_char",
             Self::AppendValue => "append_value",
+            Self::AlignRight => "align_right",
+            Self::AlignLeft => "align_left",
             Self::FindEnd => "find_end",
             Self::Compare => "is_equal_str",
             Self::Reserve => "reserve_str",
@@ -528,10 +538,10 @@ impl StringOperation {
             Self::Append | Self::AppendValue => {
                 &[ADDRESS_TYPE, NumberType::U8, ADDRESS_TYPE]
             }
-            Self::AppendCharacter => {
+            Self::AppendCharacter | Self::AlignRight => {
                 &[ADDRESS_TYPE, NumberType::U8, NumberType::U8]
             }
-            Self::FindEnd => &[ADDRESS_TYPE, NumberType::U8],
+            Self::FindEnd | Self::AlignLeft => &[ADDRESS_TYPE, NumberType::U8],
             Self::Compare => &[ADDRESS_TYPE, ADDRESS_TYPE],
             Self::Reserve => &[NumberType::U8],
             Self::Release => &[ADDRESS_TYPE],

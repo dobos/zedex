@@ -163,6 +163,7 @@ fn is_nameless(value: &Typed) -> bool {
             TypedKind::Call(..)
             | TypedKind::Concatenation(_)
             | TypedKind::FormattedValue(..)
+            | TypedKind::AlignedString(..)
             | TypedKind::StringCopy(_) => true,
             TypedKind::Field(inner, _) | TypedKind::Element(inner, _) => {
                 is_nameless(inner)

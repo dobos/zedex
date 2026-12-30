@@ -726,6 +726,7 @@ impl<'a> Translator<'a> {
             | TypedKind::Concatenation(_)
             | TypedKind::StringCopy(_)
             | TypedKind::FormattedValue(..)
+            | TypedKind::AlignedString(..)
             | TypedKind::List(_) => return Err(self.build_gap(FRACTIONS)),
         };
         let result = match target {

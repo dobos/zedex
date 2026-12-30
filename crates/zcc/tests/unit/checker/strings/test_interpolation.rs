@@ -44,6 +44,8 @@ fn verify_values() {
         "line = $\"{line}{NAME}{c}\";",
         "line = $\"{b + 1} {b > 3 ? 1 : w}\";",
         "line = $\"{point}\";",
+        "line = $\"{w,5:X4}{c,-3}{\"ab\",2}\";",
+        "const u8 WIDTH = 3; line = $\"{b,WIDTH + 2}{b,-WIDTH}\";",
         "line = $\"{w:D5}{w:X4}{i:D5}{i:X4}\";",
         "line = $\"{w:D}{w:X}{point:x}{point:x3}\";",
         "line = $\"{(const str)p}{(u16)p}\";",
@@ -70,6 +72,12 @@ fn verify_sizes() {
         ("{5}{-300}", 6),
         ("{w:D2}{w:X2}", 10),
         ("{point:x}", 4),
+        // The width says it, whatever the value is.
+        ("{w,3}", 4),
+        ("{w,-9}{b,2}", 12),
+        ("{NAME,10}", 11),
+        ("{c,3}{c,-1}", 5),
+        ("{42,5}{\"ab\",-4}", 10),
         // Without a function, a constant can have any number of digits.
         ("{5:D8}", 9),
         ("{{{b}}}", 6),
@@ -136,6 +144,37 @@ fn verify_truncated_values() {
         ("str[6] d = $\"{b}{b}\";", 3, "there is space for 2"),
         ("line = $\"{line}{w}\";", 5, "there is space for 0"),
         ("show((str[4])$\"a{b}\");", 3, "there is space for 2"),
+        ("line = $\"{w,4}\";", 5, "its width is 4"),
+        (
+            "line = $\"{NAME}{b,6}\";",
+            6,
+            "only the running program knows how much space is left",
+        ),
+        // One warning is enough.
+        ("line = $\"{NAME}{w,3}\";", 5, "its width is 3"),
+        // Values further inside.
+        ("line = $\"{$\"{w}!\",3}\";", 5, "there is space for 3"),
+        ("line = $\"{$\"{b}{b}\",5}\";", 3, "there is space for 2"),
+        (
+            "line = $\"{t ? $\"{w}\" : \"x\",3}\";",
+            5,
+            "there is space for 3",
+        ),
+        (
+            "str[3] d = t ? \"x\" : $\"{w}\";",
+            5,
+            "there is space for 2",
+        ),
+        (
+            "line = $\"{NAME}{$\"{b}!\",6}\";",
+            6,
+            "only the running program knows how much space is left",
+        ),
+        (
+            "line = NAME + (t ? $\"{b}\" : \"x\");",
+            3,
+            "only the running program knows how much space is left",
+        ),
         (
             "line = $\"{NAME}{w}\";",
             5,
@@ -166,6 +205,12 @@ fn verify_truncated_values() {
         "str d = $\"{line}{w}\";",
         "line = $\"{w}{NAME}\";",
         "line = $\"{line}{5}\";",
+        "line = $\"{w,5}{w,14}\";",
+        "line = $\"{NAME,5}\";",
+        "line = $\"{$\"{w}!\",6}\";",
+        "line = $\"{t ? $\"{w}\" : \"x\",5}\";",
+        // A cast gives a finished string.
+        "line = $\"{NAME}{(str[6])$\"{w}\"}\";",
         "line = NAME;",
     ] {
         assert_eq!(find(on, body), [""; 0], "{body}");
@@ -220,9 +265,49 @@ fn verify_mistakes() {
              (str[20])(a + b)",
         ),
         (
-            "line = $\"{w,5:X4}\";",
-            109,
-            "zcc can read a width in a string, but not use it yet",
+            "str[8] d = $\"n = {w,5}\";",
+            602,
+            "this string needs at least 10 bytes with the 0 at its end, but \
+             str[8] has only 8",
+        ),
+        (
+            "line += $\"{b,-10}{w,10}\";",
+            602,
+            "this string needs at least 21 bytes with the 0 at its end, but \
+             str[20] has only 20",
+        ),
+        (
+            "str[3] d = $\"{c}{c}{c}\";",
+            602,
+            "this string needs at least 4 bytes with the 0 at its end, but \
+             str[3] has only 3",
+        ),
+        (
+            "line = $\"{12345,3}\";",
+            602,
+            "this always has 5 characters, but its width is 3",
+        ),
+        (
+            "line = $\"{\"abc\",-2}\";",
+            602,
+            "this always has 3 characters, but its width is 2",
+        ),
+        (
+            "line = $\"{w,0}\";",
+            602,
+            "a width is a number from 1 to 254, with a - for the left side, \
+             but this is 0",
+        ),
+        (
+            "line = $\"{w,-255}\";",
+            602,
+            "a width is a number from 1 to 254, with a - for the left side, \
+             but this is -255",
+        ),
+        (
+            "line = $\"{w,b}\";",
+            406,
+            "b is a variable, but this has to be known when compiling",
         ),
         (
             "line = $\"{b:X2}\";",

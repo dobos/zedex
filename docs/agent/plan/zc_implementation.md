@@ -505,6 +505,17 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **Speed** of `mine = $"{n:D5}"` with n = 42: 1280 T, without format 961 T; `{n:X4}` 881 T. In ZC 12,193, 10,274 and 7903 T.
 - **Tested:** all 65,536 numbers in all formats, with different numbers of digits, also in places that are too small; 2000 random programs; eight breaks on purpose, all found. Tapes of existing programs are the same, byte for byte.
 
+**Width, `{n,5}` and `{n,-5}`** (D292, D294, D295, 2026-12-30).
+
+- **Checker:** `apply_width` in `checker/strings/interpolation.rs` puts an `AlignedString` around the value, with the type `str[width + 1]`. A constant and a `char` get their spaces here. `find_least_length` in `concatenation.rs` adds up what is certain, for the error of D294; a `char` counts there now, too, so `"abc" + c` in a `str[4]` is an error.
+- **Lowering:** `write_aligned` in `lowering/strings.rs` writes the value into a field of width + 1 bytes and moves it, and the next piece begins at a known distance. Where the field may not fit, `add_aligned` makes it in a buffer without a name first, and `append_str` or `append_value` (stars) copies it.
+- **Two new steps,** `align_right(position, size, width)` and `align_left(position, size)`. What the value left says how many spaces are missing, so no length is calculated. The Z80 moves the characters with `LDDR`.
+- **Speed** of `mine = $"{n,5}"` with n = 42: 1376 T, `{n,-5}` 1227 T, `{n,8:X4}` 1367 T; without a width 961 T. In ZC 13,449, 11,483, 12,244 and 10,274 T.
+- **Tested:** all lengths and widths with both libraries, 4000 random programs, eight breaks on purpose, all found. Tapes of existing programs are the same, byte for byte.
+- **Values further inside,** as in `{$"{n}!",5}` and `{is_on ? $"{n}" : "x"}`: `find_overflow` and `find_cut_value` look for them, so stars and `C1012` see them, too. Such a piece becomes stars as a whole. A `[careful]` function gets a place of its own with a width, too.
+- **Not covered:** `C1012` says nothing about a constant number that is cut off, `{name}{12345}`, because it is an ordinary piece of the string by then.
+- **Idea for step 11:** `{n:X4}` always has 4 characters, so `{n,8:X4}` could have constant spaces.
+
 **`#pragma strbuffer(library)`** (D281, D289, 2026-12-30). Only second buffers, not those without a name.
 
 - **Two more string steps,** `reserve_str` and `release_str`, around the ones that were there. As for all string steps, `operators` makes the calls, and `C0815` names the file to import. The interpreter has its own memory for them, so it is a second opinion.

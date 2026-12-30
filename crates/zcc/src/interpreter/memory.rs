@@ -366,6 +366,9 @@ impl Memory {
                 self.remove_item(values[0]);
                 return Ok(vec![]);
             }
+            StringOperation::AlignRight | StringOperation::AlignLeft => {
+                return self.shift_string(values);
+            }
             _ => {}
         }
         let kind = NumberType::U8;
@@ -421,6 +424,36 @@ impl Memory {
             self.store(kind, position, 0);
         }
         Ok(vec![ADDRESS_TYPE.convert_value(position), left])
+    }
+
+    /// Fill the place of a string with spaces.
+    ///
+    /// # Arguments
+    /// * `values` - Where its 0 is, and how many bytes are left from there. If
+    ///   it goes to the right, also how many characters there are in the end.
+    ///
+    /// # Returns
+    /// Where its 0 is then, and that 1 byte is left.
+    ///
+    /// # Errors
+    /// Fails if a byte of the string was never written.
+    fn shift_string(&mut self, values: &[i64]) -> Result<Vec<i64>, String> {
+        let kind = NumberType::U8;
+        let spaces = values[1] - 1;
+        let end = values[0] + spaces;
+        let mut characters = vec![i64::from(b' '); spaces as usize];
+        let mut start = values[0];
+        if let Some(width) = values.get(2) {
+            start = end - width;
+            for position in start..values[0] {
+                characters.push(self.load(kind, position)?);
+            }
+        }
+        for (position, character) in (start..).zip(characters) {
+            self.store(kind, position, character);
+        }
+        self.store(kind, end, 0);
+        Ok(vec![ADDRESS_TYPE.convert_value(end), 1])
     }
 
     /// Write bytes. Behind the last address, the first one follows.

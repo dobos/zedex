@@ -72,6 +72,20 @@
 //!                                append_value(t1, t2, &t3)
 //! ```
 //!
+//! **A width** (`{n,5}`) gives a value a place of its own in the string, here 6
+//! bytes with the 0. It is written to the left side of it, and the bytes that
+//! are left there say how many spaces are missing. Then it is moved, and the
+//! next piece begins where that place ends:
+//!
+//! ```text
+//! line = $"{n,5}!";              t1, t2 = call format_u16(&line, 6, n)
+//!                                align_right(t1, t2, 5)
+//!                                append_char(&line + 5, 15, 33)
+//! ```
+//!
+//! If the whole width may not fit, it is made in a hidden place first, and then
+//! copied like any other string, or like a value with stars.
+//!
 //! `line == name` is one step, too: `t1 = is_equal_str(&line, &name)`.
 //!
 //! No instruction does any of this. `operators` makes calls of these steps.
@@ -80,6 +94,7 @@ use super::calls::Wanted;
 use super::{Gap, Translator, WRITTEN_STRINGS};
 use crate::checker::strings::buffers::get_piece_call;
 use crate::checker::strings::concatenation::find_length;
+use crate::checker::strings::interpolation::find_overflow;
 use crate::checker::strings::{get_string_call, list_pieces};
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
@@ -472,11 +487,21 @@ impl Translator<'_> {
             let is_fitting =
                 least.zip(length).is_some_and(|(left, most)| left > most);
             least = least.zip(length).map(|(left, most)| left - most);
-            let has_stars = !is_fitting
-                && matches!(
-                    piece.kind,
-                    TypedKind::FormattedValue(_, Overflow::Stars)
-                );
+            let has_stars =
+                !is_fitting && find_overflow(piece) == Some(Overflow::Stars);
+            if let TypedKind::AlignedString(inner, width) = &piece.kind {
+                // A careful function needs a place of its own.
+                let is_careful = match &list_pieces(inner)[..] {
+                    [piece] => get_piece_call(piece)
+                        .is_some_and(|call| self.is_call_careful(call)),
+                    _ => false,
+                };
+                end = match is_fitting && !is_careful {
+                    true => self.write_aligned(inner, *width, end, wanted)?,
+                    false => self.add_aligned(inner, *width, end, wanted)?,
+                };
+                continue;
+            }
             // A careful function needs a place of its own, unless this is one.
             let is_alone = is_first && is_last;
             let call = get_piece_call(piece).filter(|call| {
@@ -504,6 +529,102 @@ impl Translator<'_> {
             }
         }
         Ok(end)
+    }
+
+    /// Write a string with a width where it fits.
+    ///
+    /// # Arguments
+    /// * `value` - The string without its width.
+    /// * `width` - The width, negative for the left side.
+    /// * `place` - Where it goes, and how many bytes are left there.
+    /// * `wanted` - What is needed about the end.
+    ///
+    /// # Returns
+    /// The same as `write_whole_string`.
+    ///
+    /// # Errors
+    /// Fails at a gap.
+    fn write_aligned(
+        &mut self,
+        value: &Typed,
+        width: i64,
+        place: (Value, Value),
+        wanted: StringEnd,
+    ) -> Result<(Value, Value), Gap> {
+        let (target, size) = place;
+        let count = width.abs();
+        let field = (target, Value::Constant(count + 1));
+        let (start, both) = (StringStart::New, StringEnd::Both);
+        let (end, left) = self.write_string(value, field, start, both)?;
+        let (operation, values) = match width < 0 {
+            true => (StringOperation::AlignLeft, vec![end, left]),
+            false => {
+                let width = Value::Constant(count);
+                (StringOperation::AlignRight, vec![end, left, width])
+            }
+        };
+        // Nobody has to say where this ends.
+        let results = vec![None; 2];
+        self.add_step_kind(StepKind::String(operation, values, results));
+        let mut end = place;
+        if wanted == StringEnd::Both {
+            end.0 = self.add_distance(target, count);
+        }
+        if wanted != StringEnd::Nothing {
+            end.1 = self.subtract_size(size, count);
+        }
+        Ok(end)
+    }
+
+    /// Write a string with a width where it may not fit, or where its function
+    /// needs a place of its own.
+    ///
+    /// # Arguments
+    /// * `value` - The string without its width.
+    /// * `width` - The width, negative for the left side.
+    /// * `place` - Where it goes, and how many bytes are left there.
+    /// * `wanted` - What is needed about the end.
+    ///
+    /// # Returns
+    /// The same as `write_whole_string`.
+    ///
+    /// # Errors
+    /// Fails at a gap.
+    fn add_aligned(
+        &mut self,
+        value: &Typed,
+        width: i64,
+        place: (Value, Value),
+        wanted: StringEnd,
+    ) -> Result<(Value, Value), Gap> {
+        let bytes = width.abs() + 1;
+        let source = self.add_temporary_item(bytes);
+        let hidden = (source, Value::Constant(bytes));
+        self.write_aligned(value, width, hidden, StringEnd::Nothing)?;
+        let piece = match find_overflow(value) {
+            Some(Overflow::Stars) => StringPiece::FormattedValue(source),
+            _ => StringPiece::String(source),
+        };
+        Ok(self.write_piece(&piece, place, wanted))
+    }
+
+    /// Find how many bytes are left behind some characters.
+    ///
+    /// # Arguments
+    /// * `size` - How many bytes were left in front of them.
+    /// * `count` - How many characters there are.
+    ///
+    /// # Returns
+    /// The number.
+    fn subtract_size(&mut self, size: Value, count: i64) -> Value {
+        if let Value::Constant(size) = size {
+            return Value::Constant(size - count);
+        }
+        let kind = NumberType::U8;
+        let subtract = BinaryOperation::Subtract;
+        let count = Value::Constant(count);
+        let rest = Calculation::Binary(kind, subtract, size, count);
+        self.add_calculation(kind, rest)
     }
 
     /// Calculate a piece that is not written by a call.

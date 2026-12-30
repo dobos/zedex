@@ -27,6 +27,11 @@
 //! there are at least. If the result has no space for them, this is a mistake
 //! (D293).
 //!
+//! **A width** is the exact number of characters (D292). `{n,5}` becomes an
+//! `AlignedString` around the value, so the size of the whole does not depend
+//! on the value any more. A constant gets its spaces here, and so does a
+//! single character, `{c,3}` is `"  " + c`.
+//!
 //! A constant number is written here already, so the program has no function
 //! for it. Only for this does the compiler know what `D` and `X` mean.
 //!
@@ -34,15 +39,21 @@
 //! `123` looks right and is wrong, but to notice it costs time and memory.
 //! After `#pragma stroverflow(stars)`, stars fill the place (D277). So a value
 //! is marked with `FormattedValue`, which also says what the pragma wants. The
-//! warning `C1012` finds all places where this can happen.
+//! warning `C1012` finds all places where this can happen. Both also look at
+//! values in a string inside of a piece, `{$"{n}!",5}`, and behind a `?`.
 
-use super::concatenation::{build_concatenation, find_length, is_piece};
+use super::MAXIMUM_STRING;
+use super::concatenation::{
+    build_concatenation, find_least_length, find_length, get_constant_string,
+    is_piece,
+};
+use super::list_pieces;
 use crate::checker::expressions::build_string;
 use crate::checker::typed::{CallForm, Typed, TypedKind};
 use crate::checker::types::{KnownKind, KnownType};
 use crate::checker::{Checker, SymbolKind};
 use crate::messages::{MessageKind, Place};
-use crate::tree::{Direction, Format, Overflow, StringPart};
+use crate::tree::{Direction, Expression, Format, Overflow, StringPart};
 
 impl Checker<'_> {
     /// Find the types of a string with values.
@@ -67,20 +78,100 @@ impl Checker<'_> {
                     Some(build_string(characters, place))
                 }
                 StringPart::Value(part) => {
-                    let value = self.type_expression(&part.value)?;
-                    if let Some(width) = &part.width {
-                        let text = "zcc can read a width in a string, but not \
-                                    use it yet";
-                        let kind = MessageKind::UnexpectedToken;
-                        self.report(width.place, kind, text.to_string());
-                        return None;
+                    let value = self.type_expression(&part.value);
+                    let width = part.width.as_ref().map(|w| self.find_width(w));
+                    let piece = self.convert_to_piece(value?, part.format)?;
+                    match width {
+                        Some(width) => self.apply_width(piece, width?),
+                        None => Some(piece),
                     }
-                    self.convert_to_piece(value, part.format)
                 }
             })
             .collect();
         let pieces = pieces.into_iter().collect::<Option<Vec<_>>>()?;
         Some(build_concatenation(pieces, place))
+    }
+
+    /// Find the width of a value.
+    ///
+    /// # Arguments
+    /// * `width` - What stands behind the `,`.
+    ///
+    /// # Returns
+    /// The number, negative for the left side. Nothing if it is not constant or
+    /// if no string can have so many characters, which is reported.
+    fn find_width(&mut self, width: &Expression) -> Option<i64> {
+        let number = self.calculate_constant(width)?;
+        if (1..MAXIMUM_STRING).contains(&number.abs()) {
+            return Some(number);
+        }
+        let text = format!(
+            "a width is a number from 1 to {}, with a - for the left side, but \
+             this is {number}",
+            MAXIMUM_STRING - 1
+        );
+        self.report(width.place, MessageKind::WrongSize, text);
+        None
+    }
+
+    /// Give a piece of a string its width.
+    ///
+    /// # Arguments
+    /// * `piece` - The piece.
+    /// * `width` - The width.
+    ///
+    /// # Returns
+    /// The piece with spaces. Nothing if it surely has more characters, which
+    /// is reported.
+    fn apply_width(&mut self, piece: Typed, width: i64) -> Option<Typed> {
+        let place = piece.place;
+        let count = width.abs();
+        // A constant number can be a value that may become stars.
+        let (constant, overflow) = match &piece.kind {
+            TypedKind::FormattedValue(inner, overflow) => {
+                (get_constant_string(inner), Some(*overflow))
+            }
+            _ => (get_constant_string(&piece), None),
+        };
+        let least = constant.as_ref().map(|characters| characters.len() as i64);
+        let least = least.unwrap_or(find_least_length(&piece));
+        if least > count {
+            let text = format!(
+                "this always has {least} characters, but its width is {count}"
+            );
+            self.report(place, MessageKind::WrongSize, text);
+            return None;
+        }
+        let spaces = vec![b' '; (count - least) as usize];
+        if let Some(characters) = constant {
+            let characters = match width < 0 {
+                true => [characters, spaces].concat(),
+                false => [spaces, characters].concat(),
+            };
+            let string = build_string(&characters, place);
+            return Some(match overflow {
+                Some(overflow) => build_value(string, overflow),
+                None => string,
+            });
+        }
+        if piece.known.kind == KnownKind::Char {
+            let spaces = build_string(&spaces, place);
+            let pieces = match width < 0 {
+                true => vec![piece, spaces],
+                false => vec![spaces, piece],
+            };
+            return Some(build_concatenation(pieces, place));
+        }
+        if let Some(cut) = find_cut_value(&piece, Some(count + 1)) {
+            let reason = match overflow {
+                Some(_) => format!("its width is {count}"),
+                None => cut.describe_space(),
+            };
+            self.report_cut_value(&cut, &reason);
+        }
+        let known = KnownType::new(KnownKind::String(Some(count + 1)));
+        let kind = TypedKind::AlignedString(Box::new(piece), width);
+        Some(Typed::new(kind, known, place))
     }
 
     /// Convert a value to a piece of a string.
@@ -155,34 +246,25 @@ impl Checker<'_> {
         string: &Typed,
         size: Option<i64>,
     ) {
-        let TypedKind::Concatenation(pieces) = &string.kind else {
-            return;
-        };
-        let mut left = size;
-        for piece in pieces {
-            let length = find_length(piece);
-            if let TypedKind::FormattedValue(_, Overflow::Truncate) = piece.kind
-                && left.zip(length).is_none_or(|(left, most)| left <= most)
-            {
-                let most = length.unwrap_or(0);
-                let place = match left {
-                    Some(left) => {
-                        format!("there is space for {}", (left - 1).max(0))
-                    }
-                    None => "only the running program knows how much space is \
-                             left"
-                        .to_string(),
-                };
-                let text = format!(
-                    "this value can have {most} characters, but {place}, so \
-                     it can be cut off; #pragma stroverflow(stars) shows \
-                     stars instead"
-                );
-                self.report(piece.place, MessageKind::CutValue, text);
-                return;
-            }
-            left = left.zip(length).map(|(left, length)| left - length);
+        if let Some(cut) = find_cut_value(string, size)
+            && !cut.is_reported
+        {
+            self.report_cut_value(&cut, &cut.describe_space());
         }
+    }
+
+    /// Report a value that can be cut off.
+    ///
+    /// # Arguments
+    /// * `cut` - The value.
+    /// * `reason` - Why it may not fit.
+    fn report_cut_value(&mut self, cut: &CutValue, reason: &str) {
+        let text = format!(
+            "this value can have {} characters, but {reason}, so it can be \
+             cut off; #pragma stroverflow(stars) shows stars instead",
+            cut.most
+        );
+        self.report(cut.place, MessageKind::CutValue, text);
     }
 
     /// Build the call of the function that makes a string of a value.
@@ -301,6 +383,105 @@ impl Checker<'_> {
         );
         self.report(format.place, MessageKind::WrongSize, text);
         None
+    }
+}
+
+/// A cut value is one that may not fit into its string.
+struct CutValue {
+    /// Where it is.
+    place: Place,
+    /// How many characters it can have.
+    most: i64,
+    /// How many bytes are left for it with the 0, if this is known.
+    left: Option<i64>,
+    /// Whether its width is too small already, which has a warning.
+    is_reported: bool,
+}
+
+impl CutValue {
+    /// Describe how much space there is.
+    ///
+    /// # Returns
+    /// A part of a sentence.
+    fn describe_space(&self) -> String {
+        match self.left {
+            Some(left) => format!("there is space for {}", (left - 1).max(0)),
+            None => "only the running program knows how much space is left"
+                .to_string(),
+        }
+    }
+}
+
+/// Find the first value in a string that can be cut off.
+///
+/// # Arguments
+/// * `string` - The string, or a piece of one.
+/// * `size` - How many bytes are there for it, if this is known.
+///
+/// # Returns
+/// The value. Nothing if all of them fit, or if stars take their places.
+fn find_cut_value(string: &Typed, size: Option<i64>) -> Option<CutValue> {
+    let mut left = size;
+    for piece in list_pieces(string) {
+        let length = find_length(piece);
+        let is_fitting =
+            left.zip(length).is_some_and(|(left, most)| left > most);
+        let cut = CutValue {
+            place: piece.place,
+            most: length.unwrap_or(0),
+            left,
+            is_reported: false,
+        };
+        let found = match &piece.kind {
+            TypedKind::FormattedValue(_, Overflow::Truncate) => {
+                (!is_fitting).then_some(cut)
+            }
+            TypedKind::AlignedString(inner, width) => {
+                match find_cut_value(inner, Some(width.abs() + 1)) {
+                    Some(inner) => Some(CutValue {
+                        is_reported: true,
+                        ..inner
+                    }),
+                    None => (!is_fitting
+                        && find_overflow(inner) == Some(Overflow::Truncate))
+                    .then_some(cut),
+                }
+            }
+            TypedKind::Conditional(_, yes, no) => {
+                find_cut_value(yes, left).or_else(|| find_cut_value(no, left))
+            }
+            _ => None,
+        };
+        if found.is_some() {
+            return found;
+        }
+        left = left.zip(length).map(|(left, length)| left - length);
+    }
+    None
+}
+
+/// Find what happens to a piece of a string with a value in it that does not
+/// fit.
+///
+/// # Arguments
+/// * `piece` - The piece. The value can also be in a string inside of it, as
+///   in `{$"{n}!",5}`, or behind a `?`.
+///
+/// # Returns
+/// What the first value wants. Nothing if there is no value. A function and a
+/// cast give a finished string, so what is in them does not count.
+pub(crate) fn find_overflow(piece: &Typed) -> Option<Overflow> {
+    match &piece.kind {
+        TypedKind::FormattedValue(_, overflow) => Some(*overflow),
+        TypedKind::AlignedString(inner, _) => find_overflow(inner),
+        TypedKind::Conditional(_, yes, no) => {
+            find_overflow(yes).or_else(|| find_overflow(no))
+        }
+        TypedKind::Concatenation(pieces) => {
+            pieces.iter().find_map(find_overflow)
+        }
+        TypedKind::Convert(inner) => find_overflow(inner),
+        _ => None,
     }
 }
 

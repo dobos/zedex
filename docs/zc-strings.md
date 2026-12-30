@@ -123,6 +123,38 @@ str[6] format_Time_T(in Time value, u8 digits) {
 }
 ```
 
+### Width
+
+A number behind a `,` says how many characters a value gets, **exactly**. Spaces fill the rest, so columns stand below each other.
+
+| Written | Becomes | |
+|---|---|---|
+| `[{n,5}]` with n = 42 | `[   42]` | on the right side |
+| `[{n,-5}]` | `[42   ]` | on the left side |
+| `[{n,8:X4}]` | `[    002A]` | with a format. The width comes first |
+| `[{name,6}]` with `"Ada"` | `[   Ada]` | strings and characters have a width, too |
+| `[{n,3}]` with n = 12345 | `[123]` | too long, so it is cut off |
+| the same after `#pragma stroverflow(stars)` | `[***]` | a number becomes stars, a string is still cut off |
+
+- **The width is also the maximum,** unlike in C#, where `{n,3}` becomes `12345`. So the size of the string does not depend on the number.
+- **It is a constant,** from 1 to 254, such as `{n,WIDTH}`.
+- **`line = $"{line,8}"`** needs a [second buffer](#making-a-string-from-itself), because `line` is not written as it is.
+
+**If there is too little space for the whole field,** it depends on who can know it:
+
+```c
+str[8] line = $"n = {n,5}";             // error C0602: this needs 10 bytes
+
+const str name = "Grace";               // only the running program knows its length
+str[11] line = $"{name}: {n,5}";        // 3 characters are left for "   42"
+```
+
+The second one is cut off as always, which leaves `Grace:    `, only spaces. With `#pragma stroverflow(stars)`, it is `Grace: ***`. The warning `C1012` finds such places.
+
+**A string with a number in it** counts as a number. If `{$"{n}!",5}` or `{is_known ? $"{n}" : "?"}` does not fit, all of it becomes stars. The result of a function such as `wrap(name)` and a cast such as `(str[9])$"{n}"` are finished strings, and are cut off.
+
+**A constant number,** such as `{12345}`, becomes stars, too. But `C1012` does not mention it.
+
 ## Strings and functions
 
 A function never provides the memory for a string that its caller gets. The caller does.
@@ -281,7 +313,7 @@ A function that gets the address as an argument can store it, too. The compiler 
 | | |
 |---|---|
 | `C0601` | types that do not fit, such as `line + 5`; or a value in `{}` without a function such as `format_Point` |
-| `C0602` | a size is missing or impossible: a constant does not fit, a format wants too many digits, or the length is unknown. The message says how to write a cast |
+| `C0602` | a size is missing or impossible: a constant or a field with a width does not fit, a format wants too many digits, or the length is unknown. The message says how to write a cast |
 | `C1010` | a second buffer is made |
 | `C1011` | an address is kept longer than its buffer exists: a function returns the address of its own buffer, or a variable gets the address of a buffer without a name |
 | `C1012` | a value may be cut off. Off by default |
@@ -349,6 +381,7 @@ So nothing is searched twice, and no piece has to know what comes before or afte
 | a `char` | `append_char(position, size, character)` |
 | a number | `format_u16` and its relatives; `{n:X4}` is `format_u16_X(position, size, n, 4)` |
 | a function with the result `str[N]` | the function itself |
+| a value with a width | the step of the value, then `align_right` or `align_left`, see [below](#a-width) |
 | the target, as the first piece | `find_end(position, size)` |
 
 Every function that writes a piece keeps to this, also your own `[naked]` ones. They are in `<strings.zc>`, once in assembly for the Z80 and once in ZC for all others.
@@ -376,6 +409,26 @@ So the frame has as much space as the largest statement needs, here 9 bytes. The
 | known, `line = "a" + wrap(name)` | passes 10. What the function did not get is added to `left` afterwards |
 | not known, `line = name + wrap(name)` | compares while the program runs |
 | the function can never write more, such as `format_u16` | passes all that is left |
+
+## A width
+
+Nobody knows how long a number is before it is written. So it is written to the left side first, and then moved. For `{n,5}`, the number gets a place of its own with 6 bytes, and what it leaves tells how many spaces are missing:
+
+```text
+format_u16(position, 6, 42)       4 2 0 . . .     4 bytes are left, so 3 characters are missing
+align_right(position, 4, 5)       . . . 4 2 0     the 3 bytes move, the last one first
+                                  _ _ _ 4 2 0     3 spaces
+```
+
+`{n,-5}` only needs the spaces behind the number, `align_left(position, 4)`. A number that is too long has been cut off by its own function already, because there were only 6 bytes. A constant and a `char` get their spaces from the compiler.
+
+Afterwards the next piece begins exactly 5 characters further, whatever the number is.
+
+| Is there space for the whole field? | What the compiler does |
+|---|---|
+| certainly | writes it into the target, as above |
+| certainly not | reports `C0602` |
+| only the running program knows | makes the field in a buffer without a name, then `append_str`; with stars, `append_value` |
 
 ## Two examples
 
@@ -428,10 +481,12 @@ Measured on the emulated Z80, with strings of 3 characters:
 | `line = $"{n}";` with n = 42 | 961 |
 | `line = $"{n:D5}";` | 1280 |
 | `line = $"{n:X4}";` | 881 |
+| `line = $"{n,5}";` | 1376 |
+| `line = $"{n,-5}";` | 1227 |
+| `line = $"{n,8:X4}";` | 1367 |
 
 ## Not built yet
 
-- **The width**, `{n,5}` and `{n,-5}`.
 - **Printing without a buffer**, `print($"...")` piece by piece.
 
-The plans for them are in the [proposal](zc-strings-proposal.md).
+The plan for it is in the [proposal](zc-strings-proposal.md).

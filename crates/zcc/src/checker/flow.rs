@@ -260,6 +260,7 @@ impl Checker<'_> {
             | TypedKind::Convert(inner)
             | TypedKind::StringCopy(inner)
             | TypedKind::FormattedValue(inner, _)
+            | TypedKind::AlignedString(inner, _)
             | TypedKind::Step(_, inner)
             | TypedKind::Field(inner, _) => self.follow_expression(inner),
             TypedKind::Binary(_, left, right)

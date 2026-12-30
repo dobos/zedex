@@ -7,6 +7,7 @@
 //     line == name                is_equal_str
 //     line = $"n = {n}";          format_u16 for an u16
 //     line = $"n = {n:X4}";       format_u16_X, with 4 for digits
+//     line = $"n = {n,5}";        format_u16, align_right
 //
 // With #pragma stroverflow(stars), it also uses append_value.
 //
@@ -67,6 +68,46 @@ char* append_value(char* position, u8 size, const str text, out u8 left) {
 char* append_char(char* position, u8 size, char character, out u8 left) {
     if (size > 1) {
         *position = character;
+        position++;
+        size--;
+    }
+    *position = '\x00';
+    left = size;
+    return position;
+}
+
+// A width, as in {n,5}: the text is written to the left side of its place, and
+// position is where its 0 is. From there, size bytes are left. So size - 1
+// characters are missing.
+//
+//     "42" with the width 5       4 2 0 . . .     size is 4, so 3 are missing
+//     to the right                . . . 4 2 0     first the 0, then 2, then 4
+//                                 _ _ _ 4 2 0
+
+char* align_right(char* position, u8 size, u8 width, out u8 left) {
+    char* end = position + (u8)(size - 1);
+    char* target = end;
+
+    left = 1;
+    if (size == 1) {
+        return end;
+    }
+    // The 0 has to move, too.
+    for (u8 count = (u8)(width - size + 2); count != 0; count--) {
+        *target = *position;
+        target--;
+        position--;
+    }
+    while (target != position) {
+        *target = ' ';
+        target--;
+    }
+    return end;
+}
+
+char* align_left(char* position, u8 size, out u8 left) {
+    while (size > 1) {
+        *position = ' ';
         position++;
         size--;
     }

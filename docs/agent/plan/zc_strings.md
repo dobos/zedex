@@ -195,7 +195,7 @@ Noticed while writing it, not tried: `find_end` has to stop when the room is use
 | `{time:T}` with an own struct | `format_Time_T(time, 0)`: own letters are possible |
 
 - No format is read while the program runs, and only the functions that are used are in it. `f5` is a struct of a library (D129), so the compiler needs to know nothing about it.
-- The width, `{x,8:F2}`, is the same work for all types: a step behind the call moves the number to the right and puts spaces in front. The function knows nothing of it.
+- The width, `{x,8:F2}`, is the same work for all types: a step behind the call, `align_right`, moves the number to the right and puts spaces in front. The function knows nothing of it. Built.
 - Without a format, `{x}` becomes exponential by itself if the number is very large or small. The exponent has two digits.
 - Step 4 builds the rule with `D` and `X`. `F` and `E` come together with `f5`, as two functions in its library.
 
@@ -203,9 +203,10 @@ Noticed while writing it, not tried: `find_end` has to stop when the room is use
 - **How many digits a number can have** is not known by the compiler. The result type of the function in the library says it: `str[5] format_u16_X(u16 value, u8 digits)`. Numbers have the same size on every platform, a `u16` always has 16 bits. **Addresses depend on the platform** (reminder of the owner): `{(u16)p:X4}` is only right where they have 16 bits. So such numbers belong into the library, never into the compiler.
 - **More digits than the type of the result has space for** are an error when compiling (D293): `{score:D6}` for a `u16`. `0{score:D5}` gives the same.
 
+- **Less space than the width, and only the running program knows it** (D295), as behind a `const str` or in a parameter `str text`: the field is handled as any other value. So `{n,5}` with 42 and only 3 characters left becomes three spaces, or `***` with the pragma. If the compiler knows it, it is an error (D294).
+
 Not confirmed yet, `*` marks the recommendation:
 
-- **Less space than the width, and only the running program knows it,** as behind a `const str` or in a parameter `str text` (if the compiler knows it, it is an error, D294): `{n,5}` with 42 and only 3 characters left. * A narrower field, ` 42`. The other way is to cut off as usual, which leaves three spaces.
 - * An explicit `{x:F2}` keeps its form. A number with more than 10 digits in front of the point does not fit; only `{x}` changes to the exponential form. So `str[22]` is enough for up to 9 decimals: sign, 10 digits, point, 9 decimals and the 0.
 - * Without a number behind the letter: `F` is `F2` and `E` is `E6`, as in C#; for all others, 0 arrives, which means as many as needed.
 
@@ -275,7 +276,7 @@ Only a plan (2026-12-30), nothing is decided. The owner wants to add a heap in t
 3. Assigning, `==`, `+=` and `+`, with the library. **Done**, also the hidden place for `a = f(a)` with a parameter `str a`, and the warning for returned addresses (`C1011`).
 4. `$"..."`, in three parts:
    1. Texts, characters and whole numbers, own types with `format_Point`, stars with a pragma. **Done.**
-   2. Width and format: `{n,5}`, `{n:D5}`, `{n:X4}`. In four steps: reading them (**done**), the formats `D` and `X` (**done**), the width, and then stars, warnings and second buffers together with both.
+   2. Width and format: `{n,5}`, `{n:D5}`, `{n:X4}`. In four steps: reading them (**done**), the formats `D` and `X` (**done**), the width (**done**), and then stars, warnings and second buffers together with both (**done**).
    3. `print($"...")` with a callback for the pieces (S8).
 5. The debugger shows a `str` as a text up to its 0.
 

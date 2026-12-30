@@ -339,41 +339,135 @@ impl Writer {
         }
     }
 
+    /// Select a width for a string, or none.
+    ///
+    /// # Arguments
+    /// * `text` - The characters of the string.
+    /// * `space` - The largest width.
+    /// * `is_constant` - Whether the compiler knows the characters. Then a
+    ///   width that is too small would be an error.
+    ///
+    /// # Returns
+    /// How the width is written, and the characters with it.
+    fn select_width(
+        &mut self,
+        text: String,
+        space: usize,
+        is_constant: bool,
+    ) -> (String, String) {
+        let least = if is_constant { text.len() } else { 1 };
+        if self.random.is_chosen(60) || least > space {
+            return (String::new(), text);
+        }
+        let width = self.random.select_number(least as i64, space as i64);
+        let count = width as usize;
+        let text = remove_rest(&text, count + 1);
+        match self.random.is_chosen(50) {
+            true => (format!(",{width}"), format!("{text:>count$}")),
+            false => (format!(",-{width}"), format!("{text:<count$}")),
+        }
+    }
+
+    /// Add a string with a number in it, or one of two strings.
+    ///
+    /// # Arguments
+    /// * `answer` - Gets it, as in `{$"{n}!",5}` and `{(i == 0 ? $"{n}" :
+    ///   "x")}`. It becomes stars as a whole if it does not fit.
+    fn add_inner_string(&mut self, answer: &mut Answer) {
+        let index = self.random.select_number(0, 3) as usize;
+        let (name, value) = (NUMBERS[index].1, self.numbers[index]);
+        let letters = self.create_string();
+        let space = 7 - answer.constants;
+        if self.random.is_chosen(50) {
+            let zc = format!("(i == 0 ? $\"{{{name}}}\" : \"{letters}\")");
+            let text = [value.to_string(), letters][self.index].clone();
+            let text = self.describe_value(text);
+            let (width, mut text) = self.select_width(text, space, false);
+            if !width.is_empty() {
+                answer.constants += text.len();
+                text = self.describe_value(text);
+            }
+            answer.zc += &format!("{{{zc}{width}}}");
+            answer.text += &text;
+            return;
+        }
+        // Without a width, its pieces belong to the whole string.
+        let text = self.describe_value(value) + "!";
+        let (width, mut text) = self.select_width(text, space, false);
+        answer.constants += 1;
+        if !width.is_empty() {
+            answer.constants += text.len() - 1;
+            text = self.describe_value(text);
+        }
+        answer.zc += &format!("{{$\"{{{name}}}!\"{width}}}");
+        answer.text += &text;
+    }
+
     /// Build a string with values.
     ///
     /// # Returns
-    /// The string. At most 5 of its characters are known when compiling.
+    /// The string. At most 7 of its characters are known when compiling.
     fn build_interpolated(&mut self) -> Answer {
         let mut answer = Answer::new("$\"", "");
         for _ in 0..self.random.select_number(1, 3) {
-            match self.random.select_number(0, 11) {
+            match self.random.select_number(0, 13) {
                 0 if answer.constants < 5 => {
                     let brace = self.random.select(&['{', '}']);
                     answer.zc += &format!("{brace}{brace}");
                     answer.text.push(brace);
                     answer.constants += 1;
                 }
+                12 | 13 if answer.constants < 3 => {
+                    self.add_inner_string(&mut answer);
+                }
                 1 if answer.constants < 3 => {
                     let number = self.random.select_number(-9, 99);
                     let (format, text) = self.select_format(number, 1);
-                    answer.zc += &format!("{{{number}{format}}}");
-                    answer.text += &self.describe_value(&text);
+                    let space = 7 - answer.constants;
+                    let (width, text) = self.select_width(text, space, true);
+                    answer.zc += &format!("{{{number}{width}{format}}}");
                     answer.constants += text.len();
+                    answer.text += &self.describe_value(&text);
                 }
                 2 => {
                     answer.zc += "{c}";
                     answer.text.push(self.character);
+                    answer.constants += 1;
                 }
                 3 => {
                     let text = self.select_string(None);
                     if !text.zc.starts_with('"') {
-                        answer.zc += &format!("{{{}}}", text.zc);
-                        answer.text += &text.text;
+                        let space = 7_usize.saturating_sub(answer.constants);
+                        let (width, string) =
+                            self.select_width(text.text, space, false);
+                        answer.zc += &format!("{{{}{width}}}", text.zc);
+                        if !width.is_empty() {
+                            answer.constants += string.len();
+                        }
+                        answer.text += &string;
                     }
                 }
                 4..=7 => {
                     let (zc, text) = self.build_dependent();
-                    answer.zc += &format!("{{{zc}}}");
+                    // A single character.
+                    if zc.ends_with("[0]") {
+                        answer.constants += 1;
+                    }
+                    // Two values in one, `a}{b`, have no common width.
+                    let space = match zc.contains('}') || zc.ends_with("[0]") {
+                        true => 0,
+                        false => 7_usize.saturating_sub(answer.constants),
+                    };
+                    let has_mark = text.contains(VALUE_MARKS[0]);
+                    let (width, mut text) =
+                        self.select_width(text, space, false);
+                    if !width.is_empty() {
+                        answer.constants += text.len();
+                        if has_mark {
+                            text = self.describe_value(text);
+                        }
+                    }
+                    answer.zc += &format!("{{{zc}{width}}}");
                     answer.text += &text;
                 }
                 _ => {
@@ -383,8 +477,18 @@ impl Writer {
                         None => ("i", self.index as i64),
                     };
                     let bytes = if name.starts_with('w') { 2 } else { 1 };
-                    let (format, text) = self.select_format(value, bytes);
-                    answer.zc += &format!("{{{name}{format}}}");
+                    let (format, mut text) = self.select_format(value, bytes);
+                    let space = 7_usize.saturating_sub(answer.constants);
+                    let count = text.len();
+                    let width;
+                    (width, text) = self.select_width(text, space, false);
+                    answer.zc += &format!("{{{name}{width}{format}}}");
+                    if !width.is_empty() {
+                        answer.constants += text.len();
+                        if self.has_stars && count > text.len() {
+                            text = "*".repeat(text.len());
+                        }
+                    }
                     answer.text += &self.describe_value(text);
                 }
             }
@@ -415,6 +519,7 @@ impl Writer {
             1 => {
                 let mut answer = Answer::new("c", self.character);
                 answer.is_character = true;
+                answer.constants = 1;
                 answer
             }
             6 => self.build_call(),
@@ -1093,6 +1198,51 @@ fn verify_long_strings() {
         let (get_address, read_byte) = run_program(&steps).unwrap();
         assert_eq!(read_byte(get_address("bits")), 1);
         verify_program(&program, "emulator", get_address, read_byte);
+    }
+}
+
+/// Verify all lengths of a string in all widths, on both sides.
+#[test]
+fn verify_widths() {
+    let source = "import <strings.zc>;
+        section TEST { start = 0x4000; size = 0x8000; default; }
+        void main() { u8 n = 1; str a = $\"{n,5}{n,-5}\"; }";
+    for platform in [Some("z80"), None] {
+        let steps = translate_source("strings_widths.zc", source, platform);
+        let (mut memory, names) = assemble_program(&steps).unwrap();
+        let mut cpu = Cpu::new();
+        for width in (1..=20).chain([253, 254]) {
+            for count in (0..=width).filter(|n| *n < 21 || n + 2 > width) {
+                let letters = (b'a'..=b'z').cycle();
+                let text: Vec<u8> = letters.take(count).collect();
+                let shown = String::from_utf8_lossy(&text).into_owned();
+                for (name, expected) in [
+                    ("align_right", format!("{shown:>width$}")),
+                    ("align_left", format!("{shown:<width$}")),
+                ] {
+                    let place = 0x2000_u16;
+                    memory.load_bytes(place - 1, &[0xEE; 258]);
+                    memory.load_bytes(place, &text);
+                    let end = place + count as u16;
+                    memory.load_bytes(end, &[0]);
+                    cpu.registers.set_hl(end);
+                    cpu.registers.a = (width - count + 1) as u8;
+                    // In ZC, the third value is in E.
+                    cpu.registers.c = width as u8;
+                    cpu.registers.e = width as u8;
+                    run_function(&mut cpu, &mut memory, names[name]);
+                    let place = usize::from(place);
+                    let found = read_string(place, |i| memory.bytes[i]);
+                    let who = format!("{platform:?}: {name}, {count}, {width}");
+                    assert_eq!(found, expected, "{who}");
+                    let end = place + width;
+                    assert_eq!(usize::from(cpu.registers.get_hl()), end);
+                    assert_eq!(cpu.registers.a, 1, "{who}");
+                    assert_eq!(memory.bytes[place - 1], 0xEE, "{who}");
+                    assert_eq!(memory.bytes[end + 1], 0xEE, "{who}");
+                }
+            }
+        }
     }
 }
 

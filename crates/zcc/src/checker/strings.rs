@@ -23,7 +23,7 @@
 
 pub(crate) mod buffers;
 pub(crate) mod concatenation;
-mod interpolation;
+pub(crate) mod interpolation;
 
 use super::Checker;
 use super::attributes::find_attribute;

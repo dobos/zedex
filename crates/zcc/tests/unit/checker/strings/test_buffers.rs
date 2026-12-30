@@ -24,7 +24,10 @@ fn verify_short_functions() {
     for (source, is_short) in [
         ("str[4] f() { return \"abc\"; }", true),
         ("str[4] f(char c) { return \"ab\" + c; }", true),
-        ("str[4] f(char c) { return \"abc\" + c; }", false),
+        (
+            "str[4] f(char c) { return \"abc\" + (c == 'x' ? NAME : \"\"); }",
+            false,
+        ),
         ("str[4] f(const str text) { return text; }", false),
         (
             "str[4] f(bool b) { if (b) { return \"\"; } return line; }",

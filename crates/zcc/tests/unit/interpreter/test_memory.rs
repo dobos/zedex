@@ -199,6 +199,17 @@ fn verify_strings() {
     found.extend(run_calls(source, &["get_last(3, 100)", "get_last(2, 100)"]));
     found.retain(|text| !text.starts_with("memory"));
     assert_eq!(found, ["48", "0", "62", "57", "42", "42"]);
+    // 9 as `_9` and `9_`, and 100 as `**`. The last one has no space.
+    let source = "#pragma stroverflow(stars)\n\
+        str[7] a; str[5] format_u16(u16 n) { \
+        return n > 99 ? \"100\" : \"9\"; } \
+        char get(u8 i, u16 n) { a = $\"{n,2}{n,-2}<\"; return a[i]; }";
+    let calls = [0, 1, 2, 3, 4, 5].map(|i| format!("get({i}, 9)"));
+    let calls = calls.iter().map(String::as_str).collect::<Vec<_>>();
+    let mut found = run_calls(source, &calls);
+    found.extend(run_calls(source, &["get(0, 100)", "get(3, 100)"]));
+    found.retain(|text| !text.starts_with("memory"));
+    assert_eq!(found, ["32", "57", "57", "32", "60", "0", "42", "42"]);
     assert_eq!(results[..6], ["0", "4", "1", "4", "1", "0"]);
     assert!(results[6].starts_with(missing), "{}", results[6]);
 }

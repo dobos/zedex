@@ -397,6 +397,7 @@ fn report_no_constant(value: &Typed) -> Problem {
         TypedKind::Convert(inner) if inner.known.is_address() => "an address",
         TypedKind::Concatenation(_)
         | TypedKind::StringCopy(_)
+        | TypedKind::AlignedString(..)
         | TypedKind::FormattedValue(..) => "joining strings",
         TypedKind::StringSize(_) => {
             "the size of a parameter str, which the caller passes,"

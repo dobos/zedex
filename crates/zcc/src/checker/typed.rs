@@ -74,6 +74,10 @@ pub(crate) enum TypedKind {
     /// A value as a string, made by this call, and what happens if it does not
     /// fit. With stars, it can also be a constant string.
     FormattedValue(Box<Typed>, Overflow),
+    /// A string with exactly so many characters: spaces fill the rest, and what
+    /// is too long is cut off. If the number is negative, the string stands on
+    /// the left side.
+    AlignedString(Box<Typed>, i64),
     /// A copy of a string in a place of its own, made by a cast.
     StringCopy(Box<Typed>),
     /// An operation with one value.
@@ -204,6 +208,7 @@ impl Typed {
             | TypedKind::Unary(_, inner)
             | TypedKind::Convert(inner)
             | TypedKind::StringCopy(inner)
+            | TypedKind::AlignedString(inner, _)
             | TypedKind::FormattedValue(inner, _)
             | TypedKind::Field(inner, _) => vec![inner],
             TypedKind::Assign(_, first, second)

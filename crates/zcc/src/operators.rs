@@ -294,6 +294,9 @@ fn list_string_types(
         StringOperation::AppendCharacter => {
             parameters.push((Direction::Copy, KnownKind::Char));
         }
+        StringOperation::AlignRight => {
+            parameters.push((Direction::Copy, KnownKind::U8));
+        }
         _ => {}
     }
     parameters.push((Direction::Out, KnownKind::U8));

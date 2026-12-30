@@ -102,6 +102,75 @@ char* append_char(
     }
 }
 
+// Move a text to the right end of its place, for a width as in {n,5}. HL is
+// where its 0 is, and A - 1 characters are missing. 21 T-states for each
+// character of the text, and 29 for each space.
+[naked, changes(AF, BC, DE)]
+char* align_right(
+    [register(HL)]
+    char* position,
+    [register(A)]
+    u8 size,
+    [register(C)]
+    u8 width,
+    [register(A)]
+    out u8 left
+) {
+    asm {
+        CP 1
+        RET Z               ; nothing is missing
+        DEC A
+        LD B,A              ; so many spaces
+        LD A,C
+        SUB B
+        INC A
+        LD C,A              ; so many bytes to move, with the 0
+        LD E,B
+        LD D,0
+        PUSH BC
+        LD B,D
+        EX DE,HL
+        ADD HL,DE
+        EX DE,HL            ; from HL to DE = HL + spaces
+        PUSH DE
+        LDDR
+        EX DE,HL            ; the last space
+        POP DE
+        POP BC
+    .next:
+        LD (HL),' '
+        DEC HL
+        DJNZ .next
+        EX DE,HL            ; where the 0 is now
+        LD A,1
+        RET
+    }
+}
+
+// Write spaces behind a text, for a width as in {n,-5}. 29 T-states for each.
+[naked, changes(AF, B)]
+char* align_left(
+    [register(HL)]
+    char* position,
+    [register(A)]
+    u8 size,
+    [register(A)]
+    out u8 left
+) {
+    asm {
+        LD B,A
+        JR .start
+    .next:
+        LD (HL),' '
+        INC HL
+    .start:
+        DJNZ .next
+        LD (HL),B
+        LD A,1
+        RET
+    }
+}
+
 // 33 T-states for each character.
 [naked, changes(AF, B)]
 char* find_end(

@@ -217,7 +217,8 @@ fn verify_concatenations() {
 /// fits, and is only written as a whole.
 #[test]
 fn verify_stars() {
-    let names = "str[4] format_u8(u8 value) { return \"\"; } u8 n; ";
+    let names =
+        "str[4] format_u8(u8 value) { return \"\"; } u8 n; bool is_on; ";
     for (body, expected) in [
         // At most 3 digits, and there are 16 bytes.
         (
@@ -254,6 +255,21 @@ fn verify_stars() {
             "line += $\"{12}\";",
             "t1, t2 = find_end(&line, 20) / append_value(t1, t2, &string.1)",
         ),
+        // One of two strings, with a value in the first or the second.
+        (
+            "line += is_on ? $\"{n}\" : \"x\";",
+            "t1, t2 = find_end(&line, 20) / t4 = load u8 at &is_on / if t4 \
+             != 0 go to then, else else / then: / t6 = load u8 at &n / call \
+             format_u8(&t5, 4, t6) / t3 = &t5 / go to end / else: / t3 = \
+             &string.1 / go to end / end: / append_value(t1, t2, t3)",
+        ),
+        (
+            "line += is_on ? \"x\" : $\"{n}\";",
+            "t1, t2 = find_end(&line, 20) / t4 = load u8 at &is_on / if t4 \
+             != 0 go to then, else else / then: / t3 = &string.1 / go to end \
+             / else: / t6 = load u8 at &n / call format_u8(&t5, 4, t6) / t3 = \
+             &t5 / go to end / end: / append_value(t1, t2, t3)",
+        ),
         // The value has to know the place that there really is.
         (
             "line += $\"{n}\" + line;",
@@ -266,6 +282,89 @@ fn verify_stars() {
         let source = format!(
             "{names}\n#pragma stroverflow(stars)\nvoid f() {{ {body} }}"
         );
+        assert_eq!(list_steps(&source), expected, "{body}");
+    }
+}
+
+/// Verify values with a width. Each one has a place of its own in the string,
+/// or a hidden one if it may not fit.
+#[test]
+fn verify_widths() {
+    let names = "str[4] format_u8(u8 value) { return \"\"; } u8 n; \
+        [careful, naked, changes(AF)] str[6] outside() { asm { RET } } ";
+    for (is_with_stars, body, expected) in [
+        (
+            false,
+            "line = $\"{n,5}!\";",
+            "t3 = load u8 at &n / t1, t2 = call format_u8(&line, 6, t3) / \
+             align_right(t1, t2, 5) / append_char(&line + 5, 15, 33)",
+        ),
+        (
+            false,
+            "line = $\"{other,-5}\";",
+            "t1, t2 = append_str(&line, 6, &other) / align_left(t1, t2)",
+        ),
+        // The compiler writes the spaces.
+        (
+            true,
+            "line = $\"{5,3}\";",
+            "copy 4 bytes from &string.1 to &line",
+        ),
+        (
+            false,
+            "line = $\"{'x',2}\";",
+            "copy 3 bytes from &string.1 to &line",
+        ),
+        // Too long for its width: the stars have to see the whole value.
+        (
+            true,
+            "line = $\"{n,2}\";",
+            "t2 = load u8 at &n / call format_u8(&t1, 4, t2) / t3, t4 = \
+             append_value(&line, 3, &t1) / align_right(t3, t4, 2)",
+        ),
+        // Nobody knows how much is left.
+        (
+            false,
+            "line += $\"{n,5}\";",
+            "t1, t2 = find_end(&line, 20) / t6 = load u8 at &n / t4, t5 = \
+             call format_u8(&t3, 6, t6) / align_right(t4, t5, 5) / \
+             append_str(t1, t2, &t3)",
+        ),
+        (
+            true,
+            "line += $\"{n,5}\";",
+            "t1, t2 = find_end(&line, 20) / t6 = load u8 at &n / t4, t5 = \
+             call format_u8(&t3, 6, t6) / align_right(t4, t5, 5) / \
+             append_value(t1, t2, &t3)",
+        ),
+        // A value inside of the string makes stars of all of it.
+        (
+            true,
+            "line += $\"{$\"{n}!\",5}\";",
+            "t1, t2 = find_end(&line, 20) / t6 = load u8 at &n / t4, t5 = \
+             call format_u8(&t3, 6, t6) / t7, t8 = append_char(t4, t5, 33) / \
+             align_right(t7, t8, 5) / append_value(t1, t2, &t3)",
+        ),
+        (
+            true,
+            "line += $\"{$\"a{n}\",5}\";",
+            "t1, t2 = find_end(&line, 20) / store u8 97 at &t3 / t6 = load u8 \
+             at &n / t4, t5 = call format_u8(&t3 + 1, 5, t6) / \
+             align_right(t4, t5, 5) / append_value(t1, t2, &t3)",
+        ),
+        // A careful function never writes into the string itself.
+        (
+            false,
+            "line = $\"{outside(),-8}\";",
+            "t2, t3 = call outside(&t1, 6) / t4 = t3 + 3 / align_left(t2, \
+             t4) / append_str(&line, 20, &t1)",
+        ),
+    ] {
+        let pragma = match is_with_stars {
+            true => "\n#pragma stroverflow(stars)\n",
+            false => "",
+        };
+        let source = format!("{names}{pragma}void f() {{ {body} }}");
         assert_eq!(list_steps(&source), expected, "{body}");
     }
 }

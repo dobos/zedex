@@ -19,7 +19,8 @@
 //! `show((str[20])(a + b))`. This makes a copy, a variable without a name.
 //!
 //! **A string that surely does not fit** is an error: `str[4] a = "hello" + b;`
-//! needs at least 6 bytes.
+//! needs at least 6 bytes. Constants, characters and values with a width always
+//! have the same length (D294).
 
 use super::{MAXIMUM_STRING, convert_string, is_string, list_pieces};
 use crate::checker::Checker;
@@ -95,7 +96,7 @@ impl Checker<'_> {
         Some(convert_string(value))
     }
 
-    /// Verify that the constant pieces of a string fit into a place.
+    /// Verify that a string can fit into a place at all (D294).
     ///
     /// # Arguments
     /// * `value` - The string.
@@ -109,11 +110,7 @@ impl Checker<'_> {
         size: Option<i64>,
     ) -> Option<()> {
         let pieces = list_pieces(value);
-        let constants = pieces.into_iter().filter_map(get_constant_string);
-        let least = constants
-            .map(|characters| characters.len() as i64)
-            .sum::<i64>()
-            + 1;
+        let least = pieces.into_iter().map(find_least_length).sum::<i64>() + 1;
         let Some(size) = size.filter(|size| *size < least) else {
             return Some(());
         };
@@ -268,13 +265,29 @@ pub(in crate::checker) fn build_concatenation(
 ///
 /// # Returns
 /// The characters, or nothing if only the running program knows them.
-fn get_constant_string(piece: &Typed) -> Option<Vec<u8>> {
+pub(super) fn get_constant_string(piece: &Typed) -> Option<Vec<u8>> {
     match &piece.kind {
         TypedKind::StringConstant(characters) => Some(characters.clone()),
         TypedKind::Constant(byte) if piece.known.kind == KnownKind::Char => {
             Some(vec![*byte as u8])
         }
         _ => None,
+    }
+}
+
+/// Find how many characters a piece has at least.
+///
+/// # Arguments
+/// * `piece` - A string or a character.
+///
+/// # Returns
+/// The exact number for a constant, a character and a string with a width. 0
+/// for all others, also for a constant number that may become stars.
+pub(super) fn find_least_length(piece: &Typed) -> i64 {
+    match piece.kind {
+        TypedKind::AlignedString(_, width) => width.abs(),
+        _ if piece.known.kind == KnownKind::Char => 1,
+        _ => get_constant_string(piece).map_or(0, |c| c.len() as i64),
     }
 }
 
