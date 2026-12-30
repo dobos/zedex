@@ -593,8 +593,9 @@ fn show_registers(session: &mut Session, arguments: &[&str]) -> CommandResult {
 /// Fails if the register does not exist or cannot hold the value.
 fn set_register(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 2, usize::MAX)?;
-    let (value, target) = arguments.split_last().ok_or("no value")?;
-    let changed = change_variable(session, &target.join(" "), value)?;
+    let text = session.argument_text.clone();
+    let (target, value) = split_value(&text).ok_or("no value")?;
+    let changed = change_variable(session, target, value)?;
     if let Some(reply) = changed {
         return Ok(reply);
     }
@@ -622,6 +623,29 @@ fn set_register(session: &mut Session, arguments: &[&str]) -> CommandResult {
         return Err(format!("{} is too large for {name}", arguments[1]).into());
     }
     Ok(session.describe_state())
+}
+
+/// Split what stands behind `set`.
+///
+/// # Arguments
+/// * `text` - The text, such as `planet "Red Mars"` or `balls[1] .x 5`.
+///
+/// # Returns
+/// The target and its value, or nothing if one is missing. A value in quotes
+/// can have spaces, any other value is the last word.
+fn split_value(text: &str) -> Option<(&str, &str)> {
+    let text = text.trim();
+    // The quote in `af'` belongs to the name of the register.
+    let is_start = |(place, _): &(usize, char)| {
+        text[*place..].trim_start().starts_with(['"', '\''])
+    };
+    let mut spaces = text.char_indices().filter(|(_, c)| c.is_whitespace());
+    let place = match spaces.find(is_start) {
+        Some((place, _)) => place,
+        None => text.rfind(char::is_whitespace)?,
+    };
+    let (target, value) = text.split_at(place);
+    Some((target.trim_end(), value.trim_start()))
 }
 
 /// Carry out `list`.
@@ -1200,3 +1224,7 @@ fn show_help(session: &mut Session, _arguments: &[&str]) -> CommandResult {
     };
     Ok(text)
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/debugging/test_commands.rs"]
+mod tests;

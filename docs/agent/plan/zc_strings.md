@@ -284,8 +284,8 @@ Only a plan (2026-12-30), nothing is decided. The owner wants to add a heap in t
       2. `$"..."` with strings, characters and numbers, also with formats: the block on the stack and the hidden function. **Done.**
       3. Everything else in `{}`: widths, structs, `bool`, functions (D296). Only what can change is copied. **Done.**
       4. `print` and `print_at` of the Spectrum take pieces; measuring; documentation. **Done.**
-5. The debugger knows `str`, in two steps:
-   1. Types of their own in the debug file, `string` and `string_address`. So the names are those of the source, `str[20]` and `const str`, and a parameter `str line` shows its characters and the size that travels with it, `str[15] line = "Rear admiral G"`. Before, it was only `char[] line = at 0x7FB2`. The size is a variable `line.size` in the debug file, which the debugger hides. **Done.**
-   2. Changing a whole string, `set planet "Moon"`, in the console and in VS Code. A string that is too long is an error (D302). Today, only single characters can be changed.
+5. The debugger knows `str`, in two steps. **Both done:**
+   1. Types of their own in the debug file, `string` and `string_address`. So the names are those of the source, `str[20]` and `const str`, and a parameter `str line` shows its characters and the size that travels with it, `str[15] line = "Rear admiral G"`. Before, it was only `char[] line = at 0x7FB2`. The size is a variable `line.size` in the debug file, which the debugger hides.
+   2. Changing a whole string, `set planet "Moon"`, in the console and in VS Code. A string that is too long is an error and changes nothing (D302).
 
 The grammar has the first step: `str` is the name of a type and can no longer be the name of a variable, and a cast can have a size, `(str[20])p`.

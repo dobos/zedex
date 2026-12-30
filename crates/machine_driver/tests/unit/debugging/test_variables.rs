@@ -267,6 +267,105 @@ fn verify_strings() {
     assert_eq!(reader.format_value(lost), "\"Moon\"");
 }
 
+/// Verify new values for whole strings.
+#[test]
+fn verify_changed_strings() {
+    let mut debugger = build_debugger();
+    debugger.get_machine_mut().cpu.registers.pc = 0x8020;
+    let mut change = |expression: &str, value: &str| {
+        let reader = ObjectReader::new(&debugger, 0);
+        let object = reader.find_object(expression).unwrap();
+        write_object(&mut debugger, 0, object, value)
+    };
+    // What is shown can be entered again.
+    for (expression, value) in [
+        ("line", "\"Mars\""),
+        ("line", "\"\""),
+        ("line", "\"a  b\""),
+        ("full", "\"\\\"\\\\\\n\\x7F \""),
+        ("rows[1]", "\"three\""),
+        ("entry.title", "\"Grace\""),
+    ] {
+        assert_eq!(change(expression, value), Ok(value.to_string()));
+    }
+    assert_eq!(change("full", " \"\\'\\x41\" "), Ok("\"'A\"".to_string()));
+    let escape = "behind a \\ only n, \", ', \\ and x with two hexadecimal \
+                  digits have a meaning";
+    for (expression, value, expected) in [
+        (
+            "line",
+            "\"Venus\"",
+            "\"Venus\" needs 6 bytes with the 0 at its end, but a str[5] \
+             has 5",
+        ),
+        ("line", "Mars", "Mars is no str[5]: it has to be in quotes"),
+        (
+            "line",
+            "\"Mars",
+            "\"Mars is no str[5]: the quote at its end is missing",
+        ),
+        (
+            "line",
+            "\"a\" b",
+            "\"a\" b is no str[5]: b is not expected here",
+        ),
+        (
+            "line",
+            "\"a\"...",
+            "\"a\"... is no str[5]: it was not shown to its end, so the rest \
+             would be lost; without the ... it is accepted",
+        ),
+        (
+            "line",
+            "\"\u{e9}\"",
+            "\"\u{e9}\" is no str[5]: \u{e9} is not ASCII, use \\x and its \
+             code",
+        ),
+        (
+            "line",
+            "\"a\\x00\"",
+            "\"a\\x00\" is no str[5]: a 0 would end it",
+        ),
+        (
+            "line",
+            "\"\\x4\"",
+            &format!("\"\\x4\" is no str[5]: {escape}"),
+        ),
+        ("lost", "\"a\"", "nobody knows how much space is there"),
+        (
+            "name",
+            "0xA00F balls+F \"other\"",
+            "only the address can be changed here, not the characters behind \
+             it",
+        ),
+    ] {
+        let place = if expression == "lost" { 0x8022 } else { 0x8020 };
+        debugger.get_machine_mut().cpu.registers.pc = place;
+        let reader = ObjectReader::new(&debugger, 0);
+        let object = reader.find_object(expression).unwrap();
+        let shown = write_object(&mut debugger, 0, object, value);
+        assert_eq!(shown, Err(expected.to_string()), "{value}");
+    }
+    // Mistakes change nothing, and nothing behind the strings has changed.
+    let machine = debugger.get_machine();
+    let read_bytes = |start: u16, size: u16| -> Vec<u8> {
+        (start..start + size)
+            .map(|address| machine.peek_memory(address))
+            .collect()
+    };
+    assert_eq!(read_bytes(0xB000, 10), b"a  b\0other");
+    assert_eq!(read_bytes(0xA00F, 7), b"'A\0ce\0t");
+    assert_eq!(read_bytes(0xA01B, 1), [10]);
+
+    // A new address is right with the old characters behind it.
+    debugger.get_machine_mut().cpu.registers.pc = 0x8020;
+    let reader = ObjectReader::new(&debugger, 0);
+    let name = reader.find_object("name").unwrap();
+    let value = "0xB000 balls+F \"'A\"";
+    let shown = write_object(&mut debugger, 0, name, value).unwrap();
+    assert!(shown.ends_with(" \"a  b\""), "{shown}");
+}
+
 /// Verify that a text without an end does not fill the screen.
 #[test]
 fn verify_long_text() {
@@ -334,6 +433,10 @@ fn verify_changes() {
         ("letter", "'\\n'", Ok("(13)")),
         ("letter", "' '", Ok("' ' (32)")),
         ("letter", "x", Err("x is no value for a char")),
+        ("letter", "'\\x7F'", Ok("(127)")),
+        ("letter", "'\\''", Ok("''' (39)")),
+        ("letter", "'\\0'", Ok("(0)")),
+        ("letter", "'\\q'", Err("'\\q' is no value for a char")),
         ("is_ready", "false", Ok("false")),
         ("is_ready", "2", Err("2 does not fit into a bool")),
         ("place", "balls", Ok("0xA000 balls")),

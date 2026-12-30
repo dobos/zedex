@@ -666,6 +666,6 @@ The rule is in `target/z80/costs.rs`, as another processor has other numbers. It
 
 ## Not built yet
 
-- **The debugger** shows strings, but it cannot change a whole one yet, only single characters.
+- **The warning `C1014`** if a call gets the same buffer twice and the function can change it, as in `modify(line, line)`. The plan for it is in the [proposal](zc-strings-proposal.md).
 
-The plan for it is in the [proposal](zc-strings-proposal.md).
+How to look at strings and change them in a running program is in [debugger](debugger.md#zc-programs).

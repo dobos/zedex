@@ -1032,6 +1032,26 @@ fn verify_compiled_strings() {
     assert_eq!(line["indexedVariables"], 6);
     assert_eq!(editor.read_value("line[1]", 0), "'a' (97)");
 
+    // The editor sends the value that the user has edited.
+    for (scope, name, value, expected) in [
+        (0, "line", "\"a  b\"", "\"a  b\""),
+        (1, "planet", "\"Venus\"", "\"Venus\""),
+        (
+            1,
+            "planet",
+            "\"Saturn\"",
+            "\"Saturn\" needs 7 bytes with the 0 at its end, but a str[6] \
+             has 6",
+        ),
+    ] {
+        assert_eq!(editor.change(0, scope, name, value), expected);
+    }
+    // It is the same string.
+    assert_eq!(editor.read_value("line", 0), "\"Venus\"");
+    let shown = editor.enter("set line \"x  y\"");
+    assert_eq!(shown, "line = \"x  y\"\n");
+    assert_eq!(editor.read_value("planet", 0), "\"x  y\"");
+
     // The same function with a shorter string.
     editor.go("continue");
     let shown = editor.enter("variables");

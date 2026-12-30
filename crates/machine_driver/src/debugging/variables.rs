@@ -12,6 +12,7 @@
 //! At the end, the type says how to read the bytes there.
 
 use std::ops::Range;
+use std::str::Chars;
 
 use emulator::debugger::register_access::read_register;
 use emulator::debugger::variables::{
@@ -161,9 +162,9 @@ pub fn change_variable(
 /// * `debugger` - The debugger.
 /// * `frame` - Number of the stack frame for which the object was found.
 /// * `object` - The object.
-/// * `text` - The new value as in the source: `10`, `0x0A`, `'A'` or `true`.
-///   For a pointer, it can be a name. Only the first word counts, because
-///   users edit a text such as `5 (0x05)`.
+/// * `text` - The new value as in the source: `10`, `0x0A`, `'A'`, `true` or
+///   `"Moon"`. For a pointer, it can be a name. Except for a string, only the
+///   first word counts, because users edit a text such as `5 (0x05)`.
 ///
 /// # Returns
 /// The new value as the user sees it.
@@ -450,6 +451,9 @@ impl<'a> ObjectReader<'a> {
         text: &str,
     ) -> Result<Vec<u8>, String> {
         let name = self.describe_type(object);
+        if let Some(VariableType::String(..)) = self.get_type(object) {
+            return self.encode_string(object, text);
+        }
         let word = read_character(text).map_or_else(
             || {
                 text.split_whitespace()
@@ -485,6 +489,14 @@ impl<'a> ObjectReader<'a> {
                 | VariableType::StringAddress(_)
                 | VariableType::Function,
             ) => {
+                // The user has edited what is only shown behind the address.
+                let shown = self.format_value(object);
+                let characters = find_quoted(text);
+                if characters.is_some() && characters != find_quoted(&shown) {
+                    let message = "only the address can be changed here, not \
+                                   the characters behind it";
+                    return Err(message.into());
+                }
                 let symbols = &self.debugger.symbols;
                 let number = number.or_else(|| symbols.find_value(&word));
                 (number, 0..0x10000)
@@ -499,6 +511,39 @@ impl<'a> ObjectReader<'a> {
         let size = self.tables[object.table].get_size(object.kind);
         // The lower bytes are right for negative numbers, too.
         Ok(number.to_le_bytes()[..usize::from(size)].to_vec())
+    }
+
+    /// Turn a new string into bytes.
+    ///
+    /// # Arguments
+    /// * `object` - The string that gets the value.
+    /// * `text` - The value in quotes.
+    ///
+    /// # Returns
+    /// The characters and the 0 behind them.
+    ///
+    /// # Errors
+    /// Fails if this is no string or there is not enough space for it.
+    fn encode_string(
+        &self,
+        object: Object,
+        text: &str,
+    ) -> Result<Vec<u8>, String> {
+        let text = text.trim();
+        let name = self.describe_type(object);
+        let mut bytes = read_string(text)
+            .map_err(|problem| format!("{text} is no {name}: {problem}"))?;
+        bytes.push(0);
+        let space = self.count_elements(object);
+        let space = space.ok_or("nobody knows how much space is there")?;
+        if bytes.len() > space {
+            let size = bytes.len();
+            return Err(format!(
+                "{text} needs {size} bytes with the 0 at its end, but a \
+                 {name} has {space}"
+            ));
+        }
+        Ok(bytes)
     }
 
     /// Find out where a variable is in memory.
@@ -968,16 +1013,89 @@ fn select_field(object: Object, field: &VariableField) -> Object {
 /// Its code, or nothing if this is something else.
 fn read_character(text: &str) -> Option<u8> {
     let mut signs = text.trim().strip_prefix('\'')?.chars();
-    let code = match signs.next()? {
-        '\\' => match signs.next()? {
-            // The Spectrum begins a new line with this one.
-            'n' => b'\r',
-            '0' => 0,
-            other => u8::try_from(other).ok()?,
-        },
-        other => u8::try_from(other).ok()?,
-    };
+    let code = take_character(&mut signs).ok()?;
     (signs.next()? == '\'').then_some(code)
+}
+
+/// Read a string in quotes.
+///
+/// # Arguments
+/// * `text` - The text, such as `"Moon"`.
+///
+/// # Returns
+/// The characters, without a 0 at the end.
+///
+/// # Errors
+/// Fails with a reason if this is something else, or more than that.
+fn read_string(text: &str) -> Result<Vec<u8>, String> {
+    let mut signs = text
+        .strip_prefix('"')
+        .ok_or("it has to be in quotes")?
+        .chars();
+    let mut characters = Vec::new();
+    while !signs.as_str().starts_with('"') {
+        match take_character(&mut signs)? {
+            0 => return Err("a 0 would end it".into()),
+            character => characters.push(character),
+        }
+    }
+    match &signs.as_str()[1..] {
+        "" => Ok(characters),
+        "..." => Err("it was not shown to its end, so the rest would be \
+                      lost; without the ... it is accepted"
+            .into()),
+        rest => Err(format!("{} is not expected here", rest.trim())),
+    }
+}
+
+/// Take a character from a text in quotes.
+///
+/// # Arguments
+/// * `signs` - The text from here on. The character is taken away.
+///
+/// # Returns
+/// Its code.
+///
+/// # Errors
+/// Fails with a reason if the source could not have it.
+fn take_character(signs: &mut Chars) -> Result<u8, String> {
+    let sign = signs.next().ok_or("the quote at its end is missing")?;
+    if sign != '\\' {
+        return match u8::try_from(sign) {
+            Ok(code) if code.is_ascii() => Ok(code),
+            _ => Err(format!("{sign} is not ASCII, use \\x and its code")),
+        };
+    }
+    let code = match signs.next() {
+        // The Spectrum begins a new line with this one.
+        Some('n') => Some(b'\r'),
+        Some('0') => Some(0),
+        Some('"') => Some(b'"'),
+        Some('\'') => Some(b'\''),
+        Some('\\') => Some(b'\\'),
+        Some('x') => {
+            let mut take_digit = || signs.next()?.to_digit(16);
+            let digits = take_digit().zip(take_digit());
+            digits.map(|(high, low)| (high * 16 + low) as u8)
+        }
+        _ => None,
+    };
+    code.ok_or_else(|| {
+        "behind a \\ only n, \", ', \\ and x with two hexadecimal digits \
+         have a meaning"
+            .to_string()
+    })
+}
+
+/// Find the characters that are shown behind an address.
+///
+/// # Arguments
+/// * `text` - The text, such as `0x8260 string_1 "x"`.
+///
+/// # Returns
+/// Everything from the first quote on, or nothing if there is none.
+fn find_quoted(text: &str) -> Option<&str> {
+    text.find('"').map(|start| text[start..].trim_end())
 }
 
 /// Parse a number as in the source, and not as in the other commands.
