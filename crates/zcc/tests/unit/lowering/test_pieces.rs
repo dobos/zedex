@@ -3,7 +3,8 @@
 use crate::intermediate::{Route, StepKind};
 use crate::lowering::tests::translate_file;
 
-/// What the statements below can use.
+/// What the statements below can use. Nobody knows how long `NAME` is, so a
+/// string with it always comes in pieces. It needs nothing in the block.
 const NAMES: &str = "function bool Piece(u8 number, out const char* text); \
     void print(u8 row, Piece p) {} str[8] g; str[2][4] rows; \
     const str NAME = \"Ada\"; struct Entry { u8 n; str[9] name; } Entry entry; \
@@ -69,7 +70,7 @@ fn verify_pieces() {
 /// Verify that the attributes of a function that makes a string count, too.
 #[test]
 fn verify_conventions() {
-    let source = "void f(u16 w) { print(5, $\"{w:D3}\"); }";
+    let source = "void f(u16 w) { print(5, $\"{NAME}{w:D3}\"); }";
     let program = translate_file(&format!("{NAMES}{source}"));
     let function = program.functions.last().unwrap().as_ref().unwrap();
     let steps = function.blocks.iter().flat_map(|block| &block.steps);
@@ -117,6 +118,7 @@ fn verify_blocks() {
         ("$\"{e}{e.n++}\"", 29),
         ("$\"{(n == 1 ? l : g)}!\"", 8),
     ] {
+        let string = string.replacen("$\"", "$\"{NAME}", 1);
         let source = format!(
             "void f(u8 n, i16 i, char c) {{ str[4] l = \"\"; \
              Entry e; print(5, {string}); }}"
@@ -136,8 +138,9 @@ fn verify_blocks() {
 /// and one inside of another. Its name depends on the function with it.
 #[test]
 fn verify_names() {
-    let source = "void f(u8 n) { print(1, $\"{n}!\"); print(2, $\"{n}?\"); } \
-        void g2(u8 n) { print(1, $\"{n}!\"); }";
+    let source = "void f(u8 n) { print(1, $\"{NAME}{n}\"); \
+        print(2, $\"{n}{NAME}\"); } \
+        void g2(u8 n) { print(1, $\"{NAME}{n}\"); }";
     let functions = list_functions(source);
     let names = functions.iter().map(|text| text.split('(').next().unwrap());
     let names: Vec<_> = names.collect();
@@ -160,9 +163,12 @@ fn verify_single_pieces() {
         ("print(5, $\"{g}\");", 1),
         ("print(5, $\"{make(1)}\");", 1),
         ("print(read(g), $\"{g}\");", 1),
-        ("print(5, $\"{g}{read(g)}\");", 2),
-        ("print(5, \"a\" + g);", 2),
-        ("print(5, $\"{g,5}\");", 2),
+        ("print(5, $\"{NAME}{read(g)}\");", 2),
+        ("print(5, NAME + g);", 2),
+        // A buffer is smaller here.
+        ("print(5, \"a\" + g);", 1),
+        ("print(5, $\"{g}{read(g)}\");", 1),
+        ("print(5, $\"{g,5}\");", 1),
     ] {
         let functions = list_functions(&format!("void f() {{ {body} }}"));
         assert_eq!(functions.len(), count, "{body}");
@@ -175,10 +181,10 @@ fn verify_single_pieces() {
 /// where the block only has the address of its characters.
 #[test]
 fn verify_stars() {
-    let body = "print(5, $\"{(w == 1 ? $\"{w:D3}\" : \"ab\"),3}\");";
+    let body = "print(5, $\"{NAME}{(w == 1 ? $\"{w:D3}\" : \"ab\"),3}\");";
     for (pragma, step) in [
-        ("#pragma stroverflow(stars)\n", "append_value(t1, 4, t3)"),
-        ("", "append_str(t1, 4, t3)"),
+        ("#pragma stroverflow(stars)\n", "append_value(t2, 4, t4)"),
+        ("", "append_str(t2, 4, t4)"),
     ] {
         let source = format!("{pragma}void f(u16 w) {{ {body} }}");
         let functions = list_functions(&format!("\n{source}"));

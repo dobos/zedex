@@ -36,9 +36,13 @@
 //! calculated before the call, and `lowering::pieces` makes a function that
 //! finds each piece.
 //!
-//! The characters of a variable are not copied. They are read when `print` asks
-//! for them, so nothing may change them before that. The same is true for a
-//! struct. What can change gets a `Copy`, and only this:
+//! If the length is known, the string can also be written to a buffer before
+//! the call, and is one piece then. `costs` finds out which way needs less
+//! memory.
+//!
+//! In pieces, the characters of a variable are not copied. They are read when
+//! `print` asks for them, so nothing may change them before that. The same is
+//! true for a struct. What can change gets a `Copy`, and only this:
 //!
 //! ```text
 //! print($"{name}: {n}");             nothing changes name
@@ -129,7 +133,8 @@ impl Checker<'_> {
     }
 
     /// Verify that nothing changes the pieces of a string before they are
-    /// asked for. What can change is copied.
+    /// asked for. What can change is copied, or the whole string if this needs
+    /// less memory.
     ///
     /// # Arguments
     /// * `values` - All arguments of a call.
@@ -156,17 +161,20 @@ impl Checker<'_> {
                 later: values[index + 1..].iter().collect(),
                 written: written.map(|(value, _)| value).collect(),
             };
-            let string = self.copy_changed(string, &mut changes)?;
+            let whole = (**string).clone();
+            let split = self.copy_changed(string, &mut changes)?;
             let known = values[index].known.clone();
-            values[index] = match get_only_string(&string) {
-                Some(whole) => {
-                    self.build_whole_string(whole.clone(), &known)?
-                }
-                None => {
-                    let place = values[index].place;
-                    let kind = TypedKind::StringPieces(Box::new(string));
-                    Typed::new(kind, known, place)
-                }
+            let place = values[index].place;
+            values[index] = if let Some(only) = get_only_string(&split) {
+                self.build_whole_string(only.clone(), &known)?
+            } else if self.is_buffer_smaller(&whole, &split)
+                && self.has_string_producer()
+            {
+                // All is copied there, so nothing can change it.
+                self.build_whole_string(whole, &known)?
+            } else {
+                let kind = TypedKind::StringPieces(Box::new(split));
+                Typed::new(kind, known, place)
             };
         }
         Some(values)
@@ -277,9 +285,8 @@ impl Checker<'_> {
         let place = value.place;
         let address = KnownType::new(KnownKind::StringAddress);
         let string = self.convert(value, &address)?;
-        let index = self.find_symbol(STRING_PRODUCER).map(|(index, _)| index);
-        let signature = index.and_then(|index| self.find_signature(index));
-        if !signature.is_some_and(|found| has_types(&found, true)) {
+        if !self.has_string_producer() {
+            let index = self.find_symbol(STRING_PRODUCER);
             let source = match index {
                 Some(_) => ", but the function with this name has other types",
                 None => {
@@ -340,6 +347,17 @@ impl Checker<'_> {
             _ => return None,
         };
         is_possible.then(|| hint.to_string())
+    }
+
+    /// Check whether the library has the function that gives a string as one
+    /// piece.
+    ///
+    /// # Returns
+    /// False also for a function with this name and other types.
+    fn has_string_producer(&mut self) -> bool {
+        let index = self.find_symbol(STRING_PRODUCER).map(|(index, _)| index);
+        let signature = index.and_then(|index| self.find_signature(index));
+        signature.is_some_and(|found| has_types(&found, true))
     }
 
     /// Check whether the library has a function for all constant strings.

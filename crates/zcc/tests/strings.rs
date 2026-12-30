@@ -90,6 +90,7 @@ str[2] g3 = "l";
 str[2][5] rows = { "mn", "opqr" };
 Entry entry = { 1, "st", "uvwxyz" };
 const str TITLE = "Dr. ";
+const str EMPTY = "";
 const str[2] TITLES = { "Sir ", "" };
 str[10] wrap(const str text) { return "<" + text + '>'; }
 str[8] mix(const str text) { return "(" + text + g0; }
@@ -522,6 +523,10 @@ impl Writer {
                 self.add_split_piece(&mut answer);
             }
             answer.zc.push('"');
+        }
+        // Nobody knows how long this is, so there can be no buffer.
+        if self.random.is_chosen(60) {
+            answer.zc = answer.zc.replacen("$\"", "$\"{EMPTY}", 1);
         }
         // It never goes to a place where a value does not fit.
         answer.text.retain(|c| !VALUE_MARKS.contains(&c));

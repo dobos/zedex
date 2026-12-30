@@ -252,7 +252,7 @@ produce_text:               ; HL = text, A = number of the piece
 The `Hidden` struct is in the frame of the caller. It has the 6 bytes of code, the values from `{...}`, calculated once before the call, and space for the longest number. GCC does the same for nested functions and calls the code a *trampoline*. Everything else is normal ZC.
 The callback is only valid until the call ends.
 
-**Functions in the string** are called once, before the call (D296), and their results have places of their own in the block. **Short strings** are not treated in another way; that is for the optimizer (D297).
+**Functions in the string** are called once, before the call (D296), and their results have places of their own in the block. **A string of known length** goes to a buffer if this needs less memory (D300).
 
 Not chosen so far: a marked parameter and `foreach`, with a loop body that the producer calls; one call of the function for each piece (wrong for `print_at`); a counter in the hidden struct instead of the number (then a constant needs a struct in RAM, too).
 

@@ -23,6 +23,7 @@
 
 pub(crate) mod buffers;
 pub(crate) mod concatenation;
+mod costs;
 pub(crate) mod interpolation;
 pub(crate) mod pieces;
 

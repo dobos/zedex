@@ -195,9 +195,21 @@ The compiler sees that a string is given where such a function is expected, and 
 
 - **Only the types count,** not the name `Piece` and not the name of the function. Your own type can have any name.
 - **It ends with the call.** So a string can only be an argument here: `Piece p = "hello";` is an error. Do not keep the callback, nor the address of a piece.
-- **A string with values comes in its pieces.** `show($"{name}: {n}")` asks three times, for `name`, `": "` and the characters of `n`. Everything that is possible in `{}` can be a piece. No buffer is needed for the whole string, so it can have any length, also with a parameter `const str name`.
+- **A string with values can come in one piece or in several.** The compiler decides, and the function sees no difference. For `show($"{name}: {n}")`, it either makes the whole string in a buffer before the call, or `show` asks for `name`, `": "` and the characters of `n` one after the other. Everything that is possible in `{}` can be a piece.
 
-**When does each part get its value?** All is calculated before the call, from left to right, so `{n}{n++}` shows the old number twice. What becomes a string by itself does so only when somebody asks for it:
+**A buffer or pieces?** The compiler takes what needs less memory, the bytes on the stack and those in the program together:
+
+| | On the stack | In the program |
+|---|---|---|
+| Buffer | the whole string | little |
+| Pieces | the values, and a place for the longest number | about 20 bytes more for each string, 45 for each value, and 25 for each piece that has to be made, such as a number |
+
+- **Most strings with numbers go to a buffer,** such as `$"Score {n}"`.
+- **Long constants with few values come in pieces,** such as `$"{name}: and then a long sentence"` with a `name` outside of functions. The constants are in the program anyway, so they need no stack.
+- **If nobody knows the length, it is always pieces,** for example with a parameter `const str name`. The same is true for more than 254 characters. So there is no limit for the length.
+- **To decide it yourself,** a cast makes a buffer: `show((str[40])$"...")`.
+
+**When does each part of a string in pieces get its value?** All is calculated before the call, from left to right, so `{n}{n++}` shows the old number twice. What becomes a string by itself does so only when somebody asks for it:
 
 | In `{}` | Kept until then | Bytes |
 |---|---|---|
@@ -209,6 +221,8 @@ The compiler sees that a string is given where such a function is expected, and 
 - **A copy needs a size.** With a parameter `str name`, nobody knows it, and this is the error `C0602`. A cast gives it one: `{(str[20])name}`. Or calculate the number before, `u16 score = read_score();`.
 - **A `const str name` is only an address** and is never copied. You see the characters as they are when they are shown.
 - **`format_u16`, `format_Entry` and the like run when somebody asks for the piece.** If the string is gone through twice, they run twice. They should only look at their value and change nothing.
+
+In a buffer, everything is written before the call, so nothing of this matters.
 
 ## How a string is written
 
@@ -476,8 +490,8 @@ Afterwards the next piece begins exactly 5 characters further, whatever the numb
 | String | Code | Where |
 |---|---|---|
 | a constant | `CALL produce_constant`, then the characters | in the program, 3 bytes more than the string |
-| any other in one piece | `LD HL,name` and `JP produce_str` | on the stack, 6 bytes, written before the call |
-| one with values | `LD HL,block` and `JP main.1.pieces` | on the stack, 6 bytes at the beginning of the block |
+| any other in one piece, also a buffer | `LD HL,name` and `JP produce_str` | on the stack, 6 bytes, written before the call |
+| one with values, in pieces | `LD HL,block` and `JP main.1.pieces` | on the stack, 6 bytes at the beginning of the block |
 
 ```text
 show("hello")
@@ -530,6 +544,7 @@ the block, 16 bytes on the stack            the hidden function print_line.1.pie
 | Part of the compiler, in `crates/zcc/src` | What it does |
 |---|---|
 | `checker/strings/pieces.rs` | finds the parameters that want pieces, and copies what can change |
+| `checker/strings/costs.rs` | chooses between a buffer and pieces |
 | `lowering/strings.rs`, `translate_string_pieces` | chooses one of the three kinds |
 | `lowering/pieces.rs` | makes the block and the hidden function |
 | `target/z80/generator.rs`, `write_callback` | writes the 6 bytes |
@@ -598,21 +613,26 @@ For a function that asks for pieces, compared with the same work with a paramete
 | `take(name);` | 1832 | 9 bytes |
 | `show(name);` | 2835 | 27 bytes |
 
-And with values, once through a buffer, as with a cast `(str[40])$"..."`, and once in pieces:
+And with values, printed by the ROM of the Spectrum: `show` calls `print` for each piece. `name` and `entry` are outside of functions. The stack is the deepest point below the caller, and the program is the whole one:
 
-| | Buffer | Stack | In pieces | Stack |
-|---|---|---|---|---|
-| `show($"{n}");` | 3192 | 35 bytes | 3907 | 50 bytes |
-| `show($"Score {n}");` | 5249 | 41 bytes | 6546 | 50 bytes |
-| `show($"{name}: {n} of {k} points today");` | 14578 | 72 bytes | 17729 | 52 bytes |
+| | Buffer: T-states | Stack | Program | Pieces: T-states | Stack | Program | Chosen |
+|---|---|---|---|---|---|---|---|
+| `$"{n}"` | 8288 | 62 | 688 | 9003 | 64 | 792 | buffer |
+| `$"Score {n}"` | 19343 | 68 | 711 | 20640 | 64 | 814 | buffer |
+| `$"{entry}"` | 12691 | 66 | 672 | 13105 | 76 | 728 | buffer |
+| `$"{name}!"` | 13357 | 70 | 695 | 13867 | 54 | 712 | buffer |
+| `$"{n} of {k} points"` | 35605 | 81 | 789 | 38119 | 66 | 947 | buffer |
+| `$"{name}: {n} of {k} points today"` | 60170 | 100 | 846 | 63321 | 66 | 986 | buffer |
+| `$"{name,-10}{n,6}{entry} {wrap(name)}"` | 59720 | 96 | 883 | 64509 | 112 | 1115 | buffer |
+| `$"{name}: {n} points, this is a long text with a constant in it, two lines"` | 136381 | 139 | 825 | 135499 | 64 | 902 | buffer |
+| `$"{n}{n}{n}{n}{n}{n}{n}{n}{n}{n}{n}"` | 72835 | 115 | 1088 | 85281 | 84 | 1894 | buffer |
+| `$"{name}: this is a long text with a constant!!"` | | | | 83176 | 54 | 750 | pieces |
 
-| `show($"{n,6}");` | 4561 | 37 bytes | 5276 | 52 bytes |
-| `show($"{entry}");` | 4599 | 43 bytes | 5013 | 65 bytes |
-| `show($"{wrap(name)}: {n}");` | 7496 | 49 bytes | 9521 | 60 bytes |
-| `show($"{name}{turn(name)}");` with a copy of `name` | 4515 | 48 bytes | 6020 | 58 bytes |
-| `show($"{name,-10}{n,6}{entry} {wrap(name)}");` | 15586 | 76 bytes | 20375 | 101 bytes |
+- **Pieces need more program:** 17 to 230 bytes for each string here, and over 800 for one with eleven numbers.
+- **Pieces need less stack only for longer strings.** For a short one, it is about the same: the functions that make the characters run while `show` is active, so their stack comes on top of its own.
+- **The next string uses the same stack again,** but each string has its own code in the program.
 
-So pieces take up to a third more time here, and between 55 and 230 bytes more in the program for each string. The length of the string need not be known, and constants and `name` do not count for the stack. But **pieces only save stack for long strings.** The functions that make the characters run while `show` is active, not before it, so their stack comes on top of that of `show`. With a buffer, the two are never there at the same time. For short strings, a buffer would be better in every way; to choose it is a task for the optimizer.
+The rule is in `checker/strings/costs.rs`. It estimates the program, mostly less than 25 bytes wrong.
 
 ## Not built yet
 

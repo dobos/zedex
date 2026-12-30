@@ -226,6 +226,9 @@ fn verify_needed_function() {
 
 /// Verify which parts of a string are copied. The others only have their
 /// address in the block.
+///
+/// # Details
+/// Nobody knows how long `NAME` is, so none of them goes to a buffer.
 #[test]
 fn verify_copies() {
     let names = "struct Entry { str[8] title; u8 score; } Entry entry; \
@@ -250,6 +253,7 @@ fn verify_copies() {
         (0, "show($\"{wrap(line)}{read(line)}\")"),
         (0, "show($\"{NAME}{read(line)}\")"),
     ] {
+        let arguments = arguments.replacen("$\"", "$\"{NAME}", 1);
         let source =
             format!("{NAMES}{PRODUCER}{names}\nvoid f() {{ {arguments}; }}");
         let program = build_program(&[&source]);
