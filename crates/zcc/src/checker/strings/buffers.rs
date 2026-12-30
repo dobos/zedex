@@ -187,6 +187,19 @@ fn is_named(value: &Typed, target: &Path) -> bool {
     false
 }
 
+/// Check whether a function that writes to one of its arguments can change
+/// another one.
+///
+/// # Arguments
+/// * `value` - The other argument.
+/// * `target` - The one that it writes to.
+///
+/// # Returns
+/// True if the target is named in the other one.
+pub(super) fn is_target_named(value: &Typed, target: &Typed) -> bool {
+    find_path(target).is_some_and(|path| is_named(value, &path))
+}
+
 impl Checker<'_> {
     /// Check whether a call never writes more than the type of its result says.
     ///

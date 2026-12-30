@@ -29,10 +29,11 @@
 //! is one step, without a temporary variable.
 //!
 //! `conditions` has what makes blocks: conditions, loops and `switch`.
-//! `addresses` has arrays, pointers and all that is in memory, `data` the
-//! start values of variables that are always there, `structures` what is
-//! larger than a number, `calls` how functions get their arguments and give
-//! back their results. `variables` tells the debugger what the source knows.
+//! `addresses` has arrays, pointers and all that is in memory, `data` the start
+//! values of variables that are always there, `structures` what is larger than
+//! a number, `calls` how functions get their arguments and give back their
+//! results, `pieces` the functions that give strings piece by piece.
+//! `variables` tells the debugger what the source knows.
 //!
 //! What cannot be translated yet is a *gap*. It is reported and not guessed.
 
@@ -41,6 +42,7 @@ mod blocks;
 mod calls;
 mod conditions;
 mod data;
+mod pieces;
 mod strings;
 mod structures;
 mod variables;
@@ -104,6 +106,7 @@ pub struct Translation {
     /// functions come first.
     pub data: Vec<Result<Data, Gap>>,
     /// Each function with a body in the order of the source, or its first gap.
+    /// Those that the compiler has made for a function are behind it.
     pub functions: Vec<Result<Function, Gap>>,
     /// The functions without a body.
     pub external_functions: Vec<ExternalFunction>,
@@ -148,12 +151,15 @@ pub fn translate_program(checker: &Checker) -> Translation {
             data.extend(found);
         }
         let translator = Translator::new(checker, &source, &memory, &mut data);
-        let mut function = translator.translate_function();
-        if let Ok(function) = &mut function {
-            function.locals =
-                describer.describe_locals(&source, &memory, function);
+        match translator.translate_function() {
+            Ok((mut function, hidden)) => {
+                function.locals =
+                    describer.describe_locals(&source, &memory, &function);
+                functions.push(Ok(function));
+                functions.extend(hidden.into_iter().map(Ok));
+            }
+            Err(gap) => functions.push(Err(gap)),
         }
-        functions.push(function);
     }
     Translation {
         data,
@@ -193,6 +199,8 @@ struct Translator<'a> {
     memory: &'a MemoryUse,
     /// The data of the program so far. Strings are added.
     data: &'a mut Vec<Result<Data, Gap>>,
+    /// The functions that this one needs, but that the source does not have.
+    hidden: Vec<Function>,
     /// All that the function uses in memory so far.
     items: Vec<Item>,
     /// The last item without a name in the current statement.
@@ -241,6 +249,7 @@ impl<'a> Translator<'a> {
             source,
             memory,
             data,
+            hidden: vec![],
             items: vec![],
             last_temporary_item: None,
             variables: vec![],
@@ -258,11 +267,12 @@ impl<'a> Translator<'a> {
     /// Translate the function.
     ///
     /// # Returns
-    /// Its steps.
+    /// Its steps, and the functions that it needs, but that the source does not
+    /// have.
     ///
     /// # Errors
     /// Fails at the first gap.
-    fn translate_function(self) -> Result<Function, Gap> {
+    fn translate_function(self) -> Result<(Function, Vec<Function>), Gap> {
         let mut translator = self;
         let source = translator.source;
         let mut parameters = Vec::new();
@@ -335,7 +345,7 @@ impl<'a> Translator<'a> {
             translator.end_block(End::Return(vec![]));
         }
         let blocks = translator.blocks.finish();
-        Ok(Function {
+        let function = Function {
             name: source.name.to_string(),
             location: source.location.clone(),
             is_naked: source.is_naked,
@@ -348,7 +358,8 @@ impl<'a> Translator<'a> {
             blocks,
             // They are described when all is translated.
             locals: vec![],
-        })
+        };
+        Ok((function, translator.hidden))
     }
 
     /// Locate a constant without a name in the source.

@@ -386,7 +386,7 @@ impl Translator<'_> {
     /// Make the callback for a string that a function asks for.
     ///
     /// # Arguments
-    /// * `string` - The string, a `const str`.
+    /// * `string` - The string: a `const str`, or a concatenated one in pieces.
     ///
     /// # Returns
     /// The address of the callback. For a constant, it is in the program, for
@@ -398,6 +398,9 @@ impl Translator<'_> {
         &mut self,
         string: &Typed,
     ) -> Result<Value, Gap> {
+        if let TypedKind::Concatenation(pieces) = &string.kind {
+            return self.translate_split_string(pieces);
+        }
         if let TypedKind::Convert(inner) = &string.kind
             && let TypedKind::StringConstant(characters) = &inner.kind
             && self.checker.has_constant_producer()

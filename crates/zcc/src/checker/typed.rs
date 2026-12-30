@@ -80,8 +80,8 @@ pub(crate) enum TypedKind {
     AlignedString(Box<Typed>, i64),
     /// A copy of a string in a place of its own, made by a cast.
     StringCopy(Box<Typed>),
-    /// The address of a function that gives this string, a `const str`, piece
-    /// by piece.
+    /// The address of a function that gives this string piece by piece. It is a
+    /// `const str`, which is one piece, or a concatenated string.
     StringPieces(Box<Typed>),
     /// An operation with one value.
     Unary(UnaryOperation, Box<Typed>),

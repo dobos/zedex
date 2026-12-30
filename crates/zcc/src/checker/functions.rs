@@ -305,8 +305,10 @@ impl Checker<'_> {
         {
             values.push(self.type_argument(argument, parameter, place));
         }
-        let values: Option<Vec<_>> = values.into_iter().collect();
-        let kind = TypedKind::Call(name, values?, form);
+        let values = values.into_iter().collect::<Option<Vec<_>>>()?;
+        let values =
+            self.verify_string_pieces(values, &signature.parameters)?;
+        let kind = TypedKind::Call(name, values, form);
         let result = KnownType::new(signature.result?.kind);
         Some(Typed::new(kind, result, place))
     }

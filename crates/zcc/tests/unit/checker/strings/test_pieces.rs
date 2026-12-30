@@ -96,7 +96,7 @@ fn verify_mistakes() {
                 .to_string(),
         ),
         (
-            "show(NAME + line);",
+            "show(NAME + wrap(line));",
             602,
             "only the running program knows how long this string is, so its \
              hidden place needs a size; a cast gives it one, as in \
@@ -128,5 +128,88 @@ fn verify_missing_function() {
     ] {
         let found = list_problems(producer, "show(\"a\");");
         assert_eq!(found, [(601, format!("{start}{end}"))], "{producer}");
+    }
+}
+
+/// Verify which strings are given in their pieces.
+///
+/// # Details
+/// Nobody knows how long the parameter `name` is. So a string with it cannot
+/// go to a buffer, and each one that needs it is a mistake.
+#[test]
+fn verify_split_strings() {
+    let names = "str[6] format_u16(u16 value) { return \"\"; } \
+        str[4] format_u8(u8 value) { return \"\"; } \
+        str[4] format_bool(bool value) { return \"\"; } \
+        str[6] format_u16_D(u16 value, u8 digits) { return \"\"; } struct \
+        Entry { str[8] title; u16 score; u8[4] list; } \
+        str[9] format_Entry(in Entry e) { return \"\"; } \
+        Entry entry; Entry* way; u16 w; char* write; u16 read() { return 1; } \
+        void fill(str target, Piece p) {} void two(Piece p, u16 k) {} \
+        void store(char* target, Piece p) {} \
+        void look(const char* text, Piece p) {} ";
+    for (is_split, arguments) in [
+        (true, "show($\"{name}!\")"),
+        (true, "show(name + ' ' + line + \"!\")"),
+        (true, "show($\"{name}{n}{w:D3}{c}{'x'}{12}{NAME}\")"),
+        (true, "show($\"{name}{way->title}{(const str)q}\")"),
+        // Without a buffer, the only piece is the variable itself.
+        (true, "show($\"{name}\")"),
+        // What is in front of it is finished.
+        (true, "show($\"{read()}{q[0] = 'x'}{name}\")"),
+        // These change a number, not a string.
+        (true, "show($\"{name}{n++}{w = 5}{entry.score++}\")"),
+        (true, "show($\"{name}{entry.list[1]++}\")"),
+        (true, "two($\"{name}!\", w++)"),
+        // A call can change it, and so can a pointer.
+        (false, "show($\"{name}{read()}\")"),
+        (false, "show($\"{name}{w + read()}\")"),
+        (false, "show($\"{name}{line[0] = 'x'}\")"),
+        (false, "show($\"{name}{*q = 'x'}\")"),
+        (false, "show($\"{name}{way->list[1]++}\")"),
+        (false, "two($\"{name}!\", read())"),
+        (false, "two($\"{name}\", read())"),
+        // The function writes to it.
+        (false, "fill(name, $\"{name}!\")"),
+        (false, "store(name, $\"{name}!\")"),
+        (true, "fill(line, $\"{name}!\")"),
+        (true, "look(name, $\"{name}!\")"),
+        (true, "fill(entry.title, $\"{name}{entry.score}\")"),
+        // They have no place in the block yet.
+        (false, "show($\"{name}{n,5}\")"),
+        (false, "show($\"{name}{entry}\")"),
+        (false, "show($\"{name}{n == 1}\")"),
+        (false, "show($\"{name}{wrap(NAME)}\")"),
+        (false, "show($\"{name}{(str[5])line}\")"),
+        // Only an address travels, so nobody expects a copy.
+        (true, "show($\"{NAME}: {read()}\")"),
+        (true, "two($\"{NAME}: \" + name, w)"),
+        (true, "two($\"{NAME}: {n}\", read())"),
+    ] {
+        let source = format!(
+            "{NAMES}{PRODUCER}{names}\nvoid f(str name) {{ {arguments}; }}"
+        );
+        let program = build_program(&[&source]);
+        let problems = Checker::check(&program).collect_problems(0);
+        let numbers = problems.into_iter().map(|problem| problem.kind as u16);
+        let numbers: Vec<_> = numbers.collect();
+        let expected = if is_split { vec![] } else { vec![602] };
+        assert_eq!(numbers, expected, "{arguments}");
+    }
+}
+
+/// Verify when the function of the library is needed: for a string that is one
+/// piece, but not for others.
+#[test]
+fn verify_needed_function() {
+    for (body, count) in [
+        ("show($\"{line}!\");", 0),
+        ("show(line + NAME);", 0),
+        ("show($\"{c}\");", 0),
+        ("show($\"{line}\");", 1),
+        ("show(\"a\" + \"b\");", 1),
+        ("show($\"{line}{wrap(line)}\");", 1),
+    ] {
+        assert_eq!(list_problems("", body).len(), count, "{body}");
     }
 }

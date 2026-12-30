@@ -19,14 +19,16 @@ use std::thread;
 use crate::constants::{calculate_binary, calculate_unary, calculate_value};
 use crate::directives::Definitions;
 use crate::intermediate::{
-    ADDRESS_TYPE, Calculation, Call, CallArgument, Called, Comparison, End,
-    Function, NumberType, Parameter, Step, StepKind, Value, Variable,
+    ADDRESS_TYPE, CONSTANT_PRODUCER, Calculation, Call, CallArgument, Called,
+    Comparison, End, Function, NumberType, Parameter, STRING_PRODUCER, Step,
+    StepKind, Value, Variable,
 };
 use crate::lexer::read_tokens;
 use crate::lowering::{Gap, Translation};
 use crate::messages::Place;
 use crate::parser::parse_expression;
 use crate::tree::{Argument, BinaryOperation, ExpressionKind};
+use memory::Callback;
 pub use memory::Memory;
 
 /// From here on, a shift leaves nothing but the sign.
@@ -330,15 +332,25 @@ impl Machine<'_, '_> {
     /// # Errors
     /// Fails if the function cannot run, or if something goes wrong in it.
     fn execute_call(&mut self, call: &Call, place: Place) -> Result<(), Fault> {
+        let mut arguments = Vec::new();
         let name = match &call.function {
             Called::Function(name) => Ok(name.clone()),
             Called::Pointer(address) => {
                 let address = self.read_value(*address, place)?;
-                if let Some(string) = self.runner.memory.find_callback(address)
-                {
-                    return self.ask_callback(call, string, place);
+                let memory = &self.runner.memory;
+                match memory.find_callback(address).cloned() {
+                    Some(Callback { name, value })
+                        if [STRING_PRODUCER, CONSTANT_PRODUCER]
+                            .contains(&&*name) =>
+                    {
+                        return self.ask_callback(call, value, place);
+                    }
+                    Some(Callback { name, value }) => {
+                        arguments.push(Received::Number(value));
+                        Ok(name)
+                    }
+                    None => memory.find_function(address),
                 }
-                self.runner.memory.find_function(address)
             }
         };
         let function = name.and_then(|name| self.runner.find_function(&name));
@@ -348,7 +360,6 @@ impl Machine<'_, '_> {
                 format!("more than {MAXIMUM_DEPTH} calls inside of each other");
             return Err(Fault { place, text });
         }
-        let mut arguments = Vec::new();
         for argument in &call.arguments {
             arguments.push(match argument {
                 CallArgument::Value(value) => {
@@ -368,7 +379,7 @@ impl Machine<'_, '_> {
         Ok(())
     }
 
-    /// Ask a callback for a piece of its string. The library of the program has
+    /// Ask the callback for a whole string. The library of the program has
     /// nothing to do with it here.
     ///
     /// # Arguments
@@ -446,10 +457,10 @@ impl Machine<'_, '_> {
                 }
                 return Ok(());
             }
-            StepKind::Callback(_, address, string) => {
+            StepKind::Callback(name, address, value) => {
                 let address = self.read_value(*address, place)?;
-                let string = self.read_value(*string, place)?;
-                self.runner.memory.add_callback(address, string);
+                let value = self.read_value(*value, place)?;
+                self.runner.memory.add_callback(address, name, value);
                 return Ok(());
             }
             StepKind::Call(call) => return self.execute_call(call, place),

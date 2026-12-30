@@ -425,7 +425,7 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **Corrected in the checker:** a function with `[changes(IX)]` did fit a type without `[changes]`. But the caller relies on `IX` then, which has the address of its frame. Now it is an error, `C0601`. The same for `IY`.
 - **An empty pointer** calls the address 0, which restarts the machine (D229).
 - **Tested** (2026-12-29): in the random programs, about every fourth call goes through a pointer, some of them to one of two functions. Four runs with 60 programs each on the emulator and two against GCC: no difference. Four breaks on purpose were all found.
-- **Open, in the debugger:** `calls` in the console shows `main.jump_HL` instead of the name of the function. And while `IX` has the address, `up` shows wrong values for the variables of the caller. That also happens with ROM routines that get a value in `IX`.
+- **Open, in the debugger:** `calls` in the console shows `main.jump_HL` instead of the name of the function. `line` stops there, too, and shows the last line of the function instead of that with the call. And while `IX` has the address, `up` shows wrong values for the variables of the caller. That also happens with ROM routines that get a value in `IX`.
 
 ### Strings (9c-6)
 
@@ -525,6 +525,18 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **Costs** with the string `hello`: 742 T more than a parameter `const char*` for a constant, 1003 T for a variable. Most of it is the function that asks: it calls through the pointer twice, for piece 0 and for the end.
 - **Tested:** strings of all kinds in 4000 random programs, with both libraries and in the interpreter; eight breaks on purpose, all found. Tapes of existing programs are the same, byte for byte, with the same library.
 - **Ideas for step 11:** for a global `str`, the 6 bytes could be in the program, too, and the code that writes them would be gone. The address of `&t1` is calculated twice.
+
+**Strings in pieces, part 2** (2026-12-30): `show($"{name}: {n}!")` without a buffer.
+
+- **Checker:** `is_split` in `checker/strings/pieces.rs`. All pieces have to be simple: constants, characters, numbers, strings in memory. `StringPieces` then has the concatenated string itself and no `const str`, so its length does not matter. When all arguments are known, `verify_string_pieces` looks at them once more.
+- **What must not change:** only the address of a string variable is stored. A call, or an assignment that can store a character, behind it in the string or in a later argument, leads to a buffer; so does a parameter that can write to it. The search for this is that of D288, `is_named`. A `const str` is left out on purpose: its length is unknown, so the only other choice would be an error.
+- **Not found**, as with D288: a function that asks for pieces and changes a global variable in the string before that.
+- **Lowering:** `lowering/pieces.rs` fills the block and builds the hidden function directly in intermediate code, `print_line.1.pieces`. `translate_function` returns it with the function. It goes where the constants of the function go.
+- **Interpreter:** a callback has the name of a function and its first value. Only `produce_str` and `produce_constant` are carried out by the interpreter itself.
+- **Generator:** nothing new. The hidden function is one like any other.
+- **Costs:** 500 to 700 T more for each piece than with a buffer. Most of it is the frame of the hidden function, the `switch` with one comparison after the other, and values that go through the frame.
+- **Tested:** `gather` in the random programs, with functions that change a string at the wrong moment; twelve breaks on purpose, all found. Tapes of programs without such strings are the same, byte for byte.
+- **Ideas for step 11:** a buffer for short strings (D297); one hidden function for equal strings; a table instead of comparisons.
 
 **`#pragma strbuffer(library)`** (D281, D289, 2026-12-30). Only second buffers, not those without a name.
 

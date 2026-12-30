@@ -45,8 +45,8 @@ pub struct Memory {
     missing: BTreeMap<String, String>,
     /// The addresses of functions, with their names.
     functions: BTreeMap<i64, String>,
-    /// The addresses of callbacks, with the strings that they give.
-    callbacks: BTreeMap<i64, i64>,
+    /// The callbacks by their addresses.
+    callbacks: BTreeMap<i64, Callback>,
     /// How many bytes the variables of the whole program have.
     variables: i64,
     /// How many bytes constants and strings have.
@@ -55,6 +55,15 @@ pub struct Memory {
     local: i64,
     /// The most that they had.
     largest_local: i64,
+}
+
+/// A callback is code that goes on to a function with one more value.
+#[derive(Clone)]
+pub struct Callback {
+    /// The name of the function.
+    pub name: String,
+    /// What it gets in front of the arguments of the caller.
+    pub value: i64,
 }
 
 /// A range is the place of a variable.
@@ -151,10 +160,10 @@ impl Memory {
         for part in parts {
             let bytes = match part {
                 // Nobody reads the code, so it is not there.
-                DataPart::Callback(_) => {
+                DataPart::Callback(name) => {
                     let start = address;
                     address += CALLBACK_HEAD_SIZE;
-                    self.callbacks.insert(start, address);
+                    self.add_callback(start, name, address);
                     continue;
                 }
                 DataPart::Number(kind, value) => {
@@ -173,24 +182,26 @@ impl Memory {
         Ok(())
     }
 
-    /// Add a callback for a string.
+    /// Add a callback.
     ///
     /// # Arguments
     /// * `address` - Where its code is.
-    /// * `string` - The address of the string.
-    pub fn add_callback(&mut self, address: i64, string: i64) {
-        self.callbacks.insert(address, string);
+    /// * `name` - The function that it goes on to.
+    /// * `value` - What this function gets first.
+    pub fn add_callback(&mut self, address: i64, name: &str, value: i64) {
+        let name = name.to_string();
+        self.callbacks.insert(address, Callback { name, value });
     }
 
-    /// Find the string that a callback gives.
+    /// Find a callback.
     ///
     /// # Arguments
     /// * `address` - What is called.
     ///
     /// # Returns
-    /// The address of the string, or nothing if there is no callback.
-    pub fn find_callback(&self, address: i64) -> Option<i64> {
-        self.callbacks.get(&address).copied()
+    /// The callback, or nothing if there is none.
+    pub fn find_callback(&self, address: i64) -> Option<&Callback> {
+        self.callbacks.get(&address)
     }
 
     /// Find the function at an address.

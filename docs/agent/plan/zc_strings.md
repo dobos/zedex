@@ -281,8 +281,8 @@ Only a plan (2026-12-30), nothing is decided. The owner wants to add a heap in t
    2. Width and format: `{n,5}`, `{n:D5}`, `{n:X4}`. In four steps: reading them (**done**), the formats `D` and `X` (**done**), the width (**done**), and then stars, warnings and second buffers together with both (**done**).
    3. `print($"...")` with a callback for the pieces (S8). In four parts:
       1. Constants and finished strings, `show("hello")`, `show(name)`. **Done.**
-      2. `$"..."` with strings, characters and numbers: the block on the stack and the hidden function.
-      3. Everything else in `{}`: formats, widths, stars, structs, functions (D296).
+      2. `$"..."` with strings, characters and numbers, also with formats: the block on the stack and the hidden function. **Done.**
+      3. Everything else in `{}`: widths, structs, `bool`, functions (D296).
       4. `print` and `print_at` of the Spectrum take pieces; measuring; documentation.
 5. The debugger shows a `str` as a text up to its 0.
 

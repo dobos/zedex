@@ -239,3 +239,18 @@ fn verify_callbacks() {
     let results = run_calls(source, &calls);
     assert_eq!(results[..3], ["98", "45", "99"]);
 }
+
+/// Verify callbacks for a string in pieces. Its function runs like any other,
+/// and gets the values from before the call.
+#[test]
+fn verify_split_callbacks() {
+    let source = "function bool Piece(u8 number, out const char* text); \
+        str[4] format_u8(u8 value) { return \"\" + (char)(value + '0'); } \
+        u8 n; str[4] line = \"xyz\"; \
+        u16 get(Piece p, u8 k) { const char* text; n = 5; \
+        return p(k, out text) ? (u8)text[0] : 0; } \
+        u16 f(u8 k) { n = 3; return get($\"a{n}{line}{n++}\", k); }";
+    let calls = ["f(0)", "f(1)", "f(2)", "f(3)", "f(4)", "f(255)"];
+    let results = run_calls(source, &calls);
+    assert_eq!(results[..6], ["97", "51", "120", "51", "0", "0"]);
+}

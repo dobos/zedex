@@ -31,17 +31,36 @@
 //! have it, as the one for all processors, a constant is treated like any other
 //! string.
 //!
-//! Such a string is one piece. If it is put together from several, as `$"n =
-//! {n}"`, it is written to a buffer first, as for a `const str`.
+//! **A string with values**, as `$"n = {n}!"`, is given in its pieces, so it
+//! needs no buffer, and nobody has to know how long it is. The values are
+//! calculated before the call, and `lowering::pieces` makes a function that
+//! finds each piece.
+//!
+//! The characters of a variable are not copied. They are read when `print` asks
+//! for them, so nothing may change them before that:
+//!
+//! ```text
+//! print($"{name}: {n}");             in pieces
+//! print($"{name}: {read(name)}");    first to a buffer: read can change name
+//! add_to(name, $"{name}!");          the same
+//! ```
+//!
+//! For a string without a known size, there is no buffer, and this is an error.
+//! A `const str` is only an address, here as everywhere, so nobody expects a
+//! copy of its characters.
+//!
+//! What a string in pieces cannot have yet goes to a buffer, too: widths,
+//! structs, and functions that write a string.
 //!
 //! The 6 bytes belong to the statement, like a buffer without a name. So only
 //! an argument can be a callback: a variable would keep it for too long.
 
 use crate::checker::Checker;
 use crate::checker::attributes::find_attribute;
-use crate::checker::functions::Signature;
+use crate::checker::functions::{KnownParameter, Signature};
+use crate::checker::strings::buffers::is_target_named;
 use crate::checker::strings::{get_string_source, is_string};
-use crate::checker::typed::{Typed, TypedKind};
+use crate::checker::typed::{CallForm, Typed, TypedKind};
 use crate::checker::types::{KnownKind, KnownType};
 use crate::intermediate::{CONSTANT_PRODUCER, STRING_PRODUCER};
 use crate::messages::MessageKind;
@@ -91,9 +110,109 @@ impl Checker<'_> {
     /// * `wanted` - The type of the parameter.
     ///
     /// # Returns
+    /// The callback. Nothing after a mistake.
+    ///
+    /// # Details
+    /// If it has a concatenated string, `verify_string_pieces` has to look at
+    /// it when all arguments are known.
+    pub(in crate::checker) fn build_string_pieces(
+        &mut self,
+        value: Typed,
+        wanted: &KnownType,
+    ) -> Option<Typed> {
+        if !self.is_split(&value) {
+            return self.build_whole_string(value, wanted);
+        }
+        let place = value.place;
+        let known = KnownType::new(wanted.kind.clone());
+        let kind = TypedKind::StringPieces(Box::new(value));
+        Some(Typed::new(kind, known, place))
+    }
+
+    /// Verify that nothing changes the pieces of a string before they are
+    /// asked for. Otherwise, the string goes to a buffer first.
+    ///
+    /// # Arguments
+    /// * `values` - All arguments of a call.
+    /// * `parameters` - What the function wants.
+    ///
+    /// # Returns
+    /// The arguments, or nothing after a mistake.
+    pub(in crate::checker) fn verify_string_pieces(
+        &mut self,
+        values: Vec<Typed>,
+        parameters: &[KnownParameter],
+    ) -> Option<Vec<Typed>> {
+        let mut values = values;
+        for index in 0..values.len() {
+            let Some(whole) = find_whole_string(&values, index, parameters)
+            else {
+                continue;
+            };
+            let whole = whole.clone();
+            let known = values[index].known.clone();
+            values[index] = self.build_whole_string(whole, &known)?;
+        }
+        Some(values)
+    }
+
+    /// Check whether a string can be given in its pieces.
+    ///
+    /// # Arguments
+    /// * `string` - The string.
+    ///
+    /// # Returns
+    /// False if it is no concatenated one, if one of its pieces needs a buffer,
+    /// or if one can change another.
+    fn is_split(&self, string: &Typed) -> bool {
+        let TypedKind::Concatenation(pieces) = &string.kind else {
+            return false;
+        };
+        pieces.iter().enumerate().all(|(index, piece)| {
+            self.is_simple_piece(piece)
+                && !(is_variable_string(piece)
+                    && pieces[index + 1..].iter().any(can_change_strings))
+        })
+    }
+
+    /// Check whether a piece needs no buffer that exists during the call.
+    ///
+    /// # Arguments
+    /// * `piece` - The piece.
+    ///
+    /// # Returns
+    /// True for characters that are somewhere, for a single one, and for a
+    /// number, whose characters are made when somebody asks for them.
+    fn is_simple_piece(&self, piece: &Typed) -> bool {
+        match &piece.kind {
+            TypedKind::FormattedValue(inner, _) => match &inner.kind {
+                TypedKind::Call(name, values, CallForm::Operator) => {
+                    let parameters = self.list_parameters(name);
+                    values[0].known.is_number()
+                        && !parameters.iter().any(|p| p.is_at_return_address)
+                }
+                _ => is_constant_string(inner),
+            },
+            _ if is_constant_string(piece) => true,
+            _ => {
+                let kind = &piece.known.kind;
+                *kind == KnownKind::Char
+                    || *kind == KnownKind::StringAddress
+                    || is_variable_string(piece)
+            }
+        }
+    }
+
+    /// Build the callback for a string that is one piece.
+    ///
+    /// # Arguments
+    /// * `value` - The string.
+    /// * `wanted` - The type of the parameter.
+    ///
+    /// # Returns
     /// The callback. Nothing if the string needs a buffer of unknown size, or
     /// if the function of the library is missing, which is reported.
-    pub(in crate::checker) fn build_string_pieces(
+    fn build_whole_string(
         &mut self,
         value: Typed,
         wanted: &KnownType,
@@ -174,6 +293,135 @@ impl Checker<'_> {
         self.get_signature(CONSTANT_PRODUCER)
             .is_some_and(|signature| has_types(signature, false))
     }
+}
+
+/// Find a string for the function of the library that gives one piece.
+///
+/// # Arguments
+/// * `values` - All arguments of a call.
+/// * `index` - Which one it is about.
+/// * `parameters` - What the function wants.
+///
+/// # Returns
+/// A string that has to go to a buffer first, or the only piece of a string.
+/// Nothing for all others, and for an argument without pieces.
+fn find_whole_string<'a>(
+    values: &'a [Typed],
+    index: usize,
+    parameters: &[KnownParameter],
+) -> Option<&'a Typed> {
+    let TypedKind::StringPieces(string) = &values[index].kind else {
+        return None;
+    };
+    let TypedKind::Concatenation(pieces) = &string.kind else {
+        return None;
+    };
+    let mut variables = pieces.iter().filter(|p| is_variable_string(p));
+    let is_changed = variables.any(|piece| {
+        values[index + 1..].iter().any(can_change_strings)
+            || values.iter().zip(parameters).any(|(other, known)| {
+                can_write_to(known) && is_target_named(piece, other)
+            })
+    });
+    if is_changed {
+        return Some(string);
+    }
+    let [piece] = &pieces[..] else {
+        return None;
+    };
+    match &piece.kind {
+        TypedKind::FormattedValue(inner, _) => {
+            is_constant_string(inner).then_some(&**inner)
+        }
+        _ => is_string(piece).then_some(piece),
+    }
+}
+
+/// Check whether a piece is a constant string.
+///
+/// # Arguments
+/// * `piece` - The piece.
+///
+/// # Returns
+/// True for characters that the compiler knows.
+fn is_constant_string(piece: &Typed) -> bool {
+    matches!(piece.kind, TypedKind::StringConstant(_))
+}
+
+/// Check whether a piece is a string in a variable.
+///
+/// # Arguments
+/// * `piece` - The piece.
+///
+/// # Returns
+/// True for a `str`, or for one that a pointer leads to. False for a `const
+/// str`, which only has an address.
+fn is_variable_string(piece: &Typed) -> bool {
+    matches!(piece.known.kind, KnownKind::String(_)) && piece.is_in_memory()
+}
+
+/// Check whether the characters of a string can change while something is
+/// calculated.
+///
+/// # Arguments
+/// * `value` - What is calculated.
+///
+/// # Returns
+/// True for a call, and for an assignment that can store characters. The
+/// function that makes a string of a number does not count.
+fn can_change_strings(value: &Typed) -> bool {
+    match &value.kind {
+        TypedKind::FormattedValue(inner, _)
+            if let TypedKind::Call(_, values, CallForm::Operator) =
+                &inner.kind =>
+        {
+            return values.iter().any(can_change_strings);
+        }
+        TypedKind::Call(..) => return true,
+        TypedKind::Assign(_, target, _) | TypedKind::Step(_, target) => {
+            let is_large = target.known.kind.is_array()
+                || matches!(target.known.kind, KnownKind::Structure(_));
+            if is_large || can_be_in_string(target) {
+                return true;
+            }
+        }
+        _ => {}
+    }
+    value.list_parts().into_iter().any(can_change_strings)
+}
+
+/// Check whether something small in memory can be a character of a string.
+///
+/// # Arguments
+/// * `target` - Something with a number or an address.
+///
+/// # Returns
+/// True for an element of a string, and if a pointer leads there. False for a
+/// variable, a field and an element of an array.
+fn can_be_in_string(target: &Typed) -> bool {
+    match &target.kind {
+        TypedKind::Name(..) => false,
+        TypedKind::Field(value, _) => can_be_in_string(value),
+        TypedKind::Element(array, _) => {
+            !matches!(array.known.kind, KnownKind::Array(..))
+                || can_be_in_string(array)
+        }
+        _ => true,
+    }
+}
+
+/// Check whether a function can change the characters of an argument.
+///
+/// # Arguments
+/// * `parameter` - What it wants.
+///
+/// # Returns
+/// True for a `str`, and for an address that is not only for reading.
+fn can_write_to(parameter: &KnownParameter) -> bool {
+    let kind = parameter.known.as_ref().map(|known| &known.kind);
+    parameter.is_buffer()
+        || matches!(kind, Some(KnownKind::Pointer(target))
+            if !target.is_read_only())
 }
 
 /// Check whether a function has the types of one that gives pieces.
