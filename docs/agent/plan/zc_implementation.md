@@ -536,7 +536,16 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **Generator:** nothing new. The hidden function is one like any other.
 - **Costs:** 500 to 700 T more for each piece than with a buffer. Most of it is the frame of the hidden function, the `switch` with one comparison after the other, and values that go through the frame.
 - **Tested:** `gather` in the random programs, with functions that change a string at the wrong moment; twelve breaks on purpose, all found. Tapes of programs without such strings are the same, byte for byte.
-- **Ideas for step 11:** a buffer for short strings (D297); one hidden function for equal strings; a table instead of comparisons.
+- **Ideas for step 11:** a buffer for short strings (D297); making the characters of a number only once if the string is gone through twice, where the stack has space for it (D299); one hidden function for equal strings; a table instead of comparisons.
+
+**Strings in pieces, part 3** (2026-12-30): everything in `{}`, and copies only of what can change. This replaces some of part 2.
+
+- **Checker:** each `$"..."` and `a + b` for such a parameter is given in pieces; `is_split` is gone. `copy_changed` goes through the pieces from the last one to the first, collects what is calculated behind each, and puts a `Copy` around a string or struct that this can change. It also looks into widths and behind `? :`. `TypedKind::Copy` was `StringCopy`; it can have a struct now.
+- **Strings and structs are different:** `entry.n++` changes a struct, but no string. For a struct, each assignment to anything but a plain variable counts.
+- **Lowering:** `store_piece` stores the values of a piece in the block, and builds the same piece again with pointers into the block instead of the values. The hidden function is a `Translator` like any other that gets these pieces. So widths, stars, formats and strings inside of strings need no code of their own, and the separate writer of part 2 is gone.
+- **Found by the random programs:** in `{(is_on ? $"{n}" : "x"),1}`, the block only has an address, so the stars were forgotten. The piece keeps its `FormattedValue` now.
+- **Costs:** see [zc-strings](../../zc-strings.md). Against the expectation, pieces need more stack than a buffer up to about 20 characters if there are only numbers in them, and up to more with structs or results of functions: what makes the characters runs below the function that asks for them.
+- **Tested:** the random programs have all kinds of pieces now, and what changes them directly behind them; twelve breaks on purpose. A second list of them was needed, as the first random programs were too tame.
 
 **`#pragma strbuffer(library)`** (D281, D289, 2026-12-30). Only second buffers, not those without a name.
 

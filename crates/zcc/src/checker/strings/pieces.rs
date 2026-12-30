@@ -37,20 +37,18 @@
 //! finds each piece.
 //!
 //! The characters of a variable are not copied. They are read when `print` asks
-//! for them, so nothing may change them before that:
+//! for them, so nothing may change them before that. The same is true for a
+//! struct. What can change gets a `Copy`, and only this:
 //!
 //! ```text
-//! print($"{name}: {n}");             in pieces
-//! print($"{name}: {read(name)}");    first to a buffer: read can change name
+//! print($"{name}: {n}");             nothing changes name
+//! print($"{name}: {read(name)}");    a copy of name: read can change it
 //! add_to(name, $"{name}!");          the same
 //! ```
 //!
-//! For a string without a known size, there is no buffer, and this is an error.
-//! A `const str` is only an address, here as everywhere, so nobody expects a
-//! copy of its characters.
-//!
-//! What a string in pieces cannot have yet goes to a buffer, too: widths,
-//! structs, and functions that write a string.
+//! A copy needs a size, so this is an error for a parameter `str name`. A
+//! `const str` is only an address, here as everywhere, so nobody expects a copy
+//! of its characters (D298).
 //!
 //! The 6 bytes belong to the statement, like a buffer without a name. So only
 //! an argument can be a callback: a variable would keep it for too long.
@@ -59,7 +57,8 @@ use crate::checker::Checker;
 use crate::checker::attributes::find_attribute;
 use crate::checker::functions::{KnownParameter, Signature};
 use crate::checker::strings::buffers::is_target_named;
-use crate::checker::strings::{get_string_source, is_string};
+use crate::checker::strings::concatenation::find_length;
+use crate::checker::strings::{MAXIMUM_STRING, get_string_source, is_string};
 use crate::checker::typed::{CallForm, Typed, TypedKind};
 use crate::checker::types::{KnownKind, KnownType};
 use crate::intermediate::{CONSTANT_PRODUCER, STRING_PRODUCER};
@@ -120,7 +119,7 @@ impl Checker<'_> {
         value: Typed,
         wanted: &KnownType,
     ) -> Option<Typed> {
-        if !self.is_split(&value) {
+        if !matches!(value.kind, TypedKind::Concatenation(_)) {
             return self.build_whole_string(value, wanted);
         }
         let place = value.place;
@@ -130,7 +129,7 @@ impl Checker<'_> {
     }
 
     /// Verify that nothing changes the pieces of a string before they are
-    /// asked for. Otherwise, the string goes to a buffer first.
+    /// asked for. What can change is copied.
     ///
     /// # Arguments
     /// * `values` - All arguments of a call.
@@ -145,62 +144,120 @@ impl Checker<'_> {
     ) -> Option<Vec<Typed>> {
         let mut values = values;
         for index in 0..values.len() {
-            let Some(whole) = find_whole_string(&values, index, parameters)
-            else {
+            let TypedKind::StringPieces(string) = &values[index].kind else {
                 continue;
             };
-            let whole = whole.clone();
+            if !matches!(string.kind, TypedKind::Concatenation(_)) {
+                continue;
+            }
+            let written = values.iter().zip(parameters);
+            let written = written.filter(|(_, known)| can_write_to(known));
+            let mut changes = Changes {
+                later: values[index + 1..].iter().collect(),
+                written: written.map(|(value, _)| value).collect(),
+            };
+            let string = self.copy_changed(string, &mut changes)?;
             let known = values[index].known.clone();
-            values[index] = self.build_whole_string(whole, &known)?;
+            values[index] = match get_only_string(&string) {
+                Some(whole) => {
+                    self.build_whole_string(whole.clone(), &known)?
+                }
+                None => {
+                    let place = values[index].place;
+                    let kind = TypedKind::StringPieces(Box::new(string));
+                    Typed::new(kind, known, place)
+                }
+            };
         }
         Some(values)
     }
 
-    /// Check whether a string can be given in its pieces.
+    /// Copy the parts of a string that can change before they are read.
     ///
     /// # Arguments
-    /// * `string` - The string.
+    /// * `value` - The string, or a piece of it.
+    /// * `changes` - What can change it. The string itself is added, for what
+    ///   stands in front of it.
     ///
     /// # Returns
-    /// False if it is no concatenated one, if one of its pieces needs a buffer,
-    /// or if one can change another.
-    fn is_split(&self, string: &Typed) -> bool {
-        let TypedKind::Concatenation(pieces) = &string.kind else {
-            return false;
+    /// The string with a `Copy` around these parts. Nothing if the size of one
+    /// is not known, which is reported.
+    fn copy_changed<'a>(
+        &mut self,
+        value: &'a Typed,
+        changes: &mut Changes<'a>,
+    ) -> Option<Typed> {
+        let kind = match &value.kind {
+            TypedKind::Concatenation(pieces) => {
+                // What stands behind a piece can change it.
+                let mut found = Vec::new();
+                for piece in pieces.iter().rev() {
+                    found.push(self.copy_changed(piece, changes)?);
+                }
+                found.reverse();
+                TypedKind::Concatenation(found)
+            }
+            TypedKind::AlignedString(inner, width) => {
+                let inner = self.copy_changed(inner, changes)?;
+                TypedKind::AlignedString(Box::new(inner), *width)
+            }
+            TypedKind::FormattedValue(inner, overflow)
+                if let TypedKind::Call(name, values, form) = &inner.kind =>
+            {
+                let mut values = values.clone();
+                if let TypedKind::Call(_, old, _) = &inner.kind {
+                    // Behind the value, there are only constants.
+                    values[0] = self.copy_changed(&old[0], changes)?;
+                }
+                let kind = TypedKind::Call(name.clone(), values, form.clone());
+                let call = Typed {
+                    kind,
+                    ..(**inner).clone()
+                };
+                TypedKind::FormattedValue(Box::new(call), *overflow)
+            }
+            _ => {
+                let is_changed =
+                    is_reference(value) && changes.can_reach(value);
+                changes.later.push(value);
+                return match is_changed {
+                    true => self.build_copy(value),
+                    false => Some(value.clone()),
+                };
+            }
         };
-        pieces.iter().enumerate().all(|(index, piece)| {
-            self.is_simple_piece(piece)
-                && !(is_variable_string(piece)
-                    && pieces[index + 1..].iter().any(can_change_strings))
+        Some(Typed {
+            kind,
+            ..value.clone()
         })
     }
 
-    /// Check whether a piece needs no buffer that exists during the call.
+    /// Build a copy of a string or a struct.
     ///
     /// # Arguments
-    /// * `piece` - The piece.
+    /// * `value` - The string or struct.
     ///
     /// # Returns
-    /// True for characters that are somewhere, for a single one, and for a
-    /// number, whose characters are made when somebody asks for them.
-    fn is_simple_piece(&self, piece: &Typed) -> bool {
-        match &piece.kind {
-            TypedKind::FormattedValue(inner, _) => match &inner.kind {
-                TypedKind::Call(name, values, CallForm::Operator) => {
-                    let parameters = self.list_parameters(name);
-                    values[0].known.is_number()
-                        && !parameters.iter().any(|p| p.is_at_return_address)
-                }
-                _ => is_constant_string(inner),
-            },
-            _ if is_constant_string(piece) => true,
-            _ => {
-                let kind = &piece.known.kind;
-                *kind == KnownKind::Char
-                    || *kind == KnownKind::StringAddress
-                    || is_variable_string(piece)
+    /// The copy. Nothing if nobody knows how many bytes it needs, which is
+    /// reported.
+    fn build_copy(&mut self, value: &Typed) -> Option<Typed> {
+        let mut known = KnownType::new(value.known.kind.clone());
+        if is_string(value) {
+            let size = find_length(value).map(|length| length + 1);
+            let size = size.filter(|size| *size <= MAXIMUM_STRING);
+            if size.is_none() {
+                let text = "this string can change before somebody asks for \
+                            it, so it needs a copy, but only the running \
+                            program knows how long it is; a cast gives the \
+                            copy a size, as in (str[20])name";
+                let kind = MessageKind::WrongSize;
+                self.report(value.place, kind, text.to_string());
+                return None;
             }
+            known.kind = KnownKind::String(size);
         }
+        let kind = TypedKind::Copy(Box::new(value.clone()));
+        Some(Typed::new(kind, known, value.place))
     }
 
     /// Build the callback for a string that is one piece.
@@ -295,99 +352,117 @@ impl Checker<'_> {
     }
 }
 
-/// Find a string for the function of the library that gives one piece.
+/// Changes are what can change a piece before somebody asks for it.
+struct Changes<'a> {
+    /// What is calculated after it.
+    later: Vec<&'a Typed>,
+    /// The arguments that the called function can write to.
+    written: Vec<&'a Typed>,
+}
+
+impl Changes<'_> {
+    /// Check whether they can change a piece.
+    ///
+    /// # Arguments
+    /// * `piece` - A string or a struct in memory.
+    ///
+    /// # Returns
+    /// True if they can.
+    fn can_reach(&self, piece: &Typed) -> bool {
+        let has_characters = is_string(piece);
+        self.later
+            .iter()
+            .any(|value| can_change(value, has_characters))
+            || self
+                .written
+                .iter()
+                .any(|value| is_target_named(piece, value))
+    }
+}
+
+/// Get the string that is the only piece of another one.
 ///
 /// # Arguments
-/// * `values` - All arguments of a call.
-/// * `index` - Which one it is about.
-/// * `parameters` - What the function wants.
+/// * `string` - A concatenated string.
 ///
 /// # Returns
-/// A string that has to go to a buffer first, or the only piece of a string.
-/// Nothing for all others, and for an argument without pieces.
-fn find_whole_string<'a>(
-    values: &'a [Typed],
-    index: usize,
-    parameters: &[KnownParameter],
-) -> Option<&'a Typed> {
-    let TypedKind::StringPieces(string) = &values[index].kind else {
-        return None;
-    };
+/// The piece, if its characters are in memory before the call. Then the
+/// function of the library can give it.
+fn get_only_string(string: &Typed) -> Option<&Typed> {
     let TypedKind::Concatenation(pieces) = &string.kind else {
         return None;
     };
-    let mut variables = pieces.iter().filter(|p| is_variable_string(p));
-    let is_changed = variables.any(|piece| {
-        values[index + 1..].iter().any(can_change_strings)
-            || values.iter().zip(parameters).any(|(other, known)| {
-                can_write_to(known) && is_target_named(piece, other)
-            })
-    });
-    if is_changed {
-        return Some(string);
-    }
     let [piece] = &pieces[..] else {
         return None;
     };
     match &piece.kind {
         TypedKind::FormattedValue(inner, _) => {
-            is_constant_string(inner).then_some(&**inner)
+            let is_constant =
+                matches!(inner.kind, TypedKind::StringConstant(_));
+            is_constant.then_some(&**inner)
         }
+        TypedKind::AlignedString(..) => None,
         _ => is_string(piece).then_some(piece),
     }
 }
 
-/// Check whether a piece is a constant string.
+/// Check whether a value is something in memory that somebody else can change.
 ///
 /// # Arguments
-/// * `piece` - The piece.
+/// * `value` - The value.
 ///
 /// # Returns
-/// True for characters that the compiler knows.
-fn is_constant_string(piece: &Typed) -> bool {
-    matches!(piece.kind, TypedKind::StringConstant(_))
+/// True for a string or a struct in a variable, or if a pointer leads to it,
+/// also behind a `?`. False for a `const str`, which only has an address.
+fn is_reference(value: &Typed) -> bool {
+    let is_large = matches!(
+        value.known.kind,
+        KnownKind::String(_) | KnownKind::Structure(_)
+    );
+    match &value.kind {
+        TypedKind::Conditional(_, yes, no) => {
+            // The checker has made addresses of two strings.
+            is_reference(get_string_source(yes))
+                || is_reference(get_string_source(no))
+        }
+        _ => is_large && value.is_in_memory(),
+    }
 }
 
-/// Check whether a piece is a string in a variable.
-///
-/// # Arguments
-/// * `piece` - The piece.
-///
-/// # Returns
-/// True for a `str`, or for one that a pointer leads to. False for a `const
-/// str`, which only has an address.
-fn is_variable_string(piece: &Typed) -> bool {
-    matches!(piece.known.kind, KnownKind::String(_)) && piece.is_in_memory()
-}
-
-/// Check whether the characters of a string can change while something is
-/// calculated.
+/// Check whether something can change while something else is calculated.
 ///
 /// # Arguments
 /// * `value` - What is calculated.
+/// * `has_characters` - Whether it is about a string, or else about a struct.
 ///
 /// # Returns
-/// True for a call, and for an assignment that can store characters. The
-/// function that makes a string of a number does not count.
-fn can_change_strings(value: &Typed) -> bool {
+/// True for a call, and for an assignment that can store something there. The
+/// function that makes a string of a value does not count.
+fn can_change(value: &Typed, has_characters: bool) -> bool {
     match &value.kind {
         TypedKind::FormattedValue(inner, _)
             if let TypedKind::Call(_, values, CallForm::Operator) =
                 &inner.kind =>
         {
-            return values.iter().any(can_change_strings);
+            return values.iter().any(|v| can_change(v, has_characters));
         }
         TypedKind::Call(..) => return true,
         TypedKind::Assign(_, target, _) | TypedKind::Step(_, target) => {
             let is_large = target.known.kind.is_array()
                 || matches!(target.known.kind, KnownKind::Structure(_));
-            if is_large || can_be_in_string(target) {
+            let is_inside = match has_characters {
+                true => can_be_in_string(target),
+                // It can be a field, also if a pointer leads to the struct.
+                false => !matches!(target.kind, TypedKind::Name(..)),
+            };
+            if is_large || is_inside {
                 return true;
             }
         }
         _ => {}
     }
-    value.list_parts().into_iter().any(can_change_strings)
+    let mut parts = value.list_parts().into_iter();
+    parts.any(|part| can_change(part, has_characters))
 }
 
 /// Check whether something small in memory can be a character of a string.

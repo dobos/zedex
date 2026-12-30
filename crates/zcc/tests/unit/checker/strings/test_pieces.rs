@@ -96,7 +96,7 @@ fn verify_mistakes() {
                 .to_string(),
         ),
         (
-            "show(NAME + wrap(line));",
+            "show(n == 1 ? NAME + line : \"a\");",
             602,
             "only the running program knows how long this string is, so its \
              hidden place needs a size; a cast gives it one, as in \
@@ -131,11 +131,11 @@ fn verify_missing_function() {
     }
 }
 
-/// Verify which strings are given in their pieces.
+/// Verify which strings can change before somebody asks for them.
 ///
 /// # Details
-/// Nobody knows how long the parameter `name` is. So a string with it cannot
-/// go to a buffer, and each one that needs it is a mistake.
+/// Nobody knows how long the parameter `name` is. So it cannot be copied, and
+/// where it has to be, this is a mistake.
 #[test]
 fn verify_split_strings() {
     let names = "str[6] format_u16(u16 value) { return \"\"; } \
@@ -148,12 +148,12 @@ fn verify_split_strings() {
         void fill(str target, Piece p) {} void two(Piece p, u16 k) {} \
         void store(char* target, Piece p) {} \
         void look(const char* text, Piece p) {} ";
-    for (is_split, arguments) in [
+    for (is_kept, arguments) in [
         (true, "show($\"{name}!\")"),
         (true, "show(name + ' ' + line + \"!\")"),
         (true, "show($\"{name}{n}{w:D3}{c}{'x'}{12}{NAME}\")"),
         (true, "show($\"{name}{way->title}{(const str)q}\")"),
-        // Without a buffer, the only piece is the variable itself.
+        // The only piece is the variable itself.
         (true, "show($\"{name}\")"),
         // What is in front of it is finished.
         (true, "show($\"{read()}{q[0] = 'x'}{name}\")"),
@@ -175,12 +175,20 @@ fn verify_split_strings() {
         (true, "fill(line, $\"{name}!\")"),
         (true, "look(name, $\"{name}!\")"),
         (true, "fill(entry.title, $\"{name}{entry.score}\")"),
-        // They have no place in the block yet.
-        (false, "show($\"{name}{n,5}\")"),
-        (false, "show($\"{name}{entry}\")"),
-        (false, "show($\"{name}{n == 1}\")"),
+        // Everything can be a piece.
+        (true, "show($\"{name}{n,5}{name,-5}\")"),
+        (true, "show($\"{name}{entry}{n == 1}{(str[5])line}\")"),
+        (true, "show($\"{wrap(NAME)}{name}{$\"{name}!\",5}\")"),
+        (true, "show($\"{name}{(n == 1 ? name : NAME)}\")"),
+        (true, "show($\"{(str[5])name}{read()}\")"),
+        // It is also found further inside.
         (false, "show($\"{name}{wrap(NAME)}\")"),
-        (false, "show($\"{name}{(str[5])line}\")"),
+        (false, "show($\"{name,5}{read()}\")"),
+        (false, "show($\"{$\"{name}!\",5}{read()}\")"),
+        (false, "show($\"{(n == 1 ? NAME : name)}{read()}\")"),
+        (false, "show($\"{name}{read(),5}\")"),
+        (false, "show($\"{name}{$\"{read()}!\",5}\")"),
+        (false, "show($\"{name}{(n == 1 ? wrap(NAME) : NAME)}\")"),
         // Only an address travels, so nobody expects a copy.
         (true, "show($\"{NAME}: {read()}\")"),
         (true, "two($\"{NAME}: \" + name, w)"),
@@ -193,7 +201,7 @@ fn verify_split_strings() {
         let problems = Checker::check(&program).collect_problems(0);
         let numbers = problems.into_iter().map(|problem| problem.kind as u16);
         let numbers: Vec<_> = numbers.collect();
-        let expected = if is_split { vec![] } else { vec![602] };
+        let expected = if is_kept { vec![] } else { vec![602] };
         assert_eq!(numbers, expected, "{arguments}");
     }
 }
@@ -208,8 +216,48 @@ fn verify_needed_function() {
         ("show($\"{c}\");", 0),
         ("show($\"{line}\");", 1),
         ("show(\"a\" + \"b\");", 1),
-        ("show($\"{line}{wrap(line)}\");", 1),
+        ("show($\"{line}{wrap(line)}\");", 0),
+        ("show($\"{wrap(line)}\");", 1),
+        ("show($\"{line,5}\");", 0),
     ] {
         assert_eq!(list_problems("", body).len(), count, "{body}");
+    }
+}
+
+/// Verify which parts of a string are copied. The others only have their
+/// address in the block.
+#[test]
+fn verify_copies() {
+    let names = "struct Entry { str[8] title; u8 score; } Entry entry; \
+        str[9] format_Entry(in Entry e) { return \"\"; } u8 read(str a) \
+        { return 1; } str[4] format_u8(u8 value) { return \"\"; } \
+        void fill(str target, Piece p) {} ";
+    for (count, arguments) in [
+        (0, "show($\"{line}{entry}{n}\")"),
+        (1, "show($\"{line}{read(line)}\")"),
+        (2, "show($\"{line}{entry}{read(line)}{line}{entry}\")"),
+        // A field of the struct can change, but no string.
+        (1, "show($\"{line}{entry}{entry.score++}\")"),
+        (0, "show($\"{line}{entry}{n++}\")"),
+        (1, "show($\"{line,5}{line[0] = 'x'}{line}\")"),
+        (1, "show($\"{$\"{line}!\",5}{read(line)}\")"),
+        // Only what the function can write to.
+        (1, "fill(line, $\"{line}{entry.title}{entry}\")"),
+        (1, "fill(entry.title, $\"{line}{entry.title}!\")"),
+        (2, "fill(line, $\"{line}{line,5}\")"),
+        // This has a place of its own already.
+        (1, "show($\"{(str[5])line}{read(line)}\")"),
+        (0, "show($\"{wrap(line)}{read(line)}\")"),
+        (0, "show($\"{NAME}{read(line)}\")"),
+    ] {
+        let source =
+            format!("{NAMES}{PRODUCER}{names}\nvoid f() {{ {arguments}; }}");
+        let program = build_program(&[&source]);
+        let checker = Checker::check(&program);
+        assert!(checker.collect_problems(0).is_empty(), "{arguments}");
+        let functions = checker.list_functions();
+        let statements = functions.last().unwrap().statements;
+        let text = format!("{statements:?}");
+        assert_eq!(text.matches("Copy(").count(), count, "{arguments}");
     }
 }

@@ -688,7 +688,12 @@ impl Translator<'_> {
                         false => StringPiece::Constant(characters),
                     });
                 }
-                self.translate_hidden_string(inner, kind)?
+                match &inner.known.kind {
+                    // It is written already, as in the block of a string in
+                    // pieces.
+                    KnownKind::StringAddress => self.translate_value(inner)?,
+                    _ => self.translate_hidden_string(inner, kind)?,
+                }
             }
             (_, KnownKind::String(_)) => {
                 self.translate_address(piece, false)?

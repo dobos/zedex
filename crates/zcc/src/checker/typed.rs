@@ -78,8 +78,10 @@ pub(crate) enum TypedKind {
     /// is too long is cut off. If the number is negative, the string stands on
     /// the left side.
     AlignedString(Box<Typed>, i64),
-    /// A copy of a string in a place of its own, made by a cast.
-    StringCopy(Box<Typed>),
+    /// A copy of a string in a place of its own, made by a cast. The compiler
+    /// makes one if a string in pieces has something that can change, also of a
+    /// struct.
+    Copy(Box<Typed>),
     /// The address of a function that gives this string piece by piece. It is a
     /// `const str`, which is one piece, or a concatenated string.
     StringPieces(Box<Typed>),
@@ -210,7 +212,7 @@ impl Typed {
             TypedKind::Step(_, inner)
             | TypedKind::Unary(_, inner)
             | TypedKind::Convert(inner)
-            | TypedKind::StringCopy(inner)
+            | TypedKind::Copy(inner)
             | TypedKind::StringPieces(inner)
             | TypedKind::AlignedString(inner, _)
             | TypedKind::FormattedValue(inner, _)

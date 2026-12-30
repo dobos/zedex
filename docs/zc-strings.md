@@ -195,22 +195,20 @@ The compiler sees that a string is given where such a function is expected, and 
 
 - **Only the types count,** not the name `Piece` and not the name of the function. Your own type can have any name.
 - **It ends with the call.** So a string can only be an argument here: `Piece p = "hello";` is an error. Do not keep the callback, nor the address of a piece.
-- **A string with values comes in its pieces.** `show($"{name}: {n}")` asks three times, for `name`, `": "` and the characters of `n`. No buffer is needed, so the string can have any length, also with a parameter `const str name`.
+- **A string with values comes in its pieces.** `show($"{name}: {n}")` asks three times, for `name`, `": "` and the characters of `n`. Everything that is possible in `{}` can be a piece. No buffer is needed for the whole string, so it can have any length, also with a parameter `const str name`.
 
-**When does each part get its value?** Numbers and characters are calculated before the call, from left to right, so `{n}{n++}` shows the old number twice. The characters of a string in a variable are not copied: they are read when somebody asks for them. If something could change them before that, the compiler uses a [buffer without a name](#buffers-without-a-name), as for any other string:
+**When does each part get its value?** All is calculated before the call, from left to right, so `{n}{n++}` shows the old number twice. What becomes a string by itself does so only when somebody asks for it:
 
-| | |
-|---|---|
-| `show($"{name}: {n++}!")` | in pieces: `n++` cannot change `name` |
-| `show($"{name}: {read_score()}")` | buffer: a function can change `name` |
-| `add_to(name, $"{name}!")` | buffer, if the function can write to its first parameter |
+| In `{}` | Kept until then | Bytes |
+|---|---|---|
+| `{n}`, `{is_on}`, `{c}`, also with a format or a width | the value | 1 or 2 |
+| `{name}`, `{entry}`: a string or a struct in a variable | its address; nothing for a variable outside of functions | 2 or 0 |
+| `{wrap(name)}`: a function that makes a string | all its characters, as it is called only once | the size of its result |
 
-A buffer needs a size. With a parameter `str name`, nobody knows it, and the last two are the error `C0602`. For the first of them, calculate the number before, `u16 score = read_score();`, or for both, use a cast, `(str[20])$"{name}!"`.
-
-A `const str name` is only an address and is never copied. So `{name}: {read_score()}` is always given in pieces, and you see the characters as they are when they are shown.
-
-- **A function such as `format_u16` runs when somebody asks for the number.** If the string is gone through twice, it runs twice.
-- **Not in pieces yet** are widths (`{n,5}`), structs, `bool`, and functions that make a string (`{wrap(name)}`). One of them in a string is enough, and the whole string goes to a buffer. Formats such as `{n:X4}` are possible.
+- **A string or struct that can change is copied,** and only this one. In `show($"{name}: {read_score()}")`, `read_score` could change `name`, and in `add_to(name, $"{name}!")`, the function writes to it. `n++` cannot change a string, so nothing is copied for it.
+- **A copy needs a size.** With a parameter `str name`, nobody knows it, and this is the error `C0602`. A cast gives it one: `{(str[20])name}`. Or calculate the number before, `u16 score = read_score();`.
+- **A `const str name` is only an address** and is never copied. You see the characters as they are when they are shown.
+- **`format_u16`, `format_Entry` and the like run when somebody asks for the piece.** If the string is gone through twice, they run twice. They should only look at their value and change nothing.
 
 ## How a string is written
 
@@ -517,20 +515,21 @@ the block, 16 bytes on the stack            the hidden function print_line.1.pie
      JP print_line.1.pieces                     0: return true, the address at block + 6
 +6   the address of name                        1: return true, ": "
 +8   n                                          2: format_u16(block + 10, 6, the number at block + 8)
-+10  6 bytes for the characters                    return true, block + 10
-     of a number                                3: return true, "!"
++10  6 bytes for what is written                   return true, block + 10
+                                                3: return true, "!"
                                                 else: return false
 ```
 
 - `LD HL,block` gives the hidden function the address of its block, in front of the number that `show` passes. So it is a normal function with two parameters.
-- **All numbers share one place.** It is as large as the longest result, so a number always fits. It is valid until somebody asks for the next piece.
+- **All that is written shares one place:** numbers, structs, and strings with a width. It is as large as the longest of them, so all fit. It is valid until somebody asks for the next piece.
+- **The hidden function is the usual translation of the pieces.** Only the values come from the block: `{n,5}` becomes `{*(u16*)(block + 8),5}`. So formats, widths and stars work in the same way as in a buffer.
 - A character has a 0 behind it in the block, 2 bytes. Constants, and strings in variables outside of functions, have addresses that never change, so they need nothing there.
 
 `zcc --show intermediate` shows both parts. In the debugger, the hidden function has the line of the string.
 
 | Part of the compiler, in `crates/zcc/src` | What it does |
 |---|---|
-| `checker/strings/pieces.rs` | finds the parameters that want pieces, and decides between pieces and a buffer |
+| `checker/strings/pieces.rs` | finds the parameters that want pieces, and copies what can change |
 | `lowering/strings.rs`, `translate_string_pieces` | chooses one of the three kinds |
 | `lowering/pieces.rs` | makes the block and the hidden function |
 | `target/z80/generator.rs`, `write_callback` | writes the 6 bytes |
@@ -607,10 +606,16 @@ And with values, once through a buffer, as with a cast `(str[40])$"..."`, and on
 | `show($"Score {n}");` | 5249 | 41 bytes | 6546 | 50 bytes |
 | `show($"{name}: {n} of {k} points today");` | 14578 | 72 bytes | 17729 | 52 bytes |
 
-So pieces take about a quarter more time here, and between 100 and 125 bytes more in the program for each string. In exchange, the stack does not grow with the length of the string, and the length need not be known. For short strings, a buffer would be better; to choose it is a task for the optimizer.
+| `show($"{n,6}");` | 4561 | 37 bytes | 5276 | 52 bytes |
+| `show($"{entry}");` | 4599 | 43 bytes | 5013 | 65 bytes |
+| `show($"{wrap(name)}: {n}");` | 7496 | 49 bytes | 9521 | 60 bytes |
+| `show($"{name}{turn(name)}");` with a copy of `name` | 4515 | 48 bytes | 6020 | 58 bytes |
+| `show($"{name,-10}{n,6}{entry} {wrap(name)}");` | 15586 | 76 bytes | 20375 | 101 bytes |
+
+So pieces take up to a third more time here, and between 55 and 230 bytes more in the program for each string. The length of the string need not be known, and constants and `name` do not count for the stack. But **pieces only save stack for long strings.** The functions that make the characters run while `show` is active, not before it, so their stack comes on top of that of `show`. With a buffer, the two are never there at the same time. For short strings, a buffer would be better in every way; to choose it is a task for the optimizer.
 
 ## Not built yet
 
-- **Everything in pieces:** widths, structs, `bool` and functions that make a string still need a buffer. Also, `print` and `print_at` of the Spectrum still take a `const char*`.
+- **`print` and `print_at` of the Spectrum in pieces.** They still take a `const char*`.
 
 The plan for it is in the [proposal](zc-strings-proposal.md).

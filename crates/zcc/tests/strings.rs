@@ -117,6 +117,7 @@ str[4] twice(char c) { return "" + c + c; }
 u8 counter;
 str[4] increase() { counter++; return $"{counter}"; }
 str[4] advance() { return increase(); }
+str[4] format_bool(bool value) { return value ? "yes" : "no"; }
 u8 touch() { g0 += '*'; return 7; }
 "#;
 
@@ -365,7 +366,7 @@ impl Writer {
         space: usize,
         is_constant: bool,
     ) -> (String, String) {
-        let least = if is_constant { text.len() } else { 1 };
+        let least = if is_constant { text.len().max(1) } else { 1 };
         if self.random.is_chosen(60) || least > space {
             return (String::new(), text);
         }
@@ -509,106 +510,134 @@ impl Writer {
 
     /// Build a string for a function that asks for its pieces.
     ///
-    /// # Arguments
-    /// * `target` - The place that this function writes to.
-    ///
     /// # Returns
     /// The string, and another argument that can change it.
-    ///
-    /// # Details
-    /// Nobody knows how long `TITLE` is, so a string with it cannot go to a
-    /// buffer. Then nothing is in it that needs one.
-    fn build_split(&mut self, target: &str) -> (Answer, &'static str) {
-        let target = target.split(['[', '.']).next().unwrap_or(target);
-        let (counters, places) = (self.counters, self.places.clone());
-        loop {
-            // What is not taken does not count.
-            self.counters = counters;
-            self.places.clone_from(&places);
-            let is_unknown = self.random.is_chosen(30);
-            let mut answer = match is_unknown || self.random.is_chosen(50) {
-                true => Answer::new("$\"", ""),
-                false => self.build_interpolated(),
-            };
-            let count = match answer.zc.len() {
-                2 => self.random.select_number(1, 4),
-                _ => 0,
-            };
-            for _ in 0..count {
-                self.add_split_piece(&mut answer, is_unknown);
+    fn build_split(&mut self) -> (Answer, &'static str) {
+        let mut answer = match self.random.is_chosen(70) {
+            true => Answer::new("$\"", ""),
+            false => self.build_interpolated(),
+        };
+        if answer.zc.len() == 2 {
+            for _ in 0..self.random.select_number(1, 4) {
+                self.add_split_piece(&mut answer);
             }
-            if count > 0 {
-                answer.zc.push('"');
-            }
-            let is_unknown = answer.zc.contains("TITLE");
-            if is_unknown
-                && [target, "touch", "entry}", "(", ",", "="]
-                    .iter()
-                    .any(|name| answer.zc.contains(name))
-            {
-                continue;
-            }
-            // It never goes to a place where a value does not fit.
-            answer.text.retain(|c| !VALUE_MARKS.contains(&c));
-            let is_touched = !is_unknown && self.random.is_chosen(15);
-            if is_touched {
-                self.add_star();
-            }
-            return (answer, if is_touched { "touch()" } else { "0" });
+            answer.zc.push('"');
         }
+        // It never goes to a place where a value does not fit.
+        answer.text.retain(|c| !VALUE_MARKS.contains(&c));
+        let is_touched = self.random.is_chosen(25);
+        if is_touched {
+            self.add_star();
+        }
+        (answer, if is_touched { "touch()" } else { "0" })
     }
 
     /// Add a piece to a string for a function that asks for it.
     ///
     /// # Arguments
     /// * `answer` - The string so far.
-    /// * `is_plain` - Whether nothing in it may change a string.
-    fn add_split_piece(&mut self, answer: &mut Answer, is_plain: bool) {
-        let last = if is_plain { 6 } else { 8 };
-        let (zc, text) = match self.random.select_number(0, last) {
+    fn add_split_piece(&mut self, answer: &mut Answer) {
+        let mut format = String::new();
+        let (zc, text) = match self.random.select_number(0, 20) {
             0 => {
                 let text = self.create_string();
                 answer.zc += &text;
                 answer.text += &text;
                 return;
             }
-            1 => ("c".to_string(), self.character.to_string()),
-            2 | 3 => {
+            1 => {
+                answer.zc += "{c}";
+                answer.text.push(self.character);
+                return;
+            }
+            2..=4 => {
                 let string = self.select_string(None);
-                if string.zc.starts_with('"') {
-                    return;
-                }
                 (string.zc, string.text)
             }
-            4 => {
+            5 | 6 => {
                 let index = self.random.select_number(0, 2) as usize;
                 let value = self.counters[index];
                 self.counters[index] += 1;
                 let name = ["counter", "entry.n", "step"][index];
-                (format!("{name}}}{{{name}++"), format!("{value}{value}"))
+                answer.zc += &format!("{{{name}}}{{{name}++}}");
+                answer.text += &format!("{value}{value}");
+                return;
             }
-            5 | 6 => {
+            7 => {
                 let index = self.random.select_number(0, 3) as usize;
                 let (kind, name, _) = NUMBERS[index];
                 let bytes = if kind.ends_with("16") { 2 } else { 1 };
-                let (format, text) =
-                    self.select_format(self.numbers[index], bytes);
-                (format!("{name}{format}"), text)
+                let text;
+                (format, text) = self.select_format(self.numbers[index], bytes);
+                (name.to_string(), self.describe_value(text))
             }
-            7 => {
+            8 => {
                 self.add_star();
-                ("touch()".to_string(), "7".to_string())
+                ("touch()".to_string(), self.describe_value(7))
+            }
+            9 | 10 => {
+                // A field of the struct, or a string alone.
+                let index = self.random.select(&[1, 6]);
+                let Place { zc, text, .. } = &mut self.places[index];
+                if !text.is_empty() {
+                    text.replace_range(..1, "Z");
+                    answer.zc += &format!("{{{zc}[0] = 'Z'}}");
+                    answer.text.push('Z');
+                }
+                return;
+            }
+            11 => {
+                let last = self.places.len() as i64 - 1;
+                let places = [0; 2].map(|_| {
+                    let place = self.random.select_number(0, last) as usize;
+                    self.places[place].clone()
+                });
+                let [first, second] = &places;
+                let zc = format!("(i == 0 ? {} : {})", first.zc, second.zc);
+                (zc, places[self.index].text.clone())
+            }
+            12 => {
+                answer.constants = 0;
+                self.add_inner_string(answer);
+                return;
+            }
+            13 => {
+                let text = self.describe_value(["yes", "no"][self.index]);
+                ("i == 0".to_string(), text)
+            }
+            14 => {
+                let call = self.build_call();
+                (call.zc, call.text)
+            }
+            15 => {
+                let cast = self.build_cast(0);
+                (cast.zc, cast.text)
+            }
+            16 | 17 => {
+                let first = &self.places[6].text;
+                let text = format!("{}:{first}", self.counters[1]);
+                ("entry".to_string(), self.describe_value(text))
+            }
+            // Something, and then what changes it.
+            18 => {
+                let text = self.places[0].text.clone();
+                self.add_star();
+                answer.zc += "{g0}{touch()}";
+                answer.text += &format!("{text}7");
+                return;
             }
             _ => {
-                let text = &mut self.places[1].text;
-                if text.is_empty() {
-                    return;
-                }
-                text.replace_range(..1, "Z");
-                ("g1[0] = 'Z'".to_string(), "Z".to_string())
+                let first = &self.places[6].text;
+                let number = self.counters[1];
+                self.counters[1] += 1;
+                answer.zc += "{entry}{entry.n++}";
+                answer.text += &format!("{number}:{first}{number}");
+                return;
             }
         };
-        answer.zc += &format!("{{{zc}}}");
+        let is_constant = zc.starts_with('"');
+        let (width, text) = self.select_width(text, 14, is_constant);
+        answer.zc += &format!("{{{zc}{width}{format}}}");
         answer.text += &text;
     }
 
@@ -754,7 +783,7 @@ impl Writer {
         let kind = self.random.select_number(0, 16);
         let counters = self.counters;
         if kind > 12 {
-            let (answer, rest) = self.build_split(&zc);
+            let (answer, rest) = self.build_split();
             let new = remove_rest(&answer.text.repeat(2), size);
             self.places[index].text = new;
             self.zc += &format!("    gather({zc}, {}, {rest});\n", answer.zc);

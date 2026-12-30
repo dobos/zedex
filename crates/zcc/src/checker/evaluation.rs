@@ -397,7 +397,7 @@ fn report_no_constant(value: &Typed) -> Problem {
         TypedKind::Convert(inner) if inner.known.is_address() => "an address",
         TypedKind::StringPieces(_) => "the pieces of a string",
         TypedKind::Concatenation(_)
-        | TypedKind::StringCopy(_)
+        | TypedKind::Copy(_)
         | TypedKind::AlignedString(..)
         | TypedKind::FormattedValue(..) => "joining strings",
         TypedKind::StringSize(_) => {

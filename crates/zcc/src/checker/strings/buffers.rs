@@ -302,7 +302,7 @@ impl<'a> Finder<'a> {
         let is_first_harmless =
             pieces.first().is_some_and(|piece| match piece.kind {
                 // It is a second buffer itself.
-                TypedKind::StringCopy(_) => true,
+                TypedKind::Copy(_) => true,
                 _ => {
                     operation.is_none()
                         && matches!(piece.known.kind, KnownKind::String(_))

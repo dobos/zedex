@@ -344,7 +344,24 @@ impl<'a> Translator<'a> {
         } else {
             translator.end_block(End::Return(vec![]));
         }
-        let blocks = translator.blocks.finish();
+        Ok(translator.finish_function(results, parameters))
+    }
+
+    /// Finish the function when all its steps are written.
+    ///
+    /// # Arguments
+    /// * `results` - The types of its own results.
+    /// * `parameters` - What it gets and gives back.
+    ///
+    /// # Returns
+    /// The function, and those that it needs, but that the source does not
+    /// have.
+    fn finish_function(
+        self,
+        results: Vec<NumberType>,
+        parameters: Vec<Parameter>,
+    ) -> (Function, Vec<Function>) {
+        let source = self.source;
         let function = Function {
             name: source.name.to_string(),
             location: source.location.clone(),
@@ -353,13 +370,13 @@ impl<'a> Translator<'a> {
             convention: source.convention.clone(),
             results,
             parameters,
-            variables: translator.variables,
-            items: translator.items,
-            blocks,
+            variables: self.variables,
+            items: self.items,
+            blocks: self.blocks.finish(),
             // They are described when all is translated.
             locals: vec![],
         };
-        Ok((function, translator.hidden))
+        (function, self.hidden)
     }
 
     /// Locate a constant without a name in the source.
@@ -739,7 +756,7 @@ impl<'a> Translator<'a> {
             | TypedKind::IgnoredResult
             | TypedKind::StringConstant(_)
             | TypedKind::Concatenation(_)
-            | TypedKind::StringCopy(_)
+            | TypedKind::Copy(_)
             | TypedKind::FormattedValue(..)
             | TypedKind::AlignedString(..)
             | TypedKind::List(_) => return Err(self.build_gap(FRACTIONS)),

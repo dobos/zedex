@@ -230,7 +230,7 @@ pub(super) fn build_node(value: &Typed) -> Node {
         Kind::AlignedString(inner, width) => {
             (format!("width {width}"), vec![inner])
         }
-        Kind::StringCopy(inner) => ("copy".to_string(), vec![inner]),
+        Kind::Copy(inner) => ("copy".to_string(), vec![inner]),
         Kind::StringPieces(inner) => ("pieces".to_string(), vec![inner]),
         Kind::IgnoredResult => ("out".to_string(), vec![]),
         Kind::StringSize(_) => ("size of a str".to_string(), vec![]),

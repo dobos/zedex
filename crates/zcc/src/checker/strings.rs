@@ -233,7 +233,7 @@ impl Checker<'_> {
             (MessageKind::ReadOnly, text)
         } else if is_buffer
             && (value.is_in_memory()
-                || matches!(value.kind, TypedKind::StringCopy(_)))
+                || matches!(value.kind, TypedKind::Copy(_)))
         {
             return Some(value);
         } else {
@@ -339,7 +339,7 @@ impl Checker<'_> {
         if is_string(&value) {
             self.verify_least_size(&value, size)?;
             self.warn_truncated_value(&value, size);
-            let kind = TypedKind::StringCopy(Box::new(value));
+            let kind = TypedKind::Copy(Box::new(value));
             let known = KnownType::new(KnownKind::String(size));
             return Some(Typed::new(kind, known, place));
         }

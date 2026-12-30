@@ -153,6 +153,17 @@ impl MemoryUse {
         }
     }
 
+    /// Find the data for a local that is always there.
+    ///
+    /// # Arguments
+    /// * `local` - Its place among the locals.
+    ///
+    /// # Returns
+    /// Their name, or nothing if it only exists while the function runs.
+    pub fn find_static(&self, local: usize) -> Option<&str> {
+        self.statics.get(&local).map(|name| &**name)
+    }
+
     /// Check whether a local is in memory.
     ///
     /// # Arguments
@@ -339,7 +350,7 @@ impl Translator<'_> {
             TypedKind::Concatenation(_) => {
                 self.translate_hidden_string(value, &value.known.kind)
             }
-            TypedKind::StringCopy(text) => {
+            TypedKind::Copy(text) => {
                 self.translate_hidden_string(text, &value.known.kind)
             }
             TypedKind::Conditional(condition, yes, no) => {

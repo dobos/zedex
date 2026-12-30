@@ -1,8 +1,7 @@
 //! A string that is given piece by piece, without a buffer.
 //!
 //! `print($"{name}: {n}!")` only gets the address of a function, and asks it
-//! for piece 0, piece 1 and so on. The checker has decided that this is
-//! possible (`checker::strings::pieces`). There are two parts.
+//! for piece 0, piece 1 and so on. There are two parts.
 //!
 //! **A block in the frame of the caller** has all that is not known when
 //! compiling. It is filled from left to right before the call, and exists until
@@ -13,12 +12,8 @@
 //!      JP print_line.1.pieces
 //! +6   address of name        a string: its address
 //! +8   n                      a number: its value
-//! +10  6 bytes                one place for the characters of all numbers
+//! +10  6 bytes                one place for all pieces that are written
 //! ```
-//!
-//! A single character has a 0 behind it, so it is a string in the block. A
-//! constant, or a variable outside of functions, has an address that never
-//! changes. It needs nothing here.
 //!
 //! **A hidden function** gets the block and the number of the piece. In ZC, it
 //! would be this:
@@ -38,64 +33,41 @@
 //!
 //! So a number only becomes characters when somebody asks for it. They stay
 //! until somebody asks for the next one. The place is as large as the longest
-//! result, so a number always fits, and there are never stars.
+//! result, so all fits, and there are only stars if a width is too small.
+//!
+//! **How it is made.** `store_piece` goes through a piece. It stores each value
+//! in the block and builds the same piece with a pointer into the block instead
+//! of the value: `{n,5}` becomes `{*(u16*)(block + 8),5}`. The hidden function
+//! is the usual translation of these pieces. So nothing here knows about widths
+//! and stars.
+//!
+//! | In the string | In the block |
+//! |---|---|
+//! | a constant, or a string or struct outside of functions | nothing |
+//! | a number, `bool` or character | its value; a character alone also a 0 |
+//! | a string or struct in a variable | its address |
+//! | a `Copy` of one, or the result of a function | all its bytes |
 //!
 //! In GCC, the code in the block is known as a *trampoline*. It leads to nested
 //! functions there, and to a hidden one here.
 
-use super::blocks::Blocks;
+use super::addresses::MemoryUse;
 use super::{Gap, Translator};
+use crate::checker::checked::CheckedFunction;
+use crate::checker::scopes::Local;
+use crate::checker::strings::interpolation::find_overflow;
 use crate::checker::typed::{Typed, TypedKind};
-use crate::checker::types::KnownKind;
+use crate::checker::types::{KnownKind, KnownType};
 use crate::intermediate::{
-    ADDRESS_TYPE, Calculation, Call, CallArgument, Called, Convention, End,
-    Function, Item, Location, NumberType, Parameter, Route, Step, StepKind,
-    Value, Variable,
+    Convention, End, Function, NumberType, Parameter, Route, StepKind, Value,
 };
 use crate::messages::Place;
 use crate::target::CALLBACK_SIZE;
-use crate::tree::BinaryOperation;
+use crate::tree::UnaryOperation;
 
-/// The variables that each hidden function begins with: the address of the
-/// block, the number of the piece, and the address of its characters.
-const PARAMETERS: [(&str, NumberType); 3] = [
-    ("block", ADDRESS_TYPE),
-    ("number", NumberType::U8),
-    ("text", ADDRESS_TYPE),
-];
-
-/// The variable with the address of the block.
-const BLOCK: Value = Value::Variable(0);
-/// The variable with the number of the piece.
-const NUMBER: Value = Value::Variable(1);
-
-/// A source says where a hidden function finds the characters of a piece.
-enum Source {
-    /// At this place, with a distance in bytes. It is outside of all frames.
-    Fixed(Item, i64),
-    /// The block has their address here.
-    Address(i64),
-    /// The block has the characters here.
-    Characters(i64),
-    /// A function makes them of a number.
-    Number(Number),
-}
-
-/// A number is a piece whose characters are not there yet.
-struct Number {
-    /// Where the block has it.
-    offset: i64,
-    /// Its type.
-    kind: NumberType,
-    /// The function that makes a string of it.
-    function: String,
-    /// What this gets behind the number: the values of its format.
-    others: Vec<(Value, NumberType)>,
-    /// How many bytes its result can have.
-    size: i64,
-    /// What the source says about its calls.
-    convention: Convention,
-}
+/// The parameters of each hidden function: the address of the block, the number
+/// of the piece, and the address of its characters.
+const PARAMETERS: [&str; 3] = ["block", "number", "text"];
 
 impl Translator<'_> {
     /// Translate a string that is given in its pieces.
@@ -113,35 +85,61 @@ impl Translator<'_> {
         pieces: &[Typed],
     ) -> Result<Value, Gap> {
         let block = self.add_temporary_item(CALLBACK_SIZE);
-        let mut sources = Vec::new();
+        let mut stored = Vec::new();
         for piece in pieces {
-            sources.push(self.store_piece(piece, block)?);
+            stored.push(match piece.known.kind {
+                KnownKind::Char => self.store_character(piece, block)?,
+                _ => self.store_piece(piece, block)?,
+            });
         }
-        let sizes = sources.iter().map(|source| match source {
-            Source::Number(number) => number.size,
-            _ => 0,
-        });
         // It is the last one, so its size does not matter to the others.
+        let sizes = stored.iter().map(|piece| self.find_written_size(piece));
         let size = sizes.max().unwrap_or(0);
         let place = self.add_bytes(block, size);
         // No name of the source has a number behind the first point.
         let count = self.hidden.len() + 1;
         let name = format!("{}.{count}.pieces", self.source.name);
-        let location = self.locate_constant();
-        let function = build_function(name.clone(), location, sources, place);
+        let function = self.build_hidden_function(&name, &stored, place)?;
         self.hidden.push(function);
         self.add_step_kind(StepKind::Callback(name, block, block));
         Ok(block)
     }
 
-    /// Store what a hidden function needs for a piece.
+    /// Store a single character with a 0 behind it, so that it is a string.
     ///
     /// # Arguments
-    /// * `piece` - The piece.
+    /// * `piece` - The character.
     /// * `block` - The address of the block.
     ///
     /// # Returns
-    /// Where the function finds it.
+    /// The string. A constant needs nothing in the block.
+    ///
+    /// # Errors
+    /// Fails at a gap.
+    fn store_character(
+        &mut self,
+        piece: &Typed,
+        block: Value,
+    ) -> Result<Typed, Gap> {
+        let known = KnownType::new(KnownKind::String(Some(2)));
+        if let Some(character) = piece.get_value() {
+            let kind = TypedKind::StringConstant(vec![character as u8]);
+            return Ok(Typed::new(kind, known, piece.place));
+        }
+        let value = self.translate_value(piece)?;
+        let offset = self.store_in_block(block, NumberType::U8, value);
+        self.store_in_block(block, NumberType::U8, Value::Constant(0));
+        Ok(build_stored(offset, known, piece.place))
+    }
+
+    /// Store what a hidden function needs for a piece.
+    ///
+    /// # Arguments
+    /// * `piece` - The piece, or a part of it.
+    /// * `block` - The address of the block.
+    ///
+    /// # Returns
+    /// The same piece as the hidden function finds it.
     ///
     /// # Errors
     /// Fails at a gap.
@@ -149,75 +147,142 @@ impl Translator<'_> {
         &mut self,
         piece: &Typed,
         block: Value,
-    ) -> Result<Source, Gap> {
-        let inner = match &piece.kind {
-            TypedKind::FormattedValue(inner, _) => &**inner,
-            _ => piece,
+    ) -> Result<Typed, Gap> {
+        let kind = match &piece.kind {
+            TypedKind::StringConstant(_) | TypedKind::Constant(_) => {
+                return Ok(piece.clone());
+            }
+            TypedKind::Concatenation(pieces) => {
+                let pieces = pieces.iter().map(|p| self.store_piece(p, block));
+                TypedKind::Concatenation(pieces.collect::<Result<_, _>>()?)
+            }
+            TypedKind::AlignedString(inner, width) => {
+                let inner = self.store_piece(inner, block)?;
+                TypedKind::AlignedString(Box::new(inner), *width)
+            }
+            TypedKind::FormattedValue(inner, overflow) => {
+                let mut inner = inner.clone();
+                // A function gets the value, and constants for the format.
+                if let TypedKind::Call(_, values, _) = &mut inner.kind {
+                    values[0] = self.store_piece(&values[0], block)?;
+                }
+                TypedKind::FormattedValue(inner, *overflow)
+            }
+            _ => {
+                let part = self.store_part(piece, block)?;
+                // Behind a `?`, there can be a value that becomes stars.
+                let Some(overflow) = find_overflow(piece) else {
+                    return Ok(part);
+                };
+                TypedKind::FormattedValue(Box::new(part), overflow)
+            }
         };
-        let address = match (&inner.kind, &inner.known.kind) {
-            (TypedKind::StringConstant(characters), _) => {
-                self.add_string(characters)
-            }
-            (TypedKind::Call(name, values, _), KnownKind::String(_)) => {
-                return self.store_number(name, values, inner, block);
-            }
-            (_, KnownKind::Char) => {
-                let value = self.translate_value(inner)?;
-                let offset = self.store_in_block(block, NumberType::U8, value);
-                let end = Value::Constant(0);
-                self.store_in_block(block, NumberType::U8, end);
-                return Ok(Source::Characters(offset));
-            }
-            (_, KnownKind::String(_)) => {
-                self.translate_address(inner, false)?
-            }
-            _ => self.translate_value(inner)?,
-        };
-        if let Value::Address(item, distance) = address
-            && !self.items[item].is_local
-        {
-            return Ok(Source::Fixed(self.items[item].clone(), distance));
-        }
-        let offset = self.store_in_block(block, ADDRESS_TYPE, address);
-        Ok(Source::Address(offset))
+        Ok(Typed {
+            kind,
+            ..piece.clone()
+        })
     }
 
-    /// Store a number that becomes a string later.
+    /// Store a value, or where it is.
     ///
     /// # Arguments
-    /// * `name` - The function that makes the string.
-    /// * `values` - What it gets: the number, and constants for the format.
-    /// * `call` - Its call.
+    /// * `value` - A number, an address, a string or a struct.
     /// * `block` - The address of the block.
     ///
     /// # Returns
-    /// Where the hidden function finds it.
+    /// The value as the hidden function finds it.
     ///
     /// # Errors
     /// Fails at a gap.
-    fn store_number(
+    fn store_part(
         &mut self,
-        name: &str,
-        values: &[Typed],
-        call: &Typed,
+        value: &Typed,
         block: Value,
-    ) -> Result<Source, Gap> {
-        let kind = self.find_type(&values[0].known.kind)?;
-        let value = self.translate_value(&values[0])?;
-        let offset = self.store_in_block(block, kind, value);
-        let mut others = Vec::new();
-        for other in &values[1..] {
-            let kind = self.find_type(&other.known.kind)?;
-            others.push((self.translate_value(other)?, kind));
+    ) -> Result<Typed, Gap> {
+        let (known, place) = (&value.known, value.place);
+        let is_large = matches!(
+            known.kind,
+            KnownKind::String(_) | KnownKind::Structure(_)
+        );
+        if (is_large || known.is_read_only())
+            && let Some(fixed) = self.find_fixed(value)
+        {
+            return Ok(fixed);
         }
-        Ok(Source::Number(Number {
-            offset,
+        if !is_large {
+            let kind = self.find_type(&known.kind)?;
+            let found = self.translate_value(value)?;
+            let offset = self.store_in_block(block, kind, found);
+            return Ok(build_stored(offset, known.clone(), place));
+        }
+        if value.is_in_memory() {
+            let address = self.translate_address(value, false)?;
+            let kind = NumberType::U16;
+            let offset = self.store_in_block(block, kind, address);
+            let pointer = KnownKind::Pointer(Box::new(known.clone()));
+            let pointer = build_stored(offset, KnownType::new(pointer), place);
+            return Ok(build_followed(pointer, known.clone()));
+        }
+        let source = match &value.kind {
+            TypedKind::Copy(inner) => inner,
+            _ => value,
+        };
+        let size = self.checker.get_size(&known.kind);
+        let offset = self.add_bytes(block, size);
+        if let Value::Address(item, _) = block {
+            let target = Value::Address(item, offset);
+            self.translate_start(source, &known.kind, target, size)?;
+        }
+        Ok(build_stored(offset, known.clone(), place))
+    }
+
+    /// Find something that is always at the same address.
+    ///
+    /// # Arguments
+    /// * `value` - Something in memory.
+    ///
+    /// # Returns
+    /// The same with names that all functions know, or nothing if its address
+    /// depends on something.
+    fn find_fixed(&self, value: &Typed) -> Option<Typed> {
+        let kind = match &value.kind {
+            TypedKind::Name(name, None) => TypedKind::Name(name.clone(), None),
+            TypedKind::Name(_, Some(local)) => {
+                let name = self.memory.find_static(*local)?;
+                TypedKind::Name(name.to_string(), None)
+            }
+            TypedKind::Field(structure, name) => {
+                let structure = self.find_fixed(structure)?;
+                TypedKind::Field(Box::new(structure), name.clone())
+            }
+            TypedKind::Element(array, index)
+                if array.known.kind.is_array()
+                    && index.get_value().is_some() =>
+            {
+                let array = self.find_fixed(array)?;
+                TypedKind::Element(Box::new(array), index.clone())
+            }
+            _ => return None,
+        };
+        Some(Typed {
             kind,
-            function: name.to_string(),
-            others,
-            size: self.checker.get_size(&call.known.kind),
-            convention: self.checker.find_convention(name),
-        }))
+            ..value.clone()
+        })
+    }
+
+    /// Find how many bytes a piece needs in the common place.
+    ///
+    /// # Arguments
+    /// * `piece` - The piece.
+    ///
+    /// # Returns
+    /// The number with the 0 at the end. 0 if the characters are somewhere
+    /// already.
+    fn find_written_size(&self, piece: &Typed) -> i64 {
+        match is_written(piece) {
+            true => self.checker.get_size(&piece.known.kind),
+            false => 0,
+        }
     }
 
     /// Store a value behind all that is in a block.
@@ -258,223 +323,203 @@ impl Translator<'_> {
         self.items[item].size += size;
         offset
     }
-}
 
-/// Build the function that finds the pieces of one string.
-///
-/// # Arguments
-/// * `name` - Its name.
-/// * `location` - Where it goes, and where the string is in the source.
-/// * `sources` - Where it finds each piece.
-/// * `place` - How many bytes of the block are in front of the place for
-///   numbers.
-///
-/// # Returns
-/// The function.
-fn build_function(
-    name: String,
-    location: Location,
-    sources: Vec<Source>,
-    place: i64,
-) -> Function {
-    let mut writer = PieceWriter {
-        place: location.place,
-        variables: vec![],
-        items: vec![],
-        blocks: Blocks::new(),
-    };
-    for (name, kind) in PARAMETERS {
-        writer.add_variable(name.to_string(), kind, false);
-    }
-    let others = writer.blocks.add_label("none");
-    let labels: Vec<_> = sources
-        .iter()
-        .map(|_| writer.blocks.add_label("piece"))
-        .collect();
-    let cases = (0..).zip(labels.iter().copied()).collect();
-    writer.end_block(End::Switch(NUMBER, cases, others));
-    for (label, source) in labels.into_iter().zip(sources) {
-        writer.blocks.begin_block(label, location.place);
-        let address = writer.find_piece(source, place);
-        writer.end_block(End::Return(vec![Value::Constant(1), address]));
-    }
-    writer.blocks.begin_block(others, location.place);
-    writer.end_block(End::Return(vec![Value::Constant(0); 2]));
-    Function {
-        name,
-        location,
-        is_naked: false,
-        is_interrupt: false,
-        convention: Convention {
-            arguments: vec![Route::Usual; 2],
-            results: vec![Route::Usual; 2],
-            changes: None,
-        },
-        results: vec![NumberType::U8],
-        parameters: vec![
-            Parameter::Input(0),
-            Parameter::Input(1),
-            Parameter::Output(2),
-        ],
-        variables: writer.variables,
-        items: writer.items,
-        blocks: writer.blocks.finish(),
-        locals: vec![],
-    }
-}
-
-/// A piece writer writes the steps of a hidden function.
-struct PieceWriter {
-    /// Where the string is in the source.
-    place: Place,
-    variables: Vec<Variable>,
-    items: Vec<Item>,
-    blocks: Blocks,
-}
-
-impl PieceWriter {
-    /// Write the steps that find the characters of a piece.
-    ///
-    /// # Arguments
-    /// * `source` - Where they are.
-    /// * `place` - How many bytes of the block are in front of the place for
-    ///   numbers.
-    ///
-    /// # Returns
-    /// Their address.
-    fn find_piece(&mut self, source: Source, place: i64) -> Value {
-        match source {
-            Source::Fixed(item, distance) => {
-                let mut items = self.items.iter();
-                let known = items.position(|other| other.name == item.name);
-                let index = known.unwrap_or_else(|| {
-                    self.items.push(item);
-                    self.items.len() - 1
-                });
-                Value::Address(index, distance)
-            }
-            Source::Address(offset) => self.load_value(ADDRESS_TYPE, offset),
-            Source::Characters(offset) => self.find_address(offset),
-            Source::Number(number) => {
-                let value = self.load_value(number.kind, number.offset);
-                let address = self.find_address(place);
-                self.call_function(number, value, address);
-                address
-            }
-        }
-    }
-
-    /// Write the call that makes a string of a number.
-    ///
-    /// # Arguments
-    /// * `number` - What is known about it.
-    /// * `value` - Its value.
-    /// * `address` - Where the string goes.
-    fn call_function(&mut self, number: Number, value: Value, address: Value) {
-        let mut values = vec![
-            (address, ADDRESS_TYPE),
-            (Value::Constant(number.size), NumberType::U8),
-            (value, number.kind),
-        ];
-        values.extend(number.others);
-        let (values, argument_types): (Vec<_>, Vec<_>) =
-            values.into_iter().unzip();
-        self.add_step(StepKind::Call(Call {
-            function: Called::Function(number.function),
-            arguments: values.into_iter().map(CallArgument::Value).collect(),
-            argument_types,
-            results: vec![None; 2],
-            result_types: vec![ADDRESS_TYPE, NumberType::U8],
-            convention: number.convention,
-            trailing: vec![],
-        }));
-    }
-
-    /// Write the step that finds a place in the block.
-    ///
-    /// # Arguments
-    /// * `offset` - How many bytes are in front of it.
-    ///
-    /// # Returns
-    /// The variable with its address.
-    fn find_address(&mut self, offset: i64) -> Value {
-        let add = BinaryOperation::Add;
-        let offset = Value::Constant(offset);
-        let sum = Calculation::Binary(ADDRESS_TYPE, add, BLOCK, offset);
-        self.add_calculation(ADDRESS_TYPE, sum)
-    }
-
-    /// Write the steps that load a value from the block.
-    ///
-    /// # Arguments
-    /// * `kind` - Its type.
-    /// * `offset` - How many bytes are in front of it.
-    ///
-    /// # Returns
-    /// The variable with the value.
-    fn load_value(&mut self, kind: NumberType, offset: i64) -> Value {
-        let address = self.find_address(offset);
-        self.add_calculation(kind, Calculation::Load(address))
-    }
-
-    /// Write a calculation with a new variable for its result.
-    ///
-    /// # Arguments
-    /// * `kind` - The type of the result.
-    /// * `calculation` - The calculation.
-    ///
-    /// # Returns
-    /// The variable.
-    fn add_calculation(
-        &mut self,
-        kind: NumberType,
-        calculation: Calculation,
-    ) -> Value {
-        let count = self.variables.len() - PARAMETERS.len() + 1;
-        let result = self.add_variable(format!("t{count}"), kind, true);
-        self.add_step(StepKind::Calculate(result, calculation));
-        Value::Variable(result)
-    }
-
-    /// Add a variable.
+    /// Build the function that finds the pieces of a string.
     ///
     /// # Arguments
     /// * `name` - Its name.
-    /// * `kind` - Its type.
-    /// * `is_temporary` - Whether it is only the result of a step.
+    /// * `pieces` - The pieces as it finds them.
+    /// * `place` - How many bytes of the block are in front of the common
+    ///   place.
     ///
     /// # Returns
-    /// Its place on the list.
-    fn add_variable(
+    /// The function.
+    ///
+    /// # Errors
+    /// Fails at a gap.
+    fn build_hidden_function(
         &mut self,
-        name: String,
-        kind: NumberType,
-        is_temporary: bool,
-    ) -> usize {
-        self.variables.push(Variable {
-            name,
-            kind,
-            is_temporary,
+        name: &str,
+        pieces: &[Typed],
+        place: i64,
+    ) -> Result<Function, Gap> {
+        let kinds = [build_byte_pointer(), KnownKind::U8, build_byte_pointer()];
+        let locals = PARAMETERS.iter().zip(kinds).map(|(name, kind)| Local {
+            name: (*name).to_string(),
+            place: self.place,
+            word: "",
+            known: Some(KnownType::new(kind)),
+            value: None,
+            depth: 0,
         });
-        self.variables.len() - 1
+        let locals: Vec<_> = locals.collect();
+        let source = CheckedFunction {
+            name,
+            // It goes where the constants of the function go.
+            location: self.locate_constant(),
+            constants: self.source.constants.clone(),
+            parameters: PARAMETERS.len(),
+            result: &KnownKind::Bool,
+            is_naked: false,
+            is_interrupt: false,
+            convention: Convention {
+                arguments: vec![Route::Usual; 2],
+                results: vec![Route::Usual; 2],
+                changes: None,
+            },
+            changes: None,
+            locals: &locals,
+            statements: &[],
+        };
+        let memory = MemoryUse::default();
+        let translator =
+            Translator::new(self.checker, &source, &memory, self.data);
+        translator.translate_pieces(pieces, place)
     }
 
-    /// Add a step.
+    /// Translate the function that finds the pieces of a string.
     ///
     /// # Arguments
-    /// * `kind` - What it does.
-    fn add_step(&mut self, kind: StepKind) {
-        let place = self.place;
-        self.blocks.add_step(Step { kind, place });
+    /// * `pieces` - The pieces as it finds them.
+    /// * `place` - How many bytes of the block are in front of the common
+    ///   place.
+    ///
+    /// # Returns
+    /// Its steps.
+    ///
+    /// # Errors
+    /// Fails at a gap.
+    fn translate_pieces(
+        self,
+        pieces: &[Typed],
+        place: i64,
+    ) -> Result<Function, Gap> {
+        let mut translator = self;
+        let mut variables = Vec::new();
+        for local in 0..PARAMETERS.len() {
+            variables.push(translator.find_variable(local)?);
+        }
+        let others = translator.blocks.add_label("none");
+        let labels =
+            pieces.iter().map(|_| translator.blocks.add_label("piece"));
+        let labels: Vec<_> = labels.collect();
+        let cases = (0..).zip(labels.iter().copied()).collect();
+        let number = Value::Variable(variables[1]);
+        translator.end_block(End::Switch(number, cases, others));
+        for (label, piece) in labels.into_iter().zip(pieces) {
+            translator.begin_block(label);
+            translator.begin_statement(translator.place);
+            let address = translator.translate_stored(piece, place)?;
+            let values = vec![Value::Constant(1), address];
+            translator.end_block(End::Return(values));
+        }
+        translator.begin_block(others);
+        translator.end_block(End::Return(vec![Value::Constant(0); 2]));
+        let parameters = vec![
+            Parameter::Input(variables[0]),
+            Parameter::Input(variables[1]),
+            Parameter::Output(variables[2]),
+        ];
+        Ok(translator
+            .finish_function(vec![NumberType::U8], parameters)
+            .0)
     }
 
-    /// End the open block.
+    /// Translate a piece in its hidden function.
     ///
     /// # Arguments
-    /// * `end` - How the function goes on.
-    fn end_block(&mut self, end: End) {
-        self.blocks.end_block(end, self.place);
+    /// * `piece` - The piece as this function finds it.
+    /// * `place` - How many bytes of the block are in front of the common
+    ///   place.
+    ///
+    /// # Returns
+    /// The address of its characters.
+    ///
+    /// # Errors
+    /// Fails at a gap.
+    fn translate_stored(
+        &mut self,
+        piece: &Typed,
+        place: i64,
+    ) -> Result<Value, Gap> {
+        if is_written(piece) {
+            let known = piece.known.clone();
+            let target = build_stored(place, known, piece.place);
+            let target = self.translate_address(&target, false)?;
+            let size = self.checker.get_size(&piece.known.kind);
+            self.translate_string(piece, target, Value::Constant(size))?;
+            return Ok(target);
+        }
+        let piece = match &piece.kind {
+            TypedKind::FormattedValue(inner, _) => inner,
+            _ => piece,
+        };
+        match piece.known.kind {
+            KnownKind::StringAddress => self.translate_value(piece),
+            _ => self.translate_address(piece, false),
+        }
     }
+}
+
+/// Check whether a piece is written when somebody asks for it.
+///
+/// # Arguments
+/// * `piece` - The piece.
+///
+/// # Returns
+/// True for the call that makes a string of a value, and for a string with a
+/// width.
+fn is_written(piece: &Typed) -> bool {
+    match &piece.kind {
+        TypedKind::AlignedString(..) => true,
+        TypedKind::FormattedValue(inner, _) => {
+            matches!(inner.kind, TypedKind::Call(..))
+        }
+        _ => false,
+    }
+}
+
+/// Build the type of an address of bytes.
+///
+/// # Returns
+/// `u8*`.
+fn build_byte_pointer() -> KnownKind {
+    KnownKind::Pointer(Box::new(KnownType::new(KnownKind::U8)))
+}
+
+/// Build something that is in the block.
+///
+/// # Arguments
+/// * `offset` - How many bytes are in front of it.
+/// * `known` - Its type.
+/// * `place` - Where it is in the source.
+///
+/// # Returns
+/// `*(TYPE*)&block[offset]`, for the hidden function.
+fn build_stored(offset: i64, known: KnownType, place: Place) -> Typed {
+    let block = TypedKind::Name(PARAMETERS[0].to_string(), Some(0));
+    let block = Typed::new(block, KnownType::new(build_byte_pointer()), place);
+    let index = Typed::from_value(offset, KnownKind::U16, place);
+    let byte = TypedKind::Element(Box::new(block), Box::new(index));
+    let byte = Typed::new(byte, KnownType::new(KnownKind::U8), place);
+    let address = TypedKind::Unary(UnaryOperation::Locate, Box::new(byte));
+    let pointer = KnownKind::Pointer(Box::new(known.clone()));
+    let address = Typed::new(address, KnownType::new(pointer), place);
+    build_followed(address, known)
+}
+
+/// Build what an address leads to.
+///
+/// # Arguments
+/// * `address` - The address.
+/// * `known` - The type of what is there.
+///
+/// # Returns
+/// `*address`.
+fn build_followed(address: Typed, known: KnownType) -> Typed {
+    let place = address.place;
+    let kind = TypedKind::Unary(UnaryOperation::Follow, Box::new(address));
+    Typed::new(kind, known, place)
 }
 
 #[cfg(test)]

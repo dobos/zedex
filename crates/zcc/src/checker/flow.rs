@@ -258,7 +258,7 @@ impl Checker<'_> {
             }
             TypedKind::Unary(_, inner)
             | TypedKind::Convert(inner)
-            | TypedKind::StringCopy(inner)
+            | TypedKind::Copy(inner)
             | TypedKind::StringPieces(inner)
             | TypedKind::FormattedValue(inner, _)
             | TypedKind::AlignedString(inner, _)
