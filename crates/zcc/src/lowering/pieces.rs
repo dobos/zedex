@@ -5,7 +5,7 @@
 //!
 //! **A block in the frame of the caller** has all that is not known when
 //! compiling. It is filled from left to right before the call, and exists until
-//! the statement ends:
+//! the statement ends. With the code for the Z80:
 //!
 //! ```text
 //! +0   LD HL,block            the code that is called, 6 bytes
@@ -62,7 +62,8 @@ use crate::checker::strings::interpolation::find_overflow;
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::{KnownKind, KnownType};
 use crate::intermediate::{
-    Convention, End, Function, NumberType, Parameter, Route, StepKind, Value,
+    ADDRESS_TYPE, Convention, End, Function, NumberType, Parameter, Route,
+    StepKind, Value,
 };
 use crate::messages::Place;
 use crate::target::CALLBACK_SIZE;
@@ -234,8 +235,7 @@ impl Translator<'_> {
         }
         if value.is_in_memory() {
             let address = self.translate_address(value, false)?;
-            let kind = NumberType::U16;
-            let offset = self.store_in_block(block, kind, address);
+            let offset = self.store_in_block(block, ADDRESS_TYPE, address);
             let pointer = KnownKind::Pointer(Box::new(known.clone()));
             let pointer = build_stored(offset, KnownType::new(pointer), place);
             return Ok(build_followed(pointer, known.clone()));

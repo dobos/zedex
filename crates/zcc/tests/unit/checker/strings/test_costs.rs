@@ -2,6 +2,7 @@
 
 use crate::checker::Checker;
 use crate::checker::tests::build_program;
+use crate::target::{POINTER_SIZE, StringNeeds, is_buffer_smaller};
 
 /// What the strings below can use.
 const NAMES: &str = "function bool Piece(u8 number, out const char* text); \
@@ -39,34 +40,45 @@ fn has_buffer(producer: &str, string: &str) -> bool {
     !text.contains("StringPieces(Typed { kind: Concatenation(")
 }
 
-/// Verify the limit: the longest constant for which a string still goes to a
-/// buffer. With one more character, it is given in pieces.
+/// Verify what is counted for each kind of piece. With a constant behind it,
+/// the string goes to a buffer as long as the target finds it better.
 #[test]
-fn verify_limits() {
-    for (piece, count) in [
-        // The block has an address: 9 + count - 2 <= 80.
-        ("{own}", 73),
-        ("{p->title}", 74),
-        ("{rows[i]}", 73),
-        // A value and a piece that is written, 105 bytes: count + 4 - 5.
-        ("{n}", 106),
-        ("{w}", 107),
-        ("{n}{w}", 175),
-        // Only the longest piece counts for the place: 13 + count - 1 - 11.
-        ("{line,10}{n,2}", 129),
-        ("{c}", 80),
+fn verify_needs() {
+    // The characters of the piece, then the values and their bytes, and the
+    // pieces that are written and the bytes of the longest one.
+    for (piece, length, values, stored, written, longest) in [
+        // Its address.
+        ("{own}", 8, 1, POINTER_SIZE, 0, 0),
+        ("{p->title}", 7, 1, POINTER_SIZE, 0, 0),
+        ("{rows[i]}", 8, 1, POINTER_SIZE, 0, 0),
+        ("{n}", 3, 1, 1, 1, 4),
+        ("{w}", 5, 1, 2, 1, 6),
+        ("{n}{w}", 8, 2, 3, 2, 6),
+        ("{line,10}{n,2}", 12, 1, 1, 2, 11),
+        // With a 0 behind it.
+        ("{c}", 1, 1, 2, 0, 0),
         // The bytes of a result and of a copy are in the block.
-        ("{wrap(line)}", 80),
-        ("{own}{read(own)}", 152),
-        ("{entry}", 60),
-        ("{(str[5])line}", 80),
+        ("{wrap(line)}", 29, 1, 30, 0, 0),
+        ("{own}{read(own)}", 11, 2, 10, 1, 4),
+        ("{(str[5])line}", 4, 1, 5, 0, 0),
+        ("{entry}", 8, 0, 0, 1, 9),
         // A struct as a result is somewhere, whatever happens.
-        ("{make()}", 105),
+        ("{make()}", 8, 1, 0, 1, 9),
     ] {
-        for (length, expected) in [(count, true), (count + 1, false)] {
-            let string = format!("$\"{piece}{}\"", "x".repeat(length));
+        let is_better = |count: &usize| {
+            is_buffer_smaller(&StringNeeds {
+                size: length + *count as i64 + 1,
+                values,
+                stored,
+                written,
+                longest,
+            })
+        };
+        let limit = (1..200).take_while(is_better).last().unwrap();
+        for (count, expected) in [(limit, true), (limit + 1, false)] {
+            let string = format!("$\"{piece}{}\"", "x".repeat(count));
             let found = has_buffer(PRODUCER, &string);
-            assert_eq!(found, expected, "{piece} and {length} characters");
+            assert_eq!(found, expected, "{piece} and {count} characters");
         }
     }
 }

@@ -15,6 +15,7 @@
 
 pub mod convention;
 mod copies;
+pub mod costs;
 pub mod frame;
 pub mod generator;
 pub mod instructions;
@@ -28,6 +29,20 @@ use assembler::effects::{
 };
 
 use super::{Register, Usage, Width};
+use crate::intermediate::NumberType;
+
+/// How many bytes an address has.
+pub const POINTER_SIZE: i64 = 2;
+
+/// The type of an address.
+pub const ADDRESS_TYPE: NumberType = NumberType::U16;
+
+/// How many bytes the code of a callback has: `LD HL,value` and `JP function`.
+pub const CALLBACK_SIZE: i64 = 6;
+
+/// How many bytes the code in front of a constant has that is a callback: `CALL
+/// function`.
+pub const CALLBACK_HEAD_SIZE: i64 = 3;
 
 /// All registers with their names.
 const REGISTERS: [Register; 39] = [

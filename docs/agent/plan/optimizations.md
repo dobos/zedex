@@ -288,6 +288,32 @@ Small, well understood, and each one independent of the others. Built when the o
 
 The same is true for all pieces that are numbers or single characters and come from the target: `line = other + line[1]`, `line = $"{line[0]}: {n}"`. Two things to mind: a number that is calculated early must not overtake a function in front of it that changes something (each piece at its turn, D288), so this is only for pieces with nothing but constants or simple reads in front. And a piece that is a string itself still needs the second buffer.
 
+## String constants that repeat
+
+Wanted by the owner (2026-12-30): find string constants that appear more than once, and long ones with equal parts, and store them once if this is worth it.
+
+**Today,** each constant in the source has its own copy in the program. `people.zc` has `"Miles "` three times. There are three steps, from free to difficult:
+
+1. **Equal constants share one copy.** This costs nothing: another address in the same instruction. A second `print("hello world")` needs 21 bytes today, and 6 with a shared copy.
+2. **A constant that is the end of another one** needs no copy either, as both end with the same 0: `"admiral"` is 5 characters behind the start of `"Rear admiral"`. Linkers do this, too. Not for one that is printed alone, as it has a `CALL` in front of its characters.
+3. **Equal parts inside of longer constants.** A string for a function that asks for pieces can be cut into a common part and the rest. Only here, there is a price.
+
+**The price of a cut,** measured with today's compiler:
+
+| | Bytes |
+|---|---|
+| one more piece in a hidden function | 13 to 15 |
+| a constant that becomes a string in pieces, so that it needs a hidden function | about 45, and the pieces |
+| one more piece in a buffer (`append_str`) | 24 |
+
+A common part with `L` characters that is used `n` times saves about `(n - 1) * L` bytes, and each use costs one more piece, or two if the part is in the middle. So in a string that is in pieces anyway, a part has to have more than about 15 characters if it is used often, more than 30 if it is used twice, and twice as many in the middle. In a buffer, it has to be longer still.
+
+**What changes the price:** a table for each string instead of a hidden function (the idea in [zc_implementation](zc_implementation.md)) would need a few bytes for each piece. Then even short words are worth it. So the table comes first.
+
+**To mind:** the constants have to be in the same section, or in one that is always there. Constants never change, but a cast can take the `const` away. `str a = "x";` is a buffer with its own characters; only its start value can be shared. More pieces take more time, 500 to 700 T-states each; that does not count against memory (D299), but should be shown.
+
+**How to find the parts:** compare all constants of a section, take the part that saves most, cut, and start again. The best result of all is known to be hard to find; one that is good enough is not. The numbers of the price belong to the target (D301).
+
 ## A goal: ZC as good as assembly
 
 **To test (owner, 2026-12-30):** can `print` and `print_at`, written in ZC, be optimized automatically so that they compete with the assembly in `rom.zc`? Both are short and have all that matters: a call through a pointer, two loops, a value that has to survive a call, and a routine of the ROM that keeps some registers.

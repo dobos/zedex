@@ -547,7 +547,7 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **Costs:** see [zc-strings](../../zc-strings.md). Against the expectation, pieces do not save stack for short strings: what makes the characters runs below the function that asks for them. The first measurements, with a small function that asks, made this look worse than it is with `print` of the ROM. What pieces really cost is program, 17 to 230 bytes for each string.
 - **Tested:** the random programs have all kinds of pieces now, and what changes them directly behind them; twelve breaks on purpose. A second list of them was needed, as the first random programs were too tame.
 
-**A buffer or pieces** (D300, 2026-12-30): `checker/strings/costs.rs`.
+**A buffer or pieces** (D300, 2026-12-30): `checker/strings/costs.rs` counts, `target/z80/costs.rs` decides (D301).
 
 - **The rule:** a buffer if the length is known, at most 255 bytes, and `size - values - longest written piece <= 35 + 45 * values + 25 * written pieces`, but pieces if there is neither a value nor a written piece. On the left is the stack that pieces save, on the right the program that they cost. The numbers come from about 30 measured strings, and were measured again after the callbacks became shorter; the 35 was 20 before.
 - **In the checker,** because a buffer needs no copies of what can change. `verify_string_pieces` makes the pieces with their copies first, compares, and takes the original string for the buffer.
@@ -999,6 +999,25 @@ Proposed, not decided: a local name only collides with global names of its own f
 - Exactly one function with `override` and exactly one without it. Anything else is an error, so the order of the files never matters. This keeps the reason for D116: never a silent choice.
 - The new function has to fit as if its address were stored in a pointer with the type of the old one (`function_types.rs`). Assembly in the library can call the old one, as `divide.zc` does, and relies on its registers.
 - Round 1 of the checker collects all names before anything is looked up, so the choice is made there.
+
+**What the general part knows about the Z80 (looked through for the owner, 2026-12-30, D301).** Everything outside of `target/` was searched for registers, instructions and numbers.
+
+Moved to `target/z80`: the estimates for strings in a buffer or in pieces (`costs.rs`; the checker only counts, `StringNeeds`), from which number of callbacks on a function writes them, the sizes of the code of callbacks, the size and the type of an address.
+
+Still there, each one a question for the owner:
+
+| What | Where | On another processor |
+|---|---|---|
+| A `str` has at most 255 bytes, and its size is a `u8` | `checker/strings.rs`, the steps for strings | known, D283 |
+| `\n` is 13, as on the Spectrum | `lexer.rs`, `LINE_END` | belongs to the machine, not even to the processor: `--platform` |
+| Fields of a struct have no gaps | `checker/types.rs` | wrong where 2 bytes have to be at an even address, as on the 68000 |
+| Distances in arrays of at most 256 bytes are calculated with 8 bits (D220) | `lowering/addresses.rs`, `SMALL_SIZE` | right everywhere, but only better with 8 bits |
+| An address has 16 bits: `[at(...)]`, a pointer in a register, the values of an `enum` | `checker/sections.rs`, `attributes.rs`, `registers.rs`, `values.rs` | wrong with larger addresses |
+| A callback is code that is written to memory | `lowering/pieces.rs`, `strings.rs` | needs memory that can be both written and run |
+| Examples in messages: `[register(HL)]`, `[changes(AF, BC)]`, `start = 0x8000` | `checker/attributes.rs`, `combinations.rs`, `sections.rs` | names that do not exist there |
+| "asm only runs on the Z80", and `--tap` | `interpreter.rs`, `results.rs` | only words, and a file for the Spectrum |
+
+Comments that show Z80 code as an example say so now.
 
 **To do: notice a full stack (owner, 2026-12-30).** The Z80 checks nothing. A program at 0x8000 with the original ROM has 8919 bytes of stack (measured in `main`); below are the data of BASIC, the system variables and the screen. Two parts, neither is built:
 

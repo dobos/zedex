@@ -17,8 +17,8 @@
 //! names of their functions already.
 //!
 //! The code of a callback for a string can be written by the target, but a call
-//! of `store_str_callback` is shorter from the second one on. So this one is
-//! used if it exists.
+//! of `store_str_callback` can be shorter. So this one is used if it exists and
+//! if the target says so.
 //!
 //! This happens after lowering and before the generator. So the interpreter
 //! still sees the operators, and the generator treats the calls like all
@@ -36,7 +36,7 @@ use crate::intermediate::{
 };
 use crate::lowering::Translation;
 use crate::messages::{MessageKind, Problem};
-use crate::target::{Fault, is_function_needed};
+use crate::target::{Fault, is_callback_function_shorter, is_function_needed};
 use crate::tree::{BinaryOperation, Direction};
 
 /// The types that can be calculated with, with their names in ZC.
@@ -183,8 +183,8 @@ impl Operators {
     ///
     /// # Arguments
     /// * `function` - The function in simple steps.
-    /// * `has_many_callbacks` - Whether the program writes more than one
-    ///   callback for a string, so that a function for it is shorter.
+    /// * `has_many_callbacks` - Whether the program writes so many callbacks
+    ///   for strings that a function for it is shorter.
     ///
     /// # Returns
     /// The same with calls instead of operators that the target does not have.
@@ -280,7 +280,7 @@ pub fn prepare_functions(
         matches!(&step.kind, StepKind::Callback(name, ..)
             if name == STRING_PRODUCER)
     });
-    let has_many = callbacks.count() > 1;
+    let has_many = is_callback_function_shorter(callbacks.count());
     let functions = program.functions.iter().map(|function| match function {
         Ok(function) => program.operators.prepare_function(function, has_many),
         Err(gap) => Err(Fault::Gap(gap.clone())),

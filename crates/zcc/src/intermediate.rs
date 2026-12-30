@@ -42,6 +42,7 @@
 use std::fmt::{self, Display, Formatter};
 
 use crate::messages::Place;
+pub use crate::target::ADDRESS_TYPE;
 use crate::target::Register;
 use crate::tree::{BinaryOperation, UnaryOperation};
 
@@ -60,9 +61,6 @@ pub enum NumberType {
     /// -32768 to 32767.
     I16,
 }
-
-/// The type of an address, which has as many bits as the target needs.
-pub const ADDRESS_TYPE: NumberType = NumberType::U16;
 
 impl NumberType {
     /// Get how many bytes a value has in memory.

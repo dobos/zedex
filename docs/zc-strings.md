@@ -562,7 +562,8 @@ the block, 16 bytes on the stack            the hidden function print_line.1.pie
 | Part of the compiler, in `crates/zcc/src` | What it does |
 |---|---|
 | `checker/strings/pieces.rs` | finds the parameters that want pieces, and copies what can change |
-| `checker/strings/costs.rs` | chooses between a buffer and pieces |
+| `checker/strings/costs.rs` | counts what a buffer and what pieces need |
+| `target/z80/costs.rs` | chooses between them |
 | `lowering/strings.rs`, `translate_string_pieces` | chooses one of these kinds |
 | `lowering/pieces.rs` | makes the block and the hidden function |
 | `target/z80/generator.rs`, `write_callback` | writes the 6 bytes |
@@ -661,7 +662,7 @@ With values, both ways with `print`. `name` and `entry` are outside of functions
 - **Pieces need less stack only for longer strings.** For a short one, it is about the same: the functions that make the characters run while `print` is active, so their stack comes on top of its own.
 - **The next string uses the same stack again,** but each string has its own code in the program.
 
-The rule is in `checker/strings/costs.rs`. It estimates the program, mostly less than 20 bytes wrong.
+The rule is in `target/z80/costs.rs`, as another processor has other numbers. It estimates the program, mostly less than 20 bytes wrong.
 
 ## Not built yet
 

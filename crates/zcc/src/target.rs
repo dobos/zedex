@@ -1,33 +1,59 @@
 //! What the general part of the compiler has to know about the processor.
 //!
-//! Sizes, which registers there are, and how a function becomes code. All that
-//! belongs to a certain processor is in a module of its own, `z80`.
-
-/// How many bytes an address has.
-pub const POINTER_SIZE: i64 = 2;
+//! Sizes, which registers there are, what is shorter, and how a function
+//! becomes code. All that belongs to a certain processor is in a module of its
+//! own, `z80`. The general part only uses the names from here, never a number
+//! or an instruction that it knows itself (D301).
 
 /// How many bytes one thing can have at most. With one more, it would fill the
 /// whole memory.
-pub const MAXIMUM_SIZE: i64 = 0xFFFF;
+pub const MAXIMUM_SIZE: i64 = MEMORY_SIZE - 1;
 
 /// How many addresses there are.
 pub const MEMORY_SIZE: i64 = 1 << (8 * POINTER_SIZE);
 
-/// How many bytes the code of a callback has.
-pub const CALLBACK_SIZE: i64 = 6;
-
-/// How many bytes the code in front of a constant has that is a callback.
-pub const CALLBACK_HEAD_SIZE: i64 = 3;
-
 mod z80;
 
+pub use z80::costs::{is_buffer_smaller, is_callback_function_shorter};
 pub use z80::generator::{generate_function, is_function_needed};
 pub use z80::instructions::Code;
 pub use z80::verifier::{CodeMistake, describe_contents, verify_code};
 pub use z80::writer::{Fault, find_start, write_program};
 pub use z80::{
-    KEPT_REGISTERS, RESULT_REGISTERS, find_register, list_registers,
+    ADDRESS_TYPE, CALLBACK_HEAD_SIZE, CALLBACK_SIZE, KEPT_REGISTERS,
+    POINTER_SIZE, RESULT_REGISTERS, find_register, list_registers,
 };
+
+/// String needs are what a string needs that a function asks for. The checker
+/// counts them, and the target decides what is better: to write the whole
+/// string to a buffer first, or to give it in pieces.
+///
+/// In pieces, there is a block with values on the stack, and with one place for
+/// all pieces that are written.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StringNeeds {
+    /// How many bytes a buffer for the whole string has.
+    pub size: i64,
+    /// How many values are in the block.
+    pub values: i64,
+    /// How many bytes they have.
+    pub stored: i64,
+    /// How many pieces are written when somebody asks for them.
+    pub written: i64,
+    /// How many bytes the longest one of them has.
+    pub longest: i64,
+}
+
+impl StringNeeds {
+    /// Add a value in the block.
+    ///
+    /// # Arguments
+    /// * `size` - How many bytes it has.
+    pub fn add_value(&mut self, size: i64) {
+        self.values += 1;
+        self.stored += size;
+    }
+}
 
 /// Split a number into bytes, in the order in which they are in memory.
 ///

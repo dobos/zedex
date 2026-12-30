@@ -11,80 +11,17 @@
 //!           a hidden function, in the program
 //! ```
 //!
-//! **The stack** is known here, except for one byte too many for a character in
-//! a string inside of a string. **The program** is estimated, since the checker
-//! writes no code: a hidden function needs about 35 bytes more than the steps
-//! that write a buffer, 45 more for each value that it loads from the block,
-//! and 25 more for each piece that it writes. Without a value and a written
-//! piece, there is no block, and both ways need the same. Measured for the Z80
-//! with 28 strings, this is mostly less than 20 bytes wrong:
-//!
-//! | String | Estimated | Measured |
-//! |---|---|---|
-//! | `{n}` | 105 | 120 |
-//! | `{n}{n}{n}` | 245 | 264 |
-//! | `{name}!` with a `name` in the function | 80 | 80 |
-//! | `{entry}` outside of functions | 60 | 72 |
-//! | `{name}!` outside of functions | 0 | -3 |
-//!
-//! So most strings with numbers go to a buffer. Long ones with few values come
-//! in pieces, and always those with nothing but what is outside of functions. A
-//! buffer is faster for strings with numbers, but time does not count here
-//! (D299).
-//!
-//! The stack is used again by the next string, and the code is not. So a byte
-//! of the stack is worth less, and this rule is careful with the stack.
+//! What is on the stack is counted here, exactly, except for one byte too many
+//! for a character in a string inside of a string. How many bytes the program
+//! needs depends on the processor, so `target` compares both. Time does not
+//! count (D299).
 
 use crate::checker::Checker;
 use crate::checker::strings::MAXIMUM_STRING;
 use crate::checker::strings::concatenation::find_length;
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
-
-/// How many bytes a hidden function with a block has more than the steps for a
-/// buffer.
-const FUNCTION_COST: i64 = 35;
-
-/// How many bytes it has more for each value in the block.
-const VALUE_COST: i64 = 45;
-
-/// How many bytes it has more for each piece that it writes.
-const WRITTEN_COST: i64 = 25;
-
-/// Costs are what a string in pieces needs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Costs {
-    /// How many values are in the block.
-    values: i64,
-    /// How many bytes they have.
-    stored: i64,
-    /// How many pieces are written when somebody asks for them.
-    written: i64,
-    /// How many bytes the longest one of them has.
-    longest: i64,
-}
-
-impl Costs {
-    /// Add a value in the block.
-    ///
-    /// # Arguments
-    /// * `size` - How many bytes it has.
-    fn add_value(&mut self, size: i64) {
-        self.values += 1;
-        self.stored += size;
-    }
-
-    /// Get how many bytes the program has more than with a buffer.
-    ///
-    /// # Returns
-    /// The estimated number.
-    fn get_code_size(&self) -> i64 {
-        if self.values == 0 && self.written == 0 {
-            return 0;
-        }
-        FUNCTION_COST + VALUE_COST * self.values + WRITTEN_COST * self.written
-    }
-}
+use crate::target::{POINTER_SIZE, StringNeeds, is_buffer_smaller};
 
 impl Checker<'_> {
     /// Check whether a string needs less memory in a buffer than in pieces.
@@ -96,7 +33,7 @@ impl Checker<'_> {
     ///
     /// # Returns
     /// False if it has no known size, or if it is too long for a buffer.
-    pub(super) fn is_buffer_smaller(
+    pub(super) fn has_smaller_buffer(
         &self,
         whole: &Typed,
         split: &Typed,
@@ -108,7 +45,10 @@ impl Checker<'_> {
         let TypedKind::Concatenation(pieces) = &split.kind else {
             return false;
         };
-        let mut costs = Costs::default();
+        let mut needs = StringNeeds {
+            size,
+            ..StringNeeds::default()
+        };
         for piece in pieces {
             let size = match &piece.kind {
                 TypedKind::AlignedString(..) => self.get_value_size(piece),
@@ -119,11 +59,11 @@ impl Checker<'_> {
                 }
                 _ => 0,
             };
-            costs.written += i64::from(size > 0);
-            costs.longest = costs.longest.max(size);
-            self.add_costs(piece, &mut costs);
+            needs.written += i64::from(size > 0);
+            needs.longest = needs.longest.max(size);
+            self.add_needs(piece, &mut needs);
         }
-        size - costs.stored - costs.longest <= costs.get_code_size()
+        is_buffer_smaller(&needs)
     }
 
     /// Get the size of the type of a value.
@@ -141,41 +81,41 @@ impl Checker<'_> {
     ///
     /// # Arguments
     /// * `piece` - The piece, or a part of it.
-    /// * `costs` - What was found so far.
-    fn add_costs(&self, piece: &Typed, costs: &mut Costs) {
+    /// * `needs` - What was found so far.
+    fn add_needs(&self, piece: &Typed, needs: &mut StringNeeds) {
         let kind = &piece.known.kind;
         match &piece.kind {
             TypedKind::StringConstant(_) | TypedKind::Constant(_) => {}
             TypedKind::Concatenation(pieces) => {
                 for piece in pieces {
-                    self.add_costs(piece, costs);
+                    self.add_needs(piece, needs);
                 }
             }
-            TypedKind::AlignedString(inner, _) => self.add_costs(inner, costs),
+            TypedKind::AlignedString(inner, _) => self.add_needs(inner, needs),
             TypedKind::FormattedValue(inner, _) => {
                 // Behind the value, there are only constants.
                 if let TypedKind::Call(_, values, _) = &inner.kind {
-                    self.add_costs(&values[0], costs);
+                    self.add_needs(&values[0], needs);
                 }
             }
-            _ if *kind == KnownKind::Char => costs.add_value(2),
+            // With a 0 behind it.
+            _ if *kind == KnownKind::Char => needs.add_value(2),
             _ if !matches!(
                 kind,
                 KnownKind::String(_) | KnownKind::Structure(_)
             ) =>
             {
                 if !(piece.known.is_read_only() && is_fixed(piece)) {
-                    costs.add_value(self.get_value_size(piece));
+                    needs.add_value(self.get_value_size(piece));
                 }
             }
             _ if is_fixed(piece) => {}
-            // Its address.
-            _ if piece.is_in_memory() => costs.add_value(2),
+            _ if piece.is_in_memory() => needs.add_value(POINTER_SIZE),
             // The result of a function. A struct needs its place in any case.
             TypedKind::Call(..) if matches!(kind, KnownKind::Structure(_)) => {
-                costs.add_value(0);
+                needs.add_value(0);
             }
-            _ => costs.add_value(self.get_value_size(piece)),
+            _ => needs.add_value(self.get_value_size(piece)),
         }
     }
 }

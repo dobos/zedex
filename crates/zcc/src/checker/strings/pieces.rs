@@ -16,7 +16,8 @@
 //!
 //! **What the callback is.** `print` calls an address and only passes the
 //! number of the piece. So at this address, there is code that knows which
-//! string is meant, and goes on to a function of the library:
+//! string is meant, and goes on to a function of the library. For the Z80, it
+//! looks like this:
 //!
 //! ```text
 //! a constant            CALL produce_constant     in the program, and the
@@ -54,8 +55,8 @@
 //! `const str` is only an address, here as everywhere, so nobody expects a copy
 //! of its characters (D298).
 //!
-//! The 6 bytes belong to the statement, like a buffer without a name. So only
-//! an argument can be a callback: a variable would keep it for too long.
+//! Code in the frame belongs to the statement, like a buffer without a name. So
+//! only an argument can be a callback: a variable would keep it for too long.
 
 use crate::checker::Checker;
 use crate::checker::attributes::find_attribute;
@@ -167,7 +168,7 @@ impl Checker<'_> {
             let place = values[index].place;
             values[index] = if let Some(only) = get_only_string(&split) {
                 self.build_whole_string(only.clone(), &known)?
-            } else if self.is_buffer_smaller(&whole, &split)
+            } else if self.has_smaller_buffer(&whole, &split)
                 && self.has_string_producer()
             {
                 // All is copied there, so nothing can change it.
