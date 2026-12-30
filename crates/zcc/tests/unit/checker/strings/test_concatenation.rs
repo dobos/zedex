@@ -44,7 +44,7 @@ fn verify_concatenations() {
         "change((str[9])(line + c));",
         "c = (line + other)[2];",
         "show(line += c);",
-        "const str a = line + other; show(a);",
+        "str a = line + other; show(a);",
         "t = line == \"a\";",
         "t = \"a\" != GREETING;",
         "t = \"a\" == \"b\";",

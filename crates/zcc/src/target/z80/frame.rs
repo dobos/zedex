@@ -126,15 +126,14 @@ impl Frame {
             return None;
         }
         // Their addresses are calculated, so they can be far away.
-        let items = function.items.iter().zip(copies).map(|(item, copy)| {
-            copy.or_else(|| {
-                item.is_local.then(|| {
-                    below -= item.size;
-                    below
-                })
-            })
-        });
-        let items = items.collect();
+        let mut items = copies;
+        for (place, item) in items.iter_mut().zip(&function.items) {
+            if place.is_none() && item.is_local && !item.is_temporary {
+                below -= item.size;
+                *place = Some(below);
+            }
+        }
+        below = assign_temporary_items(function, below, &mut items);
         Some(Self {
             variables,
             items,
@@ -224,6 +223,42 @@ fn assign_places(function: &Function, top: i64, places: &mut [Option<i64>]) {
         }
         places[index] = Some(place);
     }
+}
+
+/// Give the items without a name their places.
+///
+/// # Arguments
+/// * `function` - The function.
+/// * `top` - The places go downwards from here.
+/// * `places` - The lowest byte of each item.
+///
+/// # Returns
+/// The lowest byte of all.
+///
+/// # Details
+/// Each statement begins at the top again, because those of the statement
+/// before it are not needed any more. So the largest statement decides how much
+/// memory all of them need:
+///
+/// ```text
+/// print($"n = {n}");           t1 (10)            top - 10
+/// print($"{n}", $"{n}!");      t2 (6), t3 (7)     top - 6, top - 13
+/// ```
+fn assign_temporary_items(
+    function: &Function,
+    top: i64,
+    places: &mut [Option<i64>],
+) -> i64 {
+    let mut lowest = top;
+    for (index, item) in function.items.iter().enumerate() {
+        if item.is_temporary {
+            let above = item.previous.and_then(|other| places[other]);
+            let place = above.unwrap_or(top) - item.size;
+            places[index] = Some(place);
+            lowest = lowest.min(place);
+        }
+    }
+    lowest
 }
 
 #[cfg(test)]

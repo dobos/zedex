@@ -134,6 +134,52 @@ fn verify_lost_addresses() {
     }
 }
 
+/// Verify the warning for an address in a buffer without a name that is kept
+/// longer than its statement.
+#[test]
+fn verify_kept_addresses() {
+    let warning = [(MessageKind::LostAddress as u16, 2)];
+    for (body, is_expected) in [
+        ("const str a = own + \"a\";", true),
+        ("const str a = $\"{own}!\";", true),
+        ("const str a = make(TITLE);", true),
+        ("const str a = (str[5])line;", true),
+        ("const str a = i == 0 ? \"a\" : make(TITLE);", true),
+        ("const str a = create().name;", true),
+        ("const str a = own + \"a\"; if (i == 0) { return a; }", true),
+        ("const char* a = make(TITLE);", true),
+        ("q = make(TITLE);", true),
+        ("q = own + 'a';", true),
+        ("L list = { make(TITLE), 1 };", true),
+        ("const str[2] all = { \"a\", own + \"b\" };", true),
+        // These get the characters.
+        ("str a = own + \"a\";", false),
+        ("str[9] a = make(TITLE);", false),
+        ("line = make(TITLE);", false),
+        ("E new = { own + \"a\", 1 };", false),
+        ("E new = create();", false),
+        ("str[2][9] all = { \"a\", own + \"b\" };", false),
+        // These lead to something that stays.
+        ("const str a = own;", false),
+        ("const str a = TITLE;", false),
+        ("const str a = find();", false),
+        ("q = line;", false),
+        ("q = entry.name;", false),
+        // This is over before the statement ends.
+        ("read(make(TITLE));", false),
+        ("i = (u8)make(TITLE)[0];", false),
+    ] {
+        let source = format!(
+            "{STRINGS} E create() {{ return create(); }} \
+             const str find() {{ return line; }} struct L {{ \
+             const str name; u8 n; }}\n\
+             const str f(u8 i) {{ str[9] own = \"\"; {body} return TITLE; }}"
+        );
+        let expected = if is_expected { &warning[..] } else { &[] };
+        assert_eq!(list_mistakes(&source), expected, "{body}");
+    }
+}
+
 /// Verify that the pragma counts where the function is declared.
 #[test]
 fn verify_pragma() {

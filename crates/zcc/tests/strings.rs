@@ -941,6 +941,63 @@ fn verify_limits() {
     }
 }
 
+/// Verify that buffers without a name do not disturb each other, although
+/// those of different statements are at the same place.
+#[test]
+fn verify_shared_buffers() {
+    let source = "import <strings.zc>;
+        section TEST { start = 0x4000; size = 0x8000; default; }
+        str[60] log = \"\"; str[24] last = \"\";
+        str[8] wrap(const str a) { return $\"<{a}>\"; }
+        u8 add(const str a) { log += a; return 1; }
+        void join(const str a, const str b, const str c) {
+            log += a; log += b; log += c;
+        }
+        void main() {
+            u8 n = 7;
+            join($\"{n}\", wrap($\"{n + 1}\"), $\"{n + 2}!\");
+            if (wrap($\"{n}\") == $\"<{n}>\" && add($\"a{n}\") == 1) {
+                join(wrap(\"b\"), $\"{n}\", wrap($\"c{n}\"));
+            }
+            if (wrap(\"x\") == $\"{n}\") { add(\"wrong\"); }
+            else if (wrap($\"{n}\") != \"<8>\") { add($\"d{n}\"); }
+            while (wrap($\"{n}\") != $\"<{9}>\") {
+                n++;
+                join($\"{n}\", \",\", wrap($\"e{n}\"));
+            }
+            for (add($\"f{n}\"); $\"{n}\" != wrap(\"\") && n < 11;
+                    add(wrap(\"g\"))) {
+                n++;
+            }
+            switch (add($\"h{n}\")) { case 1: add($\"i{n}\"); break;
+                default: add(\"wrong\"); break; }
+            last = wrap($\"{n}\") + last;
+            last = $\"{n}\" + wrap(last);
+        }";
+    let source = &format!("#pragma warning(C1010, off)\n{source}");
+    let expected = [
+        ("log", "7<8>9!a7<b>7<c7>d78,<e8>9,<e9>f9<g><g>h11i11"),
+        ("last", "11<<11>>"),
+    ];
+    let program = RandomProgram {
+        zc: format!("{HEAD}{source}"),
+        strings: expected
+            .map(|(name, text)| (name.to_string(), 0, text.to_string()))
+            .into(),
+        bits: vec![],
+    };
+    for platform in [Some("z80"), None] {
+        let steps = translate_source("strings_shared.zc", source, platform);
+        // The interpreter gives each buffer memory of its own.
+        if platform.is_none() {
+            let (get_address, read_byte) = execute_program(&steps);
+            verify_program(&program, "interpreter", get_address, read_byte);
+        }
+        let (get_address, read_byte) = run_program(&steps).unwrap();
+        verify_program(&program, "emulator", get_address, read_byte);
+    }
+}
+
 /// Verify the largest size, where the counter has its largest value.
 #[test]
 fn verify_long_strings() {

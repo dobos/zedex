@@ -83,6 +83,61 @@ fn verify_sharing() {
     assert!(describe_frame(&source).ends_with("t100 at IX-4"));
 }
 
+/// Verify that buffers without a name share their memory with those of other
+/// statements, and only with those.
+#[test]
+fn verify_temporary_items() {
+    const NAMES: &str = "str[10] make(u8 n) { return make(n); } \
+        str[6] cut(u8 n) { return cut(n); } void show(const str a) {} \
+        void both(const str a, const str b) {}";
+    for (body, expected) in [
+        ("show(make(1)); show(make(2));", "t1 -10, t2 -10"),
+        ("show(make(1)); show(cut(2));", "t1 -10, t2 -6"),
+        (
+            "both(make(1), cut(2)); show(cut(3));",
+            "t1 -10, t2 -16, t3 -6",
+        ),
+        // Variables keep their places, also if they come later.
+        (
+            "show(make(1)); str[5] a = \"\"; show(make(2)); show(a);",
+            "t1 -15, a -5, t2 -15",
+        ),
+        // The condition has been decided when the statements begin.
+        (
+            "if (make(1) == \"a\") { show(make(2)); } \
+             else if (cut(3) == \"b\") { show(cut(4)); } \
+             else { show(make(5)); }",
+            "t1 -10, t3 -10, t4 -6, t6 -6, t7 -10",
+        ),
+        (
+            "while (make(1) == \"a\") { show(cut(2)); }",
+            "t1 -6, t2 -10",
+        ),
+        (
+            "for (show(make(1)); make(2) == \"a\"; show(cut(3))) {}",
+            "t1 -10, t2 -6, t3 -10",
+        ),
+        // All parts of one condition belong together.
+        (
+            "if (make(1) == \"a\" && cut(2) == \"b\") {}",
+            "t1 -10, t3 -16",
+        ),
+    ] {
+        let source = format!("{NAMES} void f() {{ {body} }}");
+        let functions = translate_text(&source);
+        let function = functions[4].as_ref().unwrap();
+        let frame = Frame::build(function).unwrap();
+        let items = function.items.iter().zip(&frame.items);
+        // Behind the variables, as those have their own places above.
+        let top = frame.variables.iter().copied().fold(0, i64::min);
+        let items = items.filter_map(|(item, place)| {
+            place.map(|place| format!("{} {}", item.name, place - top))
+        });
+        let found = items.collect::<Vec<_>>().join(", ");
+        assert_eq!(found, expected, "{body}");
+    }
+}
+
 /// Verify that a frame is not possible if an instruction could not reach all
 /// of it.
 #[test]

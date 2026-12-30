@@ -174,8 +174,8 @@ line = "a" + wrap(line);
 
 | | `stack` (default) | `library` |
 |---|---|---|
-| The memory | a part of the stack, **as long as the function runs** | a block of 256 bytes that all functions share, only **while the string is written** |
-| Three second buffers in one function, 20, 100 and 20 bytes | 147 bytes of stack | 10 bytes of stack |
+| The memory | a part of the stack, which the second buffers of all statements in the function share | a block of 256 bytes that all functions share, only **while the string is written** |
+| Three second buffers in one function, 20, 100 and 20 bytes | 107 bytes of stack | 10 bytes of stack |
 | Time for each buffer | none | about 220 to 310 T-states |
 | Code | none | about 40 bytes, once, and some for each buffer |
 | A parameter `str text` as the target, `text = "[" + text + ']'` | error `C0602`, needs a cast | possible, as the size is only needed while the program runs |
@@ -232,7 +232,22 @@ print_at(0, 0, $"n = {n}!");                // 3. the compiler finds the size: 1
 - **The first** is for a string that is needed again, or changed later.
 - **The second** is for a string whose length only the running program knows, such as `$"I am {name}"` with a `const str name`. There, the third is the error `C0602`.
 
-Do not keep the address of such a buffer: `const char* p = $"n = {n}";`. The compiler does not notice it.
+**Such a buffer ends with its statement.** The next statement uses the same memory again, so ten lines with `print_at(..., $"...")` need no more of it than the longest one:
+
+```c
+print_at(0, 0, $"Score {points}");          // 12 bytes on the stack
+print_at(1, 0, $"Lives {lives}");           // the same bytes again
+if (wrap(name) == $"<{n}>") { ... }         // two at the same time, side by side
+```
+
+So **do not keep its address**. The warning `C1011` shows where a variable gets it:
+
+```c
+const str p = $"n = {n}";                   // C1011: p leads to memory that is used again
+str line = $"n = {n}";                      // right: line has the characters itself
+```
+
+A function that gets the address as an argument can store it, too. The compiler does not notice that.
 
 ## Messages
 
@@ -241,7 +256,7 @@ Do not keep the address of such a buffer: `const char* p = $"n = {n}";`. The com
 | `C0601` | types that do not fit, such as `line + 5`; or a value in `{}` without a function such as `format_Point` |
 | `C0602` | a size is missing or impossible: a constant does not fit, or the length is unknown. The message says how to write a cast |
 | `C1010` | a second buffer is made |
-| `C1011` | a function returns the address of its own buffer |
+| `C1011` | an address is kept longer than its buffer exists: a function returns the address of its own buffer, or a variable gets the address of a buffer without a name |
 | `C1012` | a value may be cut off. Off by default |
 
 All are explained in [zcc-messages](zcc-messages.md). A warning is switched off with `#pragma warning(C1010, off)`.
@@ -311,6 +326,20 @@ So nothing is searched twice, and no piece has to know what comes before or afte
 
 Every function that writes a piece keeps to this, also your own `[naked]` ones. They are in `<strings.zc>`, once in assembly for the Z80 and once in ZC for all others.
 
+## Where the buffers on the stack are
+
+Each buffer that the compiler makes, a second one or one without a name, belongs to one statement. In the frame of the function, all statements begin at the same place. Within a statement, the buffers lie one below the other:
+
+```text
+show($"n = {n}");           t1, 8 bytes      top - 8
+both($"{n}", $"{n}!");      t2, 4 bytes      top - 4
+                            t3, 5 bytes      top - 9
+```
+
+So the frame has as much space as the largest statement needs, here 9 bytes. The condition of an `if` or a loop counts as a statement of its own: it has been decided when the statements inside begin. Variables with a name always keep their own place.
+
+`lowering/calls.rs` writes down for each buffer which one was there before it in the same statement, and `target/z80/frame.rs` gives out the places.
+
 ## A function as a piece
 
 `str[10] wrap(...)` promises at most 9 characters. So it gets the smaller number of the bytes that are left and 10:
@@ -372,7 +401,6 @@ Measured on the emulated Z80, with strings of 3 characters:
 
 ## Not built yet
 
-- **Buffers without a name** that end with their statement. Today, each one takes memory on the stack until its function ends.
 - **Width and formats**, `{n,5}` and `{n:X4}`.
 - **Printing without a buffer**, `print($"...")` piece by piece.
 

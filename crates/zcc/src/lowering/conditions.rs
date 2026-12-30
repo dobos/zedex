@@ -241,7 +241,7 @@ impl Translator<'_> {
             } else {
                 self.blocks.add_label("else")
             };
-            self.place = branch.condition.place;
+            self.begin_statement(branch.condition.place);
             self.translate_condition(&branch.condition, yes, no)?;
             self.begin_block(yes);
             self.translate_statements(std::slice::from_ref(&branch.body))?;
@@ -295,7 +295,7 @@ impl Translator<'_> {
         }
         if let Some(condition) = condition {
             self.begin_block(test);
-            self.place = condition.place;
+            self.begin_statement(condition.place);
             self.translate_condition(condition, body, end)?;
         } else {
             self.end_block(End::Jump(body));

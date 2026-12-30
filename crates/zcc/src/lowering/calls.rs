@@ -68,7 +68,8 @@ use crate::checker::functions::KnownParameter;
 use crate::checker::typed::{CallForm, Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
-    Calculation, Call, CallArgument, Called, End, NumberType, StepKind, Value,
+    Calculation, Call, CallArgument, Called, End, Item, NumberType, StepKind,
+    Value,
 };
 use crate::tree::Direction;
 
@@ -518,7 +519,7 @@ impl Translator<'_> {
         Ok(address)
     }
 
-    /// Add a temporary place in memory.
+    /// Add a temporary place in memory. It exists until the statement ends.
     ///
     /// # Arguments
     /// * `size` - How many bytes it has.
@@ -527,7 +528,16 @@ impl Translator<'_> {
     /// Its address.
     pub(super) fn add_temporary_item(&mut self, size: i64) -> Value {
         let name = self.name_temporary();
-        Value::Address(self.find_item(&name, size, true), 0)
+        self.items.push(Item {
+            name,
+            size,
+            is_local: true,
+            is_temporary: true,
+            previous: self.last_temporary_item,
+        });
+        let item = self.items.len() - 1;
+        self.last_temporary_item = Some(item);
+        Value::Address(item, 0)
     }
 }
 

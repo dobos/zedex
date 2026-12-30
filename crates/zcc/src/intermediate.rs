@@ -336,6 +336,12 @@ pub struct Item {
     pub size: i64,
     /// Whether it only exists while the function runs.
     pub is_local: bool,
+    /// Whether it has no name in the source. Then it only exists until its
+    /// statement ends, and those of other statements can be at its place.
+    pub is_temporary: bool,
+    /// For a temporary one, the last one before it in the same statement. Both
+    /// are needed at the same time.
+    pub previous: Option<usize>,
 }
 
 /// A block is a list of steps that always run together.

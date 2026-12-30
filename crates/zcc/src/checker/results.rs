@@ -29,6 +29,10 @@
 //!
 //! **Returned addresses** use the same search: `return line;` in a function
 //! with the result `const str` gives back where a variable was (D256).
+//!
+//! **Kept addresses:** a buffer without a name ends with its statement (D286).
+//! In `const str p = $"n = {n}";`, `p` leads to memory that the next statement
+//! may use for something else.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -127,6 +131,47 @@ pub(super) struct Finder<'a> {
     starts: BTreeMap<usize, &'a Typed>,
     /// What the function gives back.
     result: Option<&'a KnownKind>,
+}
+
+/// Check whether a value is an address in a buffer without a name.
+///
+/// # Arguments
+/// * `value` - The value.
+///
+/// # Returns
+/// True if it leads to the result of a call or to a string that is put
+/// together, or to a part of it.
+fn is_nameless_address(value: &Typed) -> bool {
+    matches!(&value.kind, TypedKind::Convert(inner)
+        if is_nameless(inner) || is_nameless_address(inner))
+}
+
+/// Check whether a value is in memory that has no name in the source.
+///
+/// # Arguments
+/// * `value` - The value.
+///
+/// # Returns
+/// True for a string or struct that is calculated, and for an array, string or
+/// struct in it.
+fn is_nameless(value: &Typed) -> bool {
+    let kind = &value.known.kind;
+    let is_large = kind.is_array()
+        || matches!(kind, KnownKind::String(_) | KnownKind::Structure(_));
+    is_large
+        && match &value.kind {
+            TypedKind::Call(..)
+            | TypedKind::Concatenation(_)
+            | TypedKind::FormattedValue(..)
+            | TypedKind::StringCopy(_) => true,
+            TypedKind::Field(inner, _) | TypedKind::Element(inner, _) => {
+                is_nameless(inner)
+            }
+            TypedKind::Conditional(_, yes, no) => {
+                is_nameless(yes) || is_nameless(no)
+            }
+            _ => false,
+        }
 }
 
 impl Checker<'_> {
@@ -345,6 +390,15 @@ impl<'a> Finder<'a> {
                     self.verify_returned(value, value.place);
                 }
             }
+            if let CheckedKind::Variables(variables) = &statement.kind {
+                for new in variables {
+                    if let Some(value) = &new.value
+                        && let Some(known) = &self.locals[new.local].known
+                    {
+                        self.verify_kept(&known.kind, value);
+                    }
+                }
+            }
             let (statements, values) = statement.kind.list_parts();
             self.add_statements(statements);
             for value in values {
@@ -363,6 +417,7 @@ impl<'a> Finder<'a> {
                 self.verify_string(*operation, new, changed);
             } else if operation.is_none() {
                 self.verify_call(new, self.find_spot(changed));
+                self.verify_kept(&changed.known.kind, new);
             }
         }
         for part in value.list_parts() {
@@ -432,6 +487,45 @@ impl<'a> Finder<'a> {
         }
     }
 
+    /// Verify that a value that is stored has no address of a buffer without a
+    /// name.
+    ///
+    /// # Arguments
+    /// * `kind` - The type of the variable that gets it. A `str` gets the
+    ///   characters, and only an address can lead to a place that is gone.
+    /// * `value` - The value.
+    fn verify_kept(&mut self, kind: &KnownKind, value: &Typed) {
+        let is_address =
+            matches!(kind, KnownKind::StringAddress | KnownKind::Pointer(_));
+        match (&value.kind, kind) {
+            (TypedKind::Conditional(_, yes, no), _) => {
+                self.verify_kept(kind, yes);
+                self.verify_kept(kind, no);
+            }
+            (TypedKind::List(values), KnownKind::Array(element, _)) => {
+                for value in values {
+                    self.verify_kept(&element.kind, value);
+                }
+            }
+            (TypedKind::List(values), KnownKind::Structure(_)) => {
+                let fields = self.checker.list_fields(kind);
+                for (field, value) in fields.into_iter().zip(values) {
+                    self.verify_kept(&field, value);
+                }
+            }
+            _ if is_address && is_nameless_address(value) => {
+                let text = "this is an address in a buffer without a name, \
+                            whose memory is free again when the statement has \
+                            ended; a variable such as str[20] keeps the \
+                            characters";
+                let kind = MessageKind::LostAddress;
+                let problem = Problem::new(value.place, kind, text.to_string());
+                self.others.push(problem);
+            }
+            _ => {}
+        }
+    }
+
     /// Verify that a returned address leads to something that still exists.
     ///
     /// # Arguments
@@ -447,20 +541,13 @@ impl<'a> Finder<'a> {
                 if let Some(start) = self.starts.get(local).copied()
                     && value.known.kind == KnownKind::StringAddress =>
             {
+                // This has a warning where the variable gets its value.
+                if is_nameless_address(start) {
+                    return;
+                }
                 return self.verify_returned(start, place);
             }
-            TypedKind::Convert(inner)
-                if is_string(inner)
-                    && matches!(
-                        inner.kind,
-                        TypedKind::Call(..)
-                            | TypedKind::Concatenation(_)
-                            | TypedKind::StringCopy(_)
-                    )
-                    && inner.known.kind != KnownKind::StringAddress =>
-            {
-                "a hidden place"
-            }
+            _ if is_nameless_address(value) => "a buffer without a name",
             _ => match self.find_target(value) {
                 Some(spot)
                     if let Origin::Local(local) = spot.origin

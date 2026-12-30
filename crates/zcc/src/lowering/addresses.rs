@@ -833,6 +833,8 @@ impl Translator<'_> {
                 name: name.to_string(),
                 size,
                 is_local,
+                is_temporary: false,
+                previous: None,
             });
             self.items.len() - 1
         })

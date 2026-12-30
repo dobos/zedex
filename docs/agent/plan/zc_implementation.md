@@ -510,7 +510,15 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 |---|---|---|
 | `mine = "a" + wrap(mine);` | 1499 T, 40 bytes | 1808 T, 23 bytes |
 | `mine += mine;` | 1001 T, 29 bytes | 1221 T, 11 bytes |
-| `mine = "a" + mine; big = "a" + big; mine = "a" + mine;` with a `str[100] big` | 1901 T, 147 bytes | 2827 T, 10 bytes |
+| `mine = "a" + mine; big = "a" + big; mine = "a" + mine;` with a `str[100] big` | 1901 T, 107 bytes (147 before D286) | 2827 T, 10 bytes |
+
+**Buffers that end with their statement** (D286, 2026-12-30).
+
+- **Lowering** knows the order, so it only writes down two facts for an `Item`: `is_temporary`, and `previous`, the one before it in the same statement. `begin_statement` forgets the last one, also for the condition of an `if`, `else if` or loop. Nothing has to be found out afterwards, as with `liveness`: an address can travel anywhere, but not longer than the statement.
+- **The frame** puts each one below its `previous`, or at the common top. All steps are the same as before, only the places are different.
+- **The interpreter** still gives each buffer memory of its own. So the comparison with the emulator shows buffers that share a place by mistake.
+- **`C1011`** for a variable, an element or a field of the type `const str` or a pointer that gets the address of a string or struct that was calculated. Not found: an address that goes through a cast to a number, or that a called function stores.
+- **Tested:** 2000 random programs without a difference; a program with conditions, both kinds of loops, `switch` and several buffers in a statement; six breaks on purpose, all found, two of them only by the test of the frame, because they only waste memory.
 
 **The simple rule (D288, 2026-12-30), measured.** T-states with today's compiler and the one before it, texts of 3 characters:
 

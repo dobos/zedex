@@ -195,6 +195,8 @@ struct Translator<'a> {
     data: &'a mut Vec<Result<Data, Gap>>,
     /// All that the function uses in memory so far.
     items: Vec<Item>,
+    /// The last item without a name in the current statement.
+    last_temporary_item: Option<usize>,
     /// All variables so far.
     variables: Vec<Variable>,
     /// The variable for each local of the source.
@@ -240,6 +242,7 @@ impl<'a> Translator<'a> {
             memory,
             data,
             items: vec![],
+            last_temporary_item: None,
             variables: vec![],
             locals: BTreeMap::new(),
             result_address: None,
@@ -438,10 +441,24 @@ impl<'a> Translator<'a> {
             if !self.blocks.is_open() {
                 break;
             }
-            self.place = statement.place;
+            self.begin_statement(statement.place);
             self.translate_statement(&statement.kind)?;
         }
         Ok(())
+    }
+
+    /// Begin a statement, or a condition that is calculated on its own.
+    ///
+    /// # Arguments
+    /// * `place` - Where it is.
+    ///
+    /// # Details
+    /// Nobody needs the items without a name any more that came before. This
+    /// is also right inside of an `if`, a loop or a `switch`: its condition has
+    /// been decided when the statements in it begin.
+    fn begin_statement(&mut self, place: Place) {
+        self.place = place;
+        self.last_temporary_item = None;
     }
 
     /// Translate a statement.
