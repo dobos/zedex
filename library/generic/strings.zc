@@ -23,6 +23,26 @@
 //
 // So size always counts the 0, and is never less than 1.
 
+// A function that prints or measures a string does not need it as a whole. It
+// can ask for one piece after the other, from number 0 on, until the answer is
+// false:
+//
+//     void print(Piece get_piece) {
+//         const char* text;
+//
+//         for (u8 i = 0; get_piece(i, out text); i++) { ... }
+//     }
+//
+// print("hello") and print(name) are possible then: the compiler makes the
+// function. It is only valid until print ends, and so is each text.
+function bool Piece(u8 number, out const char* text);
+
+// A string that exists already is one piece. The compiler adds text.
+bool produce_str(const str text, u8 number, out const char* piece) {
+    piece = text;
+    return number == 0;
+}
+
 // Write a text. What does not fit is left out.
 char* append_str(char* position, u8 size, const str text, out u8 left) {
     const char* next = text;

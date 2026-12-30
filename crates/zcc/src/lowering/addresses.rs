@@ -53,9 +53,10 @@ use crate::checker::scopes::Local;
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
-    ADDRESS_TYPE, Calculation, Data, DataKind, DataPart, Item, NumberType,
-    StepKind, Value,
+    ADDRESS_TYPE, CONSTANT_PRODUCER, Calculation, Data, DataKind, DataPart,
+    Item, NumberType, StepKind, Value,
 };
+use crate::target::CALLBACK_HEAD_SIZE;
 use crate::tree::{BinaryOperation, UnaryOperation};
 
 /// How many bytes a small array can have.
@@ -848,22 +849,53 @@ impl Translator<'_> {
     /// # Returns
     /// Its address.
     pub(super) fn add_string(&mut self, characters: &[u8]) -> Value {
+        self.add_string_behind(characters, None)
+    }
+
+    /// Add data for a string that a function can ask for.
+    ///
+    /// # Arguments
+    /// * `characters` - Its characters, without the 0 at the end.
+    ///
+    /// # Returns
+    /// The address of the code in front of the characters.
+    pub(super) fn add_string_callback(&mut self, characters: &[u8]) -> Value {
+        let head = DataPart::Callback(CONSTANT_PRODUCER.to_string());
+        self.add_string_behind(characters, Some(head))
+    }
+
+    /// Add data for a string, with or without something in front of it.
+    ///
+    /// # Arguments
+    /// * `characters` - Its characters, without the 0 at the end.
+    /// * `head` - The code in front of them, if there is some.
+    ///
+    /// # Returns
+    /// The address of the first byte.
+    fn add_string_behind(
+        &mut self,
+        characters: &[u8],
+        head: Option<DataPart>,
+    ) -> Value {
         // No name of the source ends with a number behind a point, except for
         // a second static variable with the same name.
         let count = self.data.iter().flatten();
         let count = count.filter(|data| data.name.starts_with("string."));
         let name = format!("string.{}", count.count() + 1);
-        let size = characters.len() as i64 + 1;
+        let mut size = characters.len() as i64 + 1;
+        if head.is_some() {
+            size += CALLBACK_HEAD_SIZE;
+        }
+        let mut parts: Vec<_> = head.into_iter().collect();
+        parts.push(DataPart::String(characters.to_vec()));
+        parts.push(DataPart::Zeros(1));
         let location = self.locate_constant();
         self.data.push(Ok(Data {
             name: name.clone(),
             size,
             location,
             kind: DataKind::Constant,
-            parts: Some(vec![
-                DataPart::String(characters.to_vec()),
-                DataPart::Zeros(1),
-            ]),
+            parts: Some(parts),
         }));
         Value::Address(self.find_item(&name, size, false), 0)
     }

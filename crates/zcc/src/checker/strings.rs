@@ -24,6 +24,7 @@
 pub(crate) mod buffers;
 pub(crate) mod concatenation;
 pub(crate) mod interpolation;
+pub(crate) mod pieces;
 
 use super::Checker;
 use super::attributes::find_attribute;

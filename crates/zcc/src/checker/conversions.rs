@@ -314,6 +314,10 @@ impl Checker<'_> {
     /// * `value` - The value.
     /// * `wanted` - The type that is needed.
     fn report_conversion(&mut self, value: &Typed, wanted: &KnownType) {
+        if let Some(text) = self.describe_missing_pieces(value, &wanted.kind) {
+            self.report(value.place, MessageKind::WrongType, text);
+            return;
+        }
         let known = &value.known;
         let name = KnownType::new(wanted.kind.clone());
         let is_simple =

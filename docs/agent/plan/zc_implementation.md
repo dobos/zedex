@@ -516,6 +516,16 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **Not covered:** `C1012` says nothing about a constant number that is cut off, `{name}{12345}`, because it is an ordinary piece of the string by then.
 - **Idea for step 11:** `{n:X4}` always has 4 characters, so `{n,8:X4}` could have constant spaces.
 
+**Strings in pieces, part 1** (D266 to D270, 2026-12-30): `show("hello")` and `show(name)` for a parameter `Piece`.
+
+- **Checker:** `checker/strings/pieces.rs`. `is_piece_type` looks at the types of the parameter's function; attributes such as `[register]` are not possible there. A string argument becomes `StringPieces` around a `const str`. So everything that can be a `const str` works, also `$"..."` through its buffer. Only arguments, as the callback ends with the statement.
+- **Lowering:** a constant is data with `DataPart::Callback` in front, 3 bytes, if the library has `produce_constant`. Everything else is a new step, `callback produce_str(&name, ...) at &t1`, which writes 6 bytes into a place without a name.
+- **Interpreter:** it notes which address is a callback and for which string, and forgets it when the function ends.
+- **Generator:** `write_callback`. The library has `produce_str` in both versions, and `produce_constant` only for the Z80.
+- **Costs** with the string `hello`: 742 T more than a parameter `const char*` for a constant, 1003 T for a variable. Most of it is the function that asks: it calls through the pointer twice, for piece 0 and for the end.
+- **Tested:** strings of all kinds in 4000 random programs, with both libraries and in the interpreter; eight breaks on purpose, all found. Tapes of existing programs are the same, byte for byte, with the same library.
+- **Ideas for step 11:** for a global `str`, the 6 bytes could be in the program, too, and the code that writes them would be gone. The address of `&t1` is calculated twice.
+
 **`#pragma strbuffer(library)`** (D281, D289, 2026-12-30). Only second buffers, not those without a name.
 
 - **Two more string steps,** `reserve_str` and `release_str`, around the ones that were there. As for all string steps, `operators` makes the calls, and `C0815` names the file to import. The interpreter has its own memory for them, so it is a second opinion.
@@ -931,6 +941,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 
 - *Global names* are taken as soon as the file is imported. Candidates: `display`, `colours`, `keys`, `plot`, `beep`, `BRIGHT`, `FLASH`; `ADD`, `MULTIPLY`, `DELETE`, `END` and others in `float.zc`.
 - *Parameters and local variables* are in the way, too: a program with a global `value`, `position`, `row` or (generic library) `count` gets `C0502` in a file of the library. Renaming them one by one does not end, as every library has such names.
+- *`Piece`* (`<strings.zc>`) shall get another name (owner); proposed are `StringSource`, `StringPieces` and `StringProducer`. The compiler does not know the name. When: after `print($"...")` is finished, as that changes the same files. First a list of old and new names, on which the owner decides.
 Proposed, not decided: a local name only collides with global names of its own file and of the files that this one imports.
 
 **Done: names in the Rust code for `str` (owner, 2026-12-30).** "Text" can also be the text of a message or of a source file, so everything about `str` is called *string* now, also in the messages, in `--show`, and in the grammar (`STRING`, `interpolated_string`). The files are `checker/strings.rs` with `concatenation`, `interpolation` and `buffers` below it, and `lowering/strings.rs`; the unit tests follow. "Text" stays for messages, source files and assembly. The programs that the compiler makes are the same, byte for byte. The library still says `text` in its comments and parameters; that belongs to the names in the library, above.

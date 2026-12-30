@@ -13,6 +13,12 @@ pub const MAXIMUM_SIZE: i64 = 0xFFFF;
 /// How many addresses there are.
 pub const MEMORY_SIZE: i64 = 1 << (8 * POINTER_SIZE);
 
+/// How many bytes the code of a callback has.
+pub const CALLBACK_SIZE: i64 = 6;
+
+/// How many bytes the code in front of a constant has that is a callback.
+pub const CALLBACK_HEAD_SIZE: i64 = 3;
+
 mod z80;
 
 pub use z80::generator::{generate_function, is_function_needed};

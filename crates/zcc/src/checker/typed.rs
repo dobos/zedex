@@ -80,6 +80,9 @@ pub(crate) enum TypedKind {
     AlignedString(Box<Typed>, i64),
     /// A copy of a string in a place of its own, made by a cast.
     StringCopy(Box<Typed>),
+    /// The address of a function that gives this string, a `const str`, piece
+    /// by piece.
+    StringPieces(Box<Typed>),
     /// An operation with one value.
     Unary(UnaryOperation, Box<Typed>),
     /// An operation with two values.
@@ -208,6 +211,7 @@ impl Typed {
             | TypedKind::Unary(_, inner)
             | TypedKind::Convert(inner)
             | TypedKind::StringCopy(inner)
+            | TypedKind::StringPieces(inner)
             | TypedKind::AlignedString(inner, _)
             | TypedKind::FormattedValue(inner, _)
             | TypedKind::Field(inner, _) => vec![inner],

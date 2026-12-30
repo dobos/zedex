@@ -175,6 +175,30 @@ fn verify_data() {
     assert_eq!(bytes[start..start + 2], (row + 3).to_le_bytes());
 }
 
+/// Verify a constant that is a callback: a `CALL` stands in front of it.
+#[test]
+fn verify_callback_data() {
+    const SOURCE: &str = "function bool Piece(u8 a, out const char* b);\n\
+         bool produce_str(const str a, u8 k, out const char* b) {\n\
+         b = a; return k == 0; }\n\
+         bool produce_constant(u8 k, out const char* b) {\n\
+         b = \"\"; return false; }\n\
+         void show(Piece p) {}\n\
+         void main() { show(\"Ada\"); }\n";
+    let text = write_source(SOURCE);
+    let program = assemble_text(&text);
+    // The code belongs to its size.
+    let steps = translate_file(SOURCE);
+    let mut data = steps.data.iter().flatten();
+    let found = data.find(|data| data.name == "string.2").unwrap();
+    assert_eq!(found.size, 7);
+    let get_address = |name: &str| program.names[name].value as u16;
+    let start = usize::from(get_address("string_2") - 0x8000);
+    let bytes = &program.image.as_ref().unwrap().bytes[start..start + 7];
+    let [low, high] = get_address("produce_constant").to_le_bytes();
+    assert_eq!(bytes, [0xCD, low, high, b'A', b'd', b'a', 0]);
+}
+
 /// Verify that all characters come out of the assembler as they went in.
 #[test]
 fn verify_characters() {

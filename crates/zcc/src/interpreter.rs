@@ -334,6 +334,10 @@ impl Machine<'_, '_> {
             Called::Function(name) => Ok(name.clone()),
             Called::Pointer(address) => {
                 let address = self.read_value(*address, place)?;
+                if let Some(string) = self.runner.memory.find_callback(address)
+                {
+                    return self.ask_callback(call, string, place);
+                }
                 self.runner.memory.find_function(address)
             }
         };
@@ -356,6 +360,35 @@ impl Machine<'_, '_> {
             });
         }
         let results = self.runner.run_function(function, &arguments)?;
+        for (variable, result) in call.results.iter().zip(results) {
+            if let Some(variable) = variable {
+                self.values[*variable] = Some(result);
+            }
+        }
+        Ok(())
+    }
+
+    /// Ask a callback for a piece of its string. The library of the program has
+    /// nothing to do with it here.
+    ///
+    /// # Arguments
+    /// * `call` - The call, with the number of the piece.
+    /// * `string` - The address of the string, which is the only piece.
+    /// * `place` - Where the call is.
+    ///
+    /// # Errors
+    /// Fails if the number has no value.
+    fn ask_callback(
+        &mut self,
+        call: &Call,
+        string: i64,
+        place: Place,
+    ) -> Result<(), Fault> {
+        let mut number = 0;
+        if let Some(CallArgument::Value(value)) = call.arguments.first() {
+            number = self.read_value(*value, place)?;
+        }
+        let results = [i64::from(number == 0), string];
         for (variable, result) in call.results.iter().zip(results) {
             if let Some(variable) = variable {
                 self.values[*variable] = Some(result);
@@ -411,6 +444,12 @@ impl Machine<'_, '_> {
                         self.values[*result] = Some(value);
                     }
                 }
+                return Ok(());
+            }
+            StepKind::Callback(_, address, string) => {
+                let address = self.read_value(*address, place)?;
+                let string = self.read_value(*string, place)?;
+                self.runner.memory.add_callback(address, string);
                 return Ok(());
             }
             StepKind::Call(call) => return self.execute_call(call, place),

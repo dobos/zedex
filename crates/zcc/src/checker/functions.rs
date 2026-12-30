@@ -19,6 +19,7 @@ use super::attributes::find_attribute;
 use super::conversions::name_conversion;
 use super::names::SymbolKind;
 use super::registers::find_name;
+use super::strings::is_string;
 use super::typed::{CallForm, Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
 use super::{Checker, Question};
@@ -430,6 +431,15 @@ impl Checker<'_> {
             {
                 let typed = self.type_expression(value)?;
                 self.locate_string(typed, name)
+            }
+            (Argument::Value(value), Some(known))
+                if self.is_piece_type(&known.kind) =>
+            {
+                let typed = self.type_expression(value)?;
+                match is_string(&typed) {
+                    true => self.build_string_pieces(typed, known),
+                    false => self.convert(typed, known),
+                }
             }
             (Argument::Value(value), Some(known)) => {
                 let typed = self.type_for(value, known)?;

@@ -619,6 +619,10 @@ impl<'a> Translator<'a> {
                 let address = Value::Address(self.find_item(name, 0, false), 0);
                 return Ok(self.place_value(address, target));
             }
+            TypedKind::StringPieces(string) => {
+                let address = self.translate_string_pieces(string)?;
+                return Ok(self.place_value(address, target));
+            }
             TypedKind::StringSize(local) => {
                 let size = Value::Variable(self.string_sizes[local]);
                 return Ok(self.place_value(size, target));

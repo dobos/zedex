@@ -75,6 +75,10 @@ use RegisterName::{A, B, BC, C, D, DE, E, H, HL, IX, IY, L, SP};
 /// What changes the sign of a number with 8 bits.
 const SIGN_BIT: i64 = 0x80;
 
+/// The first byte of `LD HL,nn` and of `JP nn`, for callbacks.
+const LOAD_CODE: i64 = 0x21;
+const JUMP_CODE: i64 = 0xC3;
+
 /// What can have the address for a call through a pointer, the fastest first.
 /// `IX` has to be saved, because it has the address of the frame. `IY` is not
 /// possible: the interrupt routine of a ROM can rely on it.
@@ -438,6 +442,9 @@ impl Generator<'_> {
             StepKind::Clear(size, address) => {
                 self.reset_bytes(*size, *address);
             }
+            StepKind::Callback(name, address, value) => {
+                self.write_callback(name, *address, *value);
+            }
             // `operators` has made calls of them.
             StepKind::String(operation, ..) => return Err(operation.get_name()),
             StepKind::Call(call) => self.generate_call(call)?,
@@ -548,6 +555,39 @@ impl Generator<'_> {
             .collect();
         self.store_results(&results, size / 2, &saved);
         Ok(())
+    }
+
+    /// Write the code of a callback into memory: `LD HL,value` and `JP
+    /// function`.
+    ///
+    /// # Arguments
+    /// * `name` - The function where it goes on.
+    /// * `address` - Where the code will be.
+    /// * `value` - What the function gets first.
+    fn write_callback(&mut self, name: &str, address: Value, value: Value) {
+        self.load_words(address, value);
+        let target = Operand::Address(name.to_string(), 0);
+        for (code, word, text) in [
+            (
+                LOAD_CODE,
+                None,
+                "writes LD HL,nn with the value".to_string(),
+            ),
+            (JUMP_CODE, Some(target), format!("writes JP {name}")),
+        ] {
+            self.lines.push(Line::Note(text, None));
+            self.load(Operand::Pointed(HL), Operand::Number(code));
+            if let Some(word) = word {
+                self.load(DE, word);
+            }
+            for byte in [E, D] {
+                self.add(Operation::Increment, [HL.into()]);
+                self.load(Operand::Pointed(HL), byte);
+            }
+            if code == LOAD_CODE {
+                self.add(Operation::Increment, [HL.into()]);
+            }
+        }
     }
 
     /// Put an argument on the stack.

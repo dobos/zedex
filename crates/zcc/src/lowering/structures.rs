@@ -400,7 +400,7 @@ fn is_zero(part: &DataPart) -> bool {
         DataPart::String(characters) => {
             characters.iter().all(|byte| *byte == 0)
         }
-        DataPart::Address(..) => false,
+        DataPart::Address(..) | DataPart::Callback(_) => false,
         DataPart::Zeros(_) => true,
     }
 }

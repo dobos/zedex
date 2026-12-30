@@ -104,6 +104,15 @@ void change(str text, const str other) {
     text = (str[11])(other + '=' + text);
 }
 void make(out str text, const str other) { text = other; text += '.'; }
+void gather(str text, Piece get_piece) {
+    const char* piece;
+    text = "";
+    for (u8 turn = 0; turn < 2; turn++) {
+        for (u8 k = 0; get_piece(k, out piece); k++) {
+            text += (const str)piece;
+        }
+    }
+}
 str[4] twice(char c) { return "" + c + c; }
 u8 counter;
 str[4] increase() { counter++; return $"{counter}"; }
@@ -630,10 +639,17 @@ impl Writer {
         let count = self.places.len() as i64;
         let index = self.random.select_number(0, count - 1) as usize;
         let Place { zc, size, text } = self.places[index].clone();
-        let kind = self.random.select_number(0, 10);
+        let kind = self.random.select_number(0, 12);
         let counters = self.counters;
         let answer = match kind {
             0 | 1 | 10 => self.select_string(Some(index)),
+            // The size has to be known, and what is calculated is finished
+            // before the target changes.
+            11 | 12 => match self.random.select_number(0, 2) {
+                0 => self.select_string(Some(index)),
+                1 => self.build_call(),
+                _ => self.build_cast(1),
+            },
             2 if self.random.is_chosen(50) => {
                 let mut answer = self.build_piece(0);
                 answer.is_character = false;
@@ -664,6 +680,7 @@ impl Writer {
             2..=5 => {
                 (format!("{zc} += {};", answer.zc), format!("{text}{new}"))
             }
+            11 | 12 => (format!("gather({zc}, {});", answer.zc), new.repeat(2)),
             10 => {
                 let text = format!("<{}>", self.places[1].text);
                 (format!("fill({zc});"), remove_rest(&text, 10))

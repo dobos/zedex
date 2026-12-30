@@ -190,6 +190,9 @@ pub enum DataPart {
     Address(String, i64),
     /// So many bytes that are 0.
     Zeros(i64),
+    /// Code at the beginning of the data that calls this function and tells it
+    /// where the next part is. It has `CALLBACK_HEAD_SIZE` bytes.
+    Callback(String),
 }
 
 /// A function in simple steps.
@@ -457,12 +460,24 @@ pub enum StepKind {
     /// Something is done with a string: its values, and the variables for the
     /// results. Nothing stands for a result that is not needed.
     String(StringOperation, Vec<Value>, Vec<Option<usize>>),
+    /// `CALLBACK_SIZE` bytes at the first address become code that can be
+    /// called: it goes on to this function, with the second value as its first
+    /// argument in front of those of the caller.
+    Callback(String, Value, Value),
     /// A function runs.
     Call(Call),
     /// Text for the assembler, with the registers that it changes if they are
     /// listed.
     Assembly(Option<Vec<String>>, Vec<u8>),
 }
+
+/// The function of the library that gives a string as one piece. It gets the
+/// string and the number of the piece.
+pub const STRING_PRODUCER: &str = "produce_str";
+
+/// The same for all constant strings. It finds the characters behind the code
+/// that has called it, so it only gets the number.
+pub const CONSTANT_PRODUCER: &str = "produce_constant";
 
 /// A string operation is what a step can do with strings.
 ///
@@ -729,6 +744,11 @@ impl Function {
                 let text = format!("{}({values})", operation.get_name());
                 return self.describe_results(results, text);
             }
+            StepKind::Callback(name, address, value) => {
+                let value = self.describe_value(*value);
+                let address = self.describe_value(*address);
+                return format!("callback {name}({value}, ...) at {address}");
+            }
             StepKind::Call(call) => return self.describe_call(call),
             StepKind::Assembly(changes, _) => {
                 let changes = changes.as_ref();
@@ -915,6 +935,7 @@ fn describe_parts(parts: &[DataPart]) -> String {
                 describe_address(name, *distance)
             }
             DataPart::Zeros(count) => count_units(*count, "zero"),
+            DataPart::Callback(name) => format!("callback {name}"),
         });
         last = kind;
     }

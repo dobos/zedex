@@ -268,7 +268,9 @@ impl<'a> Writer<'a> {
         used.extend(functions.flat_map(|(function, _)| list_called(function)));
         let parts = self.data.iter().filter_map(|data| data.parts.as_ref());
         used.extend(parts.flatten().filter_map(|part| match part {
-            DataPart::Address(name, _) => Some(&**name),
+            DataPart::Address(name, _) | DataPart::Callback(name) => {
+                Some(&**name)
+            }
             _ => None,
         }));
         let data = self.data.iter();
@@ -496,6 +498,11 @@ impl<'a> Writer<'a> {
                     values.finish(&mut text);
                     text += &write_string(bytes);
                 }
+                DataPart::Callback(name) => {
+                    values.finish(&mut text);
+                    let name = self.names[&**name].clone();
+                    text += &format!("    call {name}\n");
+                }
                 DataPart::Zeros(count) => {
                     values.finish(&mut text);
                     if *count > 0 {
@@ -548,6 +555,7 @@ fn list_called(function: &Function) -> impl Iterator<Item = &str> {
             Called::Function(name) => Some(&**name),
             Called::Pointer(_) => None,
         },
+        StepKind::Callback(name, ..) => Some(&**name),
         _ => None,
     })
 }

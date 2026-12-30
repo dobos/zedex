@@ -20,7 +20,9 @@ use crate::intermediate::{
     count_units,
 };
 use crate::lowering::Translation;
-use crate::target::{MEMORY_SIZE, combine_bytes, split_number};
+use crate::target::{
+    CALLBACK_HEAD_SIZE, MEMORY_SIZE, combine_bytes, split_number,
+};
 
 /// How many bytes a function gets. They are never written, only the address
 /// counts.
@@ -43,6 +45,8 @@ pub struct Memory {
     missing: BTreeMap<String, String>,
     /// The addresses of functions, with their names.
     functions: BTreeMap<i64, String>,
+    /// The addresses of callbacks, with the strings that they give.
+    callbacks: BTreeMap<i64, i64>,
     /// How many bytes the variables of the whole program have.
     variables: i64,
     /// How many bytes constants and strings have.
@@ -77,6 +81,7 @@ impl Memory {
             ranges: vec![],
             missing: BTreeMap::new(),
             functions: BTreeMap::new(),
+            callbacks: BTreeMap::new(),
             variables: 0,
             constants: 0,
             local: 0,
@@ -145,6 +150,13 @@ impl Memory {
         let mut address = self.find_address(&data.name)?;
         for part in parts {
             let bytes = match part {
+                // Nobody reads the code, so it is not there.
+                DataPart::Callback(_) => {
+                    let start = address;
+                    address += CALLBACK_HEAD_SIZE;
+                    self.callbacks.insert(start, address);
+                    continue;
+                }
                 DataPart::Number(kind, value) => {
                     split_number(*value, kind.get_size())
                 }
@@ -159,6 +171,26 @@ impl Memory {
             address += bytes.len() as i64;
         }
         Ok(())
+    }
+
+    /// Add a callback for a string.
+    ///
+    /// # Arguments
+    /// * `address` - Where its code is.
+    /// * `string` - The address of the string.
+    pub fn add_callback(&mut self, address: i64, string: i64) {
+        self.callbacks.insert(address, string);
+    }
+
+    /// Find the string that a callback gives.
+    ///
+    /// # Arguments
+    /// * `address` - What is called.
+    ///
+    /// # Returns
+    /// The address of the string, or nothing if there is no callback.
+    pub fn find_callback(&self, address: i64) -> Option<i64> {
+        self.callbacks.get(&address).copied()
     }
 
     /// Find the function at an address.
@@ -272,6 +304,7 @@ impl Memory {
         let range = self.ranges.remove(index);
         for address in range.start..range.start + range.size {
             self.bytes.remove(&address);
+            self.callbacks.remove(&address);
         }
         self.local -= range.size;
     }

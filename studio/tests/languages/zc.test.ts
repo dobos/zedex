@@ -376,7 +376,7 @@ test("everything in the examples has a colour", async () => {
                 ),
             ].map((match) => match[1] ?? match[2] ?? match[3]),
         );
-        for (const type of ["f5", "float", "Sprite"]) {
+        for (const type of ["f5", "float", "Sprite", "Piece"]) {
             types.add(type);
         }
         const lines = await readTokens("zedex-zc", text);

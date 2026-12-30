@@ -213,3 +213,29 @@ fn verify_strings() {
     assert_eq!(results[..6], ["0", "4", "1", "4", "1", "0"]);
     assert!(results[6].starts_with(missing), "{}", results[6]);
 }
+
+/// Verify callbacks for strings. Those of a function are gone when it ends.
+#[test]
+fn verify_callbacks() {
+    let source = "function bool Piece(u8 number, out const char* text); \
+        bool produce_str(const str a, u8 k, out const char* b) { \
+        b = a; return false; } \
+        bool produce_constant(u8 k, out const char* b) { \
+        b = \"\"; return false; } \
+        str[4] line = \"xyz\"; Piece kept; \
+        char get(Piece p, u8 k) { const char* text; kept = p; \
+        return p(k, out text) ? text[1] : '-'; } \
+        char get_line(u8 k) { return get(line, k); } \
+        char get_constant(u8 k) { return get(\"abc\", k); } \
+        char get_kept() { const char* text; \
+        return kept(0, out text) ? text[2] : '-'; }";
+    // The library has nothing to do with it.
+    let calls = ["get_line(0)", "get_line(1)", "get_kept()"];
+    let results = run_calls(source, &calls);
+    assert_eq!(results[..2], ["121", "45"]);
+    let missing = "line 1: there is no function at the address";
+    assert!(results[2].starts_with(missing), "{}", results[2]);
+    let calls = ["get_constant(0)", "get_constant(1)", "get_kept()"];
+    let results = run_calls(source, &calls);
+    assert_eq!(results[..3], ["98", "45", "99"]);
+}

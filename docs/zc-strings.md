@@ -171,6 +171,32 @@ A function never provides the memory for a string that its caller gets. The call
 - **The result is written directly where it is needed.** In `line = describe(36)`, that is `line`. In `$"<{describe(36)}>"`, it is the middle of the string that is being made.
 - **An address of a buffer in the function itself** must not be returned, because the buffer is gone afterwards. The warning `C1011` shows it.
 
+### Functions that ask for pieces
+
+A function that prints or measures a string does not need it as a whole. It can take a function as its parameter, and ask it for one piece after the other:
+
+```c
+import <strings.zc>;                    // has: function bool Piece(u8 number, out const char* text);
+
+void show(Piece get_piece) {
+    const char* text;
+
+    for (u8 i = 0; get_piece(i, out text); i++) {   // false: there are no more
+        print(text);
+    }
+}
+
+show("hello");                          // the caller only writes the string
+show(name);
+show(wrap(name));
+```
+
+The compiler sees that a string is given where such a function is expected, and makes the function itself, a *callback*. A function can go through the string as often as it wants, for example to measure it first and then print it in the middle.
+
+- **Only the types count,** not the name `Piece` and not the name of the function. Your own type can have any name.
+- **It ends with the call.** So a string can only be an argument here: `Piece p = "hello";` is an error. Do not keep the callback, nor the address of a piece.
+- **Today, each string is one piece.** One with values, as in `show($"n = {n}")`, is written to a [buffer without a name](#buffers-without-a-name) first. Later, it will come in several pieces, without the buffer, and nothing changes for the function.
+
 ## How a string is written
 
 **The pieces are looked at from left to right. Each one gets its value and is written before the next one is looked at.**
@@ -312,7 +338,7 @@ A function that gets the address as an argument can store it, too. The compiler 
 
 | | |
 |---|---|
-| `C0601` | types that do not fit, such as `line + 5`; or a value in `{}` without a function such as `format_Point` |
+| `C0601` | types that do not fit, such as `line + 5`; a value in `{}` without a function such as `format_Point`; or a string where a function is expected that does not give pieces |
 | `C0602` | a size is missing or impossible: a constant or a field with a width does not fit, a format wants too many digits, or the length is unknown. The message says how to write a cast |
 | `C1010` | a second buffer is made |
 | `C1011` | an address is kept longer than its buffer exists: a function returns the address of its own buffer, or a variable gets the address of a buffer without a name |
@@ -430,6 +456,48 @@ Afterwards the next piece begins exactly 5 characters further, whatever the numb
 | certainly not | reports `C0602` |
 | only the running program knows | makes the field in a buffer without a name, then `append_str`; with stars, `append_value` |
 
+## A callback for a string
+
+`show` calls an address, and only passes the number of the piece. So at this address, there has to be code that knows which string is meant. There are two kinds:
+
+| String | Code | Where |
+|---|---|---|
+| a constant | `CALL produce_constant`, then the characters | in the program, 3 bytes more than the string |
+| any other | `LD HL,name` and `JP produce_str` | on the stack, 6 bytes, written before the call |
+
+```text
+show("hello")
+
+    show            LD A,0                     piece 0
+                    CALL .jump_HL              to the address in HL, which is that of string_1
+    string_1        CALL produce_constant      now the address behind it is on the stack ...
+                    "hello", 0                 ... and that is the string
+    produce_constant
+                    POP HL                     so HL is the string, and the RET below goes to show
+                    OR A
+                    LD A,1                     true for piece 0
+                    RET Z
+                    DEC A                      false for all others
+                    RET
+```
+
+For a variable, the same without the `POP`: the 6 bytes load `HL` and jump. The caller writes them for each call:
+
+```text
+show(name);
+
+    callback produce_str(&name, ...) at &t1    t1 are the 6 bytes
+    call show(&t1)
+```
+
+Both functions are in `<strings.zc>`. The version without assembly only has `produce_str`, so constants need the 6 bytes there, too.
+
+| Part of the compiler, in `crates/zcc/src` | What it does |
+|---|---|
+| `checker/strings/pieces.rs` | finds the parameters that want pieces |
+| `lowering/strings.rs`, `translate_string_pieces` | chooses one of the two kinds |
+| `target/z80/generator.rs`, `write_callback` | writes the 6 bytes |
+
 ## Two examples
 
 With `str[20] line` and `str[6] name`:
@@ -485,8 +553,17 @@ Measured on the emulated Z80, with strings of 3 characters:
 | `line = $"{n,-5}";` | 1227 |
 | `line = $"{n,8:X4}";` | 1367 |
 
+For a function that asks for pieces, compared with the same work with a parameter `const char*`, with the string `hello`:
+
+| | T-states | Stack |
+|---|---|---|
+| `take("hello");` with `const char*` | 1832 | 9 bytes |
+| `show("hello");` with `Piece` | 2574 | 19 bytes |
+| `take(name);` | 1832 | 9 bytes |
+| `show(name);` | 2835 | 27 bytes |
+
 ## Not built yet
 
-- **Printing without a buffer**, `print($"...")` piece by piece.
+- **A string with values in pieces**, `show($"n = {n}")` without a buffer. Also, `print` and `print_at` of the Spectrum still take a `const char*`.
 
 The plan for it is in the [proposal](zc-strings-proposal.md).

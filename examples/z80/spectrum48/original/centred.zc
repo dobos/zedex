@@ -1,0 +1,56 @@
+// Print strings in the middle of the screen, each with one call.
+//
+//     zcc examples/z80/spectrum48/original/centred.zc --tap target/centred.tap \
+//         -L library --platform z80/spectrum48/original
+//
+// print_centred does not get a string, but a function that says where its
+// pieces are. So it can go through the string twice: first to measure it, then
+// to print it. The compiler makes this function from each string.
+
+import <rom.zc>;
+import <strings.zc>;
+
+section PROGRAM { start = 0x8000; size = 0x7F58; default; }
+
+const u8 COLUMNS = 32;
+
+const str TITLE = "ZEDEX";
+
+u8 measure(const char* text) {
+    u8 length = 0;
+
+    while (text[length] != '\x00') {
+        length++;
+    }
+    return length;
+}
+
+void print_centred(u8 row, Piece get_piece) {
+    const char* text;
+    u8 length = 0;
+
+    for (u8 i = 0; get_piece(i, out text); i++) {
+        length += measure(text);
+    }
+    print_at(row, (u8)(COLUMNS - length) >> 1, "");
+    for (u8 i = 0; get_piece(i, out text); i++) {
+        print(text);
+    }
+}
+
+str[14] greet(const str name) {
+    return "Hello, " + name;
+}
+
+void main() {
+    str[12] name = "Ada";
+    u16 points = 120;
+
+    open_stream(2);
+    print_centred(4, "a constant");
+    print_centred(6, TITLE);
+    print_centred(8, name);
+    print_centred(10, greet(name));
+    print_centred(12, points > 100 ? "well done" : name);
+    print_centred(14, $"{points} points");
+}

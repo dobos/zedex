@@ -4,6 +4,56 @@
 // between two of these functions, nothing has to be moved. B counts what is
 // left, as DJNZ is the fastest way to count.
 
+// See ../generic/strings.zc.
+function bool Piece(u8 number, out const char* text);
+
+// A string that exists already is one piece. For print(name), the compiler
+// writes 6 bytes to the stack, and passes their address:
+//
+//     LD HL,name
+//     JP produce_str
+//
+// A is the number of the piece.
+[naked, changes(AF)]
+bool produce_str(
+    [register(HL)]
+    const str text,
+    [register(A)]
+    u8 number,
+    [register(HL)]
+    out const char* piece
+) {
+    asm {
+        OR A
+        LD A,1              ; true
+        RET Z
+        DEC A               ; false: there is no other piece
+        RET
+    }
+}
+
+// The same for a constant. In front of its characters, there is
+//
+//     CALL produce_constant
+//
+// so their address is on the stack. RET goes back to who has asked.
+[naked, changes(AF)]
+bool produce_constant(
+    [register(A)]
+    u8 number,
+    [register(HL)]
+    out const char* piece
+) {
+    asm {
+        POP HL
+        OR A
+        LD A,1
+        RET Z
+        DEC A
+        RET
+    }
+}
+
 // 50 T-states for each character.
 [naked, changes(AF, B, DE)]
 char* append_str(

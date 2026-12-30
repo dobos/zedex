@@ -182,6 +182,7 @@ fn list_written(function: &Function, step: &Step) -> Vec<usize> {
         StepKind::Store(..)
         | StepKind::Copy(..)
         | StepKind::CopyString(..)
+        | StepKind::Callback(..)
         | StepKind::Clear(..) => vec![],
         StepKind::Assembly(..) => list_named(function),
     }
@@ -210,6 +211,7 @@ fn list_read(function: &Function, step: &Step) -> Vec<usize> {
             vec![*left, *target, *source]
         }
         StepKind::Clear(_, address) => vec![*address],
+        StepKind::Callback(_, address, value) => vec![*address, *value],
         StepKind::String(_, values, _) => values.clone(),
         StepKind::Call(call) => {
             let arguments = call.arguments.iter();

@@ -252,6 +252,8 @@ produce_text:               ; HL = text, A = number of the piece
 The `Hidden` struct is in the frame of the caller. It has the 6 bytes of code, the values from `{...}`, calculated once before the call, and space for the longest number. GCC does the same for nested functions and calls the code a *trampoline*. Everything else is normal ZC.
 The callback is only valid until the call ends.
 
+**Functions in the string** are called once, before the call (D296), and their results have places of their own in the block. **Short strings** are not treated in another way; that is for the optimizer (D297).
+
 Not chosen so far: a marked parameter and `foreach`, with a loop body that the producer calls; one call of the function for each piece (wrong for `print_at`); a counter in the hidden struct instead of the number (then a constant needs a struct in RAM, too).
 
 Tried in today's ZC on the Spectrum, with the hidden parts written by hand, for all three rows of the table: printed, printed at a position, and centred by going through the text twice.
@@ -277,7 +279,11 @@ Only a plan (2026-12-30), nothing is decided. The owner wants to add a heap in t
 4. `$"..."`, in three parts:
    1. Texts, characters and whole numbers, own types with `format_Point`, stars with a pragma. **Done.**
    2. Width and format: `{n,5}`, `{n:D5}`, `{n:X4}`. In four steps: reading them (**done**), the formats `D` and `X` (**done**), the width (**done**), and then stars, warnings and second buffers together with both (**done**).
-   3. `print($"...")` with a callback for the pieces (S8).
+   3. `print($"...")` with a callback for the pieces (S8). In four parts:
+      1. Constants and finished strings, `show("hello")`, `show(name)`. **Done.**
+      2. `$"..."` with strings, characters and numbers: the block on the stack and the hidden function.
+      3. Everything else in `{}`: formats, widths, stars, structs, functions (D296).
+      4. `print` and `print_at` of the Spectrum take pieces; measuring; documentation.
 5. The debugger shows a `str` as a text up to its 0.
 
 The grammar has the first step: `str` is the name of a type and can no longer be the name of a variable, and a cast can have a size, `(str[20])p`.

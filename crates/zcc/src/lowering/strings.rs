@@ -99,9 +99,10 @@ use crate::checker::strings::{get_string_call, list_pieces};
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
-    ADDRESS_TYPE, Calculation, Comparison, End, NumberType, StepKind,
-    StringOperation, Value,
+    ADDRESS_TYPE, Calculation, Comparison, End, NumberType, STRING_PRODUCER,
+    StepKind, StringOperation, Value,
 };
+use crate::target::CALLBACK_SIZE;
 use crate::tree::{BinaryOperation, BufferOrigin, Overflow};
 
 /// A piece is a part of a string whose value is calculated.
@@ -380,6 +381,34 @@ impl Translator<'_> {
             ));
         }
         Ok(end)
+    }
+
+    /// Make the callback for a string that a function asks for.
+    ///
+    /// # Arguments
+    /// * `string` - The string, a `const str`.
+    ///
+    /// # Returns
+    /// The address of the callback. For a constant, it is in the program, for
+    /// all others in a place that exists until the statement ends.
+    ///
+    /// # Errors
+    /// Fails at a gap.
+    pub(super) fn translate_string_pieces(
+        &mut self,
+        string: &Typed,
+    ) -> Result<Value, Gap> {
+        if let TypedKind::Convert(inner) = &string.kind
+            && let TypedKind::StringConstant(characters) = &inner.kind
+            && self.checker.has_constant_producer()
+        {
+            return Ok(self.add_string_callback(characters));
+        }
+        let string = self.translate_value(string)?;
+        let address = self.add_temporary_item(CALLBACK_SIZE);
+        let name = STRING_PRODUCER.to_string();
+        self.add_step_kind(StepKind::Callback(name, address, string));
+        Ok(address)
     }
 
     /// Ask the library for a second buffer.

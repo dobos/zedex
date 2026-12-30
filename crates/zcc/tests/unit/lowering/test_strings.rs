@@ -213,6 +213,47 @@ fn verify_concatenations() {
     )]);
 }
 
+/// Verify strings for a function that asks for their pieces. A constant only
+/// needs no step if the library has a function for all of them.
+#[test]
+fn verify_callbacks() {
+    let names = "function bool Piece(u8 number, out const char* text); \
+        void print(u8 row, Piece p) {} const str NAME = \"Ada\"; \
+        bool produce_str(const str a, u8 k, out const char* b) { \
+        b = a; return k == 0; } ";
+    let constant = "bool produce_constant(u8 k, out const char* b) { \
+        b = \"\"; return false; } ";
+    for (more, body, expected) in [
+        (constant, "print(5, \"hello\");", "call print(5, &string.3)"),
+        (
+            "",
+            "print(5, \"hello\");",
+            "callback produce_str(&string.2, ...) at &t1 / call print(5, &t1)",
+        ),
+        (
+            constant,
+            "print(5, line);",
+            "callback produce_str(&line, ...) at &t1 / call print(5, &t1)",
+        ),
+        (
+            constant,
+            "print(5, NAME);",
+            "t1 = load u16 at &NAME / callback produce_str(t1, ...) at &t2 / \
+             call print(5, &t2)",
+        ),
+        // First the string is written, then the callback leads to it.
+        (
+            constant,
+            "print(5, make(line));",
+            "call make(&t1, 9, &line) / callback produce_str(&t1, ...) at &t2 \
+             / call print(5, &t2)",
+        ),
+    ] {
+        let source = format!("{names}{more}void f() {{ {body} }}");
+        assert_eq!(list_steps(&source), expected, "{body}");
+    }
+}
+
 /// Verify values with stars. Each one has a hidden place, unless it always
 /// fits, and is only written as a whole.
 #[test]
