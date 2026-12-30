@@ -799,6 +799,8 @@ fn verify_values() {
     let value = editor.change(0, 1, &name, "main");
     assert!(value.starts_with("0x8000 (32768) returns to"), "{value}");
 
+    // Changing one flag must keep the others.
+    editor.enter("set f 82");
     let body = editor.request("scopes", json!({"frameId": 0}));
     let group = &body["scopes"][0]["variablesReference"];
     let body =
@@ -806,13 +808,13 @@ fn verify_values() {
     let flags = &body["variables"][1];
     assert_eq!(flags["name"], "F");
     let flags = &flags["variablesReference"];
-    for value in ["1", "0"] {
+    for (value, shown) in [("1", "0x83 S N C"), ("0", "0x82 S N")] {
         let reply = editor.request(
             "setVariable",
             json!({"variablesReference": flags, "name": "C", "value": value}),
         );
         assert_eq!(reply["value"], value);
-        assert_eq!(editor.read_value("f", 0).contains('C'), value == "1");
+        assert_eq!(editor.read_value("f", 0), shown);
     }
     assert_eq!(editor.change(0, 0, "PC", "main"), "0x8000 main");
     assert_eq!(editor.list_frames()[0]["line"], 7);

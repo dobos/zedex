@@ -16,15 +16,13 @@ use debug_protocol::{
 use zemu::debugger::symbols::{LineCode, SourcePlace};
 use zemu::debugger::{Debugger, Goal, LineMode, RunTime, StopReason, Tool};
 use zemu::drive::{DriveAction, Request};
+use zemu::target::PROCESSOR_NAME;
 
 use super::console::SharedLink;
 use super::session::{Ending, describe_consequence};
 use super::views::{Views, resolve_path};
 use crate::display::LiveDisplay;
 use crate::files::FileAccess;
-
-/// Name of the only thread.
-const THREAD_NAME: &str = "Z80";
 
 /// A run is what the machine does until it stops.
 #[derive(Clone, Debug)]
@@ -361,7 +359,8 @@ impl<'a> Adapter<'a> {
             Action::FinishConfiguration => {
                 return Ok((Reply::Done, self.begin()));
             }
-            Action::ListThreads => Reply::Thread(THREAD_NAME.to_string()),
+            // The processor is the only thread.
+            Action::ListThreads => Reply::Thread(PROCESSOR_NAME.to_string()),
             Action::ListFrames { start, count } => {
                 let frames = self.get_views().get_frames();
                 let wanted = frames.iter().skip(start);

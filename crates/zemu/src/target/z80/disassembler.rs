@@ -1,7 +1,7 @@
 //! Turning machine code into readable instructions.
 
-use crate::cpu::IndexMode;
-use crate::cpu::instruction::{
+use crate::target::z80::cpu::IndexMode;
+use crate::target::z80::cpu::instruction::{
     AccumulatorOperation, BitOperation, BlockOperation, ByteRegister,
     Condition, Direction, Instruction, Operand, Pointer, RegisterPair,
     ShiftOperation,

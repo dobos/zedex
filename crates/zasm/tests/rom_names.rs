@@ -8,8 +8,8 @@ use spectrum::spectrum_48k::build_machine;
 use zasm::assembler::assemble;
 use zasm::names::NameKind;
 use zasm::program::Program;
-use zemu::cpu::Registers;
 use zemu::machine::Machine;
+use zemu::target::Registers;
 
 const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 

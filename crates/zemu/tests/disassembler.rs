@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use zemu::disassembler::Disassembly;
+use zemu::target::Disassembly;
 
 const TEST_FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),

@@ -1,6 +1,6 @@
 //! A minimal machine for testing the CPU and compiled programs.
 
-use crate::bus::Bus;
+use crate::target::Bus;
 
 /// A flat memory is 64K of RAM without any other hardware.
 ///

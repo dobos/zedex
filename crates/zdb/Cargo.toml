@@ -1,5 +1,5 @@
 [package]
-name = "debug_console"
+name = "zdb"
 version.workspace = true
 edition.workspace = true
 

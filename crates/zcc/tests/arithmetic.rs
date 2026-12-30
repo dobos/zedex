@@ -13,8 +13,8 @@ use zcc::libraries::list_directories;
 use zcc::lowering::translate_program;
 use zcc::program::Program;
 use zcc::target::write_program;
-use zemu::cpu::Cpu;
 use zemu::flat_memory::FlatMemory;
+use zemu::target::Cpu;
 
 const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 

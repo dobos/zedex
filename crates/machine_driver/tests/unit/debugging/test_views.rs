@@ -20,7 +20,10 @@ fn verify_registers() {
     };
     registers.set_hl(0x0110);
     let symbols = Symbols::new();
-    let format = |name| format_register(&symbols, &registers, name);
+    let format = |name| {
+        let register = find_register(name).unwrap();
+        format_register(&symbols, &registers, register)
+    };
     assert_eq!(format("a"), "0x41 (65) 'A'");
     assert_eq!(format("f"), "0x41 Z C");
     assert_eq!(format("h"), "0x01 (1)");

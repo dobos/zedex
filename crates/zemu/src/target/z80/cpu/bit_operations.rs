@@ -5,7 +5,7 @@ use super::flags::{
 };
 use super::instruction::{BitOperation, Instruction, Operand};
 use super::{Cpu, IndexMode};
-use crate::bus::Bus;
+use crate::target::z80::bus::Bus;
 
 impl Cpu {
     /// Carry out a bit instruction that has no index prefix.

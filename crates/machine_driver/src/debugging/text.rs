@@ -1,14 +1,15 @@
 //! Turning text into numbers, and debugger data into text.
 
-use zemu::cpu::Registers;
-use zemu::debugger::register_access::read_register;
+use zemu::debugger::registers::{
+    Flag, RegisterKind, find_register, read_register,
+};
 use zemu::debugger::symbols::{SourcePlace, Symbols};
 use zemu::debugger::{Debugger, RunTime, StopReason};
-use zemu::disassembler::Disassembly;
 use zemu::machine::Machine;
-
-/// Names of the flags from bit 7 to bit 0. Bits 5 and 3 have none.
-const FLAG_NAMES: [&str; 8] = ["S", "Z", "", "H", "", "P", "N", "C"];
+use zemu::target::{
+    Disassembly, REGISTER_LINES, REGISTERS, Registers, TIME_UNIT,
+    describe_interrupts,
+};
 
 /// Parse a number.
 ///
@@ -25,7 +26,7 @@ const FLAG_NAMES: [&str; 8] = ["S", "Z", "", "H", "", "P", "N", "C"];
 pub fn parse_number(debugger: &Debugger, text: &str) -> Result<u64, String> {
     let number = if let Some(name) = text.strip_prefix('$') {
         let registers = &debugger.get_machine().cpu.registers;
-        read_register(registers, &name.to_lowercase()).map(u64::from)
+        read_register(registers, name).map(u64::from)
     } else if let Some(digits) = text.strip_prefix('#') {
         digits.parse().ok()
     } else {
@@ -252,18 +253,6 @@ fn strip_control_characters(text: &str) -> String {
     text.trim_end().replace(is_unsafe, "?")
 }
 
-/// Find the bit of a flag.
-///
-/// # Arguments
-/// * `name` - Its name as in `list_flags`.
-///
-/// # Returns
-/// F with only this bit set, or nothing if there is no such flag.
-pub fn find_flag_bit(name: &str) -> Option<u8> {
-    let index = FLAG_NAMES.iter().position(|flag| *flag == name)?;
-    (!name.is_empty()).then_some(0x80 >> index)
-}
-
 /// Describe why a run has stopped.
 ///
 /// # Arguments
@@ -291,7 +280,7 @@ pub fn format_run_time(time: RunTime) -> String {
         0 => String::new(),
         count => format!(", {count} of them in interrupts"),
     };
-    format!("+{} T-states{interrupts}\n", time.total)
+    format!("+{} {TIME_UNIT}{interrupts}\n", time.total)
 }
 
 /// Format an instruction with the name of its address in a line before it.
@@ -346,48 +335,42 @@ pub fn format_instruction(
 /// # Returns
 /// One line of text.
 pub fn format_main_registers(registers: &Registers) -> String {
-    format!(
-        "AF {:04X}  BC {:04X}  DE {:04X}  HL {:04X}  IX {:04X}  IY {:04X}  \
-         SP {:04X}\n",
-        registers.get_af(),
-        registers.get_bc(),
-        registers.get_de(),
-        registers.get_hl(),
-        registers.ix,
-        registers.iy,
-        registers.sp
-    )
+    format_register_line(registers, REGISTER_LINES[0])
 }
 
-/// List the flags.
+/// Format some registers in columns.
 ///
 /// # Arguments
-/// * `value` - The register F.
+/// * `registers` - The registers.
+/// * `names` - Names of those that are wanted.
 ///
 /// # Returns
-/// The name of each flag, and whether it is set.
-pub fn list_flags(value: u8) -> Vec<(&'static str, bool)> {
-    let is_set = |index: usize| value & (0x80_u8 >> index) != 0;
-    let flags = FLAG_NAMES.iter().enumerate();
-    flags
-        .filter(|(_, name)| !name.is_empty())
-        .map(|(index, name)| (*name, is_set(index)))
-        .collect()
+/// One line of text. Each column has the same width, whether the register is
+/// a byte or a word.
+fn format_register_line(registers: &Registers, names: &[&str]) -> String {
+    let columns: Vec<String> = names
+        .iter()
+        .filter_map(|name| find_register(name))
+        .map(|register| {
+            let digits = if register.get_maximum() > 0xFF { 4 } else { 2 };
+            let value = format!("{:0digits$X}", register.read(registers));
+            format!("{:<3}{value:<4}", register.name.to_uppercase())
+        })
+        .collect();
+    columns.join("  ").trim_end().to_string() + "\n"
 }
 
 /// Format the flags that are set.
 ///
 /// # Arguments
-/// * `value` - The register F.
+/// * `flags` - All flags of a register.
+/// * `value` - Value of the register.
 ///
 /// # Returns
 /// Their names with spaces between them.
-pub fn format_flags(value: u8) -> String {
-    let flags = list_flags(value).into_iter();
-    let names: Vec<&str> = flags
-        .filter(|(_, is_set)| *is_set)
-        .map(|(name, _)| name)
-        .collect();
+pub fn format_flags(flags: &[Flag], value: u16) -> String {
+    let set = flags.iter().filter(|flag| flag.is_set(value));
+    let names: Vec<&str> = set.map(|flag| flag.name).collect();
     names.join(" ")
 }
 
@@ -407,7 +390,7 @@ pub fn format_machine_registers(machine: &Machine) -> String {
     let clock = machine.get_clock();
     let seconds = clock as f64 / f64::from(machine.get_clock_rate());
     format!(
-        "{}{halted}T-states: {clock} ({seconds:.6} s)\n",
+        "{}{halted}{TIME_UNIT}: {clock} ({seconds:.6} s)\n",
         format_all_registers(&machine.cpu.registers)
     )
 }
@@ -420,25 +403,17 @@ pub fn format_machine_registers(machine: &Machine) -> String {
 /// # Returns
 /// Several lines of text.
 pub fn format_all_registers(registers: &Registers) -> String {
-    let interrupts = if registers.iff1 { "on" } else { "off" };
-    let mut text = format_main_registers(registers);
-    text += &format!(
-        "AF'{:04X}  BC'{:04X}  DE'{:04X}  HL'{:04X}  I  {:02X}    \
-         R  {:02X}    PC {:04X}\n",
-        registers.alternate_af,
-        registers.alternate_bc,
-        registers.alternate_de,
-        registers.alternate_hl,
-        registers.i,
-        registers.r,
-        registers.pc
-    );
-    text += &format!("flags set: {}\n", format_flags(registers.f));
-    text += &format!(
-        "interrupts {interrupts}, mode {}\n",
-        registers.interrupt_mode
-    );
-    text
+    let lines = REGISTER_LINES.iter();
+    let mut text: String = lines
+        .map(|names| format_register_line(registers, names))
+        .collect();
+    for register in &REGISTERS {
+        if let RegisterKind::Flags(flags) = register.kind {
+            let names = format_flags(flags, register.read(registers));
+            text += &format!("flags set: {names}\n");
+        }
+    }
+    text + &describe_interrupts(registers) + "\n"
 }
 
 /// Format bytes as hexadecimal numbers and as characters.
@@ -467,3 +442,7 @@ pub fn format_dump(start: usize, bytes: &[u8]) -> String {
     }
     text
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/debugging/test_text.rs"]
+mod tests;

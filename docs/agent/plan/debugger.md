@@ -78,13 +78,15 @@ All paths are below `crates/`.
 
 | Where | What |
 |---|---|
-| `emulator/src/debugger/` | Core: running, breakpoints, calls, history, registers by name |
-| `zemu/src/disassembler.rs` | Disassembler; uses the instruction decoder of the CPU |
+| `zemu/src/debugger/` | Core: running, breakpoints, calls, history, registers |
+| `zemu/src/debugger/registers.rs` | What the debugger can know about a register: name, kind, flags, how to read and write it |
+| `zemu/src/target/z80/register_list.rs` | The list of the Z80 registers, their groups and lines. Console and VS Code show what it says |
+| `zemu/src/target/z80/disassembler.rs` | Disassembler; uses the instruction decoder of the CPU |
 | `machine_driver/src/debugging/` | Console, TCP, commands and their text |
 | `terminal` | Line editing, history and Ctrl+C |
 | `machine_driver/src/client_link.rs` | Connection to a client, with commands and files |
 | `debug_protocol` | Messages of the Debug Adapter Protocol for VS Code; `debugging/adapter.rs` carries them out |
-| `debug_console` | The program `zdb`: sends lines, prints replies, sends `pause` on Ctrl+C, serves files |
+| `zdb` | The program `zdb`: sends lines, prints replies, sends `pause` on Ctrl+C, serves files |
 | `spectrum/src/tools.rs` | Tools of the Spectrum |
 
 **Tools** are commands that only some machines have. A tool implements the trait
@@ -101,7 +103,7 @@ of the machine. It then appears in `help`. The first one is `ScreenDumpTool` in
   NAME`, each after `\x01`, while it carries out a command or runs the machine. `zdb` answers each with one line. The format is
   in `terminal/src/transfer.rs`.
 - `zdb` does not know the commands. It allows a file if its name is made of whole words of a command that was sent
-  (`debug_console/src/file_server.rs`).
+  (`zdb/src/file_server.rs`).
 - `zdb` carries out `!` and local `source` itself. So the names in a local script count as entered by the user.
 - The emulator refuses `!` over TCP.
 
@@ -166,7 +168,7 @@ Phase 3b, done. The debug file has a `code` record for each instruction and a `u
 paths are as given to `zasm`, so sources are looked for from the directory of `zdb`, then from that of the debug file,
 there with fewer and fewer directories of their own (`list_source_places` in `terminal/src/transfer.rs`).
 
-- **Core:** `emulator/src/debugger/lines.rs` has the lines, `Symbols` answers questions about them, and
+- **Core:** `zemu/src/debugger/lines.rs` has the lines, `Symbols` answers questions about them, and
   `Debugger::step_line` steps. The driver gives it the texts when it loads a debug file, so they fit the program even
   if the user goes on with writing.
 - **Origin** (done, 2026-12-28): `origin` gives the line of the ZC source for each instruction. The table has two layers, and
@@ -208,7 +210,7 @@ information of ZC" in [assembler](assembler.md).
    behind its declaration to the end of its block.
 2. `writer.rs` compares, before each instruction, which variables are known with those that the debugger knows, and writes a
    `debug_variable` for each difference.
-3. `emulator/src/debugger/variables.rs` reads types and variables. It knows no memory, so it can be tested alone.
+3. `zemu/src/debugger/variables.rs` reads types and variables. It knows no memory, so it can be tested alone.
 4. `machine_driver/src/debugging/variables.rs` reads `balls[2].x` from left to right. Each part goes from an address with a type to
    another one. The type at the end says how to show the bytes. The views of VS Code can use the same `ObjectReader`.
 

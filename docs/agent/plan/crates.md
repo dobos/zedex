@@ -1,7 +1,7 @@
 # Crates: general and platform-specific parts
 
 Asked for by the owner on 2026-12-30: keep the general part and the platform-specific part separate, but only where it is worth it (D303).
-`zasm` is done. Everything under "Proposed" is **not decided**.
+`zasm`, `zemu`, the debugger and `zdb` are done (D303, D304).
 
 ## Done: `zasm`
 
@@ -16,32 +16,35 @@ Asked for by the owner on 2026-12-30: keep the general part and the platform-spe
 
 Left in the general part: words are written low byte first, addresses have 16 bits, and examples in messages name registers.
 
-## Report: `zemu` and `machine_driver`
+## Done: `zemu` and `machine_driver`
 
-**The Spectrum** is separate already: its hardware, screen, tapes and BASIC are in the crate `spectrum`. Outside of it are only two places in
-`machine_driver/src/debugging/variables.rs`, where `\n` is 13, and a comment.
+The emulator is for the Z80 only: a `Machine` has a `Cpu`, which is a Z80. The debugger is general as far as possible (D304).
 
-**The Z80:**
+| Where | What |
+|---|---|
+| `zemu/src/target/z80/cpu/`, `bus.rs` | the processor and its bus |
+| `zemu/src/target/z80/disassembler.rs` | the disassembler |
+| `zemu/src/target/z80/register_list.rs` | the only list of registers; their groups in VS Code, their lines in the console, the flags; which ones point to the stack; the register for frames; the names `Z80` and `T-states` |
+| `zemu/src/target.rs` | the only door for the general part |
+| `zemu/src/debugger/registers.rs` | `Register`, `RegisterKind`, `Flag`, `RegisterGroup`: what both sides exchange |
 
-| Part of `zemu` | Lines | |
-|---|---|---|
-| `cpu/` | 2563 | only Z80 |
-| `disassembler.rs` | 559 | only Z80 |
-| `debugger/register_access.rs` | 117 | only Z80 |
-| `bus.rs` | 83 | only Z80: ports, interrupts, 4 T-states for a fetch |
-| `machine.rs`, `flat_memory.rs`, rest of `debugger/` | 3091 | general, with a few Z80 places: the field `cpu`, `LDIR` in `step_over`, a `CALL` pushes 2 bytes |
-| `device.rs`, `devices/`, `drive.rs`, `keyboard.rs`, `video.rs`, `runner.rs` | 776 | general, except for ports and interrupts of the Z80 in `Device` |
+**How it works:** each register has one row with its name, its kind, and how to get and set it:
 
-In `machine_driver`, five files of the debugger know registers: `views.rs` (groups for VS Code), `text.rs` (the lines of the console), `stack.rs`,
-`evaluation.rs` (flags) and `variables.rs` (`IX` is the register for frames). The names of the registers are listed in four places.
+    build("a", Character, |it| it.a.into(), |it, new| it.a = new as u8),
+    build("im", Setting(2), ...),
 
-## Proposed
+The kind decides how the register is shown and what it can hold. `Character` gives `0x41 (65) 'A'`, `Setting(2)` only `1`, and not more than 2;
+`Flags` and `Pair` can be unfolded. `machine_driver` goes through the list and names no register. A new register is one more row, and its
+name in a group.
 
-1. **`zemu/src/target/z80`** for `cpu/`, `disassembler.rs`, `bus.rs` and `register_access.rs`, with a `target.rs` as door. Moving only.
-2. **The Z80 places go there, too:** "is this a repeated instruction?", the register for frames, the list of registers with their groups, pairs and
-   flags. `machine_driver` then shows what the list says.
-3. **The crate `debug_console` becomes `zdb`,** as its program.
-4. **`\n` in the debugger** together with `\n` in `zcc`, when `--platform` decides it.
+**Left in the general part:**
+
+- `registers.pc` and `registers.sp` in `zemu/src/debugger`: every processor has them, and the emulator stays Z80 only.
+- Addresses have 16 bits, words have the low byte first, and the stack grows down.
+- `T-states` in two help texts, `cycles` and `--cycles`.
+- `\n` is 13 in `machine_driver/src/debugging/variables.rs`, in two places. It changes together with `zcc`, when `--platform` decides it.
+
+**The Spectrum** was separate already: hardware, screen, tapes and BASIC are in the crate `spectrum`.
 
 **Not worth it:**
 

@@ -6,8 +6,8 @@
 use std::path::Path;
 
 use zasm::assembler::assemble;
-use zemu::cpu::Cpu;
 use zemu::flat_memory::FlatMemory;
+use zemu::target::Cpu;
 
 use super::*;
 use crate::directives::Definitions;

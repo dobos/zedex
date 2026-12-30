@@ -5,7 +5,7 @@
 
 mod arithmetic;
 mod bit_operations;
-mod block;
+pub(crate) mod block;
 mod execute;
 pub mod flags;
 pub(crate) mod instruction;
@@ -13,7 +13,7 @@ mod registers;
 
 pub use registers::Registers;
 
-use crate::bus::Bus;
+use crate::target::z80::bus::Bus;
 use instruction::{ByteRegister, Instruction, Operand, RegisterPair};
 
 /// An index mode tells which register an instruction uses in place of HL.
@@ -26,6 +26,10 @@ pub(crate) enum IndexMode {
     /// Prefix `FD`: IY.
     Iy,
 }
+
+/// Number of bytes that a call or an interrupt puts on the stack: the address
+/// at which the program continues.
+pub(crate) const RETURN_SIZE: u16 = 2;
 
 /// A step outcome tells what the CPU did in one step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

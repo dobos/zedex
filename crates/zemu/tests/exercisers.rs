@@ -5,8 +5,8 @@
 
 use std::{fs, thread};
 
-use zemu::cpu::Cpu;
 use zemu::flat_memory::FlatMemory;
+use zemu::target::Cpu;
 
 const DIRECTORY: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../third_party/zexall/");

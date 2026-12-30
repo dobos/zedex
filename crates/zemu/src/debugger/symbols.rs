@@ -9,7 +9,7 @@ use std::path::Path;
 use super::lines::LineTable;
 pub use super::lines::{LineCode, LineLevel, SourceFile};
 use super::variables::VariableTable;
-use crate::disassembler::{AddressUse, Disassembly};
+use crate::target::{AddressUse, Disassembly};
 
 /// The first line of a debug file, with the version of its format.
 const FIRST_LINE: &str = "zasm-debug 1";

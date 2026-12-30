@@ -6,7 +6,21 @@ use super::flags::{
     compute_parity, compute_value_flags, subtract_bytes,
 };
 use super::instruction::{BlockOperation, Direction};
-use crate::bus::Bus;
+use crate::target::z80::bus::Bus;
+
+/// Check for an instruction that repeats itself, such as `LDIR`.
+///
+/// # Arguments
+/// * `bytes` - The first two bytes of the instruction.
+///
+/// # Returns
+/// True if the instruction repeats itself.
+///
+/// # Details
+/// These are the prefix `ED` and `B0` to `B3` or `B8` to `BB`.
+pub(crate) fn is_repeated_block(bytes: [u8; 2]) -> bool {
+    bytes[0] == 0xED && bytes[1] & 0xF4 == 0xB0
+}
 
 impl Cpu {
     /// Carry out a block instruction for one byte.

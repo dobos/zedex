@@ -26,7 +26,7 @@ Written in Rust. Libraries beyond the standard library are kept to a minimum.
 - Includes undocumented opcodes, flag bits 3 and 5, MEMPTR (WZ), the R register,
   the interrupt delay after `EI`, and IM 0/1/2.
 - Has no knowledge of any particular machine.
-- Opcodes are decoded into a named `Instruction`; only `cpu/instruction.rs` knows bit
+- Opcodes are decoded into a named `Instruction`; only `target/z80/cpu/instruction.rs` knows bit
   patterns. The decoder fills lookup tables at compile time. Decoding at run time instead
   made the CPU about 40% slower.
 
@@ -66,7 +66,7 @@ program of its own, such as `spectrum48`, with everything linked in.
 |---|---|
 | `zemu` | CPU, bus, device interface, common devices, debugger core, the thread that runs a machine. Gets ROM images as bytes; never reads the command line or opens files |
 | `terminal` | Command-line options, line editing, command history, Ctrl+C |
-| `debug_console` | The program `zdb`, which knows no machine |
+| `zdb` | The program `zdb`, which knows no machine |
 | `machine_driver` | What all machines share: run limits, debug modes, files, debugger commands, TCP |
 | `web_display` | HTTP server for picture and keyboard in a browser |
 | `spectrum` | Spectrum hardware, screen decoding, debugger tools, and one program per model in `src/bin` |

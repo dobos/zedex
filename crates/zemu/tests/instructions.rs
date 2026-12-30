@@ -4,8 +4,7 @@
 
 use std::fs;
 
-use zemu::bus::Bus;
-use zemu::cpu::{Cpu, Registers};
+use zemu::target::{Bus, Cpu, Registers};
 
 const TEST_FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),

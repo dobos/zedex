@@ -6,7 +6,7 @@ use super::flags::{
 };
 use super::instruction::{AccumulatorOperation, ShiftOperation};
 use super::{Cpu, IndexMode};
-use crate::bus::Bus;
+use crate::target::z80::bus::Bus;
 
 impl Cpu {
     /// Combine the accumulator with a byte.

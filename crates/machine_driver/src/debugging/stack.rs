@@ -1,7 +1,9 @@
 //! What the values on the stack mean.
 
 use zemu::debugger::Debugger;
+use zemu::debugger::registers::read_register;
 use zemu::debugger::symbols::Symbols;
+use zemu::target::STACK_POINTERS;
 
 use super::text::{format_address, format_source_places};
 
@@ -48,11 +50,11 @@ pub fn list_stack(
 ) -> Vec<StackEntry> {
     let machine = debugger.get_machine();
     let registers = &machine.cpu.registers;
-    let pointers = [
-        ("sp", registers.sp),
-        ("ix", registers.ix),
-        ("iy", registers.iy),
-    ];
+    let read_pointer = |name| Some((name, read_register(registers, name)?));
+    let pointers: Vec<(&str, u16)> = STACK_POINTERS
+        .into_iter()
+        .filter_map(read_pointer)
+        .collect();
     let frames = debugger.list_frames();
     let mut number = frame;
     let mut entries = Vec::new();
@@ -98,7 +100,7 @@ pub fn list_stack(
             notes.push(name.to_string());
         }
         let size = if is_single { 1 } else { 2 };
-        for (name, pointer) in pointers {
+        for &(name, pointer) in &pointers {
             let offset = u32::from(pointer).checked_sub(address);
             match offset.filter(|offset| *offset < size) {
                 Some(0) => notes.push(format!("<- {name}")),

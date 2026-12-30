@@ -9,10 +9,8 @@ use std::collections::BTreeMap;
 use std::thread;
 
 use zasm::target::z80::effects::*;
-use zemu::bus::Bus;
-use zemu::cpu::Cpu;
-use zemu::cpu::flags;
-use zemu::disassembler::Disassembly;
+use zemu::target::z80::cpu::flags;
+use zemu::target::{Bus, Cpu, Disassembly};
 
 /// Where the instruction is.
 const ADDRESS: u16 = 0x8000;

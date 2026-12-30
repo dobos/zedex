@@ -4,7 +4,7 @@
 use debug_protocol::{Ending as TextEnding, Event, Reply, Variable};
 use terminal::completion::complete_line;
 use zemu::debugger::StopReason;
-use zemu::debugger::register_access::write_register;
+use zemu::debugger::registers::RegisterKind;
 
 use super::adapter::{Adapter, Run};
 use super::completion::complete_command;
@@ -224,13 +224,12 @@ impl Adapter<'_> {
         let machine = self.debugger.get_machine_mut();
         let is_changed = match &target {
             Target::Register(register) => {
-                write_register(&mut machine.cpu, register, value)
+                register.write(&mut machine.cpu, value)
             }
-            Target::Flag(bit) if value <= 1 => {
-                let others = machine.cpu.registers.f & !bit;
-                let bit = if value == 1 { *bit } else { 0 };
-                machine.cpu.registers.f = others | bit;
-                true
+            Target::Flag(register, flag) if value <= 1 => {
+                let bit = u16::from(flag.bit);
+                let others = register.read(&machine.cpu.registers) & !bit;
+                register.write(&mut machine.cpu, others | (value * bit))
             }
             Target::Byte(address) if value <= 0xFF => {
                 machine.poke_memory(*address, value as u8)
@@ -240,12 +239,14 @@ impl Adapter<'_> {
                 machine.poke_memory(*address, low)
                     && machine.poke_memory(address.wrapping_add(1), high)
             }
-            Target::Flag(_) | Target::Byte(_) => false,
+            Target::Flag(..) | Target::Byte(_) => false,
         };
         if !is_changed {
             return Err(too_large());
         }
-        if target == Target::Register("pc".to_string()) {
+        if let Target::Register(register) = target
+            && register.kind == RegisterKind::Code
+        {
             self.entered_macros = 0;
             let event = self.describe_change();
             return {

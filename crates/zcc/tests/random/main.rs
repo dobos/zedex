@@ -34,8 +34,8 @@ use zcc::libraries::list_directories;
 use zcc::lowering::{Translation, translate_program};
 use zcc::program::Program;
 use zcc::target::{generate_function, write_program};
-use zemu::cpu::Cpu;
 use zemu::flat_memory::FlatMemory;
+use zemu::target::Cpu;
 
 use writer::{Call, RandomProgram, get_size};
 

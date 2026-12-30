@@ -2,9 +2,8 @@
 
 use std::collections::VecDeque;
 
-use crate::cpu::Registers;
-use crate::cpu::StepOutcome;
 use crate::machine::Machine;
+use crate::target::{RETURN_SIZE, Registers, StepOutcome};
 
 /// Most frames kept. Endless recursion drops the oldest ones.
 const MAXIMUM_DEPTH: usize = 1024;
@@ -91,7 +90,7 @@ impl CallStack {
             self.interrupt_count -= usize::from(frame.is_interrupt);
             self.frames.pop_back();
         }
-        let has_pushed = sp == before.sp.wrapping_sub(2);
+        let has_pushed = sp == before.sp.wrapping_sub(RETURN_SIZE);
         if outcome == StepOutcome::Instruction || !has_pushed {
             return;
         }

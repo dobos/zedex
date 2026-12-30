@@ -2,7 +2,7 @@
 
 use zemu::debugger::symbols::{LineLevel, SymbolTable, Symbols};
 use zemu::debugger::variables::{VariablePlace, VariableTable};
-use zemu::disassembler::Disassembly;
+use zemu::target::Disassembly;
 
 const DEBUG_FILE: &str = "\
 zasm-debug 1

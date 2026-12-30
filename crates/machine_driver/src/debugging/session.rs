@@ -3,6 +3,7 @@
 use zemu::debugger::HistoryEvent;
 use zemu::debugger::{Debugger, Goal, RunTime, StopReason, Tool, ToolError};
 use zemu::drive::{DriveAction, Request};
+use zemu::target::PROCESSOR_NAME;
 
 use super::commands::COMMANDS;
 use super::completion::complete_command;
@@ -98,8 +99,9 @@ impl<'a> Session<'a> {
     /// How it ended.
     pub fn run(mut self) -> Ending {
         let state = self.describe_state();
-        self.console
-            .print_text(&format!("Z80 debugger, try help\n{state}"));
+        self.console.print_text(&format!(
+            "{PROCESSOR_NAME} debugger, try help\n{state}"
+        ));
         // An earlier user may have seen the request, but this one has not.
         self.debugger.take_new_request();
         if let Some(request) = self.debugger.get_machine().get_request() {
@@ -138,8 +140,12 @@ impl<'a> Session<'a> {
     /// # Returns
     /// The time, PC and SP.
     fn get_place(&self) -> (RunTime, u16, u16) {
-        let sp = self.debugger.get_machine().cpu.registers.sp;
-        (self.debugger.get_run_time(), self.debugger.get_pc(), sp)
+        let debugger = &self.debugger;
+        (
+            debugger.get_run_time(),
+            debugger.get_pc(),
+            debugger.get_sp(),
+        )
     }
 
     /// Get the address at which the selected frame stands.

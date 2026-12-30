@@ -4,15 +4,15 @@ use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
 use debug_protocol::{Scope, SourceFrame, Variable};
-use zemu::cpu::Registers;
-use zemu::debugger::register_access::read_register;
+use zemu::debugger::registers::{
+    Flag, Register, RegisterKind, find_register, read_register,
+};
 use zemu::debugger::symbols::{SourcePlace, Symbols};
 use zemu::debugger::{Debugger, RunTime, StackFrame};
+use zemu::target::{REGISTER_GROUPS, Registers, TIME_UNIT};
 
 use super::stack::{StackEntry, list_stack};
-use super::text::{
-    find_flag_bit, format_flags, list_flags, parse_number, parse_value,
-};
+use super::text::{format_flags, parse_number, parse_value};
 use super::variables::{Object, ObjectPart, ObjectReader};
 
 /// Values below this one are not shown as names, because they are rarely
@@ -21,17 +21,6 @@ const LOWEST_NAMED_VALUE: u16 = 0x100;
 
 /// Number of values on the stack that are shown.
 const STACK_SIZE: u64 = 32;
-
-/// The registers that programs use all the time.
-const MAIN_REGISTERS: [&str; 9] =
-    ["a", "f", "bc", "de", "hl", "ix", "iy", "sp", "pc"];
-/// The other set of registers.
-const ALTERNATE_REGISTERS: [&str; 4] = ["af'", "bc'", "de'", "hl'"];
-/// The registers for interrupts and refresh.
-const SYSTEM_REGISTERS: [&str; 5] = ["i", "r", "im", "iff1", "iff2"];
-/// The pairs that consist of two registers with names of their own.
-const PAIRS: [(&str, [&str; 2]); 3] =
-    [("bc", ["b", "c"]), ("de", ["d", "e"]), ("hl", ["h", "l"])];
 
 /// A variable group is something that an editor can unfold.
 #[derive(Clone, Debug)]
@@ -44,22 +33,19 @@ enum VariableGroup {
     Parts(Object, String),
     /// Registers with these names.
     Registers(&'static [&'static str]),
-    /// The single flags.
-    Flags,
+    /// The single flags of a register.
+    Flags(&'static Register, &'static [Flag]),
     /// The values on the stack.
     Stack,
 }
 
-/// Name of the line with the time since the machine stopped before.
-const TIME_NAME: &str = "T-states";
-
 /// A target is something that the user can change.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub enum Target {
-    /// The register with this name in lower case.
-    Register(String),
-    /// The flag with this bit.
-    Flag(u8),
+    /// A register.
+    Register(&'static Register),
+    /// A flag of a register.
+    Flag(&'static Register, Flag),
     /// The byte at an address.
     Byte(u16),
     /// The word at an address.
@@ -179,17 +165,16 @@ impl Views {
             };
             return Ok(self.build_variable(&reader, owner, part));
         }
-        let registers = &self.stack[owner].registers;
         let is_name = || {
-            let name = text.strip_prefix('$').unwrap_or(text).to_lowercase();
-            read_register(registers, &name).is_some()
+            let name = text.strip_prefix('$').unwrap_or(text);
+            find_register(name).is_some()
                 || debugger.symbols.find_value(text).is_some()
         };
         if is_hovered && !is_name() {
             return Err("this is neither a register nor a name".into());
         }
         Ok(Variable {
-            value: read_place(debugger, registers, text)?,
+            value: read_place(debugger, &self.stack[owner].registers, text)?,
             ..Variable::default()
         })
     }
@@ -295,7 +280,7 @@ impl Views {
         let place = group.checked_sub(1).and_then(|n| self.groups.get(n));
         let (owner, group) = place.ok_or("these values have gone")?;
         let owner = *owner;
-        if name == TIME_NAME {
+        if name == TIME_UNIT {
             return Err("the time cannot be changed".into());
         }
         if let VariableGroup::Stack = group {
@@ -317,10 +302,13 @@ impl Views {
             return Err(reason.into());
         }
         Ok(match group {
-            VariableGroup::Flags => {
-                Target::Flag(find_flag_bit(name).ok_or("no such flag")?)
+            VariableGroup::Flags(register, flags) => {
+                let flag = flags.iter().find(|flag| flag.name == name);
+                Target::Flag(register, *flag.ok_or("no such flag")?)
             }
-            _ => Target::Register(name.to_lowercase()),
+            _ => {
+                Target::Register(find_register(name).ok_or("no such register")?)
+            }
         })
     }
 
@@ -350,33 +338,31 @@ impl Views {
         let caller = owner
             .checked_sub(1)
             .and_then(|number| self.stack[number].entry.as_ref());
-        let title = match caller {
-            None => "Registers",
-            Some(call) if call.is_interrupt => "Registers when interrupted",
-            Some(_) => "Registers before the call",
+        let time = match caller {
+            None => "",
+            Some(call) if call.is_interrupt => " when interrupted",
+            Some(_) => " before the call",
         };
         let mut groups = Vec::new();
         let reader = ObjectReader::new(debugger, owner);
         if reader.is_compiled() {
-            groups.push(("Local variables", VariableGroup::Locals));
+            groups.push(("Local variables".into(), VariableGroup::Locals));
         }
         if !reader.list_globals().is_empty() {
-            groups.push(("Global variables", VariableGroup::Globals));
+            groups.push(("Global variables".into(), VariableGroup::Globals));
         }
-        groups.extend([
-            (title, VariableGroup::Registers(&MAIN_REGISTERS)),
-            ("Stack", VariableGroup::Stack),
-            (
-                "Alternate registers",
-                VariableGroup::Registers(&ALTERNATE_REGISTERS),
-            ),
-            (
-                "Interrupts and refresh",
-                VariableGroup::Registers(&SYSTEM_REGISTERS),
-            ),
-        ]);
+        for (index, registers) in REGISTER_GROUPS.iter().enumerate() {
+            let title = registers.title;
+            let group = VariableGroup::Registers(registers.names);
+            if index == 0 {
+                groups.push((format!("{title}{time}"), group));
+                groups.push(("Stack".into(), VariableGroup::Stack));
+            } else {
+                groups.push((title.into(), group));
+            }
+        }
         let scopes = groups.into_iter().map(|(name, group)| Scope {
-            name: name.to_string(),
+            name,
             group: self.add_group(owner, group),
         });
         Some(scopes.collect())
@@ -411,14 +397,14 @@ impl Views {
         let registers = self.stack[owner].registers.clone();
         let names = match group {
             VariableGroup::Registers(names) => names,
-            VariableGroup::Flags => {
-                let flags = list_flags(registers.f).into_iter();
-                let build_flag = |(name, is_set): (&str, bool)| Variable {
-                    name: name.to_string(),
-                    value: u8::from(is_set).to_string(),
+            VariableGroup::Flags(register, flags) => {
+                let value = register.read(&registers);
+                let build_flag = |flag: &Flag| Variable {
+                    name: flag.name.to_string(),
+                    value: u8::from(flag.is_set(value)).to_string(),
                     ..Variable::default()
                 };
-                return Some(flags.map(build_flag).collect());
+                return Some(flags.iter().map(build_flag).collect());
             }
             VariableGroup::Stack => {
                 let entries = list_stack(debugger, symbols, owner, STACK_SIZE);
@@ -428,23 +414,26 @@ impl Views {
             _ => return None,
         };
         let mut variables = Vec::new();
-        for name in names {
-            let pair = PAIRS.iter().find(|(pair, _)| pair == name);
-            let parts = match (*name, pair) {
-                ("f", _) => Some(VariableGroup::Flags),
-                (_, Some((_, parts))) => Some(VariableGroup::Registers(parts)),
+        for register in names.iter().filter_map(|name| find_register(name)) {
+            let parts = match register.kind {
+                RegisterKind::Flags(flags) => {
+                    Some(VariableGroup::Flags(register, flags))
+                }
+                RegisterKind::Pair(names) => {
+                    Some(VariableGroup::Registers(names))
+                }
                 _ => None,
             };
             variables.push(Variable {
-                name: name.to_uppercase(),
-                value: format_register(symbols, &registers, name),
+                name: register.name.to_uppercase(),
+                value: format_register(symbols, &registers, register),
                 parts: parts.map(|parts| self.add_group(owner, parts)),
                 ..Variable::default()
             });
         }
-        if owner == 0 && names == MAIN_REGISTERS {
+        if owner == 0 && names == REGISTER_GROUPS[0].names {
             variables.push(Variable {
-                name: TIME_NAME.to_string(),
+                name: TIME_UNIT.to_string(),
                 value: describe_time(self.time),
                 ..Variable::default()
             });
@@ -484,10 +473,8 @@ fn read_place(
     registers: &Registers,
     text: &str,
 ) -> Result<String, String> {
-    if let Some(name) = text.strip_prefix('$').map(str::to_lowercase)
-        && read_register(registers, &name).is_some()
-    {
-        return Ok(format_register(&debugger.symbols, registers, &name));
+    if let Some(register) = text.strip_prefix('$').and_then(find_register) {
+        return Ok(format_register(&debugger.symbols, registers, register));
     }
     let address = text
         .strip_prefix('(')
@@ -500,11 +487,10 @@ fn read_place(
         let word = u16::from_le_bytes([low, high]);
         return Ok(format!("0x{low:02X} ({low}), word 0x{word:04X} ({word})"));
     }
-    let name = text.to_lowercase();
     if debugger.symbols.find_value(text).is_none()
-        && read_register(registers, &name).is_some()
+        && let Some(register) = find_register(text)
     {
-        return Ok(format_register(&debugger.symbols, registers, &name));
+        return Ok(format_register(&debugger.symbols, registers, register));
     }
     let value = read_operand(debugger, registers, text)?;
     Ok(format!("0x{value:04X} ({value})"))
@@ -544,7 +530,7 @@ fn read_operand(
     };
     let register = match debugger.symbols.find_value(name) {
         Some(_) => None,
-        None => read_register(registers, &name.to_lowercase()),
+        None => read_register(registers, name),
     };
     let value = match register {
         Some(value) => value,
@@ -596,34 +582,35 @@ fn build_stack_value(entry: &StackEntry) -> Variable {
 /// # Arguments
 /// * `symbols` - Names for addresses.
 /// * `registers` - The registers.
-/// * `name` - Name of the register.
+/// * `register` - The register that is wanted.
 ///
 /// # Returns
 /// A text such as `0x8034 (32820) message`.
 fn format_register(
     symbols: &Symbols,
     registers: &Registers,
-    name: &str,
+    register: &Register,
 ) -> String {
-    let value = read_register(registers, name).unwrap_or_default();
-    match name {
-        "f" => format!("0x{value:02X} {}", format_flags(registers.f))
-            .trim_end()
-            .to_string(),
-        "im" | "iff1" | "iff2" => value.to_string(),
-        "a" => {
-            let character = match registers.a {
-                0x20..=0x7E => format!(" '{}'", char::from(registers.a)),
+    let value = register.read(registers);
+    match register.kind {
+        RegisterKind::Flags(flags) => {
+            let names = format_flags(flags, value);
+            format!("0x{value:02X} {names}").trim_end().to_string()
+        }
+        RegisterKind::Setting(_) => value.to_string(),
+        RegisterKind::Byte => format!("0x{value:02X} ({value})"),
+        RegisterKind::Character => {
+            let character = match value as u8 {
+                code @ 0x20..=0x7E => format!(" '{}'", char::from(code)),
                 _ => String::new(),
             };
             format!("0x{value:02X} ({value}){character}")
         }
-        "pc" => match symbols.describe_address(value) {
+        RegisterKind::Code => match symbols.describe_address(value) {
             Some(place) => format!("0x{value:04X} {place}"),
             None => format!("0x{value:04X}"),
         },
-        _ if name.len() == 1 => format!("0x{value:02X} ({value})"),
-        _ => {
+        RegisterKind::Word | RegisterKind::Pair(_) => {
             let place = symbols
                 .find_name(value)
                 .filter(|_| value >= LOWEST_NAMED_VALUE)

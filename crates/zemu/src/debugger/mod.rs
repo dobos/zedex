@@ -6,7 +6,7 @@
 mod calls;
 mod history;
 mod lines;
-pub mod register_access;
+pub mod registers;
 pub mod symbols;
 mod tool;
 pub mod variables;
@@ -17,10 +17,9 @@ pub use tool::{Suggestion, Tool, ToolError};
 
 use std::collections::{BTreeSet, VecDeque};
 
-use crate::cpu::StepOutcome;
-use crate::disassembler::Disassembly;
 use crate::drive::Request;
 use crate::machine::{Machine, StepResult};
+use crate::target::{Disassembly, RETURN_SIZE, StepOutcome, is_repeated_block};
 use calls::CallStack;
 use history::History;
 use symbols::Symbols;
@@ -163,6 +162,14 @@ impl Debugger {
         self.machine.cpu.registers.pc
     }
 
+    /// Get the address of the top of the stack.
+    ///
+    /// # Returns
+    /// The value of SP.
+    pub fn get_sp(&self) -> u16 {
+        self.machine.cpu.registers.sp
+    }
+
     /// Reset the machine and forget calls and history. Breakpoints and
     /// names stay.
     pub fn reset(&mut self) {
@@ -227,7 +234,7 @@ impl Debugger {
             });
             address = call.origin;
             registers = &call.registers;
-            stack_start = call.stack_address.wrapping_add(2);
+            stack_start = call.stack_address.wrapping_add(RETURN_SIZE);
         }
         frames.push(StackFrame {
             address,
@@ -557,7 +564,9 @@ impl Debugger {
     /// # Returns
     /// True if the instruction there repeats itself.
     fn is_repeated_block(&self, address: u16) -> bool {
-        let opcode = self.machine.peek_memory(address.wrapping_add(1));
-        self.machine.peek_memory(address) == 0xED && opcode & 0xF4 == 0xB0
+        is_repeated_block([
+            self.machine.peek_memory(address),
+            self.machine.peek_memory(address.wrapping_add(1)),
+        ])
     }
 }

@@ -7,7 +7,7 @@ use super::instruction::{
     ByteRegister, Condition, Instruction, Operand, Pointer, RegisterPair,
 };
 use super::{Cpu, IndexMode};
-use crate::bus::Bus;
+use crate::target::z80::bus::Bus;
 
 impl Cpu {
     /// Carry out an instruction.

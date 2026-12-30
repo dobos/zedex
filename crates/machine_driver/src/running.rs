@@ -7,6 +7,7 @@ use std::{fs, thread};
 use zemu::drive::Request;
 use zemu::machine::Machine;
 use zemu::runner::Runner;
+use zemu::target::TIME_UNIT;
 
 use crate::options::{Options, UsageError};
 
@@ -94,7 +95,7 @@ pub fn run_machine(machine: Machine, limit: RunLimit) -> Machine {
     let cycles = machine.get_clock() - start_clock;
     let emulated = cycles as f64 / f64::from(machine.get_clock_rate());
     println!(
-        "{cycles} T-states: {emulated:.2} s of the real machine \
+        "{cycles} {TIME_UNIT}: {emulated:.2} s of the real machine \
          in {elapsed:.3} s"
     );
     machine

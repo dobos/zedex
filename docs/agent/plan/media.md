@@ -1,6 +1,6 @@
 # Tapes and other media
 
-Status: steps 1 and 2 are done (D53 to D56, D64). Dialogs (steps 3 and 4) come after ZC. The code: `emulator/src/drive.rs`,
+Status: steps 1 and 2 are done (D53 to D56, D64). Dialogs (steps 3 and 4) come after ZC. The code: `zemu/src/drive.rs`,
 `spectrum/src/tape/` and `machine_driver/src/debugging/session.rs`. For users, see [the manual](../../debugger.md#loading-and-saving-with-tape-files).
 
 Related: [emulator](emulator.md) (hardware), [debugger](debugger.md), [display](display.md),

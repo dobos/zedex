@@ -9,9 +9,8 @@ use std::path::Path;
 use zasm::assembler::assemble;
 use zasm::program::Program;
 use zasm::target::measure_time;
-use zemu::cpu::Cpu;
-use zemu::disassembler::Disassembly;
 use zemu::flat_memory::FlatMemory;
+use zemu::target::{Cpu, Disassembly};
 
 const ROM_FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),

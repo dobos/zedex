@@ -1,9 +1,10 @@
 //! The commands that work with every machine.
 
 use zemu::debugger::HistoryEvent;
-use zemu::debugger::register_access::{REGISTER_NAMES, write_register};
+use zemu::debugger::registers::find_register;
 use zemu::debugger::symbols::{LineLevel, SourcePlace, Symbols};
 use zemu::debugger::{Goal, LineMode, StopReason, ToolError};
+use zemu::target::REGISTERS;
 
 use super::frames::{
     select_called, select_caller, show_calls, show_frame, show_stack,
@@ -613,12 +614,12 @@ fn set_register(session: &mut Session, arguments: &[&str]) -> CommandResult {
         }
         return Ok(String::new());
     }
-    if !REGISTER_NAMES.contains(&name.as_str()) {
-        let names = REGISTER_NAMES.join(" ");
+    let Some(register) = find_register(&name) else {
+        let names = REGISTERS.map(|register| register.name).join(" ");
         return Err(format!("no register {name}; there are: {names}").into());
-    }
+    };
     let is_changed = u16::try_from(number)
-        .is_ok_and(|value| write_register(&mut machine.cpu, &name, value));
+        .is_ok_and(|value| register.write(&mut machine.cpu, value));
     if !is_changed {
         return Err(format!("{} is too large for {name}", arguments[1]).into());
     }

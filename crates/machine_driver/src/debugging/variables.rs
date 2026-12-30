@@ -14,11 +14,12 @@
 use std::ops::Range;
 use std::str::Chars;
 
-use zemu::debugger::register_access::read_register;
+use zemu::debugger::registers::find_register;
 use zemu::debugger::variables::{
     SourceVariable, VariableField, VariablePlace, VariableTable, VariableType,
 };
 use zemu::debugger::{Debugger, StackFrame};
+use zemu::target::get_frame_pointer;
 
 use super::commands::{CommandResult, check_count};
 use super::session::Session;
@@ -231,9 +232,7 @@ impl<'a> ObjectReader<'a> {
         let Ok(name) = take_name(&mut rest) else {
             return false;
         };
-        let registers = &self.frame.registers;
-        let is_register =
-            || read_register(registers, &name.to_lowercase()).is_some();
+        let is_register = || find_register(name).is_some();
         self.find_variable(name).is_ok()
             && (self.is_compiled() || !is_register())
     }
@@ -559,7 +558,7 @@ impl<'a> ObjectReader<'a> {
         table: usize,
         variable: &SourceVariable,
     ) -> Object {
-        let base = self.frame.registers.ix;
+        let base = get_frame_pointer(&self.frame.registers);
         let address = match variable.place {
             VariablePlace::Address(address) => address,
             VariablePlace::Frame(distance) => {

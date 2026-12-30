@@ -5,9 +5,9 @@
 //! and all others are entered as they are.
 
 use terminal::completion::Completion;
-use zemu::debugger::register_access::REGISTER_NAMES;
 use zemu::debugger::{Debugger, Tool};
 use zemu::keyboard::Key;
+use zemu::target::REGISTERS;
 
 use super::commands::COMMANDS;
 
@@ -225,9 +225,10 @@ fn list_values(
     let is_number =
         ["ADDRESS", "VALUE", "COUNT", "SIZE", "BYTE"].contains(&choice);
     if is_number && partial.starts_with(REGISTER_START) {
-        let names =
-            REGISTER_NAMES.map(|name| format!("{REGISTER_START}{name}"));
-        return collect_words(names);
+        let names = REGISTERS.iter().map(|register| register.name);
+        return collect_words(
+            names.map(|name| format!("{REGISTER_START}{name}")),
+        );
     }
     let is_wanted = |name: &&str| partial.contains('.') || !name.contains('.');
     match choice {
@@ -254,7 +255,9 @@ fn list_values(
             let names = symbols.list_source_names().into_iter();
             collect_words(names.map(|name| format!("{name}:")))
         }
-        "REGISTER" => collect_words(REGISTER_NAMES),
+        "REGISTER" => {
+            collect_words(REGISTERS.iter().map(|register| register.name))
+        }
         "KEY" => {
             let has_key = |name: &String| {
                 Key::from_name(name).is_some_and(|key| machine.has_key(key))

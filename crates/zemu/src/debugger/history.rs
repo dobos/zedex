@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use crate::disassembler::Disassembly;
+use crate::target::Disassembly;
 
 /// Number of steps remembered.
 const CAPACITY: usize = 4096;

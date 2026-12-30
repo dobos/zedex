@@ -1,8 +1,5 @@
 //! Checks the debugger core with small programs.
 
-use zemu::debugger::register_access::{
-    REGISTER_NAMES, read_register, write_register,
-};
 use zemu::debugger::{Debugger, Goal, StopReason};
 use zemu::device::{Device, Effect};
 use zemu::devices::MemoryBlock;
@@ -220,19 +217,4 @@ fn verify_endless_recursion() {
     debugger.run(Goal::Steps(20_000), &mut is_never_pausing);
     assert_eq!(debugger.get_calls().len(), 1024);
     assert_eq!(debugger.get_history().len(), 4096);
-}
-
-/// Verify that every register can be written and read by name.
-#[test]
-fn verify_register_access() {
-    let mut debugger = build_debugger(&[]);
-    let cpu = &mut debugger.get_machine_mut().cpu;
-    for name in REGISTER_NAMES {
-        assert!(write_register(cpu, name, 1), "{name}");
-        assert_eq!(read_register(&cpu.registers, name), Some(1), "{name}");
-    }
-    assert!(!write_register(cpu, "a", 0x100));
-    assert!(!write_register(cpu, "im", 3));
-    assert!(!write_register(cpu, "xy", 0));
-    assert_eq!(read_register(&cpu.registers, "xy"), None);
 }

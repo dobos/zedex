@@ -1,10 +1,9 @@
 //! A computer made of a CPU and plugged-in devices.
 
-use crate::bus::Bus;
-use crate::cpu::{Cpu, StepOutcome};
 use crate::device::{Device, Effect};
 use crate::drive::{Drive, DriveAnswer, Request};
 use crate::keyboard::Key;
+use crate::target::{Bus, Cpu, StepOutcome};
 use crate::video::Frame;
 
 /// Number of 256-byte pages the CPU can address.
