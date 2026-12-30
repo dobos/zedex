@@ -310,6 +310,8 @@ A common part with `L` characters that is used `n` times saves about `(n - 1) * 
 
 **What changes the price:** a table for each string instead of a hidden function (the idea in [zc_implementation](zc_implementation.md)) would need a few bytes for each piece. Then even short words are worth it. So the table comes first.
 
+**All these numbers come from code that is not optimized.** With an optimizer, a piece gets cheaper, so the third step stays on the list (owner, 2026-12-30). Measure again then, before deciding.
+
 **To mind:** the constants have to be in the same section, or in one that is always there. Constants never change, but a cast can take the `const` away. `str a = "x";` is a buffer with its own characters; only its start value can be shared. More pieces take more time, 500 to 700 T-states each; that does not count against memory (D299), but should be shown.
 
 **How to find the parts:** compare all constants of a section, take the part that saves most, cut, and start again. The best result of all is known to be hard to find; one that is good enough is not. The numbers of the price belong to the target (D301).

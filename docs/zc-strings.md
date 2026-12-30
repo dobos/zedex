@@ -666,6 +666,6 @@ The rule is in `target/z80/costs.rs`, as another processor has other numbers. It
 
 ## Not built yet
 
-- **The debugger** does not show a `str` as text yet.
+- **The debugger** shows strings, but it cannot change a whole one yet, only single characters.
 
 The plan for it is in the [proposal](zc-strings-proposal.md).

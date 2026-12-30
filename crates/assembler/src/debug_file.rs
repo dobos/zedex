@@ -31,9 +31,15 @@
 //! u8, i8, u16, i16, bool, char, void, function
 //! pointer 1                    to type 1
 //! array 1 20                   20 of type 1, or 0 if nobody knows how many
+//! string 1 20                  a string in 20 of type 1, the last one for the
+//!                              0 at its end; or 0 if its size travels with it
+//! string_address 1             the address of a string that can only be read
 //! struct 3 Ball 0:1:x 1:4:y    size, name, then offset, type and name of
 //!                              each field
 //! ```
+//!
+//! If the size of the string `line` travels with it, the variable `line.size`
+//! has it. No name of the source has a point, so debuggers can hide it.
 //!
 //! A variable is at its place while the code in the range runs. The place is
 //! `address 8010`, `frame -3` for a distance from `IX`, or `reference -3` if

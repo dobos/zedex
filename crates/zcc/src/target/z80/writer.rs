@@ -581,6 +581,10 @@ fn describe_type(kind: &SourceType) -> String {
         SourceType::Plain(name) => (*name).to_string(),
         SourceType::Pointer(target) => format!("pointer {target}"),
         SourceType::Array(element, count) => format!("array {element} {count}"),
+        SourceType::String(element, size) => format!("string {element} {size}"),
+        SourceType::StringAddress(element) => {
+            format!("string_address {element}")
+        }
         SourceType::Structure(name, size, fields) => {
             let fields = fields.iter().map(|field| {
                 format!(" {}:{}:{}", field.offset, field.kind, field.name)

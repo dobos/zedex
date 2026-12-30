@@ -254,6 +254,8 @@ a struct can have a pointer to itself.
 |---|---|
 | `debug_type 4, "struct 3 Ball 0:1:x 1:4:next"` | size, name, and for each field its offset, type and name |
 | `debug_type 2, "pointer 1"`, `"array 1 768"`, `"u8"` | an address of type 1; 768 of type 1 (0: unknown); a plain type |
+| `debug_type 5, "string 1 20"` | a string in 20 characters of type 1, with the 0 (0: its size travels with it) |
+| `debug_type 6, "string_address 1"` | the address of a string that can only be read, `const str` |
 | `debug_variable "a", 1, frame, -3` | from here on, `a` with type 1 is at `IX-3` |
 | `debug_variable "a", 1, reference, 4` | the address of `a` is at `IX+4` |
 | `debug_variable "a", 1, address, table` | it is at this address; outside of a `proc`, the whole program knows it |
@@ -261,6 +263,8 @@ a struct can have a pointer to itself.
 
 A place is valid until the next line for the same variable or the end of the `proc`. In the debug file, this becomes
 `variable START SIZE TYPE PLACE VALUE NAME`, with `0000 10000` for the whole program.
+
+A variable `line.size` has the size of the string `line`. No name of the source has a point, so the debugger can hide it.
 
 This is not enough yet for variables that are pushed before a call or exchanged with the second register set. They
 need places relative to the return address, two places at once, and names such as `bc'`. See "Local variables of ZC"

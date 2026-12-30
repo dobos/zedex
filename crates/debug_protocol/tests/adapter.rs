@@ -78,6 +78,23 @@ void main() {
 }
 ";
 
+/// A compiled program with strings. The tests know its lines, too.
+const STRING_SOURCE: &str = "\
+section PROGRAM { start = 0x8000; size = 0x1000; default; }
+str[6] planet = \"Mars\";
+str[2][4] rows = { \"one\", \"two\" };
+const str NAME = \"Ada\";
+u8 a;
+void change(str line, const str text) {
+    line[0] = text[0];
+    a++;
+}
+void main() {
+    change(planet, NAME);
+    change(rows[1], NAME);
+}
+";
+
 /// An editor sends requests and keeps the events that arrive.
 struct Editor {
     input: BufReader<TcpStream>,
@@ -439,19 +456,20 @@ fn build_program(name: &str) -> Program {
     Program { source, tape }
 }
 
-/// Compile the other test program.
+/// Compile a test program.
 ///
 /// # Arguments
 /// * `name` - Name of the directory for its files.
+/// * `text` - Its source.
 /// * `has_assembly` - True to write the assembly, too.
 ///
 /// # Returns
 /// The program.
-fn compile_program(name: &str, has_assembly: bool) -> Program {
+fn compile_program(name: &str, text: &str, has_assembly: bool) -> Program {
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     fs::create_dir_all(&directory).unwrap();
     let source = directory.join("balls.zc");
-    fs::write(&source, COMPILED_SOURCE).unwrap();
+    fs::write(&source, text).unwrap();
     let tape = source.with_extension("tap");
     let settings = ResultSettings {
         paths: ResultPaths {
@@ -854,7 +872,7 @@ fn verify_wrong_program() {
 /// Verify a compiled program: where it begins, its lines and breakpoints.
 #[test]
 fn verify_compiled_lines() {
-    let program = compile_program("compiled_lines", true);
+    let program = compile_program("compiled_lines", COMPILED_SOURCE, true);
     let mut editor = Editor::connect();
     // The first statement, because `count` has no place before that.
     editor.start_program(&program, &[16], true);
@@ -886,7 +904,7 @@ fn verify_compiled_lines() {
 /// is not offered if nobody has written it.
 #[test]
 fn verify_compiled_start() {
-    let program = compile_program("compiled_start", false);
+    let program = compile_program("compiled_start", COMPILED_SOURCE, false);
     let mut editor = Editor::connect();
     editor.start_program(&program, &[7], true);
     let stop = editor.wait_for_stop();
@@ -900,7 +918,7 @@ fn verify_compiled_start() {
 /// Verify the variables of a compiled program: groups, parts and changes.
 #[test]
 fn verify_compiled_variables() {
-    let program = compile_program("compiled_variables", false);
+    let program = compile_program("compiled_variables", COMPILED_SOURCE, false);
     let mut editor = Editor::connect();
     editor.start_program(&program, &[18], false);
     editor.wait_for_stop();
@@ -988,6 +1006,37 @@ fn verify_compiled_variables() {
     }
     let machine = editor.quit();
     assert_eq!(machine.cpu.registers.get_hl(), 0x1234);
+}
+
+/// Verify what an editor shows for the strings of a compiled program.
+#[test]
+fn verify_compiled_strings() {
+    let program = compile_program("compiled_strings", STRING_SOURCE, false);
+    let mut editor = Editor::connect();
+    editor.start_program(&program, &[8], false);
+    editor.wait_for_stop();
+    let body = editor.request("scopes", json!({"frameId": 0}));
+    let [locals, globals] =
+        [0, 1].map(|index| body["scopes"][index]["variablesReference"].clone());
+    let shown = editor.list_variables(&locals);
+    assert_eq!(shown[0], "line=\"Aars\"");
+    assert!(shown[1].starts_with("text=0x"), "{shown:?}");
+    assert!(shown[1].ends_with(" \"Ada\""), "{shown:?}");
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    let shown = editor.list_variables(&globals);
+    assert_eq!(shown[..2], ["planet=\"Aars\"", "rows={ \"one\", \"two\" }"]);
+    let arguments = json!({"variablesReference": locals});
+    let body = editor.request("variables", arguments);
+    let line = &body["variables"][0];
+    assert_eq!(line["type"], "str[6]");
+    assert_eq!(line["indexedVariables"], 6);
+    assert_eq!(editor.read_value("line[1]", 0), "'a' (97)");
+
+    // The same function with a shorter string.
+    editor.go("continue");
+    let shown = editor.enter("variables");
+    assert!(shown.starts_with("str[4] line = \"Awo\"\nconst str text = "));
+    editor.quit();
 }
 
 /// Verify what stands under the mouse in an assembly source.

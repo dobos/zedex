@@ -30,11 +30,23 @@ type 12 array 2 20
 type 13 array 2 0
 type 14 function
 type 15 array 7 2
+type 16 string 6 6
+type 17 string 6 0
+type 18 string_address 6
+type 19 array 16 2
+type 20 struct 7 Entry 0:16:title 6:2:score
 variable 8002 10 2 frame -1 index
 variable 8002 10 4 frame -3 ball
 variable 8002 10 13 reference -5 list
 variable 8002 10 9 frame -6 title
 variable 8010 2 2 frame -1 later
+variable 8020 4 17 reference -8 line
+variable 8020 4 2 frame -9 line.size
+variable 8020 4 16 address A00F full
+variable 8020 4 18 address A031 name
+variable 8020 4 19 address A00F rows
+variable 8020 4 20 address A00F entry
+variable 8022 2 17 reference -8 lost
 variable 0000 10000 0 address A000 balls
 variable 0000 10000 7 address A00F title
 variable 0000 10000 5 address A031 message
@@ -60,6 +72,9 @@ fn build_debugger() -> Debugger {
             assert!(machine.poke_memory(address + offset as u16, byte));
         }
     };
+    // The size of `line` and its address.
+    poke(0x8FF7, &[5, 0x00, 0xB0]);
+    poke(0xB000, b"Moon\0other");
     // From the lowest: title, list, ball, index.
     poke(0x8FFA, &[0xFF, 0x1B, 0xA0, 0x05, 0xA0, 2]);
     // The next one of the second ball is the first one.
@@ -178,6 +193,78 @@ fn verify_lists() {
         debugger.get_machine_mut().cpu.registers.pc = address;
         assert_eq!(list_names(&debugger, false), expected, "{address:04X}");
     }
+}
+
+/// Verify that strings are shown as the source writes them, and that nothing
+/// is shown that is behind their space.
+#[test]
+fn verify_strings() {
+    let mut debugger = build_debugger();
+    debugger.get_machine_mut().cpu.registers.pc = 0x8020;
+    let text = "\"a\\\"\\n\\x01\\\\!\"";
+    let reader = ObjectReader::new(&debugger, 0);
+    let names = reader.list_locals().into_iter().map(|part| part.name);
+    // `line.size` is a variable of the compiler.
+    let names: Vec<_> = names.collect();
+    assert_eq!(names, ["line", "full", "name", "rows", "entry"]);
+    for (expression, kind, expected) in [
+        ("line", "str[5]", "\"Moon\""),
+        ("line[4]", "char", "(0)"),
+        ("*line", "char", "'M' (77)"),
+        // This one has no 0 at its end.
+        ("full", "str[6]", text),
+        ("full[5]", "char", "'!' (33)"),
+        ("name", "const str", &format!("0xA00F balls+F {text}")),
+        ("name[0]", "char", "'a' (97)"),
+        ("rows", "str[2][6]", &format!("{{ {text}, \"\" }}")),
+        ("rows[0]", "str[6]", text),
+        ("rows[1][0]", "char", "(0)"),
+        (
+            "entry",
+            "Entry",
+            &format!("{{ title = {text}, score = 0 }}"),
+        ),
+        ("entry.title", "str[6]", text),
+    ] {
+        let object = reader.find_object(expression).unwrap();
+        assert_eq!(reader.describe_type(object), kind, "{expression}");
+        assert_eq!(reader.format_value(object), expected, "{expression}");
+    }
+    for (expression, expected) in [
+        ("line[5]", "there is no element 5, only 0 to 4"),
+        ("line[-1]", "there is no element -1, only 0 to 4"),
+        ("full[6]", "there is no element 6, only 0 to 5"),
+        ("line.size", "a str[5] is no struct"),
+    ] {
+        let found = reader.find_object(expression);
+        assert_eq!(found, Err(expected.to_string()), "{expression}");
+    }
+    for (expression, count, last) in [
+        ("line", Some(5), "line[4]"),
+        ("full", Some(6), "full[5]"),
+        ("rows", Some(2), "rows[1]"),
+        ("name", None, "*name"),
+    ] {
+        let object = reader.find_object(expression).unwrap();
+        assert_eq!(reader.count_elements(object), count, "{expression}");
+        let parts = reader.list_parts(object, expression, 0..99);
+        assert_eq!(parts.len(), count.unwrap_or(1), "{expression}");
+        assert_eq!(parts.last().unwrap().expression, last);
+    }
+
+    // The size counts, and not only the 0.
+    debugger.get_machine_mut().poke_memory(0x8FF7, 3);
+    let reader = ObjectReader::new(&debugger, 0);
+    let line = reader.find_object("line").unwrap();
+    assert_eq!(reader.describe_type(line), "str[3]");
+    assert_eq!(reader.format_value(line), "\"Moo\"");
+
+    // A file without the size still shows the string up to its 0.
+    debugger.get_machine_mut().cpu.registers.pc = 0x8022;
+    let reader = ObjectReader::new(&debugger, 0);
+    let lost = reader.find_object("lost").unwrap();
+    assert_eq!(reader.describe_type(lost), "str");
+    assert_eq!(reader.format_value(lost), "\"Moon\"");
 }
 
 /// Verify that a text without an end does not fill the screen.

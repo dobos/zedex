@@ -288,6 +288,11 @@ pub enum SourceType {
     Pointer(usize),
     /// So many of the same type. 0 if nobody knows how many.
     Array(usize, i64),
+    /// A string in so many characters of this type. 0 for a parameter `str`,
+    /// whose size is in a variable of its own, as `line.size`.
+    String(usize, i64),
+    /// The address of a string with characters of this type, `const str`.
+    StringAddress(usize),
     /// A struct with its name, its size and its fields.
     Structure(String, i64, Vec<SourceField>),
 }

@@ -30,6 +30,11 @@ pub enum VariableType {
     Pointer(usize),
     /// Several of this type. 0 if nobody knows how many.
     Array(usize, u16),
+    /// A string in so many characters of this type, with the 0 at its end. 0
+    /// if the size is in a variable of its own, see `name_size`.
+    String(usize, u16),
+    /// The address of a string with characters of this type.
+    StringAddress(usize),
     /// A struct.
     Structure {
         /// Its name.
@@ -77,6 +82,25 @@ pub struct SourceVariable {
     pub code: Option<Range<u32>>,
 }
 
+impl SourceVariable {
+    /// Name the variable that has the size of this one.
+    ///
+    /// # Returns
+    /// The name, `line.size` for the string `line`. No name of the source has
+    /// a point.
+    pub fn name_size(&self) -> String {
+        format!("{}.size", self.name)
+    }
+
+    /// Check whether the source has this variable.
+    ///
+    /// # Returns
+    /// False if the compiler has added it, as `line.size`.
+    pub fn is_in_source(&self) -> bool {
+        !self.name.contains('.')
+    }
+}
+
 /// A variable table has the types and variables of one program.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct VariableTable {
@@ -114,6 +138,12 @@ impl VariableTable {
             "pointer" => VariableType::Pointer(read_number()?.into()),
             "array" => {
                 VariableType::Array(read_number()?.into(), read_number()?)
+            }
+            "string" => {
+                VariableType::String(read_number()?.into(), read_number()?)
+            }
+            "string_address" => {
+                VariableType::StringAddress(read_number()?.into())
             }
             "struct" => {
                 let size = read_number()?;
@@ -217,7 +247,10 @@ impl VariableTable {
         let mut count: u16 = 1;
         for _ in 0..=self.types.len() {
             let size = match self.types.get(&number) {
-                Some(VariableType::Array(element, elements)) => {
+                Some(
+                    VariableType::Array(element, elements)
+                    | VariableType::String(element, elements),
+                ) => {
                     count = count.wrapping_mul(*elements);
                     number = *element;
                     continue;
@@ -225,7 +258,11 @@ impl VariableTable {
                 None | Some(VariableType::Void) => 0,
                 Some(VariableType::Number { size, .. }) => *size,
                 Some(VariableType::Truth | VariableType::Character) => 1,
-                Some(VariableType::Function | VariableType::Pointer(_)) => 2,
+                Some(
+                    VariableType::Function
+                    | VariableType::Pointer(_)
+                    | VariableType::StringAddress(_),
+                ) => 2,
                 Some(VariableType::Structure { size, .. }) => *size,
             };
             return count.wrapping_mul(size);
@@ -262,6 +299,13 @@ impl VariableTable {
                     number = *target;
                     continue;
                 }
+                Some(VariableType::String(_, count)) => {
+                    if *count > 0 {
+                        counts += &format!("[{count}]");
+                    }
+                    "str"
+                }
+                Some(VariableType::StringAddress(_)) => "const str",
                 None => "?",
                 Some(VariableType::Number { name, .. }) => name,
                 Some(VariableType::Truth) => "bool",

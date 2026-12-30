@@ -25,6 +25,14 @@ fn describe_type(program: &Translation, number: usize) -> String {
         SourceType::Array(element, count) => {
             format!("{}[{count}]", describe_type(program, *element))
         }
+        SourceType::String(element, size) => {
+            assert_eq!(describe_type(program, *element), "char");
+            format!("str[{size}]")
+        }
+        SourceType::StringAddress(element) => {
+            assert_eq!(describe_type(program, *element), "char");
+            "const str".to_string()
+        }
         SourceType::Structure(name, size, fields) => {
             let fields = fields.iter().map(|field| {
                 let kind = describe_type(program, field.kind);
@@ -121,6 +129,34 @@ void f(u8[2] list, u8 a) {
             "u8[4] row: item, 4 to 8",
             "u8 b: item, 5 to 8",
             "Plain(\"u8\")* p: value, 6 to 8",
+        ]
+    );
+}
+
+/// Verify that the debugger knows strings, and the size that travels with a
+/// parameter.
+#[test]
+fn verify_strings() {
+    let source = "\
+void f(str a, const str b, out str c, str[2][6] e) {
+    str[8] own;
+    const str name = b;
+    own[0] = a[0];
+    c[0] = own[0];
+    a[1] = name[0];
+}
+";
+    assert_eq!(
+        list_variables(source),
+        [
+            "str[0] a: address, all",
+            "u8 a.size: value, all",
+            "const str b: value, all",
+            "str[0] c: address, all",
+            "u8 c.size: value, all",
+            "str[6][2] e: address, all",
+            "str[8] own: item, 3 to 6",
+            "const str name: value, 4 to 6",
         ]
     );
 }

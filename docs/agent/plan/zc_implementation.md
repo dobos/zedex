@@ -972,7 +972,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 9c-3 | Libraries for platforms. Done | `zcc examples/z80/spectrum48/original/numbers.zc -L library --sizes`, then the same with `--platform z80/spectrum48/original` |
 | 9c-4 | `switch`: comparisons or a table (D216). Done | `zcc examples/z80/spectrum48/original/months.zc -L library --platform z80/spectrum48/original --show instructions`; the same with `--tap FILE`; `game.zc` can be played |
 | 9c-5 | Structs and lists: copying, by value, as results. Done | `zcc examples/z80/spectrum48/original/scores.zc -L library --platform z80/spectrum48/original --show instructions`; the same with `--tap FILE` |
-| 9c-6 | Texts: `str`, in five steps (see [zc_strings](zc_strings.md)). Steps 1 to 3, the types, the hidden sizes, and copying, joining and comparing, and step 4, values in strings and `print` in pieces, done | `zcc examples/z80/spectrum48/original/people.zc -L library --platform z80/spectrum48/original --tap FILE` |
+| 9c-6 | Texts: `str`, in five steps (see [zc_strings](zc_strings.md)). Steps 1 to 3, the types, the hidden sizes, and copying, joining and comparing, step 4, values in strings and `print` in pieces, and the first half of step 5, strings in the debugger, done | `zcc examples/z80/spectrum48/original/people.zc -L library --platform z80/spectrum48/original --tap FILE` |
 | 9d | The table of places for variables, `pinned`, `register` (D239, D242), one after the other | the same programs with `--locals` |
 | 9e | `asm` in other functions; `[atreturnaddress]`; `[interrupt]`; the second set of registers. The order is open | `calls.zc`, `pointers.zc` |
 | 10 | `inline`, the rest of sections (`noload`, `[at]` without `extern`) | the samples run |
@@ -1009,7 +1009,7 @@ Still there, each one a question for the owner:
 | What | Where | On another processor |
 |---|---|---|
 | A `str` has at most 255 bytes, and its size is a `u8` | `checker/strings.rs`, the steps for strings | known, D283 |
-| `\n` is 13, as on the Spectrum | `lexer.rs`, `LINE_END` | belongs to the machine, not even to the processor: `--platform` |
+| `\n` is 13, as on the Spectrum | `lexer.rs`, `LINE_END` | belongs to the ROM (owner), not to the processor: the last part of `--platform z80/spectrum48/original` |
 | Fields of a struct have no gaps | `checker/types.rs` | wrong where 2 bytes have to be at an even address, as on the 68000 |
 | Distances in arrays of at most 256 bytes are calculated with 8 bits (D220) | `lowering/addresses.rs`, `SMALL_SIZE` | right everywhere, but only better with 8 bits |
 | An address has 16 bits: `[at(...)]`, a pointer in a register, the values of an `enum` | `checker/sections.rs`, `attributes.rs`, `registers.rs`, `values.rs` | wrong with larger addresses |

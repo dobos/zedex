@@ -281,7 +281,10 @@ fn verify_types() {
         "type 0 u8\ntype 1 array 0 3\ntype 2 array 1 2\ntype 3 pointer 1\n\
          type 4 array 3 5\ntype 5 struct 7 Ball 0:0:x 1:6:next 3:3:row\n\
          type 6 pointer 5\ntype 7 array 7 2\ntype 8 pointer 8\n\
-         type 9 future 1 2\nvariable 0000 10000 5 address 8000 ball\n",
+         type 9 future 1 2\ntype 10 char\ntype 11 string 10 6\n\
+         type 12 array 11 2\ntype 13 string 10 0\n\
+         type 14 string_address 10\ntype 15 array 14 3\n\
+         type 16 pointer 11\nvariable 0000 10000 5 address 8000 ball\n",
     );
     let tables = symbols.list_variable_tables(0x8000);
     let table: &VariableTable = tables[0];
@@ -297,6 +300,13 @@ fn verify_types() {
         (7, 0, "?"),
         (8, 2, "?"),
         (9, 0, "?"),
+        (11, 6, "str[6]"),
+        (12, 12, "str[2][6]"),
+        // The size of a parameter is not a part of its type.
+        (13, 0, "str"),
+        (14, 2, "const str"),
+        (15, 6, "const str[3]"),
+        (16, 2, "str[6]*"),
     ] {
         assert_eq!(table.get_size(number), size, "{number}");
         assert_eq!(table.describe_type(number), name, "{number}");

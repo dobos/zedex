@@ -17,6 +17,9 @@
 //! A variable is known from the statement behind its declaration to the end
 //! of its block. At the declaration itself, it has no value yet. For
 //! `for (u8 i = 0; ...)`, that is the whole loop except for `u8 i = 0`.
+//!
+//! For a parameter `str line`, the caller also gives the size. The debugger
+//! gets it as a variable `line.size`, which no source can have.
 
 use super::addresses::MemoryUse;
 use super::name_local;
@@ -125,6 +128,19 @@ impl<'a> Describer<'a> {
                 home,
                 scope,
             });
+            // The size of a parameter `str` is a further parameter.
+            let size = format!("{name}.size");
+            let mut variables = function.variables.iter();
+            if known.kind == KnownKind::String(None)
+                && let Some(variable) = variables.position(|v| v.name == size)
+            {
+                found.push(SourceVariable {
+                    name: format!("{}.size", source.locals[local].name),
+                    kind: self.find_type(&KnownKind::U8),
+                    home: Home::Variable(variable),
+                    scope,
+                });
+            }
         }
         found
     }
@@ -157,9 +173,9 @@ impl<'a> Describer<'a> {
                 SourceType::Pointer(self.find_type(&target.kind))
             }
             KnownKind::StringAddress => {
-                SourceType::Pointer(self.find_type(&KnownKind::Char))
+                SourceType::StringAddress(self.find_type(&KnownKind::Char))
             }
-            KnownKind::String(size) => SourceType::Array(
+            KnownKind::String(size) => SourceType::String(
                 self.find_type(&KnownKind::Char),
                 size.unwrap_or(0),
             ),

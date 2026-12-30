@@ -39,6 +39,8 @@ pub struct Object {
     /// Number of the type.
     kind: usize,
     address: u16,
+    /// How many characters a string has space for, if its type leaves it open.
+    size: Option<u16>,
 }
 
 /// An object part is something that an editor shows in a line of its own: a
@@ -264,7 +266,9 @@ impl<'a> ObjectReader<'a> {
     ) -> Vec<ObjectPart> {
         let mut parts = Vec::new();
         for (number, table) in self.tables.iter().enumerate() {
-            parts.extend(list(table).into_iter().map(|variable| ObjectPart {
+            let variables = list(table).into_iter();
+            let variables = variables.filter(|v| v.is_in_source());
+            parts.extend(variables.map(|variable| ObjectPart {
                 name: variable.name.clone(),
                 expression: variable.name.clone(),
                 object: self.locate_variable(number, variable),
@@ -309,12 +313,17 @@ impl<'a> ObjectReader<'a> {
     /// * `object` - The object.
     ///
     /// # Returns
-    /// The type as the source writes it.
+    /// The type as the source writes it. A parameter `str` also shows the size
+    /// that it has in this call, as `str[20]`.
     pub fn describe_type(&self, object: Object) -> String {
-        self.tables[object.table].describe_type(object.kind)
+        let name = self.tables[object.table].describe_type(object.kind);
+        match object.size {
+            Some(size) => format!("{name}[{size}]"),
+            None => name,
+        }
     }
 
-    /// Count the elements of an array.
+    /// Count the elements of an array or the characters of a string.
     ///
     /// # Arguments
     /// * `object` - The object.
@@ -323,10 +332,10 @@ impl<'a> ObjectReader<'a> {
     /// Their number, or nothing if this is something else or nobody knows it.
     pub fn count_elements(&self, object: Object) -> Option<usize> {
         match self.get_type(object) {
-            Some(VariableType::Array(_, count)) if *count > 0 => {
-                Some(usize::from(*count))
-            }
-            _ => None,
+            Some(
+                VariableType::Array(_, count) | VariableType::String(_, count),
+            ) if *count > 0 => Some(usize::from(*count)),
+            _ => object.size.map(usize::from),
         }
     }
 
@@ -338,8 +347,9 @@ impl<'a> ObjectReader<'a> {
     /// * `elements` - Which elements of an array are wanted.
     ///
     /// # Returns
-    /// The elements of an array, the fields of a struct, or what a pointer
-    /// points to. For a pointer to a struct, these are the fields at once.
+    /// The elements of an array, the characters of a string, the fields of a
+    /// struct, or what a pointer points to. For a pointer to a struct, these
+    /// are the fields at once.
     pub fn list_parts(
         &self,
         object: Object,
@@ -352,7 +362,7 @@ impl<'a> ObjectReader<'a> {
             false => expression.to_string(),
         };
         match self.get_type(object) {
-            Some(VariableType::Array(..)) => {
+            Some(VariableType::Array(..) | VariableType::String(..)) => {
                 let count = self.count_elements(object).unwrap_or(0);
                 let wanted = elements.start..elements.end.min(count);
                 let parts = wanted.filter_map(|index| {
@@ -369,7 +379,7 @@ impl<'a> ObjectReader<'a> {
                 self.list_fields(object, &format!("{start}."))
             }
             // Nothing useful is at address 0.
-            Some(VariableType::Pointer(_))
+            Some(VariableType::Pointer(_) | VariableType::StringAddress(_))
                 if self.read_word(object.address) != 0 =>
             {
                 let Ok(target) = self.go_to_element(object, 0) else {
@@ -470,7 +480,11 @@ impl<'a> ObjectReader<'a> {
                 };
                 (number, 0..2)
             }
-            Some(VariableType::Pointer(_) | VariableType::Function) => {
+            Some(
+                VariableType::Pointer(_)
+                | VariableType::StringAddress(_)
+                | VariableType::Function,
+            ) => {
                 let symbols = &self.debugger.symbols;
                 let number = number.or_else(|| symbols.find_value(&word));
                 (number, 0..0x10000)
@@ -510,11 +524,39 @@ impl<'a> ObjectReader<'a> {
                 self.read_word(base.wrapping_add_signed(distance))
             }
         };
-        Object {
+        let object = Object {
             table,
             kind: variable.kind,
             address,
+            size: None,
+        };
+        let is_open =
+            matches!(self.get_type(object), Some(VariableType::String(_, 0)));
+        Object {
+            size: is_open.then(|| self.read_size(table, variable)).flatten(),
+            ..object
         }
+    }
+
+    /// Read how long a string can be whose size travels with it.
+    ///
+    /// # Arguments
+    /// * `table` - Place of the table in the list.
+    /// * `variable` - The string.
+    ///
+    /// # Returns
+    /// How many characters it has space for, with the 0 at its end. Nothing if
+    /// the debug file does not say where the size is.
+    fn read_size(
+        &self,
+        table: usize,
+        variable: &SourceVariable,
+    ) -> Option<u16> {
+        let name = variable.name_size();
+        let locals = self.tables[table].list_locals(self.frame.address);
+        let size = locals.into_iter().find(|local| local.name == name)?;
+        let size = self.read_number(self.locate_variable(table, size))?;
+        u16::try_from(size).ok()
     }
 
     /// Read a part of an expression: signs in front, a name or brackets, and
@@ -626,10 +668,10 @@ impl<'a> ObjectReader<'a> {
         Err(format!("no variable {name} is known here"))
     }
 
-    /// Go from an array or a pointer to an element.
+    /// Go from an array, a string or a pointer to an element.
     ///
     /// # Arguments
-    /// * `object` - The array or pointer.
+    /// * `object` - The array, string or pointer.
     /// * `index` - Which element.
     ///
     /// # Returns
@@ -644,18 +686,26 @@ impl<'a> ObjectReader<'a> {
     ) -> Result<Object, String> {
         let table = self.tables[object.table];
         let (kind, start) = match table.get_type(object.kind) {
-            Some(VariableType::Array(element, count)) => {
-                if *count > 0 && !(0..i32::from(*count)).contains(&index) {
-                    let last = count - 1;
+            Some(
+                VariableType::Array(element, _)
+                | VariableType::String(element, _),
+            ) => {
+                let count = self.count_elements(object);
+                let is_there = |count| {
+                    usize::try_from(index).is_ok_and(|index| index < count)
+                };
+                if !count.is_none_or(is_there) {
+                    let last = count.unwrap_or(0).saturating_sub(1);
                     return Err(format!(
                         "there is no element {index}, only 0 to {last}"
                     ));
                 }
                 (*element, object.address)
             }
-            Some(VariableType::Pointer(target)) => {
-                (*target, self.read_word(object.address))
-            }
+            Some(
+                VariableType::Pointer(target)
+                | VariableType::StringAddress(target),
+            ) => (*target, self.read_word(object.address)),
             _ => {
                 let kind = table.describe_type(object.kind);
                 return Err(format!("a {kind} is no pointer and no array"));
@@ -670,6 +720,7 @@ impl<'a> ObjectReader<'a> {
             table: object.table,
             kind,
             address: start.wrapping_add(distance),
+            size: None,
         })
     }
 
@@ -788,7 +839,13 @@ impl<'a> ObjectReader<'a> {
             }
             VariableType::Void => "nothing".to_string(),
             VariableType::Function => self.format_address(address),
-            VariableType::Pointer(target) => {
+            VariableType::String(..) => {
+                let count = self.count_elements(object);
+                // Every size came from 16 bits.
+                self.format_text(address, count.map(|count| count as u16))
+            }
+            VariableType::Pointer(target)
+            | VariableType::StringAddress(target) => {
                 let shown = self.format_address(address);
                 let start = self.read_word(address);
                 match table.get_type(*target) {
@@ -812,6 +869,7 @@ impl<'a> ObjectReader<'a> {
                     let element = Object {
                         kind: element,
                         address: address.wrapping_add(distance),
+                        size: None,
                         ..object
                     };
                     self.format_object(element, level + 1)
@@ -896,6 +954,7 @@ fn select_field(object: Object, field: &VariableField) -> Object {
     Object {
         kind: field.kind,
         address: object.address.wrapping_add(field.offset),
+        size: None,
         ..object
     }
 }

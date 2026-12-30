@@ -343,7 +343,12 @@ All commands above then use the lines of the ZC source:
 - A variable is known from the line behind its declaration to the end of its block. At the first line of a function,
   its frame does not exist yet, so `variables` shows nothing.
 - `variables` and `print` belong to the routine that you have chosen with `up` or `frame`.
-- An array shows its first 16 elements, a text its first 32 characters. `char*` shows the text at its address.
+- An array shows its first 16 elements, a string its first 32 characters. `char*` shows the characters at its address up
+  to a 0.
+- **Strings** are shown as `str[6] planet = "Mars"`. A parameter `str line` also shows the size that it has in this call,
+  `str[15] line = "Rear admiral G"`, 14 characters and the 0. A `const str` is an address, so this comes first:
+  `const str NAME = 0x8260 string_1 "x"`.
+- Single characters can be changed, `set planet[0] 'W'`, but not yet a whole string.
 - A `for` has code at several places, but it stays one line: `break` stops only when the loop begins. To stop
   in each round, use a line inside of it.
 - `level assembly` needs the file of `--assembly`. Without it, there are only the lines of ZC.
