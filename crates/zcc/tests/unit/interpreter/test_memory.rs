@@ -175,6 +175,16 @@ fn verify_texts() {
     ];
     let results = run_calls(source, &calls);
     let missing = "line 1: nothing was stored at the address";
+    // A value that does not fit becomes stars, as here in the last two calls.
+    let source = "str[5] a; str[5] format_u16(u16 n) { \
+        return n > 99 ? \"100\" : \"9\"; } \
+        char get(u8 i, u16 n) { a = $\"<{n}>\"; return a[i]; } \
+        char get_last(u8 i, u16 n) { a = $\"<<{n}>\"; return a[i]; }";
+    let calls = ["get(3, 100)", "get(4, 100)", "get(2, 9)", "get_last(2, 9)"];
+    let mut found = run_calls(source, &calls);
+    found.extend(run_calls(source, &["get_last(3, 100)", "get_last(2, 100)"]));
+    found.retain(|text| !text.starts_with("memory"));
+    assert_eq!(found, ["48", "0", "62", "57", "42", "42"]);
     assert_eq!(results[..6], ["0", "4", "1", "4", "1", "0"]);
     assert!(results[6].starts_with(missing), "{}", results[6]);
 }

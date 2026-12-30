@@ -279,7 +279,8 @@ impl Parser<'_> {
                 TokenKind::Number(_)
                 | TokenKind::Fraction(_)
                 | TokenKind::Character(_)
-                | TokenKind::Text(_),
+                | TokenKind::Text(_)
+                | TokenKind::TextStart(_),
             ) => true,
             Some(TokenKind::Name(_)) => {
                 self.has_sign(2, Sign::Comma)

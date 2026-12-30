@@ -3,7 +3,7 @@
 How the language ZC handles text on a computer with 48 KB of memory, and why. The first half explains the idea and needs only some knowledge of C.
 The second half shows what the compiler makes of `$"Score {n}"`.
 
-**State, 2026-12-29:** the compiler knows the types `str` and `const str`, and passes `str` to functions and back, with the hidden size. It also copies, joins and compares them, with `=`, `+`, `+=` and `==`; for this, a program needs `import <strings.zc>;`. Still missing are `$"..."` and printing in pieces. The main parts of these were written by hand in the ZC of today, in the way the
+**State, 2026-12-29:** the compiler knows the types `str` and `const str`, and passes `str` to functions and back, with the hidden size. It also copies, joins and compares them, with `=`, `+`, `+=` and `==`; for this, a program needs `import <strings.zc>;`. It puts values into texts, `$"n = {n}"`. Still missing are the width and format of a value, `{n,5}` and `{n:X4}`, and printing in pieces. The main parts of these were written by hand in the ZC of today, in the way the
 compiler would translate it, and ran on an emulated ZX Spectrum. Decisions and open points are in [zc_strings](agent/plan/zc_strings.md).
 
 ## The problem
@@ -179,13 +179,15 @@ Which box does `str[20] make_name()` fill? The one that waits for the text:
 
 | Call | Box | Size that travels |
 |---|---|---|
-| `line = make_name();` | `line` itself, nothing is copied | that of `line` |
-| `return make_name();` | the box that this function got from its own caller | the one that it got |
+| `line = make_name();` | `line` itself, nothing is copied | that of `line`, or 20 if that is smaller |
+| `return make_name();` | the box that this function got from its own caller | the one that it got, or 20 |
 | `show(make_name());` | a hidden one | 20, from the result type |
 | `make_name();` | a hidden one with 1 byte, for the 0 | 1 |
-| `line = change(line);` | a hidden one, then it is copied, with a warning | that of `line` |
+| `line = change(line);` | a hidden one, then it is copied, with a warning | that of `line` or of the result type |
 
 In the last case, the function would destroy the text that it is still reading.
+
+The result type is a promise: `str[20] make_name()` never gives more than 19 characters, also if the box is larger. So the text is the same wherever it goes.
 
 ## Copying, joining, comparing
 
@@ -197,7 +199,7 @@ line += '!';                            // goes on behind the text
 if (line == "Ada Lovelace!") { ... }    // compares the characters
 ```
 
-`a + b + c` is not two sums but one text, so nothing in between needs a box. The pieces are texts and single characters. A number has to become a text first; `line + 5` is an error.
+`a + b + c` is not two sums but one text, so nothing in between needs a box. The pieces are texts and single characters. A number has to become a text first: `line + 5` is an error, `$"{line}{5}"` is right.
 
 | Written | What the program does |
 |---|---|
@@ -211,7 +213,7 @@ All pieces are calculated first, from left to right. Then their characters are c
 **The text has to go somewhere.** In `line = a + b`, that is `line`. In `show(a + b)`, the compiler needs a hidden box, and has to know how large. For two `str[20]`, 19 + 19 characters and the 0 are 39 bytes. For a `const str`, only the running program knows the length, so one has to say it: `show((str[30])(prefix + name))`.
 Such a cast copies the text into a box without a name, which stays until the function has ended.
 
-**A text made from itself:** in `line = name + line`, the first piece would destroy `line` before it is read. The compiler sees that, uses a hidden box, and warns, because this costs memory.
+**A text made from itself:** in `line = name + line`, the first piece would destroy `line` before it is read. The compiler sees that, uses a hidden box, and warns, because this costs memory. Only the text is copied back, not the whole box.
 
 ## Putting a text together in a box
 
@@ -230,11 +232,23 @@ Each piece gets the place where it begins and the room that is left. It returns 
 | `"!"` | `line + 7` | 13 |
 | finished | `line + 8` | 12 |
 
+A value has a step of its own. How does the compiler make a text of it? It looks for a function whose name fits the type:
+
+```c
+str[6] format_u16(u16 value)            // in <strings.zc>
+
+str[14] format_Point(in Point value) {  // your own
+    return $"({value.x},{value.y})";
+}
+```
+
+So `{n}` calls `format_u16`, which writes into a small hidden box of 6 bytes. From there, the characters go to `line + 4`. With `format_Point`, `$"at {p}"` works for your own struct, too. A constant such as `{5}` needs none of this: the compiler writes the digits itself.
+
 Place and room are in `HL` and `A` before each call, and again after it. So they usually need not be moved.
 
 **The size is known before the program runs.** A `u16` has at most 5 digits, so `str line = $"n = {n}!";` can leave out the 20: 4 + 5 + 1 characters and the 0 are 11 bytes. Only a `const str` or a `str` parameter in the text has an unknown length. Then somebody has to write a size.
 
-**Numbers are never cut off.** `12345` cut to `123` would look right and be wrong. Instead, the rest of the box is filled with stars, `<***`, as Fortran does it.
+**Numbers are never cut off.** `12345` cut to `123` would look right and be wrong. Instead, the rest of the box is filled with stars, `<***`, as Fortran does it. That is why a number first goes to a hidden box: only the whole number shows whether it fits.
 
 **Reading and writing the same box:** in `a = $"x{a}"`, the first piece would destroy `a` before it is read. The compiler sees that, uses a second box, and warns, because this costs memory. `a = $"{a}x"` is no problem: `a` stays where it is, and the rest follows.
 

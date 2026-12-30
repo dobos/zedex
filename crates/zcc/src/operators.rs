@@ -269,7 +269,9 @@ fn list_text_types(
         (Direction::Copy, KnownKind::U8),
     ];
     match operation {
-        TextOperation::Append => parameters.push(text),
+        TextOperation::Append | TextOperation::AppendValue => {
+            parameters.push(text);
+        }
         TextOperation::AppendCharacter => {
             parameters.push((Direction::Copy, KnownKind::Char));
         }

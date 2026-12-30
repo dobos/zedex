@@ -1,7 +1,6 @@
 # Strings in ZC
 
-The design of the type `str`. [zc-strings](../../zc-strings.md) explains it from the beginning, with examples. Agreed with the owner on 2026-12-29 (D250 to D270). Steps 1 to 3 of the order below are built. What is still open is at the end. The details of
-texts with values inside, `$"x = {x}"`, are the next discussion.
+The design of the type `str`. [zc-strings](../../zc-strings.md) explains it from the beginning, with examples. Agreed with the owner on 2026-12-29 (D250 to D270). Steps 1 to 3 of the order below are built, and the first part of step 4. What is still open is at the end.
 
 ## The idea
 
@@ -47,10 +46,11 @@ The size is a normal byte directly behind its address, so the calling convention
 | `split(const str text, out str a, out str b)` | `HL`, `DE`, `A`, `BC`, and the size of `b` on the stack |
 
 - A result `str[20] describe(u16 n)` is called exactly like `void describe(out str result, u16 n)`. The 20 is only used where the call has no target: `show(describe(5))` gets a
-  hidden place of 20 bytes in the frame of the caller. In `line = describe(5)`, the function writes directly into `line` and gets the size of `line`.
+  hidden place of 20 bytes in the frame of the caller. In `line = describe(5)`, the function writes directly into `line` and gets the size of `line`, or 20 if that is smaller.
 - `const str get_name()` returns an address, which is right for a constant text.
 - `out` alone (D125) passes a hidden place of one byte. Only the 0 fits. Built the same way for a call whose result nobody uses, `describe(5);`.
-- Where the caller needs a hidden place because the target is also read (see below), that place has the size of the target, not the one from the result type. So the text is cut off at the same character as without it.
+- Where the caller needs a hidden place because the target is also read (see below), that place has the size of the target, or that of the result type if it is smaller. So the text is cut off at the same character as without it.
+- **The result type is a promise** (D271): from `str[10] wrap()` come at most 9 characters. So the smaller size travels, that of the place or 10. If both are known, the compiler chooses. For a parameter `str text`, the program compares: `text = wrap()`. In `return wrap();`, no comparison is needed if the own result type is not larger, because the own size has been limited already.
 - `out str` is an exception from "`out` is always a value" (D124): a text does not fit into registers. An `out` parameter has to be set before the function returns, as always. Passing it on, as `out` or
   as a `char*`, counts as setting it.
 - An `extern` function has no hidden arguments. It has `char*` and `u8`, each with its register, and one writes what one means:
@@ -174,13 +174,36 @@ Noticed while writing it, not tried: `find_end` has to stop when the room is use
 | `{n,8:X4}` | both |
 | `{{`, `}}` | `{` and `}` |
 
-**S7. How a value becomes a text.** Proposal, not confirmed: a function with a fixed name, whose result type gives the maximum: `str[6] format_u16(u16 value)`, `str[14] format_Point(in Point value)`. Each function with a result `str` also returns
-the place of its 0 in `HL` and the bytes that are left in `A`, so the next piece goes on there, and `$"<{describe(n)}>"` needs no hidden place. This would replace `append_u16` above. Tried by hand.
+**S7. How a value becomes a text.** Settled for integers (D272) and built: a function with a fixed name, whose result type gives the maximum: `str[6] format_u16(u16 value)`, `str[14] format_Point(in Point value)`.
 
-**S9. How long is the text of a function?** Found in step 3. A function with the result `str[10]` gets the size of the place where the text goes. In `str[20] line; line = wrap(name);`, that is 20, so the text can have up to 19 characters, although its type says 9. In `line = "" + wrap(name);`, it goes to a hidden place of 10 bytes first and is cut off there. So the two lines can give different texts.
+- *Built differently from the first plan.* The plan was: each function with a result `str` also returns the place of its 0 in `HL` and the bytes that are left in `A`, and writes directly into the text. But then it cuts the number off itself, and nobody sees that stars are needed. So now each value gets a hidden place of the size of its type, and `append_value` copies it from there, or writes stars.
+- It costs a second copy of at most 6 characters, and 6 bytes in the frame for each `u16`.
+- Possible later, for speed: a function that says whether its text was complete. It would also help `line = change(line)`, which still copies the whole place.
 
-- * The smaller size of the two travels. Then the type is a promise: never more than 9 characters. For a place whose size only the running program knows, this needs a comparison.
-- As it is: the place alone decides.
+**S9. How long is the text of a function?** Settled (D271): never longer than its result type says.
+
+**S10. Formats for `f5` and hexadecimal numbers.** Settled (D273 to D276): *the letter chooses the function, the number is an argument.*
+
+| Written | Call |
+|---|---|
+| `{n}` | `format_u16(n)` |
+| `{n:X4}` | `format_u16_X(n, 4)` |
+| `{n:D5}` | `format_u16_D(n, 5)` |
+| `{x:F2}` | `format_f5_F(x, 2)`, decimal, `3.14` |
+| `{x:E3}` | `format_f5_E(x, 3)`, exponential, `3.142E+00` |
+| `{time:T}` with an own struct | `format_Time_T(time, 0)`: own letters are possible |
+
+- No format is read while the program runs, and only the functions that are used are in it. `f5` is a struct of a library (D129), so the compiler needs to know nothing about it.
+- The width, `{x,8:F2}`, is the same work for all types: a step behind the call moves the number to the right and puts spaces in front. The function knows nothing of it.
+- Without a format, `{x}` becomes exponential by itself if the number is very large or small. The exponent has two digits.
+- Step 4 builds the rule with `D` and `X`. `F` and `E` come together with `f5`, as two functions in its library.
+
+Not confirmed yet, `*` marks the recommendation:
+
+- **Is the width also a maximum?** What is `{n,3}` with 12345? * `***`, as in Fortran: columns never move, and the size of the text is known from the width alone. In C# it is `12345`: the width is only a minimum.
+- * An explicit `{x:F2}` keeps its form. A number with more than 10 digits in front of the point becomes stars; only `{x}` changes to the exponential form. So `str[22]` is enough for up to 9 decimals: sign, 10 digits, point, 9 decimals and the 0.
+- * Without a number behind the letter: `F` is `F2` and `E` is `E6`, as in C#; for all others, 0 arrives, which means as many as needed.
+- * If the digits alone do not fit into the result type, such as `X8` for a `str[5]`, it is an error of the program.
 
 **S8. Printing without a buffer.** From an idea of the owner: a function takes a callback that gives the pieces.
 
@@ -233,7 +256,10 @@ Tried in today's ZC on the Spectrum, with the hidden parts written by hand, for 
 1. The type: declaring, `sizeof`, conversions, `const str`, reading single characters. **Done**, see [zc_implementation](zc_implementation.md).
 2. Hidden sizes: parameters, `out`, results, hidden places. **Done.** A normal function can only return what another one returns, until step 3 copies texts. In `a = f(a)` with a parameter `str a`, the hidden place has no known size; this waits for the same copy.
 3. Assigning, `==`, `+=` and `+`, with the library. **Done**, also the hidden place for `a = f(a)` with a parameter `str a`, and the warning for returned addresses (`C1011`).
-4. `$"..."`.
+4. `$"..."`, in three parts:
+   1. Texts, characters and whole numbers, stars, own types with `format_Point`. **Done.**
+   2. Width and format: `{n,5}`, `{n:D5}`, `{n:X4}`.
+   3. `print($"...")` with a callback for the pieces (S8).
 5. The debugger shows a `str` as a text up to its 0.
 
 The grammar has the first step: `str` is the name of a type and can no longer be the name of a variable, and a cast can have a size, `(str[20])p`.

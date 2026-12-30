@@ -35,6 +35,48 @@ char* append_str(
     }
 }
 
+// 50 T-states for each character, like append_str.
+[naked, changes(AF, BC, DE)]
+char* append_value(
+    [register(HL)]
+    char* position,
+    [register(A)]
+    u8 size,
+    [register(DE)]
+    const str text,
+    [register(A)]
+    out u8 left
+) {
+    asm {
+        PUSH HL
+        LD B,A
+        LD C,A
+    .next:
+        LD A,(DE)
+        LD (HL),A
+        OR A
+        JR Z,.end
+        INC HL
+        INC DE
+        DJNZ .next
+        POP HL              ; it does not fit, not even the 0
+        LD B,C
+        JR .start
+    .star:
+        LD (HL),'*'
+        INC HL
+    .start:
+        DJNZ .star
+        LD (HL),B           ; B is 0
+        LD A,1
+        RET
+    .end:
+        POP DE
+        LD A,B
+        RET
+    }
+}
+
 [naked, changes(AF)]
 char* append_char(
     [register(HL)]
@@ -109,4 +151,70 @@ bool is_equal_str(
         XOR A
         RET
     }
+}
+
+// Each digit is found by subtracting a power of ten as often as possible. IX
+// is the position, HL the value, B the bytes that are left, and C is '0' until
+// the first digit has been written.
+[naked, changes(AF, BC, DE, HL)]
+str[6] format_u16(
+    [register(DE)]
+    u16 value
+) {
+    asm {
+        PUSH IX
+        PUSH HL
+        POP IX
+        EX DE,HL
+        LD B,A
+        LD C,'0'
+        LD DE,-10000
+        CALL .digit
+        LD DE,-1000
+        CALL .digit
+        LD DE,-100
+        CALL .digit
+        LD DE,-10
+        CALL .digit
+        LD A,L
+        ADD A,'0'
+        CALL .write
+        LD (IX+0),0
+        POP IX
+        RET
+
+    .digit:
+        LD A,'0'-1
+    .subtract:
+        INC A
+        ADD HL,DE
+        JR C,.subtract
+        SBC HL,DE           ; once too often; there is no carry here
+        CP C
+        RET Z               ; a zero in front
+        LD C,0
+    .write:
+        DJNZ .fits
+        INC B               ; full: the last byte is for the 0
+        RET
+    .fits:
+        LD (IX+0),A
+        INC IX
+        RET
+    }
+}
+
+str[4] format_u8(u8 value) {
+    return format_u16(value);
+}
+
+str[7] format_i16(i16 value) {
+    if (value < 0) {
+        return "-" + format_u16((u16)-value);
+    }
+    return format_u16((u16)value);
+}
+
+str[5] format_i8(i8 value) {
+    return format_i16(value);
 }

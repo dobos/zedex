@@ -391,6 +391,14 @@ impl Machine<'_, '_> {
                 self.runner.memory.copy_bytes(*size, target, source);
                 return Ok(());
             }
+            StepKind::CopyText(size, left, target, source) => {
+                let left = self.read_value(*left, place)?;
+                let target = self.read_value(*target, place)?;
+                let source = self.read_value(*source, place)?;
+                let used = size - left + 1;
+                self.runner.memory.copy_bytes(used, target, source);
+                return Ok(());
+            }
             StepKind::Clear(size, address) => {
                 let address = self.read_value(*address, place)?;
                 self.runner.memory.write_zeros(*size, address);

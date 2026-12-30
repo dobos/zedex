@@ -71,6 +71,29 @@ fn verify_single_values() {
     ]);
 }
 
+/// Verify texts with values.
+#[test]
+fn verify_joined_texts() {
+    verify_cases(&[
+        (r#"$"n = {n}!""#, r#"$"n = {n}!""#),
+        (r#"$"{a + b * c}{d}""#, r#"$"{(a + (b * c))}{d}""#),
+        (r#"$"{{{a ? "x" : b}}}""#, r#"$"{{{(a ? "x" : b)}}}""#),
+        (r#"$"abc" + 'd'"#, r#"("abc" + 'd')"#),
+        (r#"(f5)$"{n}""#, r#"((f5)$"{n}")"#),
+        (r#"f($"{$"{n}"}")"#, r#"f($"{$"{n}"}")"#),
+    ]);
+    for (source, column) in [
+        ("$\"{}\"", 4),
+        ("$\"{a b}\"", 6),
+        ("$\"{a,5}\"", 5),
+        ("$\"{a:X4}\"", 5),
+        ("$\"{while}\"", 4),
+    ] {
+        let expected = Err((MessageKind::UnexpectedToken, column));
+        assert_eq!(parse_text(source), expected, "{source}");
+    }
+}
+
 /// Verify assignments and steps inside of expressions.
 #[test]
 fn verify_assignments() {
@@ -220,6 +243,7 @@ fn verify_depth() {
         "{".repeat(1000),
         "a ? ".repeat(1000),
         "f(".repeat(1000),
+        "$\"{".repeat(1000) + "a" + &"}\"".repeat(1000),
     ] {
         let kind = parse_text(&source).map_err(|(kind, _)| kind);
         assert_eq!(kind, Err(MessageKind::DeepNesting));
@@ -242,6 +266,15 @@ fn verify_drawing() {
 │        └─ 2
 └─ - (one value)
    └─ c
+";
+    assert_eq!(parse_expression(&tokens).unwrap().draw_tree(), expected);
+    let (tokens, _) = read_tokens(b"$\"n = {n + 1}\"");
+    let expected = "\
+$
+├─ \"n = \"
+└─ +
+   ├─ n
+   └─ 1
 ";
     assert_eq!(parse_expression(&tokens).unwrap().draw_tree(), expected);
 }

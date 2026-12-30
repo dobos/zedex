@@ -369,10 +369,13 @@ impl Memory {
             }
         }
         let mut left = values[1];
+        let start = (position, left);
         while left > 1 {
             let character = match operation {
                 TextOperation::FindEnd => self.load(kind, position)?,
-                TextOperation::Append => self.load(kind, other)?,
+                TextOperation::Append | TextOperation::AppendValue => {
+                    self.load(kind, other)?
+                }
                 _ => other,
             };
             if character == 0 && operation != TextOperation::AppendCharacter {
@@ -387,6 +390,16 @@ impl Memory {
                 break;
             }
             other += 1;
+        }
+        if operation == TextOperation::AppendValue
+            && self.load(kind, other)? != 0
+        {
+            (position, left) = start;
+            while left > 1 {
+                self.store(kind, position, i64::from(b'*'));
+                position += 1;
+                left -= 1;
+            }
         }
         if operation != TextOperation::FindEnd {
             self.store(kind, position, 0);

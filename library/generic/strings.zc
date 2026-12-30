@@ -5,8 +5,9 @@
 //     line = name + '!';          append_str, append_char
 //     line += name;               find_end, append_str
 //     line == name                is_equal_str
+//     line = $"n = {n}";          format_u16 for an u16, append_value
 //
-// The first three work hand in hand. Each one writes at a position, leaves a 0
+// Those that write work hand in hand. Each one writes at a position, leaves a 0
 // behind the text, and returns where this 0 is and how many bytes are left
 // from there. So the next one goes on without a search. For a str[8]:
 //
@@ -20,10 +21,38 @@
 
 // Write a text. What does not fit is left out.
 char* append_str(char* position, u8 size, const str text, out u8 left) {
-    for (u8 i = 0; size > 1 && text[i] != '\x00'; i++) {
-        *position = text[i];
+    const char* next = text;
+
+    while (size > 1 && *next != '\x00') {
+        *position = *next;
+        next++;
         position++;
         size--;
+    }
+    *position = '\x00';
+    left = size;
+    return position;
+}
+
+// Write the text of a value, such as a number. If it does not fit, stars fill
+// the place: a number without its last digits would look right and be wrong.
+char* append_value(char* position, u8 size, const str text, out u8 left) {
+    char* start = position;
+    u8 size_of_all = size;
+    const char* next = text;
+
+    while (size > 1 && *next != '\x00') {
+        *position = *next;
+        next++;
+        position++;
+        size--;
+    }
+    if (*next != '\x00') {
+        position = start;
+        for (size = size_of_all; size > 1; size--) {
+            *position = '*';
+            position++;
+        }
     }
     *position = '\x00';
     left = size;
@@ -65,4 +94,49 @@ bool is_equal_str(const str left, const str right) {
         second++;
     }
     return false;
+}
+
+// Numbers as texts, for the values in $"...". The type of the result is as
+// long as the longest number. Own types can have such a function, too:
+//
+//     str[14] format_Point(in Point value) {
+//         return $"({value.x},{value.y})";
+//     }
+
+str[6] format_u16(u16 value) {
+    const u16[4] powers = { 10000, 1000, 100, 10 };
+    str[6] digits = "";
+    u8 count = 0;
+
+    for (u8 i = 0; i < 4; i++) {
+        char digit = '0';
+
+        while (value >= powers[i]) {
+            value -= powers[i];
+            digit++;
+        }
+        // Zeros in front are left out.
+        if (digit != '0' || count != 0) {
+            digits[count] = digit;
+            count++;
+        }
+    }
+    digits[count] = (char)('0' + (u8)value);
+    digits[count + 1] = '\x00';
+    return digits;
+}
+
+str[4] format_u8(u8 value) {
+    return format_u16(value);
+}
+
+str[7] format_i16(i16 value) {
+    if (value < 0) {
+        return "-" + format_u16((u16)-value);
+    }
+    return format_u16((u16)value);
+}
+
+str[5] format_i8(i8 value) {
+    return format_i16(value);
 }

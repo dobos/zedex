@@ -222,6 +222,25 @@ impl Checker<'_> {
         }
     }
 
+    /// Find how large a hidden place for a text is.
+    ///
+    /// # Arguments
+    /// * `kind` - The type of the place where the text goes afterwards.
+    /// * `call` - The call that gives the text, if it is one.
+    ///
+    /// # Returns
+    /// The size of that place or of the result type, whichever is smaller. 0
+    /// if nobody knows, which is an error.
+    pub(crate) fn find_hidden_size(
+        &self,
+        kind: &KnownKind,
+        call: Option<&Typed>,
+    ) -> i64 {
+        let sizes = [Some(kind), call.map(|call| &call.known.kind)];
+        let sizes = sizes.into_iter().flatten().map(|kind| self.get_size(kind));
+        sizes.filter(|size| *size > 0).min().unwrap_or(0)
+    }
+
     /// Check whether a text goes to a hidden place first.
     ///
     /// # Arguments
@@ -452,7 +471,8 @@ impl<'a> Finder<'a> {
             self.others.push(Problem::new(new.place, kind, text));
             return;
         }
-        self.add_copy(new.place, reason, kind);
+        let size = self.checker.find_hidden_size(kind, None);
+        self.add_copy(new.place, reason, size);
     }
 
     /// Note that a text goes to a hidden place first.
@@ -460,14 +480,11 @@ impl<'a> Finder<'a> {
     /// # Arguments
     /// * `place` - Where the text is in the source.
     /// * `reason` - Why it is needed.
-    /// * `kind` - The type of the place where it goes afterwards.
-    fn add_copy(&mut self, place: Place, reason: &str, kind: &KnownKind) {
-        let hidden = match self.checker.get_size(kind) {
-            0 => "a hidden place".to_string(),
-            size => format!("a hidden place of {size} bytes"),
-        };
+    /// * `size` - How large the hidden place is.
+    fn add_copy(&mut self, place: Place, reason: &str, size: i64) {
         let text = format!(
-            "{reason}, so the text goes to {hidden} first and is copied"
+            "{reason}, so the text goes to a hidden place of {size} bytes \
+             first and is copied"
         );
         self.copies.push((place, text));
     }
@@ -665,12 +682,8 @@ impl<'a> Finder<'a> {
                          writes its result to the same place"
                     )
                 };
-                // As large as the target, or as the text can be.
-                let kind = match self.checker.get_size(kind) {
-                    0 => &call.known.kind,
-                    _ => kind,
-                };
-                self.add_copy(call.place, &reason, kind);
+                let size = self.checker.find_hidden_size(kind, Some(call));
+                self.add_copy(call.place, &reason, size);
                 return;
             }
         }

@@ -405,6 +405,15 @@ pub struct Expression {
     pub place: Place,
 }
 
+/// A text part is a piece of a text with values.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TextPart {
+    /// Characters that are always the same. There can be none.
+    Characters(Vec<u8>),
+    /// `{n}`, a value that becomes a text.
+    Value(Expression),
+}
+
 /// An expression kind says how a value comes about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExpressionKind {
@@ -416,6 +425,8 @@ pub enum ExpressionKind {
     Character(u8),
     /// `"Hello"`, without a 0 at its end.
     Text(Vec<u8>),
+    /// `$"n = {n}!"`
+    JoinedText(Vec<TextPart>),
     /// `true` or `false`
     Truth(bool),
     /// `lives`, a variable, constant or function.

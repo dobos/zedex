@@ -154,6 +154,68 @@ fn verify_quotes() {
     );
 }
 
+/// Verify texts with values. What is in one of them can be anything, also a
+/// text or a list.
+#[test]
+fn verify_joined_texts() {
+    let start = |text: &str| TokenKind::TextStart(text.into());
+    let middle = |text: &str| TokenKind::TextMiddle(text.into());
+    let end = |text: &str| TokenKind::TextEnd(text.into());
+    let text = |text: &str| TokenKind::Text(text.into());
+    assert_eq!(
+        read_kinds("$\"n = {n}, {m}!\" + n"),
+        [
+            start("n = "),
+            build_name("n"),
+            middle(", "),
+            build_name("m"),
+            end("!"),
+            TokenKind::Sign(Sign::Plus),
+            build_name("n"),
+        ]
+    );
+    assert_eq!(
+        read_kinds(r#"$"{{{$"<{"a}"}>"}\"}}" $"{{}}""#),
+        [
+            start("{"),
+            start("<"),
+            text("a}"),
+            end(">"),
+            end("\"}"),
+            text("{}"),
+        ]
+    );
+    // The braces of a list do not end the value.
+    assert_eq!(
+        read_kinds("$\"{f({ 1 })}\" }"),
+        [
+            start(""),
+            build_name("f"),
+            TokenKind::Sign(Sign::OpenBracket),
+            TokenKind::Sign(Sign::OpenBrace),
+            TokenKind::Number(1),
+            TokenKind::Sign(Sign::CloseBrace),
+            TokenKind::Sign(Sign::CloseBracket),
+            end(""),
+            TokenKind::Sign(Sign::CloseBrace),
+        ]
+    );
+    for (source, expected) in [
+        ("$\"a", vec![(MessageKind::OpenText, 1, 1)]),
+        (" $\"a{b", vec![(MessageKind::OpenText, 1, 2)]),
+        (
+            "$\"a{b\nc}\";",
+            vec![(MessageKind::OpenText, 1, 1), (MessageKind::OpenText, 2, 3)],
+        ),
+        ("$\"a{b}c", vec![(MessageKind::OpenText, 1, 1)]),
+        ("$\"{$\"{a", vec![(MessageKind::OpenText, 1, 1)]),
+        ("$\"a}b\"", vec![(MessageKind::WrongEscape, 1, 4)]),
+        ("$ \"a\"", vec![(MessageKind::WrongCharacter, 1, 1)]),
+    ] {
+        assert_eq!(read_problems(source.as_bytes()), expected, "{source}");
+    }
+}
+
 /// Verify that a line with `#` ends with the line.
 #[test]
 fn verify_directives() {

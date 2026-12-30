@@ -31,6 +31,10 @@ rules are in [zc_design](agent/plan/zc_design.md).
 | `FRACTION` | `1.5`, `1.5e-3`, `1e6` | digits on both sides of the point |
 | `CHARACTER` | `'A'`, `'\n'` | exactly one |
 | `TEXT` | `"Hello\n"` | ends in its line. `\n`, `\"`, `\'`, `\\` and `\x41` are possible. A 0 is added at the end |
+| `TEXT` | `$"Hello"` | the same, but `{{` and `}}` stand for `{` and `}` |
+| `TEXT_START` | `$"n = {` | the start of a text with values |
+| `TEXT_MIDDLE` | `}, m = {` | what stands between two of its values |
+| `TEXT_END` | `}!"` | what stands behind the last one. The whole text ends in its line |
 | `LIBRARY_PATH` | `<rom/text.zc>` | only behind `import` |
 | `ASSEMBLY` | `{ LD A,5 }` | only behind `asm`; the inside is for `zasm` |
 | `CONSTANT` | `SIZE` | a `NAME` that is a number, from `#define` or `-D` |
@@ -74,10 +78,11 @@ postfix        = primary { "[" expression "]"
 arguments      = "(" [ argument { "," argument } ] ")" ;
 argument       = value
                | "out" [ unary ] ;
-primary        = NUMBER | FRACTION | CHARACTER | TEXT | "true" | "false"
+primary        = NUMBER | FRACTION | CHARACTER | TEXT | joined_text | "true" | "false"
                | NAME
                | "(" expression ")"
                | "sizeof" "(" ( type | expression ) ")" ;
+joined_text    = TEXT_START expression { TEXT_MIDDLE expression } TEXT_END ;
 ```
 
 - **`(name)`** can be a cast or a value in brackets. It is a cast if a name, a number, a character, a text, `true`, `false`, `sizeof`, `(`, `!` or `~` follows, as in
@@ -85,6 +90,7 @@ primary        = NUMBER | FRACTION | CHARACTER | TEXT | "true" | "false"
 - **Order:** everything is calculated from left to right, as in C#. In `i + i++`, the first `i` is the old value. In C, that is not defined.
 - `a = b = c` is `a = (b = c)`. The value of an assignment is what was stored, after it was fitted to the type of the target.
 - `x++` has the old value of `x`, `++x` the new one. `*p++` is `*(p++)`: it reads what is at the address, and moves the pointer.
+- `$"n = {n}!"` is a text with values, as in C#. Each value is a whole `expression`, which can also have a text in it: `$"{(is_on ? "on" : "off")}"`. `{{` and `}}` stand for braces.
 - `out key` stores a result in a variable that exists already, `out` alone drops it. A call cannot declare a variable, unlike in C#.
 - `a + b = c` is an error: only a `unary` can stand in front of `=`.
 
@@ -231,5 +237,5 @@ constant_value = { "-" | "~" | "!" } ( NUMBER | CHARACTER | "true" | "false"
 
 ## Not agreed yet
 
-- Agreed, but not built: `$"x = {x}"`; see [zc_strings](agent/plan/zc_strings.md).
+- Agreed, but not built: a width and a format in a text, `$"{x,8:F2}"`; see [zc_strings](agent/plan/zc_strings.md).
 - How a type like `f5` describes its format (R41, R42).

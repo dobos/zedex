@@ -22,7 +22,8 @@ fn list_steps(source: &str) -> String {
     let text = functions.last().unwrap().as_ref().unwrap().to_string();
     let (_, steps) = text.split_once("start:\n").unwrap();
     let steps = steps.lines().map(|line| line.trim());
-    let steps = steps.map(|line| line.split("  ").next().unwrap());
+    // Behind the step is the line of the source.
+    let steps = steps.map(|line| line.split(" line ").next().unwrap().trim());
     let steps = steps.filter(|line| *line != "return");
     steps.collect::<Vec<_>>().join(" / ")
 }
@@ -69,7 +70,8 @@ fn verify_copies() {
         ),
         (
             "str[9] f() { return make(other); }",
-            "call make(&t1, 9, &other) / append_str(result, result.size, &t1)",
+            "call make(&t1, result.size, &other) / \
+             append_str(result, result.size, &t1)",
         ),
         (
             "str[9] f(const str a) { return make(a); }",
@@ -131,24 +133,84 @@ fn verify_joins() {
     )]);
 }
 
+/// Verify values. Each one has a hidden place, and is only written as a whole.
+#[test]
+fn verify_values() {
+    let names = "str[4] format_u8(u8 value) { return \"\"; } \
+        str[9] format_P(in P value) { return \"\"; } u8 n; ";
+    for (body, expected) in [
+        (
+            "line = $\"n = {n}!\";",
+            "t2 = load u8 at &n / call format_u8(&t1, 4, t2) / \
+             copy 4 bytes from &text.1 to &line / \
+             t3, t4 = append_value(&line + 4, 16, &t1) / \
+             append_char(t3, t4, 33)",
+        ),
+        (
+            "line = $\"{one}\";",
+            "call format_P(&t1, 9, &one) / append_value(&line, 20, &t1)",
+        ),
+        (
+            "line = $\"{5}{'x'}\";",
+            "copy 3 bytes from &text.1 to &line",
+        ),
+        // The value has to know the place that there really is.
+        (
+            "line += $\"{n}\" + line;",
+            "t3 = load u8 at &n / call format_u8(&t2, 4, t3) / \
+             t4, t5 = find_end(&line, 20) / \
+             t6, t7 = append_value(&t1, t5, &t2) / \
+             append_str(t6, t7, &line) / append_str(t4, t5, &t1)",
+        ),
+        // From left to right, before anything is written.
+        (
+            "line = $\"{n++}{n}\";",
+            "t2 = load u8 at &n / t3 = t2 + 1 / store u8 t3 at &n / \
+             call format_u8(&t1, 4, t2) / t5 = load u8 at &n / \
+             call format_u8(&t4, 4, t5) / \
+             t6, t7 = append_value(&line, 20, &t1) / \
+             append_value(t6, t7, &t4)",
+        ),
+    ] {
+        let source = format!("{names}void f() {{ {body} }}");
+        assert_eq!(list_steps(&source), expected, "{body}");
+    }
+}
+
 /// Verify the hidden places.
 #[test]
 fn verify_hidden_places() {
     verify_steps(&[
         (
             "line = a + line;",
-            "t2, t3 = append_str(&t1, 20, a) / append_str(t2, t3, &line) / \
-             copy 20 bytes from &t1 to &line",
+            "t2, t3 = append_str(&t1, 20, a) / \
+             -, t4 = append_str(t2, t3, &line) / \
+             copy text of 20 bytes, t4 left, from &t1 to &line",
+        ),
+        (
+            "line = \"x\" + (str[9])a + line + '.';",
+            "append_str(&t2, 9, a) / store u8 120 at &t1 / \
+             t3, t4 = append_str(&t1 + 1, 19, &t2) / \
+             t5, t6 = append_str(t3, t4, &line) / \
+             -, t7 = append_char(t5, t6, 46) / \
+             copy text of 20 bytes, t7 left, from &t1 to &line",
         ),
         (
             "line += line;",
-            "append_str(&t1, 20, &line) / t2, t3 = find_end(&line, 20) / \
+            "t2, t3 = find_end(&line, 20) / append_str(&t1, t3, &line) / \
              append_str(t2, t3, &t1)",
         ),
         // How large b is, only the running program knows.
         (
             "b = make(b);",
-            "call make(&t1, 9, b) / append_str(b, b.size, &t1)",
+            "t2 = 9 / if b.size < 9 go to then, else end / \
+             then: / t2 = b.size / go to end / end: / \
+             call make(&t1, t2, b) / append_str(b, b.size, &t1)",
+        ),
+        // Only the function knows where its text ends.
+        (
+            "line = make(line);",
+            "call make(&t1, 9, &line) / copy 9 bytes from &t1 to &line",
         ),
         (
             "show(other + c);",
@@ -163,10 +225,41 @@ fn verify_hidden_places() {
     ]);
     // A global text could be the place of the result.
     let steps = list_steps("str[9] f(const str a) { return a + other; }");
-    let expected = "t2, t3 = append_str(&t1, 9, a) / \
+    let expected = "t2, t3 = append_str(&t1, result.size, a) / \
                     append_str(t2, t3, &other) / \
                     append_str(result, result.size, &t1)";
     assert_eq!(steps, expected);
+}
+
+/// Verify that a function gets the smaller size, that of the place or that of
+/// its result type.
+#[test]
+fn verify_limits() {
+    verify_steps(&[
+        ("line = make(other);", "call make(&line, 9, &other)"),
+        ("str[6] d = make(a);", "call make(&d, 6, a)"),
+        // Only the running program knows the size of b.
+        (
+            "b = make(a);",
+            "t1 = 9 / if b.size < 9 go to then, else end / \
+             then: / t1 = b.size / go to end / end: / call make(b, t1, a)",
+        ),
+    ]);
+    // The own size is never more than the own type says.
+    for (size, expected) in [
+        (8, "call make(result, result.size, a)"),
+        (9, "call make(result, result.size, a)"),
+        (
+            10,
+            "t1 = 9 / if result.size < 9 go to then, else end / \
+             then: / t1 = result.size / go to end / end: / \
+             call make(result, t1, a)",
+        ),
+    ] {
+        let source =
+            format!("str[{size}] f(const str a) {{ return make(a); }}");
+        assert_eq!(list_steps(&source), expected, "{source}");
+    }
 }
 
 /// Verify comparisons, as a value and as a condition.

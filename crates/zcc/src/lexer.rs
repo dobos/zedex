@@ -21,6 +21,12 @@
 //! - The inside of an `asm` block is another language. It becomes one token.
 //! - So does the path in `import <rom/text.zc>`, where `<` is no comparison.
 //! - `<<=` could be `<`, `<` and `=`. The longest sign always wins.
+//!
+//! **A text with values**, `$"n = {n}!"`, becomes several tokens: the start
+//! `n = `, then those of the value, and the end `!`. With more values, there
+//! is a middle between them. So a value can be any expression, also with a
+//! text in it. The lexer only has to find the `}` that ends it, and counts all
+//! other braces for that.
 
 use std::fmt;
 use std::num::IntErrorKind;
@@ -51,6 +57,12 @@ pub enum TokenKind {
     Character(u8),
     /// A text in double quotes, without a 0 at its end.
     Text(Vec<u8>),
+    /// The start of a text with values, up to the first `{`.
+    TextStart(Vec<u8>),
+    /// What stands between two of its values.
+    TextMiddle(Vec<u8>),
+    /// What stands behind the last one.
+    TextEnd(Vec<u8>),
     /// An operator, a bracket or the like.
     Sign(Sign),
     /// A `#` at the start of a line, with the word behind it.
@@ -75,6 +87,15 @@ impl fmt::Display for TokenKind {
             }
             Self::Text(text) => {
                 write!(formatter, "text       {}", write_escaped(text))
+            }
+            Self::TextStart(text) => {
+                write!(formatter, "text start {}", write_escaped(text))
+            }
+            Self::TextMiddle(text) => {
+                write!(formatter, "text next  {}", write_escaped(text))
+            }
+            Self::TextEnd(text) => {
+                write!(formatter, "text end   {}", write_escaped(text))
             }
             Self::Sign(sign) => write!(formatter, "sign       {sign}"),
             Self::Directive(word) => write!(formatter, "directive  #{word}"),
@@ -112,8 +133,18 @@ struct Lexer<'a> {
     is_line_empty: bool,
     /// Whether this line began with `#`.
     is_in_directive: bool,
+    /// The values in texts that are open here, the inner one last.
+    holes: Vec<Hole>,
     tokens: Vec<Token>,
     problems: Vec<Problem>,
+}
+
+/// A hole is a value in a text, `{n}`.
+struct Hole {
+    /// Where the text begins.
+    place: Place,
+    /// How many other braces are open in it.
+    braces: usize,
 }
 
 /// Split a file into tokens.
@@ -133,12 +164,14 @@ pub fn read_tokens(source: &[u8]) -> (Vec<Token>, Vec<Problem>) {
         line_start: start,
         is_line_empty: true,
         is_in_directive: false,
+        holes: Vec::new(),
         tokens: Vec::new(),
         problems: Vec::new(),
     };
     while !lexer.get_rest().is_empty() {
         lexer.read_next();
     }
+    lexer.close_holes();
     lexer.finish_directive();
     (lexer.tokens, lexer.problems)
 }
@@ -211,6 +244,7 @@ impl<'a> Lexer<'a> {
     fn read_next(&mut self) {
         match self.get_rest() {
             [b'\r' | b'\n', ..] => {
+                self.close_holes();
                 self.finish_directive();
                 self.skip_line_end();
             }
@@ -241,6 +275,16 @@ impl<'a> Lexer<'a> {
             }
             [b'0'..=b'9', ..] => self.read_number(),
             [b'"', ..] => TokenKind::Text(self.read_text()),
+            [b'$', b'"', ..] => {
+                self.position += 1;
+                self.read_part(place, true)
+            }
+            [b'}', ..]
+                if self.holes.last().is_some_and(|hole| hole.braces == 0) =>
+            {
+                let hole = self.holes.pop();
+                self.read_part(hole.map_or(place, |hole| hole.place), false)
+            }
             [b'\'', ..] => TokenKind::Character(self.read_character()),
             [b'#', ..] => return self.read_directive(),
             [b'<', ..]
@@ -251,6 +295,13 @@ impl<'a> Lexer<'a> {
             rest => match Sign::from_start(rest) {
                 Some((sign, size)) => {
                     self.position += size;
+                    if let Some(hole) = self.holes.last_mut() {
+                        match sign {
+                            Sign::OpenBrace => hole.braces += 1,
+                            Sign::CloseBrace => hole.braces -= 1,
+                            _ => {}
+                        }
+                    }
                     TokenKind::Sign(sign)
                 }
                 None => return self.skip_character(),
@@ -411,6 +462,91 @@ impl<'a> Lexer<'a> {
         text
     }
 
+    /// Read a part of a text with values.
+    ///
+    /// # Arguments
+    /// * `start` - Where the whole text begins.
+    /// * `is_first` - Whether this is its first part.
+    ///
+    /// # Returns
+    /// The characters up to the next value or up to the end. A text without a
+    /// value is like any other.
+    fn read_part(&mut self, start: Place, is_first: bool) -> TokenKind {
+        let mut text = Vec::new();
+        // The quote, or the } behind a value.
+        self.position += 1;
+        let has_value = loop {
+            match self.get_rest() {
+                [] | [b'\r' | b'\n', ..] => {
+                    let problem = "the text has no \" at its end";
+                    self.report(start, MessageKind::OpenText, problem);
+                    break false;
+                }
+                [b'"', ..] => {
+                    self.position += 1;
+                    break false;
+                }
+                [brace @ (b'{' | b'}'), second, ..] if brace == second => {
+                    self.position += 2;
+                    text.push(*brace);
+                }
+                [b'{', ..] => {
+                    self.position += 1;
+                    break true;
+                }
+                [b'}', ..] => {
+                    let problem = "a } in a text with $ is written as }}";
+                    let place = self.find_place();
+                    self.report(place, MessageKind::WrongEscape, problem);
+                    self.position += 1;
+                }
+                _ => text.extend(self.read_text_character()),
+            }
+        };
+        if has_value {
+            self.holes.push(Hole {
+                place: start,
+                braces: 0,
+            });
+        }
+        match (is_first, has_value) {
+            (true, true) => TokenKind::TextStart(text),
+            (true, false) => TokenKind::Text(text),
+            (false, true) => TokenKind::TextMiddle(text),
+            (false, false) => TokenKind::TextEnd(text),
+        }
+    }
+
+    /// End all texts whose values are still open at the end of the line.
+    fn close_holes(&mut self) {
+        while let Some(hole) = self.holes.pop() {
+            // The text inside is only open because of the one around it.
+            if self.holes.is_empty() {
+                let text = "a value in this text has no } in the same line";
+                self.report(hole.place, MessageKind::OpenText, text);
+            }
+            self.add_token(self.find_place(), TokenKind::TextEnd(vec![]));
+        }
+    }
+
+    /// Read one character of a text.
+    ///
+    /// # Returns
+    /// The character, or nothing if it is not allowed, which is reported.
+    fn read_text_character(&mut self) -> Option<u8> {
+        match self.get_rest() {
+            [b'\\', ..] => Some(self.read_escape()),
+            [byte, ..] if byte.is_ascii() => {
+                self.position += 1;
+                Some(*byte)
+            }
+            _ => {
+                self.skip_character();
+                None
+            }
+        }
+    }
+
     /// Read everything up to the next quote.
     ///
     /// # Arguments
@@ -429,12 +565,7 @@ impl<'a> Lexer<'a> {
                     self.position += 1;
                     return (text, true);
                 }
-                [b'\\', ..] => text.push(self.read_escape()),
-                [byte, ..] if byte.is_ascii() => {
-                    self.position += 1;
-                    text.push(*byte);
-                }
-                _ => self.skip_character(),
+                _ => text.extend(self.read_text_character()),
             }
         }
     }

@@ -262,6 +262,37 @@ test("numbers and texts are those of zcc", async () => {
                 "<rom/text.zc>=string.quoted.other.path",
         ],
     ]);
+    // Values in a text are expressions, with their own colours.
+    const text = "string.quoted.double";
+    const open = "{=punctuation.section.interpolation.begin";
+    const close = "}=punctuation.section.interpolation.end";
+    const [joined = [], , behind = []] = await readTokens(
+        "zedex-zc",
+        '$"{{a}} {5 + \'x\'}!{"b"}" /\n$"{5\nu8 x;',
+    );
+    assert.deepEqual(
+        joined.map((token) => `${token.text}=${token.scope}`),
+        [
+            `$"=${text}`,
+            "{{=constant.character.escape",
+            `a=${text}`,
+            "}}=constant.character.escape",
+            open,
+            "5=constant.numeric.decimal",
+            "+=keyword.operator",
+            "'x'=string.quoted.single",
+            close,
+            `!=${text}`,
+            open,
+            `"=${text}`,
+            `b=${text}`,
+            `"=${text}`,
+            close,
+            `"=${text}`,
+            "/=keyword.operator",
+        ],
+    );
+    assert.equal(behind[0]?.scope, "storage.type.built-in");
     // A text that is still open ends with its line.
     const [first = [], second = []] = await readTokens(
         "zedex-zc",

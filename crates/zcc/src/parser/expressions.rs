@@ -32,7 +32,7 @@ use crate::lexer::TokenKind;
 use crate::messages::{MessageKind, Problem};
 use crate::tree::{
     Argument, BinaryOperation, Expression, ExpressionKind, StepOperation,
-    UnaryOperation,
+    TextPart, UnaryOperation,
 };
 use crate::words::{Keyword, Sign};
 
@@ -290,7 +290,8 @@ impl Parser<'_> {
                 | TokenKind::Number(_)
                 | TokenKind::Fraction(_)
                 | TokenKind::Character(_)
-                | TokenKind::Text(_),
+                | TokenKind::Text(_)
+                | TokenKind::TextStart(_),
             ) => true,
             _ => false,
         }
@@ -356,7 +357,8 @@ impl Parser<'_> {
                     | TokenKind::Number(_)
                     | TokenKind::Fraction(_)
                     | TokenKind::Character(_)
-                    | TokenKind::Text(_),
+                    | TokenKind::Text(_)
+                    | TokenKind::TextStart(_),
                 ) => true,
                 _ => false,
             }
@@ -423,6 +425,11 @@ impl Parser<'_> {
                 ExpressionKind::Character(*byte)
             }
             Some(TokenKind::Text(text)) => ExpressionKind::Text(text.clone()),
+            Some(TokenKind::TextStart(text)) => {
+                self.position += 1;
+                let kind = self.parse_joined_text(text)?;
+                return Ok(Expression { kind, place });
+            }
             Some(TokenKind::Name(name)) => self.find_name_value(name)?,
             Some(TokenKind::Keyword(Keyword::True)) => {
                 ExpressionKind::Truth(true)
@@ -434,6 +441,43 @@ impl Parser<'_> {
         };
         self.position += 1;
         Ok(Expression { kind, place })
+    }
+
+    /// Parse a text with values, behind its start.
+    ///
+    /// # Arguments
+    /// * `start` - The characters in front of the first value.
+    ///
+    /// # Returns
+    /// The text.
+    ///
+    /// # Errors
+    /// Fails at the first mistake.
+    fn parse_joined_text(
+        &mut self,
+        start: &[u8],
+    ) -> Result<ExpressionKind, Problem> {
+        let mut parts = vec![TextPart::Characters(start.to_vec())];
+        loop {
+            self.begin_level()?;
+            parts.push(TextPart::Value(self.parse_expression()?));
+            self.depth -= 1;
+            let (text, is_last) = match self.peek(0) {
+                Some(TokenKind::TextMiddle(text)) => (text, false),
+                Some(TokenKind::TextEnd(text)) => (text, true),
+                Some(TokenKind::Sign(Sign::Comma | Sign::Colon)) => {
+                    let text = "zcc does not know a width or a format in a \
+                                text yet";
+                    return Err(self.report_text(text));
+                }
+                _ => return Err(self.report_unexpected("}")),
+            };
+            self.position += 1;
+            parts.push(TextPart::Characters(text.clone()));
+            if is_last {
+                return Ok(ExpressionKind::JoinedText(parts));
+            }
+        }
     }
 
     /// Parse what stands behind `sizeof`.

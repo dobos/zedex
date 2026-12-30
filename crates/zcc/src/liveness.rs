@@ -179,9 +179,10 @@ fn list_written(function: &Function, step: &Step) -> Vec<usize> {
         | StepKind::Text(_, _, results) => {
             results.iter().flatten().copied().collect()
         }
-        StepKind::Store(..) | StepKind::Copy(..) | StepKind::Clear(..) => {
-            vec![]
-        }
+        StepKind::Store(..)
+        | StepKind::Copy(..)
+        | StepKind::CopyText(..)
+        | StepKind::Clear(..) => vec![],
         StepKind::Assembly(..) => list_named(function),
     }
 }
@@ -205,6 +206,9 @@ fn list_read(function: &Function, step: &Step) -> Vec<usize> {
         },
         StepKind::Store(_, address, value) => vec![*address, *value],
         StepKind::Copy(_, target, source) => vec![*target, *source],
+        StepKind::CopyText(_, left, target, source) => {
+            vec![*left, *target, *source]
+        }
         StepKind::Clear(_, address) => vec![*address],
         StepKind::Text(_, values, _) => values.clone(),
         StepKind::Call(call) => {

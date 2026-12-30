@@ -214,6 +214,9 @@ fn verify_people() {
         (9, "Rear admiral G"),
         (10, "Rear. Grace"),
         (11, "as expected"),
+        (13, "Grace uses 5 of 9"),
+        (14, "Miles 12345"),
+        (15, "Miles ***"),
     ] {
         assert_eq!(read_line(machine, &rom, row), expected);
     }

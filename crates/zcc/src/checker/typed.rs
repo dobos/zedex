@@ -71,6 +71,9 @@ pub(crate) enum TypedKind {
     List(Vec<Typed>),
     /// Texts and characters that become one text.
     Join(Vec<Typed>),
+    /// A value as a text, made by this call. Unlike other texts, it is never
+    /// cut off: stars are better than a wrong number.
+    Formatted(Box<Typed>),
     /// A copy of a text in a place of its own, made by a cast.
     TextCopy(Box<Typed>),
     /// An operation with one value.
@@ -201,6 +204,7 @@ impl Typed {
             | TypedKind::Unary(_, inner)
             | TypedKind::Convert(inner)
             | TypedKind::TextCopy(inner)
+            | TypedKind::Formatted(inner)
             | TypedKind::Field(inner, _) => vec![inner],
             TypedKind::Assign(_, first, second)
             | TypedKind::Binary(_, first, second)

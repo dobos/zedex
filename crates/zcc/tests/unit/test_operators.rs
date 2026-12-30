@@ -103,6 +103,7 @@ fn verify_texts() {
         [
             "char* append_str(char*, u8, const str, out u8)",
             "char* append_char(char*, u8, char, out u8)",
+            "char* append_value(char*, u8, const str, out u8)",
             "char* find_end(char*, u8, out u8)",
             "bool is_equal_str(const str, const str)",
         ]

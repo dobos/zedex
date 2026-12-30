@@ -478,6 +478,18 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **Corrected from step 2:** the search took a `str[8]` and a `str[9]` for different places. But the caller can put the result of a function `str[9]` into a `str[8]`. So `return make(other);` with a global `other` could destroy `other` while it was read.
 - **Corrected from 9c-5:** `a += b` with structs copied `b` to `a`, without a message. Lowering forgot the operator. Now the checker makes the call `add_P(a, b)` of it. In `l[i++] += b`, the place would be calculated twice, so this is an error.
 - **Tested** (2026-12-29): `tests/strings.rs` writes random programs and calculates each text in Rust at the same time. The interpreter and the emulator, with both versions of the library, give the same texts: about 7000 programs. They found two flaws: `"a" == "a"` compared addresses, and S9 in [zc_strings](zc_strings.md). Eight breaks on purpose in the compiler and in both libraries: the random programs find all of them.
+- **Afterwards (2026-12-29):** the smaller size travels (D271), `find_passed_size` in `lowering/texts.rs`. From a hidden place, a joined text is copied only up to its 0, with a step of its own: the last piece says how many bytes are left, so `LDIR` gets `size - left + 1`. For 10 characters in a `str[255]`, the statement `mine = "* " + name + '!'` needs 1472 T instead of 6483 T. The `verifier` cannot know this number, so the generator claims the largest one. The text of a function is still copied with its whole place, because it does not say where it ends. It will with S7. Seven more breaks, all found; 3500 more random programs without a difference.
+- **Speed of the two libraries**, for each character: `append_str` 50 T in assembly, 525 T in ZC (865 T with `text[i]`, before it used a pointer); `find_end` 33 and 300; `is_equal_str` 49 and 498. The compiler keeps all variables in the frame. With registers, the loop in ZC would need about 71 T, counted by hand. A good measure for the optimizer.
+
+**Values in texts, `$"n = {n}!"`** (first part of step 4, 2026-12-29). Lexer, `parser/expressions.rs`, `checker/formats.rs`, `lowering/texts.rs`. The syntax is that of C#; no source was read.
+
+- **The lexer cuts the text into parts:** `$"n = {n}!"` gives *start* `n = `, the word `n`, and *end* `!`. With more values, there is a *middle* between them. What stands in `{}` are normal tokens, so it can be any expression, also with another text in it. The lexer keeps a list of the texts that are open, with the number of braces that are open in each value, to know which `}` is the last one.
+- **The checker makes the same list of pieces as for `+`.** A constant becomes characters at once. For any other value, it looks for `format_` and the name of the type, and marks the piece with `Formatted`.
+- **Three steps for a value:** a hidden place, `call format_u16(&t1, 6, n)`, `append_value(&line + 4, 16, &t1)`. Why not directly into the text: see S7 in [zc_strings](zc_strings.md).
+- **`append_value`** goes on as `append_str` does, but if the 0 has not been reached at the end of the place, it begins again and writes stars.
+- **Found by the random programs:** `line += $"{n}"` with a hidden place wrote the number into a place as large as all of `line`, and the copy cut it off afterwards: `10` for 100. Now the pieces get the size that is really left.
+- **Speed** of `mine = $"n = {n}!"`: 1257 T with n = 5, 1939 T with 12345, 2533 T with 59999, of these 522, 1004 and 1598 T in `format_u16`. With the library in ZC, 7190, 21,356 and 41,222 T.
+- **Tested:** random programs with numbers in their texts; all 65,536 numbers with 16 bits, also in places that are too small; eight breaks on purpose. Seven were found at once. The eighth, a function with a parameter of another type, needed one more test.
 
 ### Structs and lists (9c-5)
 
@@ -841,7 +853,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 9c-3 | Libraries for platforms. Done | `zcc examples/z80/spectrum48/original/numbers.zc -L library --sizes`, then the same with `--platform z80/spectrum48/original` |
 | 9c-4 | `switch`: comparisons or a table (D216). Done | `zcc examples/z80/spectrum48/original/months.zc -L library --platform z80/spectrum48/original --show instructions`; the same with `--tap FILE`; `game.zc` can be played |
 | 9c-5 | Structs and lists: copying, by value, as results. Done | `zcc examples/z80/spectrum48/original/scores.zc -L library --platform z80/spectrum48/original --show instructions`; the same with `--tap FILE` |
-| 9c-6 | Texts: `str`, in five steps (see [zc_strings](zc_strings.md)). Steps 1 to 3, the types, the hidden sizes, and copying, joining and comparing, done | `zcc examples/z80/spectrum48/original/people.zc -L library --platform z80/spectrum48/original --tap FILE` |
+| 9c-6 | Texts: `str`, in five steps (see [zc_strings](zc_strings.md)). Steps 1 to 3, the types, the hidden sizes, and copying, joining and comparing, and values in texts from step 4, done | `zcc examples/z80/spectrum48/original/people.zc -L library --platform z80/spectrum48/original --tap FILE` |
 | 9d | The table of places for variables, `pinned`, `register` (D239, D242), one after the other | the same programs with `--locals` |
 | 9e | `asm` in other functions; `[atreturnaddress]`; `[interrupt]`; the second set of registers. The order is open | `calls.zc`, `pointers.zc` |
 | 10 | `inline`, the rest of sections (`noload`, `[at]` without `extern`) | the samples run |

@@ -145,6 +145,7 @@ impl Checker<'_> {
                 Some(Typed::new(kind, known, place))
             }
             Kind::Text(text) => Some(build_text(text, place)),
+            Kind::JoinedText(parts) => self.type_joined_text(parts, place),
             Kind::Name(name) => self.type_name(name, place),
             Kind::List(_) => {
                 self.type_lost_expression(expression);

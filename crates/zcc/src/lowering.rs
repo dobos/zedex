@@ -709,6 +709,7 @@ impl<'a> Translator<'a> {
             | TypedKind::Text(_)
             | TypedKind::Join(_)
             | TypedKind::TextCopy(_)
+            | TypedKind::Formatted(_)
             | TypedKind::List(_) => return Err(self.build_gap(FRACTIONS)),
         };
         let result = match target {

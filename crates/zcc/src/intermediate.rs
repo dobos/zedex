@@ -441,6 +441,10 @@ pub enum StepKind {
     /// So many bytes are copied, to the first address from the second one.
     /// Both can be the same, but the bytes never overlap in part.
     Copy(i64, Value, Value),
+    /// A text is copied with its 0, but not what is behind it: the size of its
+    /// place, how many bytes are left there from the 0 on, then the addresses
+    /// as for `Copy`.
+    CopyText(i64, Value, Value, Value),
     /// So many bytes at an address become 0.
     Clear(i64, Value),
     /// Something is done with a text: its values, and the variables for the
@@ -464,6 +468,8 @@ pub enum TextOperation {
     Append,
     /// Write a character.
     AppendCharacter,
+    /// Write the text of a value. If it does not fit, stars fill the place.
+    AppendValue,
     /// Write nothing, but find the 0 of the text that is there.
     FindEnd,
     /// Compare two texts. The result is 1 if they are equal, else 0.
@@ -472,9 +478,10 @@ pub enum TextOperation {
 
 impl TextOperation {
     /// All of them.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Append,
         Self::AppendCharacter,
+        Self::AppendValue,
         Self::FindEnd,
         Self::Compare,
     ];
@@ -487,6 +494,7 @@ impl TextOperation {
         match self {
             Self::Append => "append_str",
             Self::AppendCharacter => "append_char",
+            Self::AppendValue => "append_value",
             Self::FindEnd => "find_end",
             Self::Compare => "is_equal_str",
         }
@@ -498,7 +506,9 @@ impl TextOperation {
     /// The types.
     pub const fn list_value_types(self) -> &'static [NumberType] {
         match self {
-            Self::Append => &[ADDRESS_TYPE, NumberType::U8, ADDRESS_TYPE],
+            Self::Append | Self::AppendValue => {
+                &[ADDRESS_TYPE, NumberType::U8, ADDRESS_TYPE]
+            }
             Self::AppendCharacter => {
                 &[ADDRESS_TYPE, NumberType::U8, NumberType::U8]
             }
@@ -665,6 +675,15 @@ impl Function {
                 let source = self.describe_value(*source);
                 let target = self.describe_value(*target);
                 return format!("copy {size} from {source} to {target}");
+            }
+            StepKind::CopyText(size, left, target, source) => {
+                let size = count_units(*size, "byte");
+                let [left, target, source] = [left, target, source]
+                    .map(|value| self.describe_value(*value));
+                return format!(
+                    "copy text of {size}, {left} left, from {source} to \
+                     {target}"
+                );
             }
             StepKind::Clear(size, address) => {
                 let size = count_units(*size, "byte");

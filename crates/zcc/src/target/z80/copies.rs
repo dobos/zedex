@@ -11,6 +11,21 @@
 //! LDI
 //! ```
 //!
+//! **A text** in a hidden place is copied only up to its 0. The step before has
+//! left in a variable how many bytes are not used, here of 20, where the 0
+//! counts as one of them:
+//!
+//! ```text
+//! LD DE,a
+//! LD HL,b
+//! LD B,(IX-3)      left
+//! LD A,21
+//! SUB B            20 - left + 1
+//! LD C,A
+//! LD B,0
+//! LDIR
+//! ```
+//!
 //! **Clearing** stores the 0 of `A` in each byte, or stores only the first one
 //! and copies it to its neighbour, that one to the next, and so on:
 //!
@@ -49,8 +64,10 @@
 //! used as long as it is at most twice as large, like the table of a `switch`.
 
 use super::generator::Generator;
-use super::instructions::RegisterName::{self, A, BC, D, DE, E, H, HL, L, SP};
-use super::instructions::{Operand, Operation};
+use super::instructions::RegisterName::{
+    self, A, B, BC, C, D, DE, E, H, HL, L, SP,
+};
+use super::instructions::{Claim, Line, Operand, Operation};
 use crate::intermediate::Value;
 
 /// How many bytes are copied without `LDIR`.
@@ -77,6 +94,32 @@ impl Generator<'_> {
     ) {
         self.load_words(source, target);
         self.add_moves(size);
+    }
+
+    /// Copy a text up to its 0.
+    ///
+    /// # Arguments
+    /// * `size` - How many bytes its place has, at most 255.
+    /// * `left` - How many of them are left, from the 0 on.
+    /// * `target` - Where the first character goes.
+    /// * `source` - Where it is.
+    pub(super) fn copy_text(
+        &mut self,
+        size: i64,
+        left: Value,
+        target: Value,
+        source: Value,
+    ) {
+        self.load_words(source, target);
+        self.load_byte(B, left);
+        self.assert_content(B, left);
+        // For 255 bytes, this is 256 and becomes 0. The difference is right.
+        self.load_byte(A, Value::Constant(size + 1));
+        self.add(Operation::Subtract, [B.into()]);
+        self.load(C, A);
+        self.load(B, Operand::Number(0));
+        self.lines.push(Line::Claim(Claim::Copies(size)));
+        self.add(Operation::CopyBytes, []);
     }
 
     /// Copy bytes from `HL` to `DE`.

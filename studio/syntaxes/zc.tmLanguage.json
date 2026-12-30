@@ -533,6 +533,36 @@
     "texts": {
       "patterns": [
         {
+          "comment": "A text with values. Each one is an expression.",
+          "begin": "\\$\"",
+          "end": "\"|$",
+          "name": "string.quoted.double.zedex-zc",
+          "patterns": [
+            { "include": "#escapes" },
+            {
+              "match": "\\{\\{|\\}\\}",
+              "name": "constant.character.escape.zedex-zc"
+            },
+            {
+              "begin": "\\{",
+              "end": "\\}|$",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.interpolation.begin.zedex-zc"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.interpolation.end.zedex-zc"
+                }
+              },
+              "contentName": "meta.interpolation.zedex-zc",
+              "patterns": [{ "include": "#expressions" }]
+            },
+            { "match": "\\}", "name": "invalid.illegal.brace.zedex-zc" }
+          ]
+        },
+        {
           "begin": "\"",
           "end": "\"|$",
           "name": "string.quoted.double.zedex-zc",

@@ -103,6 +103,9 @@ struct State {
     stack: i64,
     /// How many bytes on the stack belong to the function that is called next.
     taken: i64,
+    /// How many bytes the next `LDIR` copies at most, if only the running
+    /// program knows how many there are.
+    most: Option<i64>,
 }
 
 /// A verifier follows the code of one function.
@@ -341,6 +344,7 @@ impl<'a> Verifier<'a> {
             }
             Claim::Unreachable => return None,
             Claim::Calls(size, _) => state.taken = *size,
+            Claim::Copies(most) => state.most = Some(*most),
         }
         Some(state)
     }
@@ -506,6 +510,7 @@ impl State {
             facts,
             stack: START_OF_STACK,
             taken: 0,
+            most: None,
         }
     }
 
@@ -680,6 +685,11 @@ impl State {
                 );
             }
             (Operation::CopyByte, _) => new = self.copy_bytes(1)?,
+            (Operation::CopyBytes, _) if self.most.is_some() => {
+                // Where HL and DE are afterwards, nobody knows.
+                let most = self.most.take().unwrap_or_default();
+                self.copy_bytes(most)?;
+            }
             (Operation::CopyBytes, _) => {
                 let Some((size, false)) = self.get_word(RegisterName::BC)
                 else {
@@ -741,7 +751,7 @@ impl State {
     /// them, because no variable is ever copied like this.
     ///
     /// # Arguments
-    /// * `size` - How many.
+    /// * `size` - How many, or how many at most.
     ///
     /// # Returns
     /// What `HL` and `DE` hold afterwards.

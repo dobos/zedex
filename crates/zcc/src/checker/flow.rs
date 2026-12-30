@@ -259,6 +259,7 @@ impl Checker<'_> {
             TypedKind::Unary(_, inner)
             | TypedKind::Convert(inner)
             | TypedKind::TextCopy(inner)
+            | TypedKind::Formatted(inner)
             | TypedKind::Step(_, inner)
             | TypedKind::Field(inner, _) => self.follow_expression(inner),
             TypedKind::Binary(_, left, right)

@@ -123,6 +123,7 @@ Four ideas shaped nearly everything:
 | 9c-6 | Texts: first the types `str` and `const str` | The same steps as with `char[20]` and `const char*`; names and titles on the screen |
 | 9c-6 | Texts: `str` as a parameter and result, with a hidden size | The same steps as with address and size passed by hand; results from assembly code on the emulator; a cut-off name on the screen |
 | 9c-6 | Texts: copying, `+`, `+=` and `==`, with a library in ZC and assembly | Random programs whose texts are also calculated in Rust, in the interpreter and on the emulator |
+| 9c-6 | Texts: values in texts, `$"n = {n}"`, with stars if a number does not fit | The same random programs, now with numbers; all 65,536 numbers with 16 bits; eight breaks on purpose |
 
 There were pauses for order in between: unit tests moved to directories of their own (D156), and a try to improve the layout of `rustfmt` was given up.
 

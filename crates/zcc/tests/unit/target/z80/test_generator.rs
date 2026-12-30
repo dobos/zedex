@@ -788,8 +788,7 @@ fn verify_text_results() {
             case 9: line[0] = '\\x00'; repeat('a'); return count(line); \
             default: return 0; } }";
     let program = translate_file(source);
-    for (way, expected) in
-        [19, 5, 5, 6, 8, 17, 26, 24, 61, 0].iter().enumerate()
+    for (way, expected) in [5, 5, 5, 5, 5, 15, 10, 10, 61, 0].iter().enumerate()
     {
         let found = run_function(&program, "run", &[way as i64]);
         assert_eq!(found, *expected, "way {way}");

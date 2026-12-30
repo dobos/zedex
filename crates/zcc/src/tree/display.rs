@@ -11,8 +11,8 @@ use std::fmt::{self, Display, Formatter};
 use crate::lexer::write_escaped;
 
 use super::{
-    Argument, BinaryOperation, Expression, ExpressionKind, StepOperation, Type,
-    TypeKind, UnaryOperation,
+    Argument, BinaryOperation, Expression, ExpressionKind, StepOperation,
+    TextPart, Type, TypeKind, UnaryOperation,
 };
 
 mod declarations;
@@ -141,8 +141,48 @@ fn build_node(expression: &Expression) -> Node {
             ));
             node
         }
+        Kind::JoinedText(parts) => {
+            let children = parts.iter().filter_map(|part| match part {
+                TextPart::Characters(text) if text.is_empty() => None,
+                TextPart::Characters(text) => {
+                    let label = format!("\"{}\"", write_escaped(text));
+                    Some(Node::from_label(label, vec![]))
+                }
+                TextPart::Value(value) => Some(build_node(value)),
+            });
+            Node::from_label("$".to_string(), children.collect())
+        }
         _ => Node::new(expression, &[]),
     }
+}
+
+/// Write a text with values.
+///
+/// # Arguments
+/// * `formatter` - Where to write.
+/// * `parts` - Its parts.
+///
+/// # Returns
+/// Nothing, if everything was written.
+///
+/// # Errors
+/// Fails if the text cannot be written.
+fn write_joined_text(
+    formatter: &mut Formatter<'_>,
+    parts: &[TextPart],
+) -> fmt::Result {
+    formatter.write_str("$\"")?;
+    for part in parts {
+        match part {
+            TextPart::Characters(text) => {
+                let text = write_escaped(text);
+                let text = text.replace('{', "{{").replace('}', "}}");
+                formatter.write_str(&text)?;
+            }
+            TextPart::Value(value) => write!(formatter, "{{{value}}}")?,
+        }
+    }
+    formatter.write_str("\"")
 }
 
 /// Write several things with commas between them.
@@ -181,6 +221,7 @@ impl Display for Expression {
             Kind::Text(text) => {
                 write!(formatter, "\"{}\"", write_escaped(text))
             }
+            Kind::JoinedText(parts) => write_joined_text(formatter, parts),
             Kind::Truth(value) => write!(formatter, "{value}"),
             Kind::List(values) => {
                 formatter.write_str("{")?;

@@ -1,6 +1,9 @@
 //! Tests of the code for structs and lists.
 
 use super::super::generator::tests::{list_instructions, verify_results};
+use crate::lowering::tests::translate_file;
+use crate::operators::prepare_functions;
+use crate::target::generate_function;
 
 /// Write a program with a struct of a certain size.
 ///
@@ -50,6 +53,32 @@ fn verify_instructions() {
         let text = format!("void f(u8 a) {{ u8[{size}] b = {{ a }}; }}");
         let found = list_instructions(&text).unwrap();
         assert!(found.contains(expected), "{found}");
+    }
+}
+
+/// Verify how a text is copied up to its 0. For 255 bytes, the calculation has
+/// only 8 bits.
+#[test]
+fn verify_texts() {
+    for (size, first) in [(20, 21), (255, 0)] {
+        let text = format!(
+            "#pragma warning(C1010, off)\n\
+             str[{size}] line; void f(char c) {{ line = \"\" + c + line; }} \
+             extern char* append_str([register(HL)] char* position, \
+             [register(A)] u8 size, [register(DE)] const str text, \
+             [register(A)] out u8 left); \
+             extern char* append_char([register(HL)] char* position, \
+             [register(A)] u8 size, [register(E)] char character, \
+             [register(A)] out u8 left);"
+        );
+        let functions = prepare_functions(&translate_file(&text));
+        let code = generate_function(functions[0].as_ref().unwrap()).unwrap();
+        let found = code.to_string();
+        let lines = found.lines().map(str::trim);
+        let lines = lines.filter(|line| !line.starts_with(';'));
+        let expected = format!("LD A,{first}; SUB B; LD C,A; LD B,0; LDIR;");
+        let lines = lines.collect::<Vec<_>>().join("; ");
+        assert!(lines.contains(&expected), "{found}");
     }
 }
 

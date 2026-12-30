@@ -185,6 +185,8 @@ pub enum Claim {
     /// The next instruction is a call. It takes so many bytes from the stack,
     /// which the function can change, and changes these parts of the processor.
     Calls(i64, u64),
+    /// The next instruction is `LDIR`. It copies at most so many bytes.
+    Copies(i64),
 }
 
 /// A content is what a register can hold.

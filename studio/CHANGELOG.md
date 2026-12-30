@@ -1,5 +1,9 @@
 # Changes
 
+## 0.7.1
+
+- ZC: in texts with values, `$"Score {n}"`, the values have the colours of expressions.
+
 ## 0.7.0
 
 - ZC: `F5`, the build button and tasks compile `.zc` files with `zcc`. Mistakes appear at their lines and columns.

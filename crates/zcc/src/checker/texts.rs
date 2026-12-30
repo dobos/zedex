@@ -388,8 +388,9 @@ impl Checker<'_> {
                 )
             }
             BinaryOperation::Add if other.known.is_number() => {
-                "a number cannot be added to a text; the cast (char) makes a \
-                 character of it, and &text[5] is the address of one"
+                "a number cannot be added to a text; $\"{text}{number}\" \
+                 writes its digits, the cast (char) makes a character of it, \
+                 and &text[5] is the address of one"
                     .to_string()
             }
             _ => return self.report_operands(operation, left, right, place),

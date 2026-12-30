@@ -216,7 +216,7 @@ pub(super) fn is_piece(value: &Typed) -> bool {
 ///
 /// # Returns
 /// The joined text, or a constant if all pieces are.
-fn build_join(values: Vec<Typed>, place: Place) -> Typed {
+pub(super) fn build_join(values: Vec<Typed>, place: Place) -> Typed {
     let values = values.into_iter().flat_map(|value| match value.kind {
         TypedKind::Join(pieces) => pieces,
         _ => vec![value],

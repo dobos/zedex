@@ -63,6 +63,7 @@ mod drawing;
 mod evaluation;
 mod expressions;
 mod flow;
+mod formats;
 mod function_types;
 pub(crate) mod functions;
 mod joins;

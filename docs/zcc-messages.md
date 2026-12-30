@@ -14,8 +14,8 @@ Every message has a number that never changes, even if its text does:
 |---|---|
 | `C0101` | A character that has no meaning, or is only allowed in comments. Often a quote or space copied from a web page. |
 | `C0102` | Single quotes need exactly one character. A text has double quotes. |
-| `C0103` | A text has no `"` at its end. It cannot go on in the next line. |
-| `C0104` | A `\` in a text with something unknown behind it. |
+| `C0103` | A text has no `"` at its end, or a value in it, `$"{n}"`, has no `}`. Both cannot go on in the next line. |
+| `C0104` | A `\` in a text with something unknown behind it, or a single `}` in a text with `$`, which is written as `}}`. |
 | `C0105` | A comment that begins with `/*` has no `*/`. |
 | `C0106` | A `#` is not the first sign of its line, or there is no word behind it. |
 | `C0107` | An `asm` block has no `}`. A `}` in a comment or text of the assembler does not count. |
@@ -55,12 +55,12 @@ Every message has a number that never changes, even if its text does:
 
 | Number | Meaning |
 |---|---|
-| `C0601` | A type is not possible here, such as a variable of type `void`, a number as a condition, or `*` in front of a number. Also a function that does not fit the type of a function pointer; the message says why. The name of a function without brackets is its address, not a call. |
+| `C0601` | A type is not possible here, such as a variable of type `void`, a number as a condition, or `*` in front of a number. Also a function that does not fit the type of a function pointer; the message says why. The name of a function without brackets is its address, not a call. Also a value in `$"{p}"` for which there is no function such as `format_Point`, or an address there. |
 | `C0602` | The size of an array is missing or impossible, a struct has no fields, something is larger than the memory, or a list has more values than there is room for. Also for texts: a `str` needs a size from 1 to 255, a constant text does not fit, or a joined text needs a hidden place and nobody knows how large. A cast says it, as in `show((str[20])(prefix + name))`. |
 | `C0603` | A value would only fit with a cast: `u8 a = b;` with a `u16`, a number where a `char` or `bool` is needed (a value of an `enum` can be a `char`), `const u8*` as `u8*`, a `u16` as a function pointer. |
 | `C0604` | No type has all values of both sides, because a constant needs more than 16 bits, as in `a + 0x10000`, or for constants such as `-1` and `40000` in `? :`. A `u16` with a signed number is no error: it is calculated with `u16`, as in C. |
 | `C0605` | Something is changed that can only be read: a constant, what is behind a `const u8*`, or an `in` parameter. |
-| `C0606` | The arguments of a call do not fit: too many or too few, or `out` is missing, too much, or at a variable of another type. |
+| `C0606` | The arguments of a call do not fit: too many or too few, or `out` is missing, too much, or at a variable of another type. Also a function such as `format_Point` that has other types than `$"{p}"` needs. |
 
 ## Statements
 
@@ -91,7 +91,7 @@ Every message has a number that never changes, even if its text does:
 | `C0812` | A `[naked]` function has something that needs code from the compiler: a statement or variable outside of `asm` blocks, or a parameter without `[register]`. |
 | `C0813` | Something needs a place in memory, but nothing says where it is: there is no section for a function, a variable or a text, or a function or variable that is `extern` has no `[at(0x...)]`. This is only reported when `zcc` writes a program, not when it checks a file. |
 | `C0814` | A tape needs a function `main`, where the program starts. |
-| `C0815` | The Z80 has no instruction for `*`, `/` and `%`, and the program has no function for it, such as `multiply_u16`. `import <arithmetic.zc>;` has all of them, with `-L library`, and faster ones with `--platform z80`. The same for texts: `=`, `+`, `+=` and `==` need functions such as `append_str`, which are in `import <strings.zc>;`. This is only reported when `zcc` writes a program. |
+| `C0815` | The Z80 has no instruction for `*`, `/` and `%`, and the program has no function for it, such as `multiply_u16`. `import <arithmetic.zc>;` has all of them, with `-L library`, and faster ones with `--platform z80`. The same for texts: `=`, `+`, `+=`, `==` and `$"..."` need functions such as `append_str`, which are in `import <strings.zc>;`. This is only reported when `zcc` writes a program. |
 
 ## Files
 
@@ -114,5 +114,5 @@ Every message has a number that never changes, even if its text does:
 | `C1007` | A constant index is not in its array: `list[9]` with `u8[4] list`. The program never checks an index, it would read or write what is behind the array. `&list[4]`, the address behind the last element, is possible. |
 | `C1008` | `[banana]` has no effect. |
 | `C1009` | An `extern` or `[naked]` function has a struct as its result, and writes it, or can write it, to the place of one of its arguments, as in `a = turn(a)`. This is right if the function reads all that it needs before it writes. If it does not, write `[careful]` in front of it: then the result goes to another place first and is copied. If it does, `#pragma warning(C1009, off)` in front of the function and `#pragma warning(C1009, on)` behind it switch the warning off for all calls. Unlike for other warnings, the pragma counts where the function is declared, not where it is called. |
-| `C1010` | A text is made from the one that it replaces, as in `line = describe(line)`, where `describe` has the result `str[20]` and could read the text while it writes. The same in `line = name + line` and `line += line`, but not in `line = line + name`, where the text stays where it is. So the new text goes to a hidden place first, which is as large as `line`, and is copied. This is always right, but it needs memory for the text a second time. The warning also comes where only the running program knows whether the two are the same, for example with a `const char*`. A second variable avoids it, `other = describe(line)`. `#pragma warning(C1010, off)` switches it off, and the hidden place stays. |
+| `C1010` | A text is made from the one that it replaces, as in `line = describe(line)`, where `describe` has the result `str[20]` and could read the text while it writes. The same in `line = name + line` and `line += line`, but not in `line = line + name`, where the text stays where it is. So the new text goes to a hidden place first, which is as large as `line` or as the result type, whichever is smaller, and is copied. This is always right, but it needs memory for the text a second time. The warning also comes where only the running program knows whether the two are the same, for example with a `const char*`. A second variable avoids it, `other = describe(line)`. `#pragma warning(C1010, off)` switches it off, and the hidden place stays. |
 | `C1011` | A function returns an address in one of its own variables, as in `return line;` with the result `const str`, or `return &number;`. When it has ended, this memory is free, and the next call writes something else there. A result such as `str[20]` gives the characters back instead of their address, and a `static` variable stays. The same goes for a hidden place, as in `return first + last;`. |

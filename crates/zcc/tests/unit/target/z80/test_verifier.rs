@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::lowering::tests::translate_file;
+use crate::operators::prepare_functions;
 use crate::target::generate_function;
 
 /// Generate the code of a function.
@@ -12,8 +13,8 @@ use crate::target::generate_function;
 /// # Returns
 /// The function in steps, and its code.
 fn generate_source(source: &str) -> (Function, Code) {
-    let program = translate_file(source);
-    let function = program.functions[0].clone().unwrap();
+    let functions = prepare_functions(&translate_file(source));
+    let function = functions[0].clone().unwrap();
     let code = generate_function(&function).unwrap();
     (function, code)
 }
@@ -176,6 +177,32 @@ fn verify_loops() {
     assert_eq!(removed.to_string().trim(), "LD A,(IX-1)");
     let found = find_mistake(&function, &changed);
     assert!(found.starts_with("A should hold a"), "{found}");
+}
+
+/// Verify that a text of unknown length only changes its own place.
+#[test]
+fn verify_text_copies() {
+    let source = "#pragma warning(C1010, off)\n\
+        u8 f(char c, u8 n) { str[20] a = \"x\"; a = \"\" + c + a; \
+        return n + (u8)a[0]; } \
+        char* append_str(char* position, u8 size, const str text, \
+        out u8 left) { left = size; return position; } \
+        char* append_char(char* position, u8 size, char character, \
+        out u8 left) { left = size; return position; }";
+    let (function, code) = generate_source(source);
+    assert_eq!(find_mistake(&function, &code), "");
+    let claim = |most| Line::Claim(Claim::Copies(most));
+    let place = code.lines.iter().position(|line| *line == claim(20));
+    // With more bytes, the parameters behind the place could be gone.
+    for (lines, expected) in [
+        (vec![claim(200)], "should hold n, but it holds ?"),
+        (vec![], "nobody knows how many bytes these are"),
+    ] {
+        let mut changed = code.clone();
+        changed.lines.splice(place.unwrap()..=place.unwrap(), lines);
+        let found = find_mistake(&function, &changed);
+        assert!(found.contains(expected), "{found} in\n{code}");
+    }
 }
 
 /// Verify variables without a value, which `#pragma unassigned` allows.

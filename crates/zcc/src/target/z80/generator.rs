@@ -432,6 +432,9 @@ impl Generator<'_> {
             StepKind::Copy(size, target, source) => {
                 self.copy_bytes(*size, *target, *source);
             }
+            StepKind::CopyText(size, left, target, source) => {
+                self.copy_text(*size, *left, *target, *source);
+            }
             StepKind::Clear(size, address) => {
                 self.reset_bytes(*size, *address);
             }
