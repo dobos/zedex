@@ -530,6 +530,17 @@
         }
       ]
     },
+    "conditionals": {
+      "comment": "A ? takes its : with it, so another one begins a format.",
+      "begin": "\\?",
+      "end": ":|(?=\\}|$)",
+      "beginCaptures": { "0": { "name": "keyword.operator.zedex-zc" } },
+      "endCaptures": { "0": { "name": "keyword.operator.zedex-zc" } },
+      "patterns": [
+        { "include": "#conditionals" },
+        { "include": "#expressions" }
+      ]
+    },
     "texts": {
       "patterns": [
         {
@@ -557,7 +568,18 @@
                 }
               },
               "contentName": "meta.interpolation.zedex-zc",
-              "patterns": [{ "include": "#expressions" }]
+              "patterns": [
+                { "include": "#conditionals" },
+                {
+                  "comment": "A format, such as the X4 in {n:X4}.",
+                  "match": "(:)\\s*([A-Za-z][0-9]*)\\s*(?=\\})",
+                  "captures": {
+                    "1": { "name": "keyword.operator.zedex-zc" },
+                    "2": { "name": "constant.other.format.zedex-zc" }
+                  }
+                },
+                { "include": "#expressions" }
+              ]
             },
             { "match": "\\}", "name": "invalid.illegal.brace.zedex-zc" }
           ]

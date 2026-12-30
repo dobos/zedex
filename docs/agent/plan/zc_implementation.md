@@ -496,6 +496,15 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **Tested** (2026-12-30): random programs with numbers, structs and functions that change something in their texts, every second one with stars; all 65,536 numbers with 16 bits, also in places that are too small or larger than needed. About 5000 programs without a difference. Twelve breaks on purpose, all found: ten by the random programs, two only by unit tests (a struct that travels as a copy while a part of it is written, and a function without a `return`).
 - **Corrected:** a struct with a `str[6]` in it and a `str[9]` were taken for different places, although a pointer can lead from one to the other.
 
+**Formats, `{n:D5}` and `{n:X4}`** (D273, D293, 2026-12-30).
+
+- **For the lexer, `X4` is a name.** `parse_format` takes it apart. A `:` belongs to the `?` in front of it, so there is no question which one begins a format.
+- **The checker** adds the letter to the name, and the number becomes a second argument. Nothing else is new: in lowering, it is a call as before.
+- **Constants** are written by the compiler, `{42:X4}`, with any number of digits. This is the only place where it knows what `D` and `X` mean. In front of a negative number in `X`, there are only more ones, so `{-42:X4}` is `FFD6`, although -42 is an `i8`.
+- **Library:** eight functions, in ZC and for the Z80. `format_u16_D` in assembly counts the digits by subtracting 10, 90, 900 and 9000, writes the missing zeros and jumps to `format_u16`. `format_u16_X` moves the first zeros out to the left with `ADD HL,HL`. In ZC, `format_u16` calls `format_u16_D` now.
+- **Speed** of `mine = $"{n:D5}"` with n = 42: 1280 T, without format 961 T; `{n:X4}` 881 T. In ZC 12,193, 10,274 and 7903 T.
+- **Tested:** all 65,536 numbers in all formats, with different numbers of digits, also in places that are too small; 2000 random programs; eight breaks on purpose, all found. Tapes of existing programs are the same, byte for byte.
+
 **`#pragma strbuffer(library)`** (D281, D289, 2026-12-30). Only second buffers, not those without a name.
 
 - **Two more string steps,** `reserve_str` and `release_str`, around the ones that were there. As for all string steps, `operators` makes the calls, and `C0815` names the file to import. The interpreter has its own memory for them, so it is a second opinion.
@@ -923,6 +932,11 @@ Proposed, not decided: a local name only collides with global names of its own f
 - Exactly one function with `override` and exactly one without it. Anything else is an error, so the order of the files never matters. This keeps the reason for D116: never a silent choice.
 - The new function has to fit as if its address were stored in a pointer with the type of the old one (`function_types.rs`). Assembly in the library can call the old one, as `divide.zc` does, and relies on its registers.
 - Round 1 of the checker collects all names before anything is looked up, so the choice is made there.
+
+**To do: notice a full stack (owner, 2026-12-30).** The Z80 checks nothing. A program at 0x8000 with the original ROM has 8919 bytes of stack (measured in `main`); below are the data of BASIC, the system variables and the screen. Two parts, neither is built:
+
+- *`zcc --sizes` shows the largest stack need.* The compiler adds up the frames along all calls, at no cost for the program. Not possible with recursion and behind function pointers; ROM routines and `asm` need an estimate. It uses the same graph of calls as the pinned variables (D239).
+- *`--check-stack`, off by default,* for test versions. In `open_frame`, the new `SP` is in `HL` already, so `LD A,H`, `CP limit`, `JP C,stop_out_of_memory` is enough: 21 T and 6 bytes, or 42 T if the function reserves nothing and has to load `SP` first. The library decides what happens then, as in D289. ROM routines, `asm` and interrupts are not checked, so the limit needs a reserve.
 
 **To discuss later (owner, 2026-12-30):**
 

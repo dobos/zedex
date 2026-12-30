@@ -6,6 +6,7 @@
 //     line += name;               find_end, append_str
 //     line == name                is_equal_str
 //     line = $"n = {n}";          format_u16 for an u16
+//     line = $"n = {n:X4}";       format_u16_X, with 4 for digits
 //
 // With #pragma stroverflow(stars), it also uses append_value.
 //
@@ -107,8 +108,28 @@ bool is_equal_str(const str left, const str right) {
 //     }
 
 str[6] format_u16(u16 value) {
+    return format_u16_D(value, 1);
+}
+
+str[4] format_u8(u8 value) {
+    return format_u8_D(value, 1);
+}
+
+str[7] format_i16(i16 value) {
+    return format_i16_D(value, 1);
+}
+
+str[5] format_i8(i8 value) {
+    return format_i8_D(value, 1);
+}
+
+// The formats D and X, as in {n:D5} and {n:X4}. digits says how many there are
+// at least, with zeros in front. The - of a negative number is not one of them.
+// The compiler never asks for more than the result has space for.
+
+str[6] format_u16_D(u16 value, u8 digits) {
     const u16[4] powers = { 10000, 1000, 100, 10 };
-    str[6] digits = "";
+    str[6] text = "";
     u8 count = 0;
 
     for (u8 i = 0; i < 4; i++) {
@@ -118,33 +139,65 @@ str[6] format_u16(u16 value) {
             value -= powers[i];
             digit++;
         }
-        // Zeros in front are left out.
-        if (digit != '0' || count != 0) {
-            digits[count] = digit;
+        // Zeros in front are left out, if they are not wanted.
+        if (digit != '0' || count != 0 || digits >= 5 - i) {
+            text[count] = digit;
             count++;
         }
     }
-    digits[count] = (char)('0' + (u8)value);
-    digits[count + 1] = '\x00';
-    return digits;
+    text[count] = (char)('0' + (u8)value);
+    text[count + 1] = '\x00';
+    return text;
 }
 
-str[4] format_u8(u8 value) {
+str[4] format_u8_D(u8 value, u8 digits) {
     // The largest one has 3 digits, but only the size here says so.
-    str[4] digits = format_u16(value);
+    str[4] text = format_u16_D(value, digits);
 
-    return digits;
+    return text;
 }
 
-str[7] format_i16(i16 value) {
+str[7] format_i16_D(i16 value, u8 digits) {
     if (value < 0) {
-        return "-" + format_u16((u16)-value);
+        return "-" + format_u16_D((u16)-value, digits);
     }
-    return format_u16((u16)value);
+    return format_u16_D((u16)value, digits);
 }
 
-str[5] format_i8(i8 value) {
-    str[5] digits = format_i16(value);
+str[5] format_i8_D(i8 value, u8 digits) {
+    str[5] text = format_i16_D(value, digits);
 
-    return digits;
+    return text;
+}
+
+// Hexadecimal. Of a negative number, these are its bits: FFD6 for -42.
+str[5] format_u16_X(u16 value, u8 digits) {
+    str[5] text = "";
+    u8 count = 0;
+
+    for (u8 i = 0; i < 4; i++) {
+        u8 digit = (u8)(value >> 12);
+
+        value <<= 4;
+        if (digit != 0 || count != 0 || digits >= 4 - i || i == 3) {
+            text[count] = (char)(digit < 10 ? '0' + digit : 'A' - 10 + digit);
+            count++;
+        }
+    }
+    text[count] = '\x00';
+    return text;
+}
+
+str[3] format_u8_X(u8 value, u8 digits) {
+    str[3] text = format_u16_X(value, digits);
+
+    return text;
+}
+
+str[5] format_i16_X(i16 value, u8 digits) {
+    return format_u16_X((u16)value, digits);
+}
+
+str[3] format_i8_X(i8 value, u8 digits) {
+    return format_u8_X((u8)value, digits);
 }

@@ -517,7 +517,29 @@ pub enum StringPart {
     /// Characters that are always the same. There can be none.
     Characters(Vec<u8>),
     /// `{n}`, a value that becomes a string.
-    Value(Expression),
+    Value(StringValue),
+}
+
+/// A string value is a value in a string, with what is said about its form.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StringValue {
+    /// The value.
+    pub value: Expression,
+    /// `,5`: how many characters it gets. With a `-`, it is on the left side.
+    pub width: Option<Expression>,
+    /// `:X4`: which characters are made of it.
+    pub format: Option<Format>,
+}
+
+/// A format is a letter that stands for a function, and a number for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Format {
+    /// The letter. Upper and lower case differ, as in all names.
+    pub letter: char,
+    /// The number behind it, if there is one.
+    pub number: Option<u8>,
+    /// Where the letter is.
+    pub place: Place,
 }
 
 /// An expression kind says how a value comes about.

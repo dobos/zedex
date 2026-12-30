@@ -258,3 +258,217 @@ str[5] format_i8(
         JP format_i16
     }
 }
+
+// The formats D and X, as in {n:D5} and {n:X4}. digits says how many there are
+// at least, with zeros in front. The - of a negative number is not one of them.
+// The compiler never asks for more than the result has space for.
+
+// First the zeros, then the number itself. The value has one more digit for each
+// power of ten that it reaches. Each of these takes one from the zeros: first
+// 10 is subtracted, then 90 more for 100, 900 more for 1000.
+[naked, changes(AF, BC, DE, HL)]
+str[6] format_u16_D(
+    [register(DE)]
+    u16 value,
+    [register(C)]
+    u8 digits
+) {
+    asm {
+        LD B,A
+        PUSH HL
+        PUSH DE
+        EX DE,HL
+        LD DE,-10
+        ADD HL,DE
+        JR NC,.counted
+        DEC C
+        LD DE,-90
+        ADD HL,DE
+        JR NC,.counted
+        DEC C
+        LD DE,-900
+        ADD HL,DE
+        JR NC,.counted
+        DEC C
+        LD DE,-9000
+        ADD HL,DE
+        JR NC,.counted
+        DEC C
+    .counted:
+        POP DE
+        POP HL
+        DEC C               ; the last digit is always there
+    .next:
+        DEC C
+        JP M,.number        ; no zero is missing
+        DJNZ .fits
+        INC B               ; full: the last byte is for the 0
+        JR .number
+    .fits:
+        LD (HL),'0'
+        INC HL
+        JR .next
+    .number:
+        LD A,B
+        JP format_u16
+    }
+}
+
+[naked, changes(AF, BC, DE, HL)]
+str[4] format_u8_D(
+    [register(E)]
+    u8 value,
+    [register(C)]
+    u8 digits
+) {
+    asm {
+        LD D,0
+        JP format_u16_D
+    }
+}
+
+[naked, changes(AF, BC, DE, HL)]
+str[7] format_i16_D(
+    [register(DE)]
+    i16 value,
+    [register(C)]
+    u8 digits
+) {
+    asm {
+        BIT 7,D
+        JP Z,format_u16_D
+        DEC A
+        JR NZ,.sign
+        INC A               ; there is only space for the 0
+        JP format_u16_D
+    .sign:
+        LD (HL),'-'
+        INC HL
+        LD B,A
+        XOR A               ; DE = -DE
+        SUB E
+        LD E,A
+        SBC A,A
+        SUB D
+        LD D,A
+        LD A,B
+        JP format_u16_D
+    }
+}
+
+[naked, changes(AF, BC, DE, HL)]
+str[5] format_i8_D(
+    [register(E)]
+    i8 value,
+    [register(C)]
+    u8 digits
+) {
+    asm {
+        LD D,0
+        BIT 7,E
+        JP Z,format_u16_D
+        DEC D
+        JP format_i16_D
+    }
+}
+
+// Hexadecimal. HL is the value and DE the position, because only HL can move its
+// bits to the left quickly. B counts the digits.
+[naked, changes(AF, BC, DE, HL)]
+str[5] format_u16_X(
+    [register(DE)]
+    u16 value,
+    [register(C)]
+    u8 digits
+) {
+    asm {
+        PUSH AF
+        EX DE,HL
+        LD B,4
+    .skip:
+        LD A,H
+        AND 0xF0
+        JR NZ,.found
+        LD A,B
+        DEC A
+        JR Z,.found         ; the last digit is always there
+        CP C
+        JR C,.found         ; from here on, zeros are wanted
+        LD B,A
+        ADD HL,HL
+        ADD HL,HL
+        ADD HL,HL
+        ADD HL,HL
+        JR .skip
+    .found:
+        POP AF
+        LD C,A
+    .next:
+        DEC C
+        JR Z,.full
+        LD A,H
+        RRCA
+        RRCA
+        RRCA
+        RRCA
+        AND 0x0F
+        CP 10               ; from 0 to 15 to '0' to 'F'
+        SBC A,0x69
+        DAA
+        LD (DE),A
+        INC DE
+        ADD HL,HL
+        ADD HL,HL
+        ADD HL,HL
+        ADD HL,HL
+        DJNZ .next
+        JR .end
+    .full:
+        INC C               ; the last byte is for the 0
+    .end:
+        XOR A
+        LD (DE),A
+        EX DE,HL
+        LD A,C
+        RET
+    }
+}
+
+[naked, changes(AF, BC, DE, HL)]
+str[3] format_u8_X(
+    [register(E)]
+    u8 value,
+    [register(C)]
+    u8 digits
+) {
+    asm {
+        LD D,0
+        JP format_u16_X
+    }
+}
+
+// Of a negative number, these are its bits: FFD6 for -42.
+[naked, changes(AF, BC, DE, HL)]
+str[5] format_i16_X(
+    [register(DE)]
+    i16 value,
+    [register(C)]
+    u8 digits
+) {
+    asm {
+        JP format_u16_X
+    }
+}
+
+[naked, changes(AF, BC, DE, HL)]
+str[3] format_i8_X(
+    [register(E)]
+    i8 value,
+    [register(C)]
+    u8 digits
+) {
+    asm {
+        LD D,0
+        JP format_u16_X
+    }
+}

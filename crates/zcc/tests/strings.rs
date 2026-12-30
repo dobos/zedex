@@ -312,6 +312,33 @@ impl Writer {
         }
     }
 
+    /// Select a format for a number, or none.
+    ///
+    /// # Arguments
+    /// * `number` - The number.
+    /// * `bytes` - How many bytes its type has.
+    ///
+    /// # Returns
+    /// How the format is written, and the characters of the number.
+    fn select_format(&mut self, number: i64, bytes: usize) -> (String, String) {
+        if self.random.is_chosen(50) {
+            return (String::new(), number.to_string());
+        }
+        let format = self.random.select(&["D", "X"]);
+        let most = match (format, bytes) {
+            ("D", 2) => 5,
+            ("D", _) => 3,
+            _ => 2 * bytes as i64,
+        };
+        let digits = self.random.select_number(0, most) as usize;
+        let text = write_number(number, bytes, format, digits);
+        // Without a number, it is 0.
+        match digits {
+            0 => (format!(":{format}"), text),
+            _ => (format!(":{format}{digits}"), text),
+        }
+    }
+
     /// Build a string with values.
     ///
     /// # Returns
@@ -328,9 +355,10 @@ impl Writer {
                 }
                 1 if answer.constants < 3 => {
                     let number = self.random.select_number(-9, 99);
-                    answer.zc += &format!("{{{number}}}");
-                    answer.text += &self.describe_value(number);
-                    answer.constants += number.to_string().len();
+                    let (format, text) = self.select_format(number, 1);
+                    answer.zc += &format!("{{{number}{format}}}");
+                    answer.text += &self.describe_value(&text);
+                    answer.constants += text.len();
                 }
                 2 => {
                     answer.zc += "{c}";
@@ -354,8 +382,10 @@ impl Writer {
                         Some((_, name, _)) => (*name, self.numbers[index]),
                         None => ("i", self.index as i64),
                     };
-                    answer.zc += &format!("{{{name}}}");
-                    answer.text += &self.describe_value(value);
+                    let bytes = if name.starts_with('w') { 2 } else { 1 };
+                    let (format, text) = self.select_format(value, bytes);
+                    answer.zc += &format!("{{{name}{format}}}");
+                    answer.text += &self.describe_value(text);
                 }
             }
         }
@@ -737,6 +767,29 @@ fn translate_source(
     translate_program(&checker)
 }
 
+/// Write a number in one of the formats of the library.
+///
+/// # Arguments
+/// * `number` - The number.
+/// * `bytes` - How many bytes its type has.
+/// * `format` - The letter, `D` or `X`.
+/// * `digits` - How many digits there are at least.
+///
+/// # Returns
+/// Its characters.
+fn write_number(
+    number: i64,
+    bytes: usize,
+    format: &str,
+    digits: usize,
+) -> String {
+    let sign = if number < 0 { "-" } else { "" };
+    match format {
+        "D" => format!("{sign}{:0digits$}", number.abs()),
+        _ => format!("{:0digits$X}", number & ((1 << (8 * bytes)) - 1)),
+    }
+}
+
 /// Read a string from memory.
 ///
 /// # Arguments
@@ -1049,25 +1102,48 @@ fn verify_long_strings() {
 fn verify_numbers() {
     let source = "import <strings.zc>;
         section TEST { start = 0x4000; size = 0x8000; default; }
-        void main() { str[9] a = format_u8(1); a = format_i8(1);
-        a = format_u16(1); a = format_i16(1); }";
+        void main() {
+            u8 b = 1; i8 c = 1; u16 d = 1; i16 e = 1; str[99] a;
+            a = $\"{b}{c}{d}{e}{b:D}{c:D}{d:D}{e:D}{b:X}{c:X}{d:X}{e:X}\";
+        }";
     for (platform, step) in [(Some("z80"), 1), (None, 97)] {
         let steps = translate_source("strings_numbers.zc", source, platform);
         let (mut memory, names) = assemble_program(&steps).unwrap();
         let mut cpu = Cpu::new();
         for value in (0..=u16::MAX).step_by(step) {
+            let digits = usize::from(value / 5 % 6);
             for (name, number, size) in [
-                ("format_u16", i64::from(value), 6),
-                ("format_i16", i64::from(value.cast_signed()), 7),
-                ("format_u8", i64::from(value as u8), 4),
-                ("format_i8", i64::from(value as i8), 5),
+                ("u16", i64::from(value), 6),
+                ("i16", i64::from(value.cast_signed()), 7),
+                ("u8", i64::from(value as u8), 4),
+                ("i8", i64::from(value as i8), 5),
+                ("u16_D", i64::from(value), 6),
+                ("i16_D", i64::from(value.cast_signed()), 7),
+                ("u8_D", i64::from(value as u8), 4),
+                ("i8_D", i64::from(value as i8), 5),
+                ("u16_X", i64::from(value), 5),
+                ("i16_X", i64::from(value.cast_signed()), 5),
+                ("u8_X", i64::from(value as u8), 3),
+                ("i8_X", i64::from(value as i8), 3),
             ] {
-                // Those with 8 bits have been tried by then.
-                let is_short = name.ends_with('8');
-                if is_short && step == 1 && value > 0xFF {
+                // Those with 8 bits have been tried with all digits by then.
+                let is_short = name.contains('8');
+                if is_short && step == 1 && value >= 0x100 * 30 {
                     continue;
                 }
-                let text = number.to_string();
+                let format = name.split_once('_').map(|(_, format)| format);
+                let (most_decimal, bytes) =
+                    if is_short { (3, 1) } else { (5, 2) };
+                let digits = match format {
+                    Some("X") => digits.min(2 * bytes),
+                    _ => digits.min(most_decimal),
+                };
+                let text = match format {
+                    Some(format) => write_number(number, bytes, format, digits),
+                    None => number.to_string(),
+                };
+                cpu.registers.c = digits as u8;
+                let name = &format!("format_{name}");
                 // Sometimes there is less space, and sometimes more.
                 let size = match value % 5 {
                     0 => (1 + value / 5 % 7).min(size),

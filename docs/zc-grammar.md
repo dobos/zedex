@@ -35,6 +35,7 @@ rules are in [zc_design](agent/plan/zc_design.md).
 | `STRING_START` | `$"n = {` | the start of a string with values |
 | `STRING_MIDDLE` | `}, m = {` | what stands between two of its values |
 | `STRING_END` | `}!"` | what stands behind the last one. The whole string ends in its line |
+| `FORMAT` | `X4`, `T` | only behind a `:` in a string: one letter, and a number up to 255 if it needs one. Upper and lower case differ |
 | `LIBRARY_PATH` | `<rom/text.zc>` | only behind `import` |
 | `ASSEMBLY` | `{ LD A,5 }` | only behind `asm`; the inside is for `zasm` |
 | `CONSTANT` | `SIZE` | a `NAME` that is a number, from `#define` or `-D` |
@@ -83,7 +84,8 @@ primary        = NUMBER | FRACTION | CHARACTER | STRING | interpolated_string | 
                | "(" expression ")"
                | "sizeof" "(" ( type | expression ) ")" ;
 interpolated_string
-               = STRING_START expression { STRING_MIDDLE expression } STRING_END ;
+               = STRING_START string_value { STRING_MIDDLE string_value } STRING_END ;
+string_value   = expression [ "," expression ] [ ":" FORMAT ] ;
 ```
 
 - **`(name)`** can be a cast or a value in brackets. It is a cast if a name, a number, a character, a string, `true`, `false`, `sizeof`, `(`, `!` or `~` follows, as in
@@ -92,6 +94,7 @@ interpolated_string
 - `a = b = c` is `a = (b = c)`. The value of an assignment is what was stored, after it was fitted to the type of the target.
 - `x++` has the old value of `x`, `++x` the new one. `*p++` is `*(p++)`: it reads what is at the address, and moves the pointer.
 - `$"n = {n}!"` is a string with values, as in C#. Each value is a whole `expression`, which can also have a string in it: `$"{(is_on ? "on" : "off")}"`. `{{` and `}}` stand for braces.
+- `{n,8:X4}` has a *width*, 8, and a *format*, `X4`. The width is a constant, negative for the left side. A `:` always belongs to the `?` in front of it, so `{a ? b : c:X4}` needs no brackets, unlike in C#. The letter is a part of the name of a function, see [zc-strings](zc-strings.md#formats). Not built yet: zcc reads a width, but cannot use it, `C0109`.
 - `out key` stores a result in a variable that exists already, `out` alone drops it. A call cannot declare a variable, unlike in C#.
 - `a + b = c` is an error: only a `unary` can stand in front of `=`.
 
@@ -242,5 +245,4 @@ constant_value = { "-" | "~" | "!" } ( NUMBER | CHARACTER | "true" | "false"
 
 ## Not agreed yet
 
-- Agreed, but not built: a width and a format in a string, `$"{x,8:F2}"`; see [zc_strings](agent/plan/zc_strings.md).
 - How a type like `f5` describes its format (R41, R42).

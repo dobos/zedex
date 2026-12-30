@@ -96,6 +96,33 @@ str line = $"at {p}!";                  // at (12,134)!
 | `#pragma stroverflow(stars)` | from here on, a number that does not fit becomes stars, `n = ***` |
 | `#pragma stroverflow(truncate)` | from here on, it is cut off again. This is the default |
 
+### Formats
+
+A letter behind a `:` says how a number is written. The number behind it says how many digits there are **at least**; zeros fill the rest.
+
+| Written | n = 42 | n = -42 | n = 4660 |
+|---|---|---|---|
+| `{n}` or `{n:D}` | `42` | `-42` | `4660` |
+| `{n:D5}` | `00042` | `-00042` | `04660` |
+| `{n:X}` | `2A` | `FFD6` | `1234` |
+| `{n:X4}` | `002A` | `FFD6` | `1234` |
+| `{n:X2}` | `2A` | `FFD6` | `1234` |
+
+- **`X` is hexadecimal.** A negative number appears as its bits, so `FFD6` for an `i16` and `D6` for an `i8`.
+- **The number is constant,** so the compiler checks it. `{n:D6}` for a `u16` is the error `C0602`, because it never has more than 5 digits. `0{n:D5}` gives six.
+- **Only numbers and your own types have formats.** For a `char c`, write `{(u8)c:X2}`.
+- **`{a ? b : c:X4}`** needs no brackets, unlike in C#.
+
+**Your own letters:** `{t:T}` calls `format_Time_T`. The number is an argument, or 0 if there is none.
+
+```c
+struct Time { u8 hour; u8 minute; }
+
+str[6] format_Time_T(in Time value, u8 digits) {
+    return $"{value.hour:D2}:{value.minute:D2}";    // 09:05
+}
+```
+
 ## Strings and functions
 
 A function never provides the memory for a string that its caller gets. The caller does.
@@ -254,7 +281,7 @@ A function that gets the address as an argument can store it, too. The compiler 
 | | |
 |---|---|
 | `C0601` | types that do not fit, such as `line + 5`; or a value in `{}` without a function such as `format_Point` |
-| `C0602` | a size is missing or impossible: a constant does not fit, or the length is unknown. The message says how to write a cast |
+| `C0602` | a size is missing or impossible: a constant does not fit, a format wants too many digits, or the length is unknown. The message says how to write a cast |
 | `C1010` | a second buffer is made |
 | `C1011` | an address is kept longer than its buffer exists: a function returns the address of its own buffer, or a variable gets the address of a buffer without a name |
 | `C1012` | a value may be cut off. Off by default |
@@ -320,7 +347,7 @@ So nothing is searched twice, and no piece has to know what comes before or afte
 | a constant at the beginning, that fits | the bytes are copied |
 | another constant, a `str`, a `const str` | `append_str(position, size, text)` |
 | a `char` | `append_char(position, size, character)` |
-| a number | `format_u16` and its relatives |
+| a number | `format_u16` and its relatives; `{n:X4}` is `format_u16_X(position, size, n, 4)` |
 | a function with the result `str[N]` | the function itself |
 | the target, as the first piece | `find_end(position, size)` |
 
@@ -398,10 +425,13 @@ Measured on the emulated Z80, with strings of 3 characters:
 | `line = "a" + wrap(line);` with the second buffer | 1499, from the library 1808 |
 | `line = wrap(line);` with the second buffer | 1369, from the library 1588 |
 | `line += '!';` | 461 |
+| `line = $"{n}";` with n = 42 | 961 |
+| `line = $"{n:D5}";` | 1280 |
+| `line = $"{n:X4}";` | 881 |
 
 ## Not built yet
 
-- **Width and formats**, `{n,5}` and `{n:X4}`.
+- **The width**, `{n,5}` and `{n,-5}`.
 - **Printing without a buffer**, `print($"...")` piece by piece.
 
 The plans for them are in the [proposal](zc-strings-proposal.md).

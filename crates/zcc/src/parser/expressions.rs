@@ -31,8 +31,8 @@ use super::Parser;
 use crate::lexer::TokenKind;
 use crate::messages::{MessageKind, Problem};
 use crate::tree::{
-    Argument, BinaryOperation, Expression, ExpressionKind, StepOperation,
-    StringPart, UnaryOperation,
+    Argument, BinaryOperation, Expression, ExpressionKind, Format,
+    StepOperation, StringPart, StringValue, UnaryOperation,
 };
 use crate::words::{Keyword, Sign};
 
@@ -462,18 +462,13 @@ impl Parser<'_> {
         let mut parts = vec![StringPart::Characters(start.to_vec())];
         loop {
             self.begin_level()?;
-            parts.push(StringPart::Value(self.parse_expression()?));
+            parts.push(StringPart::Value(self.parse_string_value()?));
             self.depth -= 1;
             let (characters, is_last) = match self.peek(0) {
                 Some(TokenKind::StringMiddle(characters)) => {
                     (characters, false)
                 }
                 Some(TokenKind::StringEnd(characters)) => (characters, true),
-                Some(TokenKind::Sign(Sign::Comma | Sign::Colon)) => {
-                    let text = "zcc does not know a width or a format in a \
-                                string yet";
-                    return Err(self.report_text(text));
-                }
                 _ => return Err(self.report_unexpected("}")),
             };
             self.position += 1;
@@ -482,6 +477,65 @@ impl Parser<'_> {
                 return Ok(ExpressionKind::InterpolatedString(parts));
             }
         }
+    }
+
+    /// Parse a value in a string, up to its `}`.
+    ///
+    /// # Returns
+    /// The value, with its width and format if it has them.
+    ///
+    /// # Errors
+    /// Fails at the first mistake.
+    ///
+    /// # Details
+    /// In `{a ? b : c:X4}`, the expression takes the first `:`, as it belongs
+    /// to the `?`. So a second one can only begin a format.
+    fn parse_string_value(&mut self) -> Result<StringValue, Problem> {
+        let value = self.parse_expression()?;
+        let width = match self.take_sign(Sign::Comma) {
+            true => Some(self.parse_expression()?),
+            false => None,
+        };
+        let format = match self.take_sign(Sign::Colon) {
+            true => Some(self.parse_format()?),
+            false => None,
+        };
+        Ok(StringValue {
+            value,
+            width,
+            format,
+        })
+    }
+
+    /// Parse a format, behind its `:`.
+    ///
+    /// # Returns
+    /// The format.
+    ///
+    /// # Errors
+    /// Fails if it is not a letter, or if something else than a number up to
+    /// 255 is behind it.
+    fn parse_format(&mut self) -> Result<Format, Problem> {
+        // For the lexer, X4 is a name.
+        if let Some(TokenKind::Name(name)) = self.peek(0)
+            && let Some(letter) = name.chars().next()
+            && letter.is_ascii_alphabetic()
+        {
+            let digits = &name[1..];
+            let number = digits.parse().ok();
+            if number.is_some() || digits.is_empty() {
+                let place = self.find_place();
+                self.position += 1;
+                return Ok(Format {
+                    letter,
+                    number,
+                    place,
+                });
+            }
+        }
+        let text = "a format is one letter, with a number up to 255 behind it \
+                    if it needs one, as in X4";
+        Err(self.report_text(text))
     }
 
     /// Parse what stands behind `sizeof`.

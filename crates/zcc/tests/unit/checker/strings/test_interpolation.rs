@@ -1,6 +1,6 @@
 //! Tests of strings with values.
 
-use crate::checker::Checker;
+use super::*;
 use crate::checker::tests::{build_program, list_mistakes, list_names};
 
 /// What the statements below can use. It is one line.
@@ -8,6 +8,11 @@ const NAMES: &str = "struct Point { u8 x; } struct Entry { u8 x; } \
     str[4] format_u8(u8 value) { return \"\"; } \
     str[6] format_u16(u16 value) { return \"\"; } \
     str[7] format_i16(i16 value) { return \"\"; } \
+    str[6] format_u16_D(u16 value, u8 digits) { return \"\"; } \
+    str[5] format_u16_X(u16 value, u8 digits) { return \"\"; } \
+    str[7] format_i16_D(i16 value, u8 digits) { return \"\"; } \
+    str[5] format_i16_X(i16 value, u8 digits) { return \"\"; } \
+    str[4] format_Point_x(in Point value, u8 digits) { return \"\"; } \
     str[9] format_Point(in Point value) { return $\"({value.x})\"; } \
     void format_Entry(in Entry value) {} \
     str[20] line; const str NAME = \"Ada\"; u8 b; u16 w; i16 i; bool t; \
@@ -39,6 +44,8 @@ fn verify_values() {
         "line = $\"{line}{NAME}{c}\";",
         "line = $\"{b + 1} {b > 3 ? 1 : w}\";",
         "line = $\"{point}\";",
+        "line = $\"{w:D5}{w:X4}{i:D5}{i:X4}\";",
+        "line = $\"{w:D}{w:X}{point:x}{point:x3}\";",
         "line = $\"{(const str)p}{(u16)p}\";",
         "line = $\"{\"a\" + NAME} {$\"{b}\"}\";",
         "line = $\"text\";",
@@ -61,6 +68,10 @@ fn verify_sizes() {
         ("{point}{c}", 10),
         // A constant is written by the compiler.
         ("{5}{-300}", 6),
+        ("{w:D2}{w:X2}", 10),
+        ("{point:x}", 4),
+        // Without a function, a constant can have any number of digits.
+        ("{5:D8}", 9),
         ("{{{b}}}", 6),
         ("{line}", 20),
         ("", 1),
@@ -73,6 +84,37 @@ fn verify_sizes() {
     }
     let names = list_names("const str a = $\"{2 + 3}{'x'}\";");
     assert!(names[0].contains("const str a"), "{names:?}");
+}
+
+/// Verify the characters of constant numbers, which the compiler writes.
+#[test]
+fn verify_constant_formats() {
+    for (number, size, format, expected) in [
+        (42, 1, "D", "42"),
+        (42, 1, "D5", "00042"),
+        (-42, 1, "D3", "-042"),
+        (0, 1, "D", "0"),
+        (0, 1, "D2", "00"),
+        (42, 1, "X", "2A"),
+        (42, 1, "X4", "002A"),
+        (0xBEEF, 2, "X2", "BEEF"),
+        // The bits of its type, and before them only more ones.
+        (-42, 1, "X", "D6"),
+        (-42, 1, "X4", "FFD6"),
+        (-300, 2, "X", "FED4"),
+        (-1, 1, "X", "FF"),
+        (-16, 1, "X3", "FF0"),
+        (-128, 1, "X", "80"),
+    ] {
+        let format = Format {
+            letter: format.chars().next().unwrap(),
+            number: format[1..].parse().ok(),
+            place: Place { line: 1, column: 1 },
+        };
+        let found = format_constant(number, size, Some(format));
+        assert_eq!(found.as_deref(), Some(expected), "{number}, {format:?}");
+    }
+    assert_eq!(format_constant(-5, 1, None).as_deref(), Some("-5"));
 }
 
 /// Verify the warning for values that can be cut off. It is off by default.
@@ -177,6 +219,60 @@ fn verify_mistakes() {
              hidden place needs a size; a cast gives it one, as in \
              (str[20])(a + b)",
         ),
+        (
+            "line = $\"{w,5:X4}\";",
+            109,
+            "zcc can read a width in a string, but not use it yet",
+        ),
+        (
+            "line = $\"{b:X2}\";",
+            601,
+            "this needs a function str[SIZE] format_u8_X(u8 value, u8 \
+             digits); import <strings.zc>; has it, with the option -L library",
+        ),
+        (
+            "line = $\"{w:x4}\";",
+            601,
+            "this needs a function str[SIZE] format_u16_x(u16 value, u8 \
+             digits); <strings.zc> only has D, as in {n:D5}, and X, as in \
+             {n:X4}",
+        ),
+        (
+            "line = $\"{entry:T}\";",
+            601,
+            "this needs a function str[SIZE] format_Entry_T(in Entry value, \
+             u8 digits)",
+        ),
+        (
+            "line = $\"{w:D6}\";",
+            602,
+            "format_u16_D has space for 5 digits in its result str[6], but 6 \
+             are wanted; a 0 in front of the value does the same, as in \
+             0{n:D5}",
+        ),
+        (
+            "line = $\"{w:X5}\";",
+            602,
+            "format_u16_X has space for 4 digits in its result str[5], but 5 \
+             are wanted; a 0 in front of the value does the same, as in \
+             0{n:D5}",
+        ),
+        (
+            "line = $\"{i:D6}\";",
+            602,
+            "format_i16_D has space for 5 digits in its result str[7], but 6 \
+             are wanted",
+        ),
+        (
+            "line = $\"{c:X2}\";",
+            601,
+            "a char has no format; (u8) gives its number",
+        ),
+        (
+            "line = $\"{line:X2}\";",
+            601,
+            "a string has no format, it is written as it is",
+        ),
     ] {
         let found = list_problems(body);
         assert_eq!(found, [(number, expected.to_string())], "{body}");
@@ -199,6 +295,26 @@ fn verify_mistakes() {
         let found = list_mistakes(&source);
         assert_eq!(found.is_empty(), is_right, "{head}: {found:?}");
         assert!(is_right || found.len() == 1, "{head}: {found:?}");
+    }
+    // With a format, a number follows.
+    for (head, is_right) in [
+        ("str[5] format_Size_T(in Size value, u8 digits)", true),
+        ("str[5] format_Size_T(in Size value)", false),
+        ("str[5] format_Size_T(in Size value, u16 digits)", false),
+        ("str[5] format_Size_T(in Size value, out u8 digits)", false),
+        ("str[5] format_Size(in Size value, u8 digits)", false),
+    ] {
+        let source = format!(
+            "{NAMES} struct Size {{ u8 x; }} Size size; \
+             {head} {{ digits = 1; return \"\"; }} \
+             void f() {{ line = $\"{{size:T}}\"; }}"
+        );
+        let source = match head.contains("digits") {
+            true => source,
+            false => source.replace("digits = 1; ", ""),
+        };
+        let found = list_mistakes(&source);
+        assert_eq!(found.is_empty(), is_right, "{head}: {found:?}");
     }
     // All values are looked at.
     let found = list_problems("line = $\"{t}{entry}{b}{nothing()}\";");

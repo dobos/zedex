@@ -81,12 +81,36 @@ fn verify_interpolated_strings() {
         (r#"$"abc" + 'd'"#, r#"("abc" + 'd')"#),
         (r#"(f5)$"{n}""#, r#"((f5)$"{n}")"#),
         (r#"f($"{$"{n}"}")"#, r#"f($"{$"{n}"}")"#),
+        // A width and a format.
+        (r#"$"{n,5}{n,-5}""#, r#"$"{n,5}{n,(-5)}""#),
+        (
+            r#"$"{n:X4}{time:T}{n:d255}""#,
+            r#"$"{n:X4}{time:T}{n:d255}""#,
+        ),
+        (
+            r#"$"{n + 1, SIZE * 2 : X4}""#,
+            r#"$"{(n + 1),(SIZE * 2):X4}""#,
+        ),
+        (r#"$"{a ? b : c:X4}""#, r#"$"{(a ? b : c):X4}""#),
+        (r#"$"{a ? b : X4}""#, r#"$"{(a ? b : X4)}""#),
+        (r#"$"{f(a, b),5}""#, r#"$"{f(a, b),5}""#),
+        (r#"$"{$"{n:D2}",5}""#, r#"$"{$"{n:D2}",5}""#),
     ]);
     for (source, column) in [
         ("$\"{}\"", 4),
         ("$\"{a b}\"", 6),
-        ("$\"{a,5}\"", 5),
-        ("$\"{a:X4}\"", 5),
+        ("$\"{a,}\"", 6),
+        ("$\"{,5}\"", 4),
+        ("$\"{a:}\"", 6),
+        ("$\"{a:4}\"", 6),
+        ("$\"{a:XX}\"", 6),
+        ("$\"{a:_4}\"", 6),
+        ("$\"{a:X256}\"", 6),
+        ("$\"{a:X4x}\"", 6),
+        ("$\"{a:X 4}\"", 8),
+        // The width comes first.
+        ("$\"{a:X4,5}\"", 8),
+        ("$\"{a,5,6}\"", 7),
         ("$\"{while}\"", 4),
     ] {
         let expected = Err((MessageKind::UnexpectedToken, column));
@@ -275,6 +299,17 @@ $
 └─ +
    ├─ n
    └─ 1
+";
+    assert_eq!(parse_expression(&tokens).unwrap().draw_tree(), expected);
+    let (tokens, _) = read_tokens(b"$\"{n,8:X4}{m:T}\"");
+    let expected = "\
+$
+├─ width
+│  ├─ format X4
+│  │  └─ n
+│  └─ 8
+└─ format T
+   └─ m
 ";
     assert_eq!(parse_expression(&tokens).unwrap().draw_tree(), expected);
 }

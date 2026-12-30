@@ -303,6 +303,23 @@ test("numbers and texts are those of zcc", async () => {
         ],
     );
     assert.equal(behind[0]?.scope, "storage.type.built-in");
+    // A : behind a value begins a format, if it does not belong to a ?.
+    const [formats = []] = await readTokens(
+        "zedex-zc",
+        '$"{n,8:X4}{a ? b : c}{a ? b : c:T}"',
+    );
+    const letters = formats.filter((token) => /^(b|c|X4|T)$/.test(token.text));
+    assert.deepEqual(
+        letters.map((token) => `${token.text}=${token.scope}`),
+        [
+            "X4=constant.other.format",
+            "b=variable.other",
+            "c=variable.other",
+            "b=variable.other",
+            "c=variable.other",
+            "T=constant.other.format",
+        ],
+    );
     // A text that is still open ends with its line.
     const [first = [], second = []] = await readTokens(
         "zedex-zc",

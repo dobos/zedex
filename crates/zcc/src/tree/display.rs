@@ -11,8 +11,8 @@ use std::fmt::{self, Display, Formatter};
 use crate::lexer::write_escaped;
 
 use super::{
-    Argument, BinaryOperation, Expression, ExpressionKind, StepOperation,
-    StringPart, Type, TypeKind, UnaryOperation,
+    Argument, BinaryOperation, Expression, ExpressionKind, Format,
+    StepOperation, StringPart, StringValue, Type, TypeKind, UnaryOperation,
 };
 
 mod declarations;
@@ -23,6 +23,13 @@ mod statements;
 pub(crate) struct Node {
     label: String,
     children: Vec<Node>,
+}
+
+impl Display for Format {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}", self.letter)?;
+        self.number.map_or(Ok(()), |n| write!(formatter, "{n}"))
+    }
 }
 
 impl Expression {
@@ -150,12 +157,32 @@ fn build_node(expression: &Expression) -> Node {
                     let label = format!("\"{}\"", write_escaped(characters));
                     Some(Node::from_label(label, vec![]))
                 }
-                StringPart::Value(value) => Some(build_node(value)),
+                StringPart::Value(part) => Some(build_string_value(part)),
             });
             Node::from_label("$".to_string(), children.collect())
         }
         _ => Node::new(expression, &[]),
     }
+}
+
+/// Build the node of a value in a string.
+///
+/// # Arguments
+/// * `part` - The value.
+///
+/// # Returns
+/// The node of the value. What happens to it afterwards is above it: first the
+/// format, and then the width.
+fn build_string_value(part: &StringValue) -> Node {
+    let mut node = build_node(&part.value);
+    if let Some(format) = part.format {
+        node = Node::from_label(format!("format {format}"), vec![node]);
+    }
+    if let Some(width) = &part.width {
+        let children = vec![node, build_node(width)];
+        node = Node::from_label("width".to_string(), children);
+    }
+    node
 }
 
 /// Write a string with values.
@@ -181,7 +208,16 @@ fn write_interpolated_string(
                 let text = text.replace('{', "{{").replace('}', "}}");
                 formatter.write_str(&text)?;
             }
-            StringPart::Value(value) => write!(formatter, "{{{value}}}")?,
+            StringPart::Value(part) => {
+                write!(formatter, "{{{}", part.value)?;
+                if let Some(width) = &part.width {
+                    write!(formatter, ",{width}")?;
+                }
+                if let Some(format) = part.format {
+                    write!(formatter, ":{format}")?;
+                }
+                formatter.write_str("}")?;
+            }
         }
     }
     formatter.write_str("\"")

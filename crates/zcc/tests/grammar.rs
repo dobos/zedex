@@ -310,6 +310,7 @@ impl Builder<'_> {
             "LIBRARY_PATH" => &["<rom/text.zc>"],
             "ASSEMBLY" => &["{ RET }"],
             "STRING" => &["\"text\"", "$\"text\""],
+            "FORMAT" => &["X4", "D"],
             "STRING_START" => &["$\"{", "$\"a = {"],
             "STRING_MIDDLE" => &["}{", "} {{{"],
             "STRING_END" => &["}\"", "}}}!\""],

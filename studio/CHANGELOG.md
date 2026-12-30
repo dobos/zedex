@@ -3,6 +3,7 @@
 ## 0.7.1
 
 - ZC: in texts with values, `$"Score {n}"`, the values have the colours of expressions.
+- ZC: a format in a text, such as `{n:X4}`, has a colour of its own.
 - ZC: colours for `#pragma stroverflow(stars)` and `#pragma strbuffer(library)`.
 
 ## 0.7.0
