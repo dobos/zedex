@@ -40,7 +40,7 @@ use super::strings::is_string;
 use super::typed::{CallForm, Typed, TypedKind};
 use super::types::KnownKind;
 use crate::messages::{MessageKind, Place, Problem, find_level};
-use crate::tree::{Direction, Level, UnaryOperation};
+use crate::tree::{BufferOrigin, Direction, Level, UnaryOperation};
 
 /// An origin is where the way to something in memory begins.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -108,6 +108,8 @@ struct Findings {
 /// A finder looks for results in one function.
 pub(super) struct Finder<'a> {
     pub(super) checker: &'a Checker<'a>,
+    /// The file with the function.
+    pub(super) source: usize,
     locals: &'a [Local],
     /// How many of the locals are parameters.
     parameters: usize,
@@ -205,6 +207,7 @@ impl Checker<'_> {
         let signature = self.get_signature(name);
         let mut finder = Finder {
             checker: self,
+            source: self.symbols[index].source,
             locals,
             parameters: self.list_parameters(name).len(),
             statics: BTreeSet::new(),
@@ -238,6 +241,22 @@ impl Checker<'_> {
         let sizes = [Some(kind), call.map(|call| &call.known.kind)];
         let sizes = sizes.into_iter().flatten().map(|kind| self.get_size(kind));
         sizes.filter(|size| *size > 0).min().unwrap_or(0)
+    }
+
+    /// Find where the second buffer for a string comes from.
+    ///
+    /// # Arguments
+    /// * `source` - The file.
+    /// * `place` - Where the string is.
+    ///
+    /// # Returns
+    /// What the last `#pragma strbuffer` in front of it says.
+    pub(crate) fn find_buffer_origin(
+        &self,
+        source: usize,
+        place: Place,
+    ) -> BufferOrigin {
+        self.program.sources[source].file.find_buffer_origin(place)
     }
 
     /// Check whether a string goes to a second buffer first.

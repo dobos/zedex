@@ -53,6 +53,7 @@ impl Parser<'_> {
             levels: std::mem::take(&mut self.directives.levels),
             allowances: std::mem::take(&mut self.directives.allowances),
             overflows: std::mem::take(&mut self.directives.overflows),
+            buffers: std::mem::take(&mut self.directives.buffers),
             warnings: vec![],
         }
     }

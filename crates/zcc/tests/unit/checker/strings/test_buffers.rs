@@ -166,6 +166,13 @@ fn verify_buffers_without_size() {
         let expected = if is_expected { &error[..] } else { &[] };
         assert_eq!(list_mistakes(&source), expected, "{body}");
     }
+    // The library can reserve any size, so it is only a warning there.
+    let source = format!(
+        "{NAMES}\nvoid f(str a, const str b) {{\n#pragma strbuffer(library)\n\
+         a = b + a; a += a; }}"
+    );
+    let warning = (MessageKind::HiddenCopy as u16, 4);
+    assert_eq!(list_mistakes(&source), [warning; 2]);
     // That of the result is enough.
     let source = format!("{NAMES}\nvoid f(str a) {{ a = make(a); }}");
     let expected = [(MessageKind::HiddenCopy as u16, 2)];

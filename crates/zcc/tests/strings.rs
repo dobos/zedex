@@ -5,7 +5,7 @@
 //! versions of `import <strings.zc>`. In the end, all strings must be the same.
 //! Many of them are cut off, as the variables are small, and many are made from
 //! themselves. In every second program, numbers in `$"..."` that do not fit
-//! become stars.
+//! become stars. Half of them borrow their second buffers from the library.
 //!
 //! One thing is left out: a function that reads the target of its string
 //! without having it as an argument. The compiler does not look for that
@@ -81,6 +81,7 @@ const NUMBERS: [(&str, &str, [i64; 6]); 4] = [
 const HEAD: &str = r#"
 #pragma warning(C1010, off)
 import <strings.zc>;
+import <strbuffer.zc>;
 section TEST { start = 0x4000; size = 0x8000; default; }
 str[7] g0 = "abc";
 str[12] g1 = "defghijk";
@@ -611,15 +612,20 @@ fn write_random(seed: u64) -> RandomProgram {
     });
     let mut random = RandomSource::new(seed);
     let has_stars = seed.is_multiple_of(2);
+    let has_library = seed / 2 % 2 == 1;
     let parameter = random.select(&["in Entry", "Entry"]);
     let format = format!(
         "str[12] format_Entry({parameter} value) \
          {{ return $\"{{value.n}}:{{value.first}}\"; }}\n"
     );
-    let pragma = match has_stars {
+    let mut pragma = match has_stars {
         true => "#pragma stroverflow(stars)",
         false => "",
-    };
+    }
+    .to_string();
+    if has_library {
+        pragma += "\n#pragma strbuffer(library)";
+    }
     let numbers = NUMBERS.map(|(_, _, values)| random.select(&values));
     let declarations = NUMBERS
         .iter()
@@ -682,6 +688,12 @@ fn write_random(seed: u64) -> RandomProgram {
         strings.push((format!("kept{index}"), 0, kept));
         bits.push(found);
     }
+    // In the end, all second buffers from the library are given back.
+    writer.zc += &format!("u8 bits{FUNCTION_COUNT};\n");
+    main += &format!(
+        "    bits{FUNCTION_COUNT} = (u8)(strbuffer_top == strbuffer);\n"
+    );
+    bits.push(1);
     let globals = PLACES.iter().zip(&writer.places);
     strings.extend(globals.map(|((_, name, offset, _), place)| {
         ((*name).to_string(), *offset, place.text.clone())
@@ -885,6 +897,48 @@ fn verify_random_strings() {
     }
     println!("{compared} of {} runs compared", 2 * count);
     assert!(compared * 10 >= count * 2 * 9, "only {compared} fit");
+}
+
+/// Verify that the library lends exactly as many bytes as it has, and restarts
+/// the machine at the address 0 if more are needed.
+#[test]
+fn verify_limits() {
+    let last = [("56", RETURN_ADDRESS), ("57", 0)];
+    for platform in [Some("z80"), None] {
+        for (index, (size, expected)) in last.into_iter().enumerate() {
+            let source = format!(
+                "import <strbuffer.zc>;
+                section TEST {{ start = 0x4000; size = 0x8000; default; }}
+                char* first; char* second;
+                void main() {{
+                    first = reserve_str(255);
+                    release_str(first);
+                    first = reserve_str(200);
+                    second = reserve_str({size});
+                }}"
+            );
+            let name = format!("strings_limit_{index}.zc");
+            let steps = translate_source(&name, &source, platform);
+            let (mut memory, names) = assemble_program(&steps).unwrap();
+            memory.load_bytes(STACK, &RETURN_ADDRESS.to_le_bytes());
+            let mut cpu = Cpu::new();
+            cpu.registers.sp = STACK;
+            cpu.registers.pc = names["main"];
+            while ![0, RETURN_ADDRESS].contains(&cpu.registers.pc) {
+                cpu.step(&mut memory);
+            }
+            assert_eq!(cpu.registers.pc, expected, "{platform:?}, {size}");
+            let read_word = |name: &str| {
+                let start = usize::from(names[name]);
+                let bytes = [memory.bytes[start], memory.bytes[start + 1]];
+                u16::from_le_bytes(bytes)
+            };
+            assert_eq!(read_word("first"), names["strbuffer"]);
+            if expected != 0 {
+                assert_eq!(read_word("second"), names["strbuffer"] + 200);
+            }
+        }
+    }
 }
 
 /// Verify the largest size, where the counter has its largest value.

@@ -36,7 +36,8 @@ use crate::lexer::{Token, TokenKind};
 use crate::messages::{MessageKind, Place, Problem};
 use crate::parser::parse_expression;
 use crate::tree::{
-    Allowance, AllowanceKind, Level, LevelChange, Overflow, OverflowChange,
+    Allowance, AllowanceKind, BufferChange, BufferOrigin, Level, LevelChange,
+    Overflow, OverflowChange,
 };
 use crate::words::{Keyword, Sign};
 
@@ -65,6 +66,8 @@ pub struct Directives {
     pub allowances: Vec<Allowance>,
     /// All `#pragma stroverflow`, in the order of the source.
     pub overflows: Vec<OverflowChange>,
+    /// All `#pragma strbuffer`, in the order of the source.
+    pub buffers: Vec<BufferChange>,
     /// All mistakes in these lines.
     pub problems: Vec<Problem>,
 }
@@ -562,25 +565,21 @@ impl Reader<'_> {
             return Ok(());
         }
         if has_word(0, "stroverflow") {
-            let mut overflows = Overflow::ALL.into_iter();
-            let found = overflows.find(|o| has_word(2, o.get_word()));
-            let has_sign = |index: usize, sign: Sign| {
-                rest.get(index)
-                    .is_some_and(|token| token.kind == TokenKind::Sign(sign))
-            };
-            let Some(overflow) = found.filter(|_| {
-                rest.len() == 4
-                    && has_sign(1, Sign::OpenBracket)
-                    && has_sign(3, Sign::CloseBracket)
-            }) else {
-                let text = "this pragma looks like #pragma \
-                            stroverflow(stars), or with truncate";
-                let kind = MessageKind::UnexpectedToken;
-                return Err(Problem::new(place, kind, text.to_string()));
-            };
+            let choices = Overflow::ALL.map(|o| (o.get_word(), o));
+            let example = "stroverflow(stars), or with truncate";
+            let overflow = read_choice(place, rest, choices, example)?;
             if self.is_used() {
                 let change = OverflowChange { overflow, place };
                 self.found.overflows.push(change);
+            }
+            return Ok(());
+        }
+        if has_word(0, "strbuffer") {
+            let choices = BufferOrigin::ALL.map(|o| (o.get_word(), o));
+            let example = "strbuffer(library), or with stack";
+            let origin = read_choice(place, rest, choices, example)?;
+            if self.is_used() {
+                self.found.buffers.push(BufferChange { origin, place });
             }
             return Ok(());
         }
@@ -748,6 +747,41 @@ fn report_missing(expected: &str, word: &str, place: Place) -> Problem {
         MessageKind::UnexpectedToken,
         format!("{expected} is expected behind #{word}"),
     )
+}
+
+/// Read a pragma with one word in brackets, such as `strbuffer(library)`.
+///
+/// # Arguments
+/// * `place` - Where the `#` is.
+/// * `rest` - The tokens behind `#pragma`.
+/// * `choices` - The words that are possible, and what each one means.
+/// * `example` - How the pragma is written, for the message.
+///
+/// # Returns
+/// What the word means.
+///
+/// # Errors
+/// Fails if anything else is there.
+fn read_choice<T: Copy, const COUNT: usize>(
+    place: Place,
+    rest: &[Token],
+    choices: [(&str, T); COUNT],
+    example: &str,
+) -> Result<T, Problem> {
+    let kinds: Vec<_> = rest.iter().map(|token| &token.kind).collect();
+    if let [
+        _,
+        TokenKind::Sign(Sign::OpenBracket),
+        TokenKind::Name(found),
+        TokenKind::Sign(Sign::CloseBracket),
+    ] = kinds[..]
+        && let Some((_, choice)) =
+            choices.iter().find(|(word, _)| word == found)
+    {
+        return Ok(*choice);
+    }
+    let text = format!("this pragma looks like #pragma {example}");
+    Err(Problem::new(place, MessageKind::UnexpectedToken, text))
 }
 
 /// Describe a `#pragma warning` that cannot be understood.

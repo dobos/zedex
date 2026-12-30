@@ -1,0 +1,10 @@
+// Errors with the messages of the original ROM. See generic/errors.zc.
+
+// "4 Out of memory", then BASIC goes on. The number behind RST 8 is one less.
+[naked, noreturn]
+void stop_out_of_memory() {
+    asm {
+        RST 8
+        byte 3
+    }
+}

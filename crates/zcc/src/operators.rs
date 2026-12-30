@@ -105,7 +105,16 @@ impl Operators {
         let Some(Some(convention)) = known else {
             let action = match operation {
                 StringOperation::Compare => "comparing strings",
+                StringOperation::Reserve | StringOperation::Release => {
+                    "#pragma strbuffer(library)"
+                }
                 _ => "writing a string",
+            };
+            let file = match operation {
+                StringOperation::Reserve | StringOperation::Release => {
+                    "strbuffer.zc"
+                }
+                _ => "strings.zc",
             };
             return Err(if known.is_some() {
                 format!(
@@ -114,7 +123,7 @@ impl Operators {
                 )
             } else {
                 format!(
-                    "{action} needs the function {name}; import <strings.zc>; \
+                    "{action} needs the function {name}; import <{file}>; \
                      has it, with the option -L library"
                 )
             });
@@ -265,6 +274,15 @@ fn list_string_types(
     }
     let character = Box::new(KnownType::new(KnownKind::Char));
     let address = KnownKind::Pointer(character);
+    match operation {
+        StringOperation::Reserve => {
+            return (address, vec![(Direction::Copy, KnownKind::U8)]);
+        }
+        StringOperation::Release => {
+            return (KnownKind::Void, vec![(Direction::Copy, address)]);
+        }
+        _ => {}
+    }
     let mut parameters = vec![
         (Direction::Copy, address.clone()),
         (Direction::Copy, KnownKind::U8),

@@ -8,8 +8,8 @@ use std::fmt::{self, Display, Formatter};
 use super::declarations::{build_attribute_nodes, write_attributes};
 use super::{Node, write_list};
 use crate::tree::{
-    Alias, Allowance, Field, File, Import, Level, LevelChange, NamedValue,
-    OverflowChange, Section, Structure, UsedSection,
+    Alias, Allowance, BufferChange, Field, File, Import, Level, LevelChange,
+    NamedValue, OverflowChange, Section, Structure, UsedSection,
 };
 
 impl File {
@@ -27,6 +27,9 @@ impl File {
             head += &format!("{allowance}\n");
         }
         for change in &self.overflows {
+            head += &format!("{change}\n");
+        }
+        for change in &self.buffers {
             head += &format!("{change}\n");
         }
         for import in &self.imports {
@@ -89,6 +92,13 @@ impl Display for OverflowChange {
     }
 }
 
+impl Display for BufferChange {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        let word = self.origin.get_word();
+        write!(formatter, "#pragma strbuffer({word})")
+    }
+}
+
 impl Display for File {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         for change in &self.levels {
@@ -98,6 +108,9 @@ impl Display for File {
             writeln!(formatter, "{allowance}")?;
         }
         for change in &self.overflows {
+            writeln!(formatter, "{change}")?;
+        }
+        for change in &self.buffers {
             writeln!(formatter, "{change}")?;
         }
         for import in &self.imports {

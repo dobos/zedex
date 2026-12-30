@@ -44,13 +44,25 @@ fn run_zcc(arguments: &[&str]) -> (Option<i32>, String) {
 /// # Returns
 /// The debugger with the machine.
 fn run_example(path: &str) -> Debugger {
+    let source = format!("{PROJECT}/examples/{path}.zc");
+    run_source(&source, &path.replace('/', "_"), "0 OK, 10:3")
+}
+
+/// Run a program from a tape until BASIC goes on.
+///
+/// # Arguments
+/// * `source` - The path of the main file.
+/// * `name` - The name for its tape.
+/// * `expected` - What BASIC says in the end.
+///
+/// # Returns
+/// The debugger with the machine.
+fn run_source(source: &str, name: &str, expected: &str) -> Debugger {
     let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    let name = path.replace('/', "_");
     let tape = directory.join(format!("{name}.tap"));
     let tape_name = tape.to_str().unwrap();
-    let source = format!("{PROJECT}/examples/{path}.zc");
     let (status, text) = run_zcc(&[
-        &source,
+        source,
         "--tap",
         tape_name,
         "-L",
@@ -75,7 +87,7 @@ fn run_example(path: &str) -> Debugger {
         .run(&mut debugger, &[&command], &mut is_pausing)
         .unwrap();
     debugger.run(Goal::Endless, &mut is_pausing);
-    assert_eq!(read_line(debugger.get_machine(), &rom, 23), "0 OK, 10:3");
+    assert_eq!(read_line(debugger.get_machine(), &rom, 23), expected);
     debugger
 }
 
@@ -220,6 +232,59 @@ fn verify_people() {
         (16, "Miles ***"),
     ] {
         assert_eq!(read_line(machine, &rom, row), expected);
+    }
+}
+
+/// Verify second buffers from the library, and that BASIC has the last word if
+/// there is no memory left for one.
+#[test]
+fn verify_second_buffers() {
+    let build_source = |last: &str| {
+        format!(
+            "#pragma strbuffer(library)
+            #pragma warning(C1010, off)
+            import <rom.zc>;
+            import <strings.zc>;
+            import <strbuffer.zc>;
+            section PROGRAM {{ start = 0x8000; size = 0x7F58; default; }}
+            str[200] line = \"Ada\";
+            void frame(str text) {{ text = \"[\" + text + ']'; }}
+            void nest(u8 depth) {{
+                line = \"<\" + (depth == 0 ? \"\" : line);
+                if (depth != 0) {{ nest(depth - 1); }}
+            }}
+            str[200] again() {{ line = \"a\" + line; return line; }}
+            void main() {{
+                clear_screen();
+                open_stream(2);
+                frame(line);
+                line = \"* \" + line;
+                print_at(1, 0, line);
+                {last}
+                print_at(2, 0, \"end\");
+            }}"
+        )
+    };
+    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let rom = fs::read(format!("{PROJECT}/third_party/spectrum-roms/48.rom"));
+    let rom = rom.expect("ROM");
+    for (name, last, end, report) in [
+        ("fits", "nest(3);", "end", "0 OK, 10:3"),
+        // The second one begins while the first one is needed.
+        (
+            "full",
+            "line = again() + line;",
+            "",
+            "4 Out of memory, 10:3",
+        ),
+    ] {
+        let path = directory.join(format!("buffers_{name}.zc"));
+        fs::write(&path, build_source(last)).unwrap();
+        let path = path.to_str().unwrap();
+        let debugger = run_source(path, &format!("buffers_{name}"), report);
+        let machine = debugger.get_machine();
+        assert_eq!(read_line(machine, &rom, 1), "* [Ada]");
+        assert_eq!(read_line(machine, &rom, 2), end);
     }
 }
 

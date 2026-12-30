@@ -145,7 +145,7 @@ line = $"{length(line)} letters";
 line += line;
 ```
 
-This is always right. But it needs memory and time, so there is the warning `C1010`. The buffer is on the stack, as large as `line`. If you use another variable on the left, there is none: `other = "a" + wrap(line)`.
+This is always right. But it needs memory and time, so there is the warning `C1010`. The buffer is as large as `line`, and on the stack if you do not say something else, see [below](#where-a-second-buffer-is). If you use another variable on the left, there is none: `other = "a" + wrap(line)`.
 
 Both cases are only about a **whole string** on the left. For a [single character](#single-characters) such as `line[0] = line[1]`, there is never a second buffer.
 
@@ -160,6 +160,37 @@ names[0] = "a" + names[1];              // case 1: two different strings
 entry.first = "a" + entry.last;         // case 1
 names[i] = "a" + names[j];              // case 2: i and j can be equal
 ```
+
+### Where a second buffer is
+
+```c
+import <strings.zc>;
+import <strbuffer.zc>;
+
+#pragma strbuffer(library)              // from here on, to the end of the file
+line = "a" + wrap(line);
+#pragma strbuffer(stack)                // from here on, as usual
+```
+
+| | `stack` (default) | `library` |
+|---|---|---|
+| The memory | a part of the stack, **as long as the function runs** | a block of 256 bytes that all functions share, only **while the string is written** |
+| Three second buffers in one function, 20, 100 and 20 bytes | 147 bytes of stack | 10 bytes of stack |
+| Time for each buffer | none | about 220 to 310 T-states |
+| Code | none | about 40 bytes, once, and some for each buffer |
+| A parameter `str text` as the target, `text = "[" + text + ']'` | error `C0602`, needs a cast | possible, as the size is only needed while the program runs |
+| No space left | nobody notices | the program stops |
+
+- **The size of the block** is `zcc -D STRBUFFER_SIZE=512`. It needs as much as all second buffers that exist *at the same time*. That is usually one: a second one only exists if a function that is called in the string needs one, too.
+- **If there is no space**, the library decides what happens. With the original ROM of the Spectrum, the program ends with `4 Out of memory`. Without a platform, the machine restarts.
+- **Your own memory:** instead of importing `<strbuffer.zc>`, write two functions. What was reserved last is always released first.
+
+```c
+char* reserve_str(u8 size) { ... }      // returns at least so many bytes, or does not return
+void release_str(char* place) { ... }   // gets the address that reserve_str has returned
+```
+
+Both words are only about *second* buffers. A [buffer without a name](#buffers-without-a-name), as in `print($"n = {n}")`, is always on the stack.
 
 ### What you have to look after
 
@@ -248,7 +279,7 @@ A `return` writes into a buffer that only the caller knows, always directly. The
 | `checker/strings/concatenation.rs` | `+`, `+=`, `==`, and the list of pieces |
 | `checker/strings/interpolation.rs` | `$"..."`, which finds a function such as `format_u16` for each value |
 | `checker/strings/buffers.rs` | the rule above |
-| `lowering/strings.rs` | makes the steps below from the pieces |
+| `lowering/strings.rs` | makes the steps below from the pieces, and reserves the second buffer |
 
 ## The agreement between two pieces
 
@@ -312,6 +343,22 @@ line = "a" + wrap(line);
 
 The last step copies only the characters and the 0, not all 20 bytes.
 
+The same after `#pragma strbuffer(library)`. The buffer is no variable any more, only its address is:
+
+```text
+line = "a" + wrap(line);
+
+    t1 = call reserve_str(20)                     does not come back without space
+    store u8 97 at t1
+    t2 = t1 + 1
+    -, t3 = call wrap(t2, 10, &line)
+    t4 = t3 + 9
+    copy string of 20 bytes, t4 left, from t1 to &line
+    call release_str(t1)
+```
+
+In `library/z80/strbuffer.zc`, `strbuffer_top` is the address of the first free byte. `reserve_str` returns it and moves it up, `release_str` puts it back. So a buffer is never searched, and there can be no gaps.
+
 ## What it costs
 
 Measured on the emulated Z80, with strings of 3 characters:
@@ -319,13 +366,13 @@ Measured on the emulated Z80, with strings of 3 characters:
 | | T-states |
 |---|---|
 | `line = "a" + wrap(name);` | 1004 |
-| `line = "a" + wrap(line);` with the second buffer | 1499 |
-| `line = wrap(line);` with the second buffer | 1369 |
+| `line = "a" + wrap(line);` with the second buffer | 1499, from the library 1808 |
+| `line = wrap(line);` with the second buffer | 1369, from the library 1588 |
 | `line += '!';` | 461 |
 
 ## Not built yet
 
-- **`#pragma strbuffer(stack)` and `#pragma strbuffer(library)`** will say where second buffers are. Today, they are always on the stack. With `library`, the compiler asks a library for one and gives it back afterwards.
+- **Buffers without a name** that end with their statement. Today, each one takes memory on the stack until its function ends.
 - **Width and formats**, `{n,5}` and `{n:X4}`.
 - **Printing without a buffer**, `print($"...")` piece by piece.
 

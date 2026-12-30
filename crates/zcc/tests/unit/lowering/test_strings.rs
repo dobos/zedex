@@ -40,6 +40,46 @@ fn verify_steps(pairs: &[(&str, &str)]) {
     }
 }
 
+/// Verify second buffers from the library. They are given back in the reverse
+/// order, after the string was copied.
+#[test]
+fn verify_reserved_buffers() {
+    for (body, expected) in [
+        (
+            "line = a + line;",
+            "t1 = reserve_str(20) / t2, t3 = append_str(t1, 20, a) / -, t4 = \
+             append_str(t2, t3, &line) / copy string of 20 bytes, t4 left, \
+             from t1 to &line / release_str(t1)",
+        ),
+        // Only the running program knows the size.
+        (
+            "b = a + b;",
+            "t1 = reserve_str(b.size) / t2, t3 = append_str(t1, b.size, a) / \
+             append_str(t2, t3, b) / append_str(b, b.size, t1) / \
+             release_str(t1)",
+        ),
+        (
+            "other = \"x\" + (const str)&other[2];",
+            "t1 = reserve_str(8) / store u8 120 at t1 / t2 = t1 + 1 / -, t3 = \
+             append_str(t2, 7, &other + 2) / copy string of 8 bytes, t3 left, \
+             from t1 to &other / release_str(t1)",
+        ),
+        // One needs no second buffer, so nothing is reserved.
+        ("line = a;", "append_str(&line, 20, a)"),
+        (
+            "\n#pragma strbuffer(stack)\nline = a + line;",
+            "t2, t3 = append_str(&t1, 20, a) / -, t4 = append_str(t2, t3, \
+             &line) / copy string of 20 bytes, t4 left, from &t1 to &line",
+        ),
+    ] {
+        let source = format!(
+            "\n#pragma strbuffer(library)\n\
+             void f(const str a, str b, char c) {{ {body} }}"
+        );
+        assert_eq!(list_steps(&source), expected, "{body}");
+    }
+}
+
 /// Verify that one character is stored like any number, without a buffer.
 #[test]
 fn verify_characters() {

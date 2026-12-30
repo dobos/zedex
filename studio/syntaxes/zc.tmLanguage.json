@@ -52,7 +52,7 @@
           "end": "(?<!\\\\)$",
           "patterns": [
             {
-              "match": "\\G\\s*(warning|stroverflow|wide|fallthrough|unreturned|unassigned)\\b",
+              "match": "\\G\\s*(warning|stroverflow|strbuffer|wide|fallthrough|unreturned|unassigned)\\b",
               "captures": {
                 "1": {
                   "name": "support.function.pragma.zedex-zc"
@@ -60,7 +60,7 @@
               }
             },
             {
-              "match": "\\b(?:error|on|off|default|truncate|stars)\\b(?=\\s*\\))|(?<=\\b(?:wide|fallthrough|unreturned|unassigned)\\s)\\s*on\\b",
+              "match": "\\b(?:error|on|off|default|truncate|stars|stack|library)\\b(?=\\s*\\))|(?<=\\b(?:wide|fallthrough|unreturned|unassigned)\\s)\\s*on\\b",
               "name": "constant.language.level.zedex-zc"
             },
             {

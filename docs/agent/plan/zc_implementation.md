@@ -496,6 +496,22 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **Tested** (2026-12-30): random programs with numbers, structs and functions that change something in their texts, every second one with stars; all 65,536 numbers with 16 bits, also in places that are too small or larger than needed. About 5000 programs without a difference. Twelve breaks on purpose, all found: ten by the random programs, two only by unit tests (a struct that travels as a copy while a part of it is written, and a function without a `return`).
 - **Corrected:** a struct with a `str[6]` in it and a `str[9]` were taken for different places, although a pointer can lead from one to the other.
 
+**`#pragma strbuffer(library)`** (D281, D289, 2026-12-30). Only second buffers, not those without a name.
+
+- **Two more string steps,** `reserve_str` and `release_str`, around the ones that were there. As for all string steps, `operators` makes the calls, and `C0815` names the file to import. The interpreter has its own memory for them, so it is a second opinion.
+- **One place in lowering:** `write_whole_string`. The address of the buffer is a variable now and not a place in the frame.
+- **A size that only the running program knows** is possible, so `text = "[" + text + ']'` with a parameter `str text` is no error there.
+- **`release_str` gets the address,** not the size: a stack only has to store it, and a heap could not do anything with a size.
+- **Library:** `strbuffer.zc` for all processors and for the Z80; `errors.zc` with `stop_out_of_memory`, found by the search for platforms: `RST 8` with the original ROM, address 0 otherwise.
+- **A gap found:** `zasm` does not know an `extern` function that only `asm` mentions, as the writer leaves it out. So `z80/errors.zc` has a function with `JP 0`. The same is true for `#define` and for numbers in a `const`.
+- **Measured** (stack: the deepest point of the whole program):
+
+| Statement | Stack | Library |
+|---|---|---|
+| `mine = "a" + wrap(mine);` | 1499 T, 40 bytes | 1808 T, 23 bytes |
+| `mine += mine;` | 1001 T, 29 bytes | 1221 T, 11 bytes |
+| `mine = "a" + mine; big = "a" + big; mine = "a" + mine;` with a `str[100] big` | 1901 T, 147 bytes | 2827 T, 10 bytes |
+
 **The simple rule (D288, 2026-12-30), measured.** T-states with today's compiler and the one before it, texts of 3 characters:
 
 | | Before | Now |
@@ -893,8 +909,16 @@ Proposed, not decided: a local name only collides with global names of its own f
 
 **To do: a paper about strings without a heap (owner, 2026-12-30, D287).** First a deeper look at the literature, above all C#, Rust and GCC: is the combination new? Plan and notes: [strings_paper](strings_paper.md).
 
+**To do: `override` (owner, 2026-12-30, D290).** A program wants to replace one function of a library and use the rest. Today, the second function with the same name is `C0502`.
+
+- `override` in front of a function removes the other one with this name, for the whole program, also for calls inside of the library.
+- Exactly one function with `override` and exactly one without it. Anything else is an error, so the order of the files never matters. This keeps the reason for D116: never a silent choice.
+- The new function has to fit as if its address were stored in a pointer with the type of the old one (`function_types.rs`). Assembly in the library can call the old one, as `divide.zc` does, and relies on its registers.
+- Round 1 of the checker collects all names before anything is looked up, so the choice is made there.
+
 **To discuss later (owner, 2026-12-30):**
 
+- *What a program can say about an error* before it stops, with our own ROM (D291): the address of the caller, or all calls, by following `IX` from frame to frame.
 - *A heap*, in the long run. It would relax what is possible with strings.
 - *Second buffers for strings at a fixed address* instead of in the frame, perhaps at a place that the platform names, such as the printer buffer of the Spectrum 48K. They need the same call graph as `pinned` (9d), because a function that is called meanwhile may need such a buffer, too.
 

@@ -1,0 +1,47 @@
+// Second buffers for strings on the Z80. See ../generic/strbuffer.zc.
+
+import <errors.zc>;
+
+#ifdef STRBUFFER_SIZE
+#else
+#define STRBUFFER_SIZE 256
+#endif
+
+char[STRBUFFER_SIZE] strbuffer;
+char* strbuffer_top = strbuffer;
+char* strbuffer_end = strbuffer + STRBUFFER_SIZE;
+
+[naked, changes(AF, BC, DE)]
+char* reserve_str(
+    [register(A)]
+    u8 size
+) {
+    asm {
+        LD HL,(strbuffer_top)
+        LD E,L
+        LD D,H
+        ADD A,L
+        LD L,A
+        JR NC,.is_same_page
+        INC H
+    .is_same_page:
+        LD (strbuffer_top),HL
+        LD BC,(strbuffer_end)
+        SCF                     ; is the new top above the end?
+        SBC HL,BC
+        EX DE,HL
+        RET C
+        JP stop_out_of_memory
+    }
+}
+
+[naked, changes(AF)]
+void release_str(
+    [register(HL)]
+    char* place
+) {
+    asm {
+        LD (strbuffer_top),HL
+        RET
+    }
+}

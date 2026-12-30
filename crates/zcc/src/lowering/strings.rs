@@ -37,6 +37,17 @@
 //!                                copy string of 20 bytes, t4 left, ...
 //! ```
 //!
+//! After `#pragma strbuffer(library)`, this buffer is not a variable of the
+//! function. The library lends it, and all other steps are the same:
+//!
+//! ```text
+//! line = name + line;            t1 = reserve_str(20)
+//!                                t2, t3 = append_str(t1, 20, &name)
+//!                                _, t4 = append_str(t2, t3, &line)
+//!                                copy string of 20 bytes, t4 left, ...
+//!                                release_str(t1)
+//! ```
+//!
 //! **The type of the result** is a promise: from `str[10] wrap()` come at most
 //! 9 characters, wherever they go. So the function gets the smaller size, that
 //! of the place or that of its type. What it says about the bytes that are left
@@ -76,7 +87,7 @@ use crate::intermediate::{
     ADDRESS_TYPE, Calculation, Comparison, End, NumberType, StepKind,
     StringOperation, Value,
 };
-use crate::tree::{BinaryOperation, Overflow};
+use crate::tree::{BinaryOperation, BufferOrigin, Overflow};
 
 /// A piece is a part of a string whose value is calculated.
 enum StringPiece<'a> {
@@ -311,11 +322,19 @@ impl Translator<'_> {
         // It has the size of the target, so the string is cut off as there.
         // That of a function can be shorter.
         let bytes = checker.find_buffer_size(kind, call);
-        if bytes == 0 {
-            return Err(self.build_gap(WRITTEN_STRINGS));
-        }
-        let source = self.add_temporary_item(bytes);
-        let mut buffer = (source, Value::Constant(bytes));
+        let origin = checker.find_buffer_origin(file, value.place);
+        let is_reserved = origin == BufferOrigin::Library;
+        let size = match bytes {
+            // Only the running program knows it, and so does the library.
+            0 if is_reserved => place.1,
+            0 => return Err(self.build_gap(WRITTEN_STRINGS)),
+            _ => Value::Constant(bytes),
+        };
+        let source = match is_reserved {
+            true => self.add_reserved_buffer(size),
+            false => self.add_temporary_item(bytes),
+        };
+        let mut buffer = (source, size);
         if start == StringStart::Behind {
             let old = StringPiece::String(place.0);
             buffer = self.write_piece(&old, buffer, StringEnd::Both);
@@ -331,9 +350,38 @@ impl Translator<'_> {
         if is_known {
             let kind = StepKind::CopyString(bytes, left, place.0, source);
             self.add_step_kind(kind);
-            return Ok(place);
         }
-        Ok(self.write_piece(&StringPiece::String(source), place, wanted))
+        let end = match is_known {
+            true => place,
+            false => {
+                self.write_piece(&StringPiece::String(source), place, wanted)
+            }
+        };
+        if is_reserved {
+            self.add_step_kind(StepKind::String(
+                StringOperation::Release,
+                vec![source],
+                vec![],
+            ));
+        }
+        Ok(end)
+    }
+
+    /// Ask the library for a second buffer.
+    ///
+    /// # Arguments
+    /// * `size` - How many bytes it needs.
+    ///
+    /// # Returns
+    /// The variable with its address.
+    fn add_reserved_buffer(&mut self, size: Value) -> Value {
+        let address = self.add_temporary(ADDRESS_TYPE);
+        self.add_step_kind(StepKind::String(
+            StringOperation::Reserve,
+            vec![size],
+            vec![Some(address)],
+        ));
+        Value::Variable(address)
     }
 
     /// Check whether a function asks for a place of its own for its string.

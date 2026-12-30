@@ -679,6 +679,8 @@ line = greet();                             // no problem at all
 
 ## A second buffer from the library (later)
 
+> Built since 2026-12-30, without `unsafe`: see [zc-strings](zc-strings.md#where-a-second-buffer-is).
+
 With `#pragma strbuffer(library)`, the compiler uses two functions with fixed names:
 
 ```c

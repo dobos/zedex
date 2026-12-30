@@ -4,7 +4,7 @@ use crate::directives::Definitions;
 use crate::lexer::read_tokens;
 use crate::messages::{MessageKind, Place};
 use crate::parser::{parse_file, parse_statements};
-use crate::tree::Overflow;
+use crate::tree::{BufferOrigin, Overflow};
 
 /// Parse a file.
 ///
@@ -305,6 +305,39 @@ fn verify_overflows() {
         "#pragma stroverflow(stars",
         "#pragma stroverflow stars",
         "#pragma stroverflow(stars) on",
+    ] {
+        let expected = (MessageKind::UnexpectedToken, 1, 1);
+        verify_mistake(source, expected);
+    }
+}
+
+/// Verify `#pragma strbuffer`, which can change several times, too.
+#[test]
+fn verify_buffer_origins() {
+    let source = b"u8 a;\n#pragma strbuffer(library)\nu8 b;\n#if 0\n\
+                   #pragma strbuffer(library)\n#endif\n\
+                   #pragma strbuffer(stack)\nu8 c;";
+    let (tokens, _) = read_tokens(source);
+    let file = parse_file(&tokens, &Definitions::new()).unwrap();
+    let expected = "#pragma strbuffer(library)\n#pragma strbuffer(stack)\n";
+    assert!(file.to_string().starts_with(expected), "{file}");
+    assert!(file.draw_tree().starts_with(expected));
+    for (line, origin) in [
+        (1, BufferOrigin::Stack),
+        (3, BufferOrigin::Library),
+        (8, BufferOrigin::Stack),
+    ] {
+        let place = Place { line, column: 1 };
+        assert_eq!(file.find_buffer_origin(place), origin, "{line}");
+    }
+    for source in [
+        "#pragma strbuffer on",
+        "#pragma strbuffer",
+        "#pragma strbuffer(heap)",
+        "#pragma strbuffer(stars)",
+        "#pragma strbuffer(library",
+        "#pragma strbuffer(library) on",
+        "#pragma strbuffer(library, unsafe)",
     ] {
         let expected = (MessageKind::UnexpectedToken, 1, 1);
         verify_mistake(source, expected);

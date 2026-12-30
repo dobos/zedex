@@ -156,6 +156,19 @@ fn verify_use_of_calls() {
     assert_eq!(results, ["8", "4", expected]);
 }
 
+/// Verify second buffers from the library. The interpreter has its own memory
+/// for them, so the program does not need the functions.
+#[test]
+fn verify_reserved_buffers() {
+    let source = "#pragma strbuffer(library)\n#pragma warning(C1010, off)\n\
+        str[6] a = \"xy\"; \
+        void change(str text) { text = \"(\" + text + ')'; } \
+        char get(u8 i) { a = \"<\" + a; change(a); return a[i]; }";
+    let results = run_calls(source, &["get(0)", "get(2)", "get(4)"]);
+    // (<xy) and then (<(<x and (<(<(
+    assert_eq!(results[..3], ["40", "40", "40"]);
+}
+
 /// Verify the operations with strings, and that a missing 0 is noticed.
 #[test]
 fn verify_strings() {

@@ -42,6 +42,8 @@ pub struct File {
     pub allowances: Vec<Allowance>,
     /// All `#pragma stroverflow`, in the order of the source.
     pub overflows: Vec<OverflowChange>,
+    /// All `#pragma strbuffer`, in the order of the source.
+    pub buffers: Vec<BufferChange>,
     /// What is suspicious, but no error. In a program, all problems are kept
     /// beside the file.
     pub warnings: Vec<Problem>,
@@ -75,6 +77,21 @@ impl File {
             changes.filter(|change| change.place.line < place.line);
         let last = earlier.next();
         last.map_or(Overflow::Truncate, |change| change.overflow)
+    }
+
+    /// Find where the second buffer for a string comes from.
+    ///
+    /// # Arguments
+    /// * `place` - Where the string is.
+    ///
+    /// # Returns
+    /// What the last pragma in front of it says.
+    pub fn find_buffer_origin(&self, place: Place) -> BufferOrigin {
+        let changes = self.buffers.iter().rev();
+        let mut earlier =
+            changes.filter(|change| change.place.line < place.line);
+        let last = earlier.next();
+        last.map_or(BufferOrigin::Stack, |change| change.origin)
     }
 }
 
@@ -110,6 +127,42 @@ impl Overflow {
         match self {
             Self::Truncate => "truncate",
             Self::Stars => "stars",
+        }
+    }
+}
+
+/// A buffer change is a `#pragma strbuffer(library)`. It counts from there to
+/// the end of the file, or to the next one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BufferChange {
+    /// Where second buffers come from now on.
+    pub origin: BufferOrigin,
+    /// Where the line is.
+    pub place: Place,
+}
+
+/// A buffer origin says who has the memory for the second buffer of a string.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BufferOrigin {
+    /// It is one of the variables of the function. This is what usually
+    /// happens.
+    Stack,
+    /// The library lends it with `reserve_str`, and gets it back.
+    Library,
+}
+
+impl BufferOrigin {
+    /// All of them.
+    pub const ALL: [Self; 2] = [Self::Stack, Self::Library];
+
+    /// Get the word in `#pragma strbuffer(...)`.
+    ///
+    /// # Returns
+    /// The word.
+    pub fn get_word(self) -> &'static str {
+        match self {
+            Self::Stack => "stack",
+            Self::Library => "library",
         }
     }
 }

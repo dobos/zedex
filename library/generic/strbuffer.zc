@@ -1,0 +1,49 @@
+// Second buffers for strings, for
+//
+//     #pragma strbuffer(library)
+//
+// The compiler calls both functions itself. For line = name + line, it
+// reserves a buffer, writes the string there, copies it to line, and releases
+// the buffer. What was reserved last is always released first, so this is a
+// block of memory in which the end of the used part moves up and down:
+//
+//     strbuffer        strbuffer_top
+//     v                v
+//     XXXXXXXXXXXXXXXXX..................
+//      first     second      free
+//
+// A function for interrupts can use it, too: when it ends, everything is as
+// before.
+//
+// Between two statements, a program can move all of it to other memory: it only
+// has to set strbuffer_top and strbuffer_end.
+//
+// reserve_str returns so many bytes or does not return. A program that wants
+// something else has its own two functions instead of this file.
+
+import <errors.zc>;
+
+// How many bytes there are for all buffers that are needed at the same time.
+// Another number: zcc -D STRBUFFER_SIZE=512
+#ifdef STRBUFFER_SIZE
+#else
+#define STRBUFFER_SIZE 256
+#endif
+
+char[STRBUFFER_SIZE] strbuffer;
+char* strbuffer_top = strbuffer;
+char* strbuffer_end = strbuffer + STRBUFFER_SIZE;
+
+char* reserve_str(u8 size) {
+    char* place = strbuffer_top;
+
+    if (size > (u16)strbuffer_end - (u16)place) {
+        stop_out_of_memory();
+    }
+    strbuffer_top = place + size;
+    return place;
+}
+
+void release_str(char* place) {
+    strbuffer_top = place;
+}

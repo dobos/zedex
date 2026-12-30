@@ -25,6 +25,11 @@
 //! All this is about whole strings. `line[i] = line[j]` stores one character.
 //! It is an assignment like that of any number, and never comes here.
 //!
+//! **Who has the memory** for it is another question. It is one of the
+//! variables of the function, or `#pragma strbuffer(library)` asks the library
+//! for it. Then its size can also be one that only the running program knows,
+//! as for a parameter `str line`.
+//!
 //! **What this does not find:** a function that reads the target without having
 //! it as an argument, and an address that leads there. The string is wrong
 //! then, but nothing is written outside of the target. The programmer has to
@@ -52,7 +57,7 @@ use crate::checker::results::{Finder, Turn};
 use crate::checker::typed::{CallForm, Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::messages::{MessageKind, Problem};
-use crate::tree::{BinaryOperation, UnaryOperation};
+use crate::tree::{BinaryOperation, BufferOrigin, UnaryOperation};
 
 /// How the names of functions begin that make a string of a value.
 const FORMAT_START: &str = "format_";
@@ -302,19 +307,29 @@ impl<'a> Finder<'a> {
         );
         let call = get_string_call(new).filter(|_| operation.is_none());
         let size = self.checker.find_buffer_size(&target.known.kind, call);
-        if size == 0 {
+        let origin = self.checker.find_buffer_origin(self.source, new.place);
+        let is_reserved = origin == BufferOrigin::Library;
+        if size == 0 && !is_reserved {
             let text = format!(
                 "{reason}, so the string needs a second buffer, and only the \
                  running program knows its size; a cast gives it one, as in \
-                 (str[20])(a + b)"
+                 (str[20])(a + b), or #pragma strbuffer(library) before it"
             );
             let kind = MessageKind::WrongSize;
             self.others.push(Problem::new(new.place, kind, text));
             return;
         }
+        let size = match size {
+            0 => "as large as the target".to_string(),
+            _ => format!("of {size} bytes"),
+        };
+        let owner = match is_reserved {
+            true => ", with memory from the library",
+            false => "",
+        };
         let text = format!(
-            "{reason}, so the string goes to a second buffer of {size} bytes \
-             first and is copied"
+            "{reason}, so the string goes to a second buffer {size} first and \
+             is copied{owner}"
         );
         self.copies.push((new.place, text));
     }

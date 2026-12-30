@@ -193,6 +193,7 @@ They decide which text is compiled. Each begins and ends with its line, without 
 define         = "#define" CONSTANT [ constant ] LINE_END ;
 pragma         = "#pragma" ( "warning" "(" WARNING "," LEVEL ")"
                  | "stroverflow" "(" ( "truncate" | "stars" ) ")"
+                 | "strbuffer" "(" ( "stack" | "library" ) ")"
                  | ( "wide" | "fallthrough" | "unreturned" | "unassigned" ) "on" ) LINE_END ;
 condition      = ( "#if" constant | "#ifdef" CONSTANT ) LINE_END ITEMS
                  { "#elif" constant LINE_END ITEMS }
@@ -223,6 +224,7 @@ constant_value = { "-" | "~" | "!" } ( NUMBER | CHARACTER | "true" | "false"
 | `#pragma unreturned on` | a function with a result can end without a `return` |
 | `#pragma unassigned on` | a variable can be read before it has a value |
 | `#pragma stroverflow(stars)` | from here on, a value in `$"{n}"` that does not fit into its string becomes stars. With `truncate`, it is cut off as any string, which is the default |
+| `#pragma strbuffer(library)` | from here on, the library has the memory for second buffers of strings. With `stack`, they are on the stack, which is the default. See [zc-strings](zc-strings.md#where-a-second-buffer-is) |
 
 - `#define` is a number, not a text: after `#define SIZE 2 + 3`, `SIZE * 2` is 10. It counts from its line to the end of the file. Nothing else in this file can have the name.
 - A `constant` is calculated with 64 bits and a sign.

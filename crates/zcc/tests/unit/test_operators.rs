@@ -97,6 +97,13 @@ fn verify_strings() {
         "comparing strings needs the function is_equal_str with other \
          types: bool is_equal_str(const str, const str)"
     );
+    let source = "#pragma strbuffer(library)\n#pragma warning(C1010, off)\n\
+                  str[9] a; void f(const str b) { a = b + a; }";
+    assert_eq!(
+        prepare(source),
+        "#pragma strbuffer(library) needs the function reserve_str; import \
+         <strbuffer.zc>; has it, with the option -L library"
+    );
     let descriptions = StringOperation::ALL.map(describe_string_function);
     assert_eq!(
         descriptions,
@@ -106,6 +113,8 @@ fn verify_strings() {
             "char* append_value(char*, u8, const str, out u8)",
             "char* find_end(char*, u8, out u8)",
             "bool is_equal_str(const str, const str)",
+            "char* reserve_str(u8)",
+            "void release_str(char*)",
         ]
     );
 }

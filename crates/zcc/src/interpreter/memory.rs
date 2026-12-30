@@ -29,6 +29,10 @@ const FUNCTION_SIZE: i64 = 1;
 /// The lowest address that a variable can get.
 const FIRST_ADDRESS: i64 = 1;
 
+/// The name of a second buffer for messages. The library of the program has
+/// nothing to do with it here.
+const SECOND_BUFFER: &str = "a second buffer";
+
 /// A memory has all bytes that were stored.
 pub struct Memory {
     /// The bytes by their addresses.
@@ -346,12 +350,24 @@ impl Memory {
     /// Its results.
     ///
     /// # Errors
-    /// Fails if a byte is read that was never written.
+    /// Fails if a byte is read that was never written, or if there is no memory
+    /// left.
     pub fn execute_string(
         &mut self,
         operation: StringOperation,
         values: &[i64],
     ) -> Result<Vec<i64>, String> {
+        match operation {
+            StringOperation::Reserve => {
+                let start = self.place_item(SECOND_BUFFER, values[0], true)?;
+                return Ok(vec![start]);
+            }
+            StringOperation::Release => {
+                self.remove_item(values[0]);
+                return Ok(vec![]);
+            }
+            _ => {}
+        }
         let kind = NumberType::U8;
         let mut position = values[0];
         let mut other = *values.last().expect("each one has values");

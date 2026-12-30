@@ -463,6 +463,9 @@ pub enum StepKind {
 /// Those that write get an address and the number of bytes from there, at
 /// least 1. They leave a 0 at the end. The results are where this 0 is, and
 /// how many bytes are left from there. So the next one can go on.
+///
+/// `Reserve` and `Release` belong together, like brackets: what was reserved
+/// last is released first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StringOperation {
     /// Write a string. What does not fit is left out.
@@ -475,16 +478,23 @@ pub enum StringOperation {
     FindEnd,
     /// Compare two strings. The result is 1 if they are equal, else 0.
     Compare,
+    /// Get a second buffer with so many bytes. The result is its address. If
+    /// there is no space, the program does not go on behind this step.
+    Reserve,
+    /// Give the buffer at this address back.
+    Release,
 }
 
 impl StringOperation {
     /// All of them.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Append,
         Self::AppendCharacter,
         Self::AppendValue,
         Self::FindEnd,
         Self::Compare,
+        Self::Reserve,
+        Self::Release,
     ];
 
     /// Get the name of the function that does the same.
@@ -498,6 +508,8 @@ impl StringOperation {
             Self::AppendValue => "append_value",
             Self::FindEnd => "find_end",
             Self::Compare => "is_equal_str",
+            Self::Reserve => "reserve_str",
+            Self::Release => "release_str",
         }
     }
 
@@ -515,6 +527,8 @@ impl StringOperation {
             }
             Self::FindEnd => &[ADDRESS_TYPE, NumberType::U8],
             Self::Compare => &[ADDRESS_TYPE, ADDRESS_TYPE],
+            Self::Reserve => &[NumberType::U8],
+            Self::Release => &[ADDRESS_TYPE],
         }
     }
 
@@ -525,6 +539,8 @@ impl StringOperation {
     pub const fn list_result_types(self) -> &'static [NumberType] {
         match self {
             Self::Compare => &[NumberType::U8],
+            Self::Reserve => &[ADDRESS_TYPE],
+            Self::Release => &[],
             _ => &[ADDRESS_TYPE, NumberType::U8],
         }
     }

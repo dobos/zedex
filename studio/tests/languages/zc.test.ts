@@ -239,6 +239,11 @@ test("lines with # end with their line", async () => {
                 "stars=constant.language.level",
         ],
         [
+            "#pragma strbuffer(library)",
+            "#pragma=directive strbuffer=support.function.pragma " +
+                "library=constant.language.level",
+        ],
+        [
             "#pragma unassigned on",
             "#pragma=directive unassigned=support.function.pragma " +
                 "on=constant.language.level",
