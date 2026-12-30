@@ -165,14 +165,16 @@ pub enum MessageKind {
     Banana = 1008,
     /// A struct as result that can be at the place of an argument.
     SharedResult = 1009,
-    /// A text as result that needs a place of its own first.
+    /// A text that goes to a second buffer, as its target is in it.
     HiddenCopy = 1010,
     /// The address of something that is gone when the function has ended.
     LostAddress = 1011,
+    /// A value in a text for which there may be too little space.
+    CutValue = 1012,
 }
 
 /// All warnings, for those who only have the number.
-const WARNINGS: [MessageKind; 11] = [
+const WARNINGS: [MessageKind; 12] = [
     MessageKind::UnknownPragma,
     MessageKind::LostBits,
     MessageKind::WideOperand,
@@ -184,6 +186,7 @@ const WARNINGS: [MessageKind; 11] = [
     MessageKind::SharedResult,
     MessageKind::HiddenCopy,
     MessageKind::LostAddress,
+    MessageKind::CutValue,
 ];
 
 impl MessageKind {
@@ -213,7 +216,10 @@ impl MessageKind {
     pub fn is_usual(self) -> bool {
         !matches!(
             self,
-            Self::WideOperand | Self::MixedSigns | Self::LostComparison
+            Self::WideOperand
+                | Self::MixedSigns
+                | Self::LostComparison
+                | Self::CutValue
         )
     }
 

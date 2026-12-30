@@ -347,7 +347,7 @@ impl Translator<'_> {
                 let address = self.add_temporary_item(size);
                 let wanted = match value.known.kind {
                     KnownKind::Text(_) => {
-                        Wanted::Text(address, Value::Constant(size))
+                        Wanted::Text(address, Value::Constant(size), [None; 2])
                     }
                     _ => Wanted::Bytes(address),
                 };

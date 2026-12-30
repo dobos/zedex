@@ -35,7 +35,9 @@ use crate::constants::calculate_value;
 use crate::lexer::{Token, TokenKind};
 use crate::messages::{MessageKind, Place, Problem};
 use crate::parser::parse_expression;
-use crate::tree::{Allowance, AllowanceKind, Level, LevelChange};
+use crate::tree::{
+    Allowance, AllowanceKind, Level, LevelChange, Overflow, OverflowChange,
+};
 use crate::words::{Keyword, Sign};
 
 /// The value of a name that is defined without one, also with `-D`.
@@ -61,6 +63,8 @@ pub struct Directives {
     pub levels: Vec<LevelChange>,
     /// The first `#pragma wide on` and the like of each kind.
     pub allowances: Vec<Allowance>,
+    /// All `#pragma stroverflow`, in the order of the source.
+    pub overflows: Vec<OverflowChange>,
     /// All mistakes in these lines.
     pub problems: Vec<Problem>,
 }
@@ -554,6 +558,29 @@ impl Reader<'_> {
             let mut earlier = self.found.allowances.iter();
             if self.is_used() && !earlier.any(|found| found.kind == kind) {
                 self.found.allowances.push(Allowance { kind, place });
+            }
+            return Ok(());
+        }
+        if has_word(0, "stroverflow") {
+            let mut overflows = Overflow::ALL.into_iter();
+            let found = overflows.find(|o| has_word(2, o.get_word()));
+            let has_sign = |index: usize, sign: Sign| {
+                rest.get(index)
+                    .is_some_and(|token| token.kind == TokenKind::Sign(sign))
+            };
+            let Some(overflow) = found.filter(|_| {
+                rest.len() == 4
+                    && has_sign(1, Sign::OpenBracket)
+                    && has_sign(3, Sign::CloseBracket)
+            }) else {
+                let text = "this pragma looks like #pragma \
+                            stroverflow(stars), or with truncate";
+                let kind = MessageKind::UnexpectedToken;
+                return Err(Problem::new(place, kind, text.to_string()));
+            };
+            if self.is_used() {
+                let change = OverflowChange { overflow, place };
+                self.found.overflows.push(change);
             }
             return Ok(());
         }

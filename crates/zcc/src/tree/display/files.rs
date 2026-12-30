@@ -9,7 +9,7 @@ use super::declarations::{build_attribute_nodes, write_attributes};
 use super::{Node, write_list};
 use crate::tree::{
     Alias, Allowance, Field, File, Import, Level, LevelChange, NamedValue,
-    Section, Structure, UsedSection,
+    OverflowChange, Section, Structure, UsedSection,
 };
 
 impl File {
@@ -25,6 +25,9 @@ impl File {
         }
         for allowance in &self.allowances {
             head += &format!("{allowance}\n");
+        }
+        for change in &self.overflows {
+            head += &format!("{change}\n");
         }
         for import in &self.imports {
             head += &format!("{import}\n");
@@ -79,6 +82,13 @@ impl Display for Allowance {
     }
 }
 
+impl Display for OverflowChange {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        let word = self.overflow.get_word();
+        write!(formatter, "#pragma stroverflow({word})")
+    }
+}
+
 impl Display for File {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         for change in &self.levels {
@@ -86,6 +96,9 @@ impl Display for File {
         }
         for allowance in &self.allowances {
             writeln!(formatter, "{allowance}")?;
+        }
+        for change in &self.overflows {
+            writeln!(formatter, "{change}")?;
         }
         for import in &self.imports {
             writeln!(formatter, "{import}")?;

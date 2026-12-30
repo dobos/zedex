@@ -1,388 +1,294 @@
-# Strings without a heap
+# Strings in ZC
 
-How the language ZC handles text on a computer with 48 KB of memory, and why. The first half explains the idea and needs only some knowledge of C.
-The second half shows what the compiler makes of `$"Score {n}"`.
+The type `str` of the language ZC, and strings with values in them, such as `$"Score {n}"`. ZC runs on computers with little memory, such as the ZX Spectrum with 48 KB and a Z80 at 3.5 MHz.
 
-**State, 2026-12-29:** the compiler knows the types `str` and `const str`, and passes `str` to functions and back, with the hidden size. It also copies, joins and compares them, with `=`, `+`, `+=` and `==`; for this, a program needs `import <strings.zc>;`. It puts values into texts, `$"n = {n}"`. Still missing are the width and format of a value, `{n,5}` and `{n:X4}`, and printing in pieces. The main parts of these were written by hand in the ZC of today, in the way the
-compiler would translate it, and ran on an emulated ZX Spectrum. Decisions and open points are in [zc_strings](agent/plan/zc_strings.md).
+- [Part 1](#part-1-for-the-programmer) is for people who write programs in ZC. It needs some knowledge of C.
+- [Part 2](#part-2-what-the-compiler-does) shows what the compiler makes of it.
 
-## The problem
+Everything here works, except for what is in [Not built yet](#not-built-yet). A larger design, with an analysis of the whole program, is in [zc-strings-proposal](zc-strings-proposal.md). It is kept for later and for a possible paper, and is **not** how the compiler works.
 
-Most modern languages let us write this without a thought:
+---
 
-```c
-print($"Score {n} of {name}");
-```
-
-They ask the *heap* for memory, build the text there, and a garbage collector or the end of a scope gives the memory back. On a machine with 48 KB and a processor with 3.5 MHz, that is too much: the heap itself needs code, it needs time, and
-it gets holes.
-
-C has no such comfort. There, one provides a buffer and calls `sprintf(buffer, "Score %d of %s", n, name)`. That has two weaknesses. The function reads `%d` and `%s` while the program runs, so the code for *every* format is in the program. And
-nobody checks whether the buffer is large enough.
-
-ZC is compiled on a PC, for the small machine. This is the special case that makes a third way possible: **the compiler can be large and clever, although the program must be small.** It can take a text apart, add up lengths and write helper functions.
-None of this has to exist on the Spectrum. A compiler that ran on the small machine itself could hardly afford it, and a large machine does not need it, because it has a heap.
-
-## Two different things: a box and an address
-
-Everything below follows from one distinction. In C:
+# Part 1: For the programmer
 
 ```c
-char name[20] = "Ada";       // 20 bytes. The characters are IN the variable
-const char* text = name;     // an address. The characters are somewhere else
+import <strings.zc>;                    // for =, +, +=, == and $"..."
+
+str[20] name = "Ada";                   // a buffer: 19 characters and the 0
+name += " L.";                          // goes on behind the text
+u16 points = 120;
+str line = $"{name} has {points}";      // the compiler finds the size, 30 bytes
+if (name == "Ada L.") { ... }           // compares the characters
+print_at(0, 0, $"Score {points}");      // a buffer without a name
 ```
 
-```text
-name    at 9000:  'A' 'd' 'a'  0   .   .   .  ...    20 bytes
-text    at 9100:  9000                               2 bytes
+1. A `str[20]` is a **buffer in memory**, for 19 characters and a 0 at the end. It never grows, and nothing is allocated while the program runs.
+2. What does not fit is **cut off**. No string operation writes outside of its buffer.
+3. A `const str` is the **address** of a string that is somewhere else. It is only for reading.
+4. `$"..."` is taken apart **when the program is compiled**. No format is read while it runs.
+
+## A buffer or an address
+
+```c
+str[20] name = "Ada";        // 20 bytes. The characters are IN the variable
+const str text = name;       // an address, 2 bytes. The characters are somewhere else
 ```
 
-`name` is a **box** with characters in it. `text` is a **note that says where to look**. In ZC, the box is a type of its own, `str`:
-
-| ZC | In C | What it is |
+| Written | In C | What it is |
 |---|---|---|
-| `str[20] name;` | `char name[20];` | a box for 19 characters and the 0 at the end |
-| `const char* text;` | the same | the address of a text that is somewhere else, only for reading |
+| `str[20] a;` | `char a[20];` | a buffer for 19 characters and the 0 |
+| `str a = "hello";` | `char a[] = "hello";` | a buffer of 6 bytes; the size comes from the start value |
+| `str[3][10] names;` | `char names[3][10];` | three buffers of 10 bytes. The last size is that of the string |
+| `const str a` | `const char* a` | the address of a string to read |
 
-### What can change
+- **`a = b`** with a `str` on the left copies the characters. With a `const str` on the left, it copies the address.
+- **A buffer has 1 to 255 bytes.** `sizeof(a)` is this size, not the length of the text, which is not stored anywhere.
+- **A `const char*`** becomes a string with a cast, `(const str)p`. You promise that there is a 0 at its end. `(str[20])p` says that there are 20 bytes to write to.
+- **Single characters** are used as in an array, `name[0]`. The program does not check the index, and does not protect the 0.
 
-```c
-str[20] name = "Ada";
-const char* text = "Hello ";
+## Values in strings
 
-text = name;        // 1. fine: text now says "look at name"
-text[0] = 'X';      // 2. error: through text, characters are only read
-name[0] = 'I';      // 3. fine: name is our own box
-```
+In `{}` can be any expression with a value of one of these types:
 
-After line 3, `text` shows `Ida`. It never had characters of its own, it looks at `name`. So `const` is a promise about *this way to the characters*, not about the characters themselves.
-
-An assignment therefore does different things:
-
-| | Does | Costs |
+| Value | Becomes | Longest |
 |---|---|---|
-| `name = other;` with a box on the left | copies the characters into the box | time for each character |
-| `text = other;` with an address on the left | copies the address | the same for each text, 2 bytes |
+| `u8`, `i8` | a number | 3 and 4 characters |
+| `u16`, `i16` | a number | 5 and 6 |
+| `char` | the character | 1 |
+| `str`, `const str`, `"..."` | its characters | the size without the 0; unknown for a `const str` |
+| a struct `Point` | what your function `format_Point` makes of it | from its result type |
 
-### `const str` is a word for the head of a function
-
-A function rarely wants *a box of 20 bytes*. It wants to say what happens to a text: do I read yours, do I change it, do I give you one? `const str` belongs to these agreements between a function and its caller:
-
-```c
-void show(const str text);              // give me a text, I only read it
-const str find_name();                  // you get a text, only for reading
-```
-
-In both cases, only an address travels, as with `const char*`. The word adds that it leads to a *text*, with a 0 at the end. So in `show`, `text == "Ada"` compares characters and not addresses, and a `const char*` needs a cast to be passed: with it, the programmer promises the 0.
-
-**It is not a way to declare a variable without a value.** `const str text;` is an error. It is no box, because it has no size, and no start value from which the size could be taken. And there is nothing yet that could be constant. Who needs a variable that looks at one text after the
-other takes `const char*`.
-
-## The box has a size, and it travels
-
-The 0 shows where the *text* ends, not where the *box* ends. A function that writes has to know the second. So for each box that is passed to be written, the compiler adds a hidden argument, its size:
+`{{` and `}}` are the characters `{` and `}`. A `bool` needs a decision: `{is_done ? "yes" : "no"}`.
 
 ```c
-void add_ending(str name) {
-    name += ".tap";
+struct Point { u8 x; u8 y; }
+
+str[10] format_Point(in Point value) {
+    return $"({value.x},{value.y})";    // at most (255,255)
 }
 
-add_ending(file);       // file is a str[20]
+str line = $"at {p}!";                  // at (12,134)!
 ```
 
-```asm
-        LD HL,file      ; where the box is
-        LD A,20         ; how large it is
-        CALL add_ending
-```
+`+` means the same: `a + b + c` is `$"{a}{b}{c}"`. But a number has to stand in `$"{}"`: `line + 5` is an error.
 
-`sizeof(name)` inside of the function is this hidden size, a `u8` that is only known while the program runs. So it can be passed on to a routine that wants both, such as one of a ROM. With a `const str`, nothing is written, so no size travels: only `HL`.
+**A number that does not fit is cut off**, as everything else. `12345` can become `123`, which looks right and is wrong. So make the buffer large enough, or let the compiler find the size.
 
-If a text does not fit, it is cut off, and there is still a 0 at the end. If the compiler already sees that it does not fit, it is an error.
-
-Not chosen: a size in front of the characters, as in Pascal. Then an address in the middle of a text would not be a text any more, and no routine that expects C strings could use it.
-
-## `out str` and `out const char*`
-
-**The important word is `out`.** It means: this function has to deliver a value. The type behind it only says *what* it has to deliver:
-
-| Read it as | The function has to deliver |
+| Help | What it does |
 |---|---|
-| `out u8 key` | a number |
-| `out str name` | characters, into the box that I give you |
-| `out const char* name` | an address: tell me where the text is |
+| `#pragma warning(C1012, on)` | shows all places where a value may not fit |
+| `#pragma stroverflow(stars)` | from here on, a number that does not fit becomes stars, `n = ***` |
+| `#pragma stroverflow(truncate)` | from here on, it is cut off again. This is the default |
 
-One can remember it by the question whether anything has to be *filled*. A box can be filled. A constant text cannot: it exists already, so all that can be delivered is the place where it is.
+## Strings and functions
 
-```c
-void make_name(out str name);           // fill my box
-void find_name(out const char* name);   // tell me where it is
-```
+A function never provides the memory for a string that its caller gets. The caller does.
 
-There is no `out const str`. The caller would need a variable of this type without a value, and there is none.
-
-### `out str`: fill my box
-
-```c
-void make_name(out str name) {
-    name = "Ada";
-}
-
-str[20] mine;
-make_name(out mine);
-```
-
-```text
-before   mine   at 9000:   .   .   .   .   .  ...
-call     HL = 9000, A = 20
-after    mine   at 9000:  'A' 'd' 'a'  0   .  ...      the characters were copied
-```
-
-The caller owns the text now. It can change it, and it stays as long as `mine`. In return, the caller needs 20 bytes, each character is copied, and a long text is cut off at 19.
-
-### `out const char*`: tell me where it is
-
-```c
-void find_name(out const char* name) {
-    name = "Ada";
-}
-
-const char* theirs;
-find_name(out theirs);
-```
-
-```text
-         "Ada"  at 8123:  'A' 'd' 'a'  0               it is in the program and stays there
-call     no argument
-after    HL = 8123, so theirs = 8123                   only the address came back
-```
-
-The caller has a `const char*`, 2 bytes for the address. Nothing is copied and nothing is cut off, whether the text has 3 characters or 3000. In return, the caller may only read, and the text lives only as long as its owner lets it.
-
-In C, the two would be `void make_name(char* name, unsigned char size)` and `void find_name(const char** name)`. ZC needs no address of an address, because the result comes back in a register.
-
-### Which one?
-
-| Question | `out str` | `out const char*` |
-|---|---|---|
-| Does the text exist already? | not needed | it must |
-| Who has the memory? | the caller | somebody else |
-| Can it be cut off? | yes | no |
-| May the caller change it? | yes | no |
-| How long is it valid? | as long as the box | as long as its owner keeps it |
-
-One mistake is only possible with the second: giving the address of a box of the function itself, which is gone when the function returns. The compiler warns where it can see this. But an address can always be wrong, and that is the business of the programmer.
-
-A returned value has the same two forms. `str[20] make_name()` fills a box of the caller, and `const str find_name()` returns an address.
-
-Which box does `str[20] make_name()` fill? The one that waits for the text:
-
-| Call | Box | Size that travels |
-|---|---|---|
-| `line = make_name();` | `line` itself, nothing is copied | that of `line`, or 20 if that is smaller |
-| `return make_name();` | the box that this function got from its own caller | the one that it got, or 20 |
-| `show(make_name());` | a hidden one | 20, from the result type |
-| `make_name();` | a hidden one with 1 byte, for the 0 | 1 |
-| `line = change(line);` | a hidden one, then it is copied, with a warning | that of `line` or of the result type |
-
-In the last case, the function would destroy the text that it is still reading.
-
-The result type is a promise: `str[20] make_name()` never gives more than 19 characters, also if the box is larger. So the text is the same wherever it goes.
-
-## Copying, joining, comparing
-
-```c
-import <strings.zc>;
-
-str[20] line = first + " " + last;      // one text of three pieces
-line += '!';                            // goes on behind the text
-if (line == "Ada Lovelace!") { ... }    // compares the characters
-```
-
-`a + b + c` is not two sums but one text, so nothing in between needs a box. The pieces are texts and single characters. A number has to become a text first: `line + 5` is an error, `$"{line}{5}"` is right.
-
-| Written | What the program does |
+| Written | The function |
 |---|---|
-| `line = "abc";` | copies 4 bytes, the length is known |
-| `line = name;` | copies up to the 0, or until `line` is full |
-| `line = line + name;`, `line += name;` | looks for the end of `line` and goes on there |
-| `line = make() + '!';` | `make` fills a hidden box, which is then copied |
+| `void show(const str text)` | reads a string |
+| `void shorten(str text)` | reads and changes your buffer |
+| `void read_line(out str text)` | fills your buffer. What was in it does not matter |
+| `str[12] describe(u8 age)` | makes a string of at most 11 characters, in a buffer of the caller |
+| `const str find_name()` | tells you where a string is that exists already |
 
-All pieces are calculated first, from left to right. Then their characters are copied.
+- **The size of the buffer travels with a `str`, without being visible.** So a parameter is written `str text`, without a size, accepts buffers of all sizes, and `sizeof(text)` is the size of the one that was passed.
+- **The result is written directly where it is needed.** In `line = describe(36)`, that is `line`. In `$"<{describe(36)}>"`, it is the middle of the string that is being made.
+- **An address of a buffer in the function itself** must not be returned, because the buffer is gone afterwards. The warning `C1011` shows it.
 
-**The text has to go somewhere.** In `line = a + b`, that is `line`. In `show(a + b)`, the compiler needs a hidden box, and has to know how large. For two `str[20]`, 19 + 19 characters and the 0 are 39 bytes. For a `const str`, only the running program knows the length, so one has to say it: `show((str[30])(prefix + name))`.
-Such a cast copies the text into a box without a name, which stays until the function has ended.
+## How a string is written
 
-**A text made from itself:** in `line = name + line`, the first piece would destroy `line` before it is read. The compiler sees that, uses a hidden box, and warns, because this costs memory. Only the text is copied back, not the whole box.
-
-## Putting a text together in a box
+**The pieces are looked at from left to right. Each one gets its value and is written before the next one is looked at.**
 
 ```c
-str[20] line = $"n = {n}!";
+u8 turn = 1;
+u8 step() { turn++; return turn; }
+
+line = $"{turn}{step()}{turn}";         // 122
 ```
 
-The compiler takes this apart when it compiles. `"n = "`, the number, `"!"`: three *pieces*. The program only contains one call for each. No format is read while it runs, and only the functions that are used are in the program.
+## Making a string from itself
 
-Each piece gets the place where it begins and the room that is left. It returns both for the next one. With n = 123:
+What if the variable on the left is also on the right? There are two cases.
 
-| Piece | Begins at | Bytes left, with the 0 |
+**Case 1: it is not there, or it is the very first piece.** The string is written directly into the variable. No other memory is needed.
+
+```c
+line = $"{n}: " + wrap(name);           // line is not on the right
+line = line + '!';                      // line is there already. The program
+line = $"{line}!";                      // goes on behind it, and these
+line += '!';                            // three are the same
+```
+
+**Case 2: it is anywhere else on the right.** The whole string goes to a **second buffer** first, and is copied from there.
+
+```c
+line = name + line;
+line = "a" + wrap(line);
+line = $"{length(line)} letters";
+line += line;
+```
+
+This is always right. But it needs memory and time, so there is the warning `C1010`. The buffer is on the stack, as large as `line`. If you use another variable on the left, there is none: `other = "a" + wrap(line)`.
+
+**Other parts of the same variable** are something else, if one can see it: `entry.first = "a" + entry.last` and `lines[0] = "a" + lines[1]` are case 1. For `lines[i] = "a" + lines[j]`, nobody can see it, so this is case 2.
+
+### What you have to look after
+
+> **The compiler only looks at the line itself. If the right side reads the variable in a way that you cannot see there, the string is wrong, and there is no warning.**
+
+With `str[20] line = "Ada"`:
+
+| | Should be | Is |
 |---|---|---|
-| `"n = "` | `line` | 20 |
-| `n` | `line + 4` | 16 |
-| `"!"` | `line + 7` | 13 |
-| finished | `line + 8` | 12 |
+| `line = greet();` where `greet` returns `"I am " + line` | `I am Ada` | `I am I am I am I am` |
+| `line = $"Letters: {count()}";` where `count` counts those in `line` | `Letters: 3` | `Letters: 9` |
+| `line = "a" + (const str)p;` where `p` leads to `line` | `aAda` | `aaaaaaaaaaaaaaaaaaa` |
+| `modify(line, line);` where `modify(str a, const str b)` does `a = "X" + b;` | `XAda` | `XXXXXXXXXXXXXXXXXXX` |
 
-A value has a step of its own. How does the compiler make a text of it? It looks for a function whose name fits the type:
+The program then reads what it has just written. It still writes nothing outside of `line`, and `line` still ends with a 0 when it is finished. But **while** it is written, the 0 can be missing, and a function that looks for it then may read on behind `line`.
 
-```c
-str[6] format_u16(u16 value)            // in <strings.zc>
-
-str[14] format_Point(in Point value) {  // your own
-    return $"({value.x},{value.y})";
-}
-```
-
-So `{n}` calls `format_u16`, which writes into a small hidden box of 6 bytes. From there, the characters go to `line + 4`. With `format_Point`, `$"at {p}"` works for your own struct, too. A constant such as `{5}` needs none of this: the compiler writes the digits itself.
-
-Place and room are in `HL` and `A` before each call, and again after it. So they usually need not be moved.
-
-**The size is known before the program runs.** A `u16` has at most 5 digits, so `str line = $"n = {n}!";` can leave out the 20: 4 + 5 + 1 characters and the 0 are 11 bytes. Only a `const str` or a `str` parameter in the text has an unknown length. Then somebody has to write a size.
-
-**Numbers are never cut off.** `12345` cut to `123` would look right and be wrong. Instead, the rest of the box is filled with stars, `<***`, as Fortran does it. That is why a number first goes to a hidden box: only the whole number shows whether it fits.
-
-**Reading and writing the same box:** in `a = $"x{a}"`, the first piece would destroy `a` before it is read. The compiler sees that, uses a second box, and warns, because this costs memory. `a = $"{a}x"` is no problem: `a` stays where it is, and the rest follows.
-
-## Printing without a box
-
-A text for the screen or for a file need not exist as a whole. It is enough if its pieces come one after the other. So a function can ask for them. For this, it gets a *callback*, a function that it calls to get piece 0, piece 1 and so on:
+So be careful with functions in a string that use global variables, or change something. **Make a copy first**, in one of two ways:
 
 ```c
-function bool Piece(u8 number, out const char* text);
+str[20] copy = greet();                 // a variable of your own
+line = copy;
 
-void print(Piece get_piece) {
-    const char* text;
-
-    for (u8 i = 0; get_piece(i, out text); i++) {
-        write_text(text);
-    }
-}
+line = (str[20])greet();                // the same, without a name
 ```
 
-The caller sees nothing of this and writes `print($"<{n} of {name}>")`. The compiler sees that a text is given where a function of this kind is expected, and makes the callback.
+## Buffers without a name
 
-This is where the difference between the two kinds of `out` counts. The pieces exist already: `"<"` is in the program, and `name` is somewhere in memory. So the callback only has to say where:
+In `print_at(0, 0, $"n = {n}!")`, there is no variable for the string, so the compiler makes a buffer. There are three ways to write the same:
+
+```c
+str[10] line = $"n = {n}!";                 // 1. a buffer with a name
+print_at(0, 0, line);
+
+print_at(0, 0, (str[10])$"n = {n}!");       // 2. without a name, 10 bytes
+print_at(0, 0, $"n = {n}!");                // 3. the compiler finds the size: 11
+```
+
+- **The third is usually the best.** It is the shortest, and everything fits.
+- **The first** is for a string that is needed again, or changed later.
+- **The second** is for a string whose length only the running program knows, such as `$"I am {name}"` with a `const str name`. There, the third is the error `C0602`.
+
+Do not keep the address of such a buffer: `const char* p = $"n = {n}";`. The compiler does not notice it.
+
+## Messages
+
+| | |
+|---|---|
+| `C0601` | types that do not fit, such as `line + 5`; or a value in `{}` without a function such as `format_Point` |
+| `C0602` | a size is missing or impossible: a constant does not fit, or the length is unknown. The message says how to write a cast |
+| `C1010` | a second buffer is made |
+| `C1011` | a function returns the address of its own buffer |
+| `C1012` | a value may be cut off. Off by default |
+
+All are explained in [zcc-messages](zcc-messages.md). A warning is switched off with `#pragma warning(C1010, off)`.
+
+---
+
+# Part 2: What the compiler does
+
+`zcc FILE --show intermediate` shows the steps of a program as they are written here.
+
+## The rule
+
+`=`, `+`, `+=` and `$"..."` all become *a list of pieces* and *a target*. Constant pieces beside each other are joined, so `"a" + "b"` is one piece.
 
 ```text
-get_piece(0)   ->  true,  text = address of "<"
-get_piece(1)   ->  true,  text = address of "1234", which was just written
-get_piece(2)   ->  true,  text = address of " of "
-get_piece(3)   ->  true,  text = address of name
-get_piece(4)   ->  true,  text = address of ">"
-get_piece(5)   ->  false, there are no more
+if the target is named in a piece, other than as the very first piece of a `=`:
+    make a second buffer
+    write all pieces into it (for +=, the old text is the first piece)
+    copy it to the target
+else:
+    write all pieces into the target
 ```
 
-The variable `text` is a `const char*`, because it looks at five different places, one after the other. With `out str`, `print` would need a box, each piece would be copied into it, and a name longer than the box would be cut off.
+*Named* means that the variable stands in the source text of the piece, at any depth. The checker compares the way to both: the variable, then each field and index. If two fields or two constant indexes are different, the target is not named. This needs no knowledge about other functions. The code is in `checker/buffers.rs`.
 
-Only the number has to be written somewhere. It has a place of 6 bytes with the caller, which all numbers of the text share. So the address of a piece is valid until the callback is called again.
+A piece that is a cast such as `(str[20])(...)` is a buffer of its own. If it comes first, everything in it is finished before the target is touched, so it does not count.
 
-### Why the function counts
+A `return` writes into a buffer that only the caller knows, always directly. The caller decides about a second buffer.
 
-The callback could remember by itself where it was. But then it needs memory that can change, even for a constant text. If the function counts, the callback remembers nothing. So a constant text can stay in a ROM, and a function can go through a text twice, for example to count
-the characters first and then print them in the middle of the line.
+## The agreement between two pieces
 
-### How the callback finds the values
+Each piece gets two values, and leaves two for the next one:
 
-A function pointer is only an address. `print` calls it and knows nothing of `n` and `name`. How does the callback find them? The compiler makes two things:
+| | Z80 | |
+|---|---|---|
+| position | `HL` | where to write. When a piece has ended, its 0 is there |
+| left | `A` | how many bytes there are from the position on, with the 0. Never less than 1 |
 
-```c
-struct Hidden {             // among the local variables of the caller
-    u8[6] code;
-    u16 n;                  // the values, calculated before the call
-    const char* name;
-    str[6] number;          // the place for the number as a text
-}
-
-bool produce(Hidden* hidden, u8 number, out const char* text) {
-    switch (number) {
-        case 0: text = "<"; return true;
-        case 1:
-            hidden->number = format_u16(hidden->n);
-            text = hidden->number;
-            return true;
-        case 2: text = " of "; return true;
-        case 3: text = hidden->name; return true;
-        case 4: text = ">"; return true;
-        default: text = ""; return false;
-    }
-}
+```text
+str[8] line = $"Ada{c}{n}";     position         left
+                                . . . . . . . .    8
+"Ada"                           A d a . . . . .    5
+c = '!'                         A d a ! 0 . . .    4
+n = 12345                       A d a ! 1 2 3 0    1      the rest is cut off
 ```
 
-`produce` has one parameter more than `print` knows of: the address of the struct. The missing link are the 6 bytes at the beginning of the struct. The caller writes two instructions there:
+So nothing is searched twice, and no piece has to know what comes before or after it. `HL` + `A` is always the first address behind the buffer. When 1 byte is left, a piece writes nothing more.
 
-```asm
-        LD HL,hidden        ; the parameter that print does not know
-        JP produce
+| Piece | Step |
+|---|---|
+| a constant at the beginning, that fits | the bytes are copied |
+| another constant, a `str`, a `const str` | `append_str(position, size, text)` |
+| a `char` | `append_char(position, size, character)` |
+| a number | `format_u16` and its relatives |
+| a function with the result `str[N]` | the function itself |
+| the target, as the first piece | `find_end(position, size)` |
+
+Every function that writes a piece keeps to this, also your own `[naked]` ones. They are in `<strings.zc>`, once in assembly for the Z80 and once in ZC for all others.
+
+## A function as a piece
+
+`str[10] wrap(...)` promises at most 9 characters. So it gets the smaller number of the bytes that are left and 10:
+
+| Bytes left | What the compiler does |
+|---|---|
+| known, `line = "a" + wrap(name)` | passes 10. What the function did not get is added to `left` afterwards |
+| not known, `line = name + wrap(name)` | compares while the program runs |
+| the function can never write more, such as `format_u16` | passes all that is left |
+
+## Two examples
+
+With `str[20] line` and `str[6] name`:
+
+```text
+line = "a" + wrap(name);
+
+    store u8 97 at &line
+    call wrap(&line + 1, 10, &name)
 ```
 
-The callback that `print` gets is the address of these 6 bytes. It calls them like any function. They add the parameter and jump on. Such a small piece of code that is made while the program runs is called a *trampoline*. GCC uses the same for functions inside of functions.
+```text
+line = "a" + wrap(line);
 
-This is a *closure*, a function that brings its values with it. In other languages, closures are usually on the heap, because they can live longer than the function that made them. This one lives only during the call, so the stack is enough. Keeping the callback for later is a mistake.
-
-### Constant texts share one producer
-
-`print("hello")` is the most common call, and it should not become expensive. It has only one piece, and nothing in it can change. So all constant texts share one small function, and each has a `CALL` to it in front:
-
-```asm
-hello:  CALL produce_constant
-        DEFB "hello",0
-
-produce_constant:
-        POP HL              ; what stands behind the CALL: the text
-produce_text:               ; HL = text, A = number of the piece
-        OR A
-        LD A,1              ; true
-        RET Z               ; piece 0 is the text
-        DEC A               ; false
-        RET                 ; there is no other piece
+    store u8 97 at &t1                            t1 is the second buffer, 20 bytes
+    -, t2 = call wrap(&t1 + 1, 10, &line)
+    t3 = t2 + 9
+    copy text of 20 bytes, t3 left, from &t1 to &line
 ```
 
-A `CALL` puts the address behind itself on the stack, so that the function can return there. Here, no code follows but the text. So the return address *is* the address of the text, and `POP HL` gets it. The call itself is `LD HL,hello` and `CALL print`, as it would be without any of this. The price is 3 bytes for each text
-and 7 bytes for the function.
-
-A finished text in a variable uses the same function from `produce_text` on: `LD HL,name` and `JP produce_text`, again 6 bytes with the caller.
+The last step copies only the characters and the 0, not all 20 bytes.
 
 ## What it costs
 
-Measured in the emulator with a function that only counts the characters, so without the time for drawing them. The text is `$"<{n} of {name}>"` with n = 1234 and a name of 32 characters, 42 characters together. The compiler does not optimize yet, so only the comparison matters.
+Measured on the emulated Z80, with texts of 3 characters:
 
-| Way | T-states | Memory for the text | Characters that arrive |
-|---|---|---|---|
-| callback with `out const char*` | 39,500 | 6 bytes for the number | 42 |
-| callback with `out str` and a box of 20 | 51,700 | 20 bytes | 29, the name is cut off |
-| first the whole text in a box | 62,300 | 60 bytes | 42 |
+| | T-states |
+|---|---|
+| `line = "a" + wrap(name);` | 1004 |
+| `line = "a" + wrap(line);` with the second buffer | 1499 |
+| `line = wrap(line);` with the second buffer | 1369 |
+| `line += '!';` | 461 |
 
-For the constant text `"hello"`, the callback costs 3300 T instead of 2500 T for the function that gets the text directly. The difference, 800 T, is about half the time in which the ROM prints a single character.
+## Not built yet
 
-## Where the ideas come from
+- **`#pragma strbuffer(stack)` and `#pragma strbuffer(library)`** will say where second buffers are. Today, they are always on the stack. With `library`, the compiler asks a library for one and gives it back afterwards.
+- **Width and formats**, `{n,5}` and `{n:X4}`.
+- **Printing without a buffer**, `print($"...")` piece by piece.
 
-| Language | The same | Different |
-|---|---|---|
-| Turbo Pascal, Delphi | `string[20]` with a fixed size; "open string" parameters with a hidden size | the length is in front, no 0 |
-| Fortran | hidden length of an argument; the caller has the memory for a result; stars | texts are filled up with spaces |
-| C# | the syntax of `$"..."`, which the compiler takes apart | the text is usually on the heap |
-| Rust | writes the pieces into any target, without a heap | a text knows its length |
-| GCC | trampolines for nested functions | |
-
-We know of no other language with just this combination, but have not searched for one systematically.
-
-## In short
-
-| Written | Means | Travels as |
-|---|---|---|
-| `str[20] a` | a box of 20 bytes | |
-| parameter `str a` | your box, to read and change | address and size |
-| parameter `out str a` | your box, to fill | address and size |
-| parameter `const str a` | a text to read | address |
-| parameter `out const char* a` | **out**: has to deliver an address, so tells you where a text is | comes back as an address |
-| result `str[20]` | fills a box of the caller | address and size of the box |
-| result `const str` | says where a text is | comes back as an address |
+The plans for them are in the [proposal](zc-strings-proposal.md).

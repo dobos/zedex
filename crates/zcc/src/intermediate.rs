@@ -206,8 +206,9 @@ pub struct Function {
     pub is_interrupt: bool,
     /// What the source says about its calls.
     pub convention: Convention,
-    /// The type of its result, or nothing for `void`.
-    pub result: Option<NumberType>,
+    /// The type of its own result, or nothing for `void`. For a text, these are
+    /// two: where its 0 is, and how many bytes are left from there.
+    pub results: Vec<NumberType>,
     /// What it gets and gives back, in the order of the source.
     pub parameters: Vec<Parameter>,
     /// All its variables.
@@ -633,7 +634,7 @@ impl Function {
             };
             Some(self.variables[*variable].kind)
         });
-        self.result.into_iter().chain(outputs).collect()
+        self.results.iter().copied().chain(outputs).collect()
     }
 
     /// Describe a value.
@@ -901,8 +902,11 @@ pub fn count_units(count: i64, unit: &str) -> String {
 
 impl Display for Function {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        let result = self.result.map(|kind| kind.to_string());
-        let result = result.unwrap_or_else(|| "void".to_string());
+        let results = self.results.iter().map(NumberType::to_string);
+        let mut result = results.collect::<Vec<_>>().join(", ");
+        if result.is_empty() {
+            result = "void".to_string();
+        }
         let texts = self.parameters.iter();
         let texts = texts.map(|parameter| self.describe_parameter(*parameter));
         let parameters = texts.collect::<Vec<_>>().join(", ");

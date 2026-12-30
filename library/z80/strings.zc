@@ -180,6 +180,9 @@ str[6] format_u16(
         ADD A,'0'
         CALL .write
         LD (IX+0),0
+        PUSH IX
+        POP HL              ; where the 0 is
+        LD A,B              ; what is left from there
         POP IX
         RET
 
@@ -204,17 +207,54 @@ str[6] format_u16(
     }
 }
 
-str[4] format_u8(u8 value) {
-    return format_u16(value);
-}
-
-str[7] format_i16(i16 value) {
-    if (value < 0) {
-        return "-" + format_u16((u16)-value);
+[naked, changes(AF, BC, DE, HL)]
+str[4] format_u8(
+    [register(E)]
+    u8 value
+) {
+    asm {
+        LD D,0
+        JP format_u16
     }
-    return format_u16((u16)value);
 }
 
-str[5] format_i8(i8 value) {
-    return format_i16(value);
+[naked, changes(AF, BC, DE, HL)]
+str[7] format_i16(
+    [register(DE)]
+    i16 value
+) {
+    asm {
+        BIT 7,D
+        JP Z,format_u16
+        DEC A
+        JR NZ,.sign
+        INC A               ; there is only space for the 0
+        JP format_u16
+    .sign:
+        LD (HL),'-'
+        INC HL
+        LD C,A
+        XOR A               ; DE = -DE
+        SUB E
+        LD E,A
+        SBC A,A
+        SUB D
+        LD D,A
+        LD A,C
+        JP format_u16
+    }
+}
+
+[naked, changes(AF, BC, DE, HL)]
+str[5] format_i8(
+    [register(E)]
+    i8 value
+) {
+    asm {
+        LD D,0
+        BIT 7,E
+        JP Z,format_u16
+        DEC D
+        JP format_i16
+    }
 }

@@ -68,7 +68,6 @@ use addresses::{Destination, MemoryUse};
 use blocks::Blocks;
 use calls::Wanted;
 use conditions::Target;
-use texts::TextStart;
 use variables::Describer;
 
 /// What is missing for constants such as `1.5`.
@@ -264,12 +263,12 @@ impl<'a> Translator<'a> {
         let mut translator = self;
         let source = translator.source;
         let mut parameters = Vec::new();
-        let result = match source.result {
-            KnownKind::Void => None,
+        let results = match source.result {
+            KnownKind::Void => vec![],
             KnownKind::Structure(_) => {
                 let address = translator.add_result_address();
                 parameters.push(Parameter::ResultAddress(address));
-                None
+                vec![]
             }
             KnownKind::Text(_) => {
                 let address = translator.add_result_address();
@@ -277,9 +276,10 @@ impl<'a> Translator<'a> {
                 translator.result_size = Some(size);
                 parameters.push(Parameter::ResultAddress(address));
                 parameters.push(Parameter::Input(size));
-                None
+                // Where the text ends, and how many bytes are left there.
+                vec![ADDRESS_TYPE, NumberType::U8]
             }
-            kind => Some(translator.find_type(kind)?),
+            kind => vec![translator.find_type(kind)?],
         };
         for local in 0..source.parameters {
             if translator.is_text(local) {
@@ -322,7 +322,12 @@ impl<'a> Translator<'a> {
             // It has a RET of its own, or something else.
             translator.end_block(End::Nowhere);
         } else if *source.result == KnownKind::Void {
-            translator.return_values(None);
+            translator.return_values(vec![]);
+        } else if let KnownKind::Text(_) = source.result {
+            // The caller goes on at the end of the text, so there has to be
+            // one, even if a return was forgotten.
+            let end = translator.return_empty_text();
+            translator.return_values(end);
         } else {
             translator.end_block(End::Return(vec![]));
         }
@@ -333,7 +338,7 @@ impl<'a> Translator<'a> {
             is_naked: source.is_naked,
             is_interrupt: source.is_interrupt,
             convention: source.convention.clone(),
-            result,
+            results,
             parameters,
             variables: translator.variables,
             items: translator.items,
@@ -395,9 +400,8 @@ impl<'a> Translator<'a> {
     /// End the function and give its results back.
     ///
     /// # Arguments
-    /// * `value` - The result, if it has one that is a number.
-    fn return_values(&mut self, value: Option<Value>) {
-        let mut values: Vec<Value> = value.into_iter().collect();
+    /// * `values` - Its own results. Those of `out` are added.
+    fn return_values(&mut self, mut values: Vec<Value>) {
         for local in 0..self.source.parameters {
             // A text is where the caller wants it already.
             if self.source.locals[local].word != "out" || self.is_text(local) {
@@ -456,28 +460,22 @@ impl<'a> Translator<'a> {
             }
             CheckedKind::Action(action) => self.translate_action(action),
             CheckedKind::Return(value) => {
-                let value = match (value, self.result_address) {
+                let values = match (value, self.result_address) {
                     (Some(value), Some(result)) => {
                         let target = Value::Variable(result);
-                        let kind = self.source.result;
                         if let Some(size) = self.result_size {
                             let size = Value::Variable(size);
-                            self.translate_whole_text(
-                                value,
-                                kind,
-                                target,
-                                size,
-                                TextStart::New,
-                            )?;
+                            self.translate_returned_text(value, target, size)?
                         } else {
+                            let kind = self.source.result;
                             self.translate_whole(value, kind, target)?;
+                            vec![]
                         }
-                        None
                     }
-                    (Some(value), None) => Some(self.translate_value(value)?),
-                    (None, _) => None,
+                    (Some(value), None) => vec![self.translate_value(value)?],
+                    (None, _) => vec![],
                 };
-                self.return_values(value);
+                self.return_values(values);
                 Ok(())
             }
             CheckedKind::If(branches, otherwise) => {
@@ -709,7 +707,7 @@ impl<'a> Translator<'a> {
             | TypedKind::Text(_)
             | TypedKind::Join(_)
             | TypedKind::TextCopy(_)
-            | TypedKind::Formatted(_)
+            | TypedKind::Formatted(..)
             | TypedKind::List(_) => return Err(self.build_gap(FRACTIONS)),
         };
         let result = match target {

@@ -191,6 +191,7 @@ They decide which text is compiled. Each begins and ends with its line, without 
 ```ebnf
 define         = "#define" CONSTANT [ constant ] LINE_END ;
 pragma         = "#pragma" ( "warning" "(" WARNING "," LEVEL ")"
+                 | "stroverflow" "(" ( "truncate" | "stars" ) ")"
                  | ( "wide" | "fallthrough" | "unreturned" | "unassigned" ) "on" ) LINE_END ;
 condition      = ( "#if" constant | "#ifdef" CONSTANT ) LINE_END ITEMS
                  { "#elif" constant LINE_END ITEMS }
@@ -220,6 +221,7 @@ constant_value = { "-" | "~" | "!" } ( NUMBER | CHARACTER | "true" | "false"
 | `#pragma fallthrough on` | the same for: a `case` can run into the next one, and the `default` can be missing |
 | `#pragma unreturned on` | a function with a result can end without a `return` |
 | `#pragma unassigned on` | a variable can be read before it has a value |
+| `#pragma stroverflow(stars)` | from here on, a value in `$"{n}"` that does not fit into its text becomes stars. With `truncate`, it is cut off as any text, which is the default |
 
 - `#define` is a number, not a text: after `#define SIZE 2 + 3`, `SIZE * 2` is 10. It counts from its line to the end of the file. Nothing else in this file can have the name.
 - A `constant` is calculated with 64 bits and a sign.

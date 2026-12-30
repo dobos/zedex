@@ -234,6 +234,11 @@ test("lines with # end with their line", async () => {
                 "on=constant.language.level",
         ],
         [
+            "#pragma stroverflow(stars)",
+            "#pragma=directive stroverflow=support.function.pragma " +
+                "stars=constant.language.level",
+        ],
+        [
             "#pragma unassigned on",
             "#pragma=directive unassigned=support.function.pragma " +
                 "on=constant.language.level",

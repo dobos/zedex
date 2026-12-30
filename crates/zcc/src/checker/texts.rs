@@ -332,6 +332,7 @@ impl Checker<'_> {
         }
         if is_text(&value) {
             self.verify_least_size(&value, size)?;
+            self.warn_truncated_value(&value, size);
             let kind = TypedKind::TextCopy(Box::new(value));
             let known = KnownType::new(KnownKind::Text(size));
             return Some(Typed::new(kind, known, place));

@@ -8,6 +8,7 @@ const NAMES: &str = "#pragma warning(C1010, off)\n\
     str[8] other; Entry entry; bool t; P one; P two; P[3] l; \
     P add_P(in P a, in P b) { return a; } \
     str[9] make(const str text) { return make(text); } \
+    str[9] cut(const str text) { return text; } \
     void show(const str text) {} ";
 
 /// List the steps of the last function.
@@ -65,17 +66,28 @@ fn verify_copies() {
     // The result goes where the caller wants it.
     for (source, expected) in [
         (
-            "str[9] f(const str a) { return a; }",
-            "append_str(result, result.size, a)",
+            "str[9] f() { return \"ab\"; }",
+            "t1, t2 = append_str(result, result.size, &text.1) / return t1, t2",
+        ),
+        (
+            "str[9] f() { return \"\"; }",
+            "clear 1 byte at result / return result, result.size",
         ),
         (
             "str[9] f() { return make(other); }",
-            "call make(&t1, result.size, &other) / \
-             append_str(result, result.size, &t1)",
+            "t1, t2 = call make(result, result.size, &other) / return t1, t2",
         ),
         (
             "str[9] f(const str a) { return make(a); }",
-            "call make(result, result.size, a)",
+            "t1, t2 = call make(result, result.size, a) / return t1, t2",
+        ),
+        // The caller goes on at the end, so there has to be one.
+        (
+            "\n#pragma unreturned on\nstr[9] f(bool b) { \
+             if (b) { return \"\"; } }",
+            "if b != 0 go to then, else end / then: / \
+             clear 1 byte at result / return result, result.size / end: / \
+             clear 1 byte at result / return result, result.size",
         ),
     ] {
         assert_eq!(list_steps(source), expected, "{source}");
@@ -119,57 +131,130 @@ fn verify_joins() {
             "t1, t2 = find_end(b, b.size) / append_char(t1, t2, c)",
         ),
         ("line += \"\";", ""),
-        // All calls come first, each with a place of its own.
+        // The next piece goes on where the function has stopped.
         (
-            "line = make(a) + make(b);",
-            "call make(&t1, 9, a) / call make(&t2, 9, b) / \
-             t3, t4 = append_str(&line, 20, &t1) / append_str(t3, t4, &t2)",
+            "str[9] d; d = make(a) + make(b);",
+            "t1, t2 = call make(&d, 9, a) / call make(t1, t2, b)",
+        ),
+        // What the caller has passed, the compiler does not know.
+        (
+            "line = make(a) + c;",
+            "t1, t2 = call make(&line, 20, a) / append_char(t1, t2, c)",
+        ),
+        // Here, it would read what is written, so all goes to a second buffer.
+        (
+            "line = c + make(line);",
+            "t2, t3 = append_char(&t1, 20, c) / -, t4 = call make(t2, t3, \
+             &line) / copy text of 20 bytes, t4 left, from &t1 to &line",
+        ),
+        (
+            "line += make(other);",
+            "t1, t2 = find_end(&line, 20) / call make(t1, t2, &other)",
         ),
     ]);
     verify_steps(&[(
         "line = a + (c = 'x') + c;",
-        "c = 120 / t1, t2 = append_str(&line, 20, a) / \
-         t3, t4 = append_char(t1, t2, c) / append_char(t3, t4, c)",
+        "t1, t2 = append_str(&line, 20, a) / c = 120 / t3, t4 = \
+         append_char(t1, t2, c) / append_char(t3, t4, c)",
     )]);
 }
 
-/// Verify values. Each one has a hidden place, and is only written as a whole.
+/// Verify values with stars. Each one has a hidden place, unless it always
+/// fits, and is only written as a whole.
+#[test]
+fn verify_stars() {
+    let names = "str[4] format_u8(u8 value) { return \"\"; } u8 n; ";
+    for (body, expected) in [
+        // At most 3 digits, and there are 16 bytes.
+        (
+            "line = $\"n = {n}!\";",
+            "copy 4 bytes from &text.1 to &line / t3 = load u8 at &n / t1, t2 \
+             = call format_u8(&line + 4, 16, t3) / append_char(t1, t2, 33)",
+        ),
+        (
+            "str[4] d = $\"{n}\";",
+            "t1 = load u8 at &n / call format_u8(&d, 4, t1)",
+        ),
+        (
+            "str[3] d = $\"{n}\";",
+            "t2 = load u8 at &n / call format_u8(&t1, 4, t2) / \
+             append_value(&d, 3, &t1)",
+        ),
+        (
+            "str[7] d = $\"{n}{n}\";",
+            "t3 = load u8 at &n / t1, t2 = call format_u8(&d, 7, t3) / t4 = \
+             load u8 at &n / call format_u8(t1, t2, t4)",
+        ),
+        (
+            "str[6] d = $\"{n}{n}\";",
+            "t3 = load u8 at &n / t1, t2 = call format_u8(&d, 6, t3) / t5 = \
+             load u8 at &n / call format_u8(&t4, 4, t5) / append_value(t1, \
+             t2, &t4)",
+        ),
+        // A constant can also stand where nobody knows how much is left.
+        (
+            "line = $\"{5}{'x'}\";",
+            "store u8 53 at &line / append_char(&line + 1, 19, 120)",
+        ),
+        (
+            "line += $\"{12}\";",
+            "t1, t2 = find_end(&line, 20) / append_value(t1, t2, &text.1)",
+        ),
+        // The value has to know the place that there really is.
+        (
+            "line += $\"{n}\" + line;",
+            "t2, t3 = append_str(&t1, 20, &line) / t5 = load u8 at &n / call \
+             format_u8(&t4, 4, t5) / t6, t7 = append_value(t2, t3, &t4) / -, \
+             t8 = append_str(t6, t7, &line) / copy text of 20 bytes, t8 left, \
+             from &t1 to &line",
+        ),
+    ] {
+        let source = format!(
+            "{names}\n#pragma stroverflow(stars)\nvoid f() {{ {body} }}"
+        );
+        assert_eq!(list_steps(&source), expected, "{body}");
+    }
+}
+
+/// Verify what usually happens with values: they are written directly.
 #[test]
 fn verify_values() {
     let names = "str[4] format_u8(u8 value) { return \"\"; } \
-        str[9] format_P(in P value) { return \"\"; } u8 n; ";
+        str[9] format_P(in P value) { return \"\"; } u8 n; \
+        str[3] change() { n++; return \"\"; } ";
     for (body, expected) in [
+        ("line = $\"{one}\";", "call format_P(&line, 20, &one)"),
         (
-            "line = $\"n = {n}!\";",
-            "t2 = load u8 at &n / call format_u8(&t1, 4, t2) / \
-             copy 4 bytes from &text.1 to &line / \
-             t3, t4 = append_value(&line + 4, 16, &t1) / \
-             append_char(t3, t4, 33)",
-        ),
-        (
-            "line = $\"{one}\";",
-            "call format_P(&t1, 9, &one) / append_value(&line, 20, &t1)",
+            "line += $\"{n}\";",
+            "t1, t2 = find_end(&line, 20) / t3 = load u8 at &n / call \
+             format_u8(t1, t2, t3)",
         ),
         (
             "line = $\"{5}{'x'}\";",
             "copy 3 bytes from &text.1 to &line",
         ),
-        // The value has to know the place that there really is.
-        (
-            "line += $\"{n}\" + line;",
-            "t3 = load u8 at &n / call format_u8(&t2, 4, t3) / \
-             t4, t5 = find_end(&line, 20) / \
-             t6, t7 = append_value(&t1, t5, &t2) / \
-             append_str(t6, t7, &line) / append_str(t4, t5, &t1)",
-        ),
-        // From left to right, before anything is written.
+        // Each value is calculated when it is its turn.
         (
             "line = $\"{n++}{n}\";",
-            "t2 = load u8 at &n / t3 = t2 + 1 / store u8 t3 at &n / \
-             call format_u8(&t1, 4, t2) / t5 = load u8 at &n / \
-             call format_u8(&t4, 4, t5) / \
-             t6, t7 = append_value(&line, 20, &t1) / \
-             append_value(t6, t7, &t4)",
+            "t3 = load u8 at &n / t4 = t3 + 1 / store u8 t4 at &n / t1, t2 = \
+             call format_u8(&line, 20, t3) / t5 = load u8 at &n / call \
+             format_u8(t1, t2, t5)",
+        ),
+        (
+            "u8 i = 1; line = $\"{i}{i++}\";",
+            "i = 1 / t1, t2 = call format_u8(&line, 20, i) / t3 = i / i = i + \
+             1 / call format_u8(t1, t2, t3)",
+        ),
+        // So a function that changes something is no problem.
+        (
+            "line = $\"{change()}{n}\";",
+            "t1, t2 = call change(&line, 20) / t3 = load u8 at &n / call \
+             format_u8(t1, t2, t3)",
+        ),
+        (
+            "line = $\"{one}{one.x++}\";",
+            "t1, t2 = call format_P(&line, 20, &one) / t3 = load u8 at &one / \
+             t4 = t3 + 1 / store u8 t4 at &one / call format_u8(t1, t2, t3)",
         ),
     ] {
         let source = format!("{names}void f() {{ {body} }}");
@@ -177,7 +262,7 @@ fn verify_values() {
     }
 }
 
-/// Verify the hidden places.
+/// Verify the hidden places and the second buffers.
 #[test]
 fn verify_hidden_places() {
     verify_steps(&[
@@ -189,28 +274,26 @@ fn verify_hidden_places() {
         ),
         (
             "line = \"x\" + (str[9])a + line + '.';",
-            "append_str(&t2, 9, a) / store u8 120 at &t1 / \
-             t3, t4 = append_str(&t1 + 1, 19, &t2) / \
-             t5, t6 = append_str(t3, t4, &line) / \
-             -, t7 = append_char(t5, t6, 46) / \
-             copy text of 20 bytes, t7 left, from &t1 to &line",
+            "store u8 120 at &t1 / append_str(&t2, 9, a) / t3, t4 = \
+             append_str(&t1 + 1, 19, &t2) / t5, t6 = append_str(t3, t4, \
+             &line) / -, t7 = append_char(t5, t6, 46) / copy text of 20 \
+             bytes, t7 left, from &t1 to &line",
         ),
         (
             "line += line;",
-            "t2, t3 = find_end(&line, 20) / append_str(&t1, t3, &line) / \
-             append_str(t2, t3, &t1)",
+            "t2, t3 = append_str(&t1, 20, &line) / -, t4 = append_str(t2, t3, \
+             &line) / copy text of 20 bytes, t4 left, from &t1 to &line",
         ),
         // How large b is, only the running program knows.
         (
             "b = make(b);",
-            "t2 = 9 / if b.size < 9 go to then, else end / \
-             then: / t2 = b.size / go to end / end: / \
-             call make(&t1, t2, b) / append_str(b, b.size, &t1)",
+            "call make(&t1, 9, b) / append_str(b, b.size, &t1)",
         ),
-        // Only the function knows where its text ends.
+        // The function says where its text ends.
         (
             "line = make(line);",
-            "call make(&t1, 9, &line) / copy 9 bytes from &t1 to &line",
+            "-, t2 = call make(&t1, 9, &line) / \
+             copy text of 9 bytes, t2 left, from &t1 to &line",
         ),
         (
             "show(other + c);",
@@ -223,42 +306,73 @@ fn verify_hidden_places() {
             "call make(&t1, 5, a) / call show(&t1)",
         ),
     ]);
-    // A global text could be the place of the result.
-    let steps = list_steps("str[9] f(const str a) { return a + other; }");
-    let expected = "t2, t3 = append_str(&t1, result.size, a) / \
-                    append_str(t2, t3, &other) / \
-                    append_str(result, result.size, &t1)";
+    // The caller decides whether the place of the result needs one.
+    let steps = list_steps("str[9] f(char c) { return c + other; }");
+    let expected = "t1, t2 = append_char(result, result.size, c) / t3, t4 = \
+                    append_str(t1, t2, &other) / return t3, t4";
     assert_eq!(steps, expected);
 }
 
 /// Verify that a function gets the smaller size, that of the place or that of
-/// its result type.
+/// its result type, unless it never writes more.
 #[test]
 fn verify_limits() {
     verify_steps(&[
-        ("line = make(other);", "call make(&line, 9, &other)"),
-        ("str[6] d = make(a);", "call make(&d, 6, a)"),
+        ("line = make(other);", "call make(&line, 20, &other)"),
+        ("line = cut(other);", "call cut(&line, 9, &other)"),
+        ("str[6] d = cut(a);", "call cut(&d, 6, a)"),
+        ("b = make(a);", "call make(b, b.size, a)"),
         // Only the running program knows the size of b.
         (
-            "b = make(a);",
+            "b = cut(a);",
             "t1 = 9 / if b.size < 9 go to then, else end / \
-             then: / t1 = b.size / go to end / end: / call make(b, t1, a)",
+             then: / t1 = b.size / go to end / end: / call cut(b, t1, a)",
+        ),
+        // What it has not got is left, too.
+        (
+            "str[20] d; d = \"x\" + cut(a) + c;",
+            "store u8 120 at &d / t1, t2 = call cut(&d + 1, 9, a) / \
+             t3 = t2 + 10 / append_char(t1, t3, c)",
+        ),
+        (
+            "str[9] d; d = cut(a) + c;",
+            "t1, t2 = call cut(&d, 9, a) / append_char(t1, t2, c)",
+        ),
+        (
+            "str[20] d; d = c + cut(a);",
+            "t1, t2 = append_char(&d, 20, c) / t3 = 9 / if t2 < 9 go to then, \
+             else end / then: / t3 = t2 / go to end / end: / call cut(t1, t3, \
+             a)",
         ),
     ]);
-    // The own size is never more than the own type says.
-    for (size, expected) in [
-        (8, "call make(result, result.size, a)"),
-        (9, "call make(result, result.size, a)"),
+    for (source, expected) in [
         (
-            10,
+            "str[9] f(const str a) { return a; }",
+            "t1, t2 = append_str(result, result.size, a) / return t1, t2",
+        ),
+        // It is short, so it can get more than its type says. But cut must
+        // not.
+        (
+            "str[9] f(const str a) { return \"\" + cut(a); }",
             "t1 = 9 / if result.size < 9 go to then, else end / \
              then: / t1 = result.size / go to end / end: / \
-             call make(result, t1, a)",
+             t2, t3 = call cut(result, t1, a) / t4 = result.size - t1 / \
+             t5 = t3 + t4 / return t2, t5",
+        ),
+        // Its own size is never more than its type says.
+        (
+            "str[8] f(const str a) { return cut(a); }",
+            "t1, t2 = call cut(result, result.size, a) / return t1, t2",
+        ),
+        (
+            "str[10] f(const str a) { return cut(a); }",
+            "t1 = 9 / if result.size < 9 go to then, else end / \
+             then: / t1 = result.size / go to end / end: / \
+             t2, t3 = call cut(result, t1, a) / t4 = result.size - t1 / \
+             t5 = t3 + t4 / return t2, t5",
         ),
     ] {
-        let source =
-            format!("str[{size}] f(const str a) {{ return make(a); }}");
-        assert_eq!(list_steps(&source), expected, "{source}");
+        assert_eq!(list_steps(source), expected, "{source}");
     }
 }
 

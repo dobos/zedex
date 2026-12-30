@@ -216,7 +216,8 @@ fn verify_people() {
         (11, "as expected"),
         (13, "Grace uses 5 of 9"),
         (14, "Miles 12345"),
-        (15, "Miles ***"),
+        (15, "Miles 123"),
+        (16, "Miles ***"),
     ] {
         assert_eq!(read_line(machine, &rom, row), expected);
     }

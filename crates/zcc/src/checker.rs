@@ -55,6 +55,7 @@ use crate::program::Program;
 use crate::tree::{AllowanceKind, Storage};
 
 mod attributes;
+pub(crate) mod buffers;
 pub(crate) mod checked;
 mod combinations;
 mod conversions;
@@ -66,7 +67,7 @@ mod flow;
 mod formats;
 mod function_types;
 pub(crate) mod functions;
-mod joins;
+pub(crate) mod joins;
 mod jumps;
 mod names;
 mod operators;
@@ -130,9 +131,11 @@ pub struct Checker<'a> {
     statements: BTreeMap<usize, Vec<CheckedStatement>>,
     /// The values of global variables that are stored with the program.
     start_values: BTreeMap<usize, Typed>,
-    /// The calls whose text goes to a hidden place first, by their file, line
-    /// and column.
-    hidden_places: BTreeSet<(usize, usize, usize)>,
+    /// The texts that go to a second buffer first, by their file, line and
+    /// column.
+    buffered_texts: BTreeSet<(usize, usize, usize)>,
+    /// The functions whose text is never longer than the type of their result.
+    short_functions: BTreeSet<String>,
     /// How many calls of constant functions the current calculation has.
     calls: usize,
     /// The mistakes in each file.
@@ -215,7 +218,8 @@ impl<'a> Checker<'a> {
             position: Position::default(),
             statements: BTreeMap::new(),
             start_values: BTreeMap::new(),
-            hidden_places: BTreeSet::new(),
+            buffered_texts: BTreeSet::new(),
+            short_functions: BTreeSet::new(),
             calls: 0,
             problems: vec![vec![]; program.sources.len()],
         };

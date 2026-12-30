@@ -28,7 +28,7 @@
 
 use super::types::{KnownKind, KnownType};
 use crate::messages::Place;
-use crate::tree::{BinaryOperation, StepOperation, UnaryOperation};
+use crate::tree::{BinaryOperation, Overflow, StepOperation, UnaryOperation};
 
 /// A typed expression is one whose type is known.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,9 +71,9 @@ pub(crate) enum TypedKind {
     List(Vec<Typed>),
     /// Texts and characters that become one text.
     Join(Vec<Typed>),
-    /// A value as a text, made by this call. Unlike other texts, it is never
-    /// cut off: stars are better than a wrong number.
-    Formatted(Box<Typed>),
+    /// A value as a text, made by this call, and what happens if it does not
+    /// fit. With stars, it can also be a constant text.
+    Formatted(Box<Typed>, Overflow),
     /// A copy of a text in a place of its own, made by a cast.
     TextCopy(Box<Typed>),
     /// An operation with one value.
@@ -204,7 +204,7 @@ impl Typed {
             | TypedKind::Unary(_, inner)
             | TypedKind::Convert(inner)
             | TypedKind::TextCopy(inner)
-            | TypedKind::Formatted(inner)
+            | TypedKind::Formatted(inner, _)
             | TypedKind::Field(inner, _) => vec![inner],
             TypedKind::Assign(_, first, second)
             | TypedKind::Binary(_, first, second)

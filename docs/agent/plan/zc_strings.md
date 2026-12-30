@@ -1,6 +1,6 @@
 # Strings in ZC
 
-The design of the type `str`. [zc-strings](../../zc-strings.md) explains it from the beginning, with examples. Agreed with the owner on 2026-12-29 (D250 to D270). Steps 1 to 3 of the order below are built, and the first part of step 4. What is still open is at the end.
+The design of the type `str`. [zc-strings](../../zc-strings.md) explains it from the beginning, with examples, as it works since 2026-12-30 (D288); **where this one says something else, that one counts.** The detailed design with an analysis of the whole program is only a [proposal](../../zc-strings-proposal.md). Agreed with the owner on 2026-12-29 (D250 to D270). Steps 1 to 3 of the order below are built, and the first part of step 4. What is still open is at the end. Whether parts of it are new, compared with earlier work, is in [strings_paper](strings_paper.md).
 
 ## The idea
 
@@ -114,11 +114,11 @@ They are in `import <strings.zc>`. With the usual calling convention, position a
 | Written | What happens |
 |---|---|
 | `a = $"{a}!"` | `a` is the first piece and not used again, so its text stays where it is, as in `a += "!"` |
-| `a = $"{b}{a}"`, `a += a` | the text is put together in a hidden place first, then copied. A warning says so (D262) |
+| `a = $"{b}{a}"`, `a += a` | the text is put together in a second buffer first, then copied. A warning says so (D262) |
 | `a = describe(a)`, `*p` as an argument while `a` is global | the same. Whether the two can meet is found out as for the warning C1009 |
 | two parameters that are the same buffer | not noticed. The programmer has to know |
 | a parameter and a local variable | never the same: the variable did not exist yet when the caller passed the address |
-| `return "x" + b;` with a global `b` | the caller may want the result in `b`, so this needs a hidden place in the function, as large as the result type. Not for what the caller has passed: it has checked that itself |
+| `return "x" + b;` with a global `b` | written directly (D288). If the caller wants the result in `b`, the text is wrong; it is up to the programmer |
 | a function that writes its result character by character and reads a global text meanwhile | not noticed |
 | `a = b + 'x'`, where `b` leads into the middle of `a` | right, as copying goes from the front to the back. If `a` lies in the middle of `b`, it is wrong, but never longer than `a`. Not noticed |
 
@@ -163,7 +163,7 @@ Noticed while writing it, not tried: `find_end` has to stop when the room is use
 **Settled by the owner on 2026-12-29:** the last brackets are the length of the text, `str[4][20]`, and all texts of an array have the same one (S1, D257). `const str` is always an address (S2, D258). A number behind `+` is an error (S3, D259).
 `str == char*` is an error (S4, D260). A `str` is checked like a value (S6, D261). A hidden place for the text of the target gives a warning (D262).
 
-**Also settled:** a hidden place of unknown size is an error, and a cast such as `(str[20])(prefix + name)` makes a local variable without a name (S5, D263). Stars for a number that does not fit (D264). The syntax of `$"..."` (D265):
+**Also settled:** a hidden place of unknown size is an error, and a cast such as `(str[20])(prefix + name)` makes a local variable without a name (S5, D263). A number that does not fit is cut off, with a pragma for stars (D277). The syntax of `$"..."` (D265):
 
 | Written | Result for 42 |
 |---|---|
@@ -176,13 +176,14 @@ Noticed while writing it, not tried: `find_end` has to stop when the room is use
 
 **S7. How a value becomes a text.** Settled for integers (D272) and built: a function with a fixed name, whose result type gives the maximum: `str[6] format_u16(u16 value)`, `str[14] format_Point(in Point value)`.
 
-- *Built differently from the first plan.* The plan was: each function with a result `str` also returns the place of its 0 in `HL` and the bytes that are left in `A`, and writes directly into the text. But then it cuts the number off itself, and nobody sees that stars are needed. So now each value gets a hidden place of the size of its type, and `append_value` copies it from there, or writes stars.
-- It costs a second copy of at most 6 characters, and 6 bytes in the frame for each `u16`.
-- Possible later, for speed: a function that says whether its text was complete. It would also help `line = change(line)`, which still copies the whole place.
+- Each function with a result `str` also returns the place of its 0 in `HL` and the bytes that are left in `A`. So it can write directly into the text, and the next piece goes on there. `[naked]` functions have to do the same.
+- Directly, each piece at its turn (D288). See `checker/buffers.rs`.
+- With `#pragma stroverflow(stars)` (D277), a value that may not fit goes to a hidden place of the size of its type, and `append_value` copies it from there or writes stars.
+- `line = change(line)` also copies only the text now, not the whole place.
 
 **S9. How long is the text of a function?** Settled (D271): never longer than its result type says.
 
-**S10. Formats for `f5` and hexadecimal numbers.** Settled (D273 to D276): *the letter chooses the function, the number is an argument.*
+**S10. Formats for `f5` and hexadecimal numbers.** Settled (D273 to D275, D277): *the letter chooses the function, the number is an argument.*
 
 | Written | Call |
 |---|---|
@@ -200,8 +201,8 @@ Noticed while writing it, not tried: `find_end` has to stop when the room is use
 
 Not confirmed yet, `*` marks the recommendation:
 
-- **Is the width also a maximum?** What is `{n,3}` with 12345? * `***`, as in Fortran: columns never move, and the size of the text is known from the width alone. In C# it is `12345`: the width is only a minimum.
-- * An explicit `{x:F2}` keeps its form. A number with more than 10 digits in front of the point becomes stars; only `{x}` changes to the exponential form. So `str[22]` is enough for up to 9 decimals: sign, 10 digits, point, 9 decimals and the 0.
+- **Is the width also a maximum?** What is `{n,3}` with 12345? * Yes: columns never move, and the size of the text is known from the width alone. As everywhere (D277), it is cut off, or `***` with the pragma. In C# it is `12345`: the width is only a minimum.
+- * An explicit `{x:F2}` keeps its form. A number with more than 10 digits in front of the point does not fit; only `{x}` changes to the exponential form. So `str[22]` is enough for up to 9 decimals: sign, 10 digits, point, 9 decimals and the 0.
 - * Without a number behind the letter: `F` is `F2` and `E` is `E6`, as in C#; for all others, 0 arrives, which means as many as needed.
 - * If the digits alone do not fit into the result type, such as `X8` for a `str[5]`, it is an error of the program.
 
@@ -251,13 +252,26 @@ Not chosen so far: a marked parameter and `foreach`, with a loop body that the p
 
 Tried in today's ZC on the Spectrum, with the hidden parts written by hand, for all three rows of the table: printed, printed at a position, and centred by going through the text twice.
 
+## Later: strings on a heap
+
+Only a plan (2026-12-30), nothing is decided. The owner wants to add a heap in the long run; the steps before must not stand in its way.
+
+- **Written** `str[] name;`, a string of any length. `str[]` is an error everywhere today, so it is free. `str name = "abc";` cannot be used for it: this is a buffer of 4 bytes.
+- **Is** an address, 2 bytes, of a block on the heap. The empty text is the address of a constant 0 and has no block.
+- **Has one owner**, the variable, as with a `str[20]`: assigning copies the characters. At the end of its scope, the compiler releases the block. So no garbage collector and no counting of references.
+- **Compatible with `char*`** (owner): it becomes a `char*`, `const char*` or `const str` by itself, as a `str[20]` does. So the address leads to the first character, there is a 0 at the end, and what the heap needs to know about the block is in front of the address.
+- **Reading** needs nothing new: a `const str` is an address. A parameter `str a` gets address and size and can change the text, but not make it longer.
+- **Assigning** builds the new text in a new block, then releases the old one. So the target is never read and written at the same time, and there is no second buffer to copy back.
+- **From the library:** `reserve_str` and `release_str`, as for second buffers (D281), and one more to change the size of a block: write first, then keep only what was used.
+- **Open:** texts over 255 bytes, as sizes travel in one byte; copying structs with such a field; arrays of them; what happens when the heap is full; releasing after an error that leaves several functions at once.
+
 ## Order of work
 
 1. The type: declaring, `sizeof`, conversions, `const str`, reading single characters. **Done**, see [zc_implementation](zc_implementation.md).
 2. Hidden sizes: parameters, `out`, results, hidden places. **Done.** A normal function can only return what another one returns, until step 3 copies texts. In `a = f(a)` with a parameter `str a`, the hidden place has no known size; this waits for the same copy.
 3. Assigning, `==`, `+=` and `+`, with the library. **Done**, also the hidden place for `a = f(a)` with a parameter `str a`, and the warning for returned addresses (`C1011`).
 4. `$"..."`, in three parts:
-   1. Texts, characters and whole numbers, stars, own types with `format_Point`. **Done.**
+   1. Texts, characters and whole numbers, own types with `format_Point`, stars with a pragma. **Done.**
    2. Width and format: `{n,5}`, `{n:D5}`, `{n:X4}`.
    3. `print($"...")` with a callback for the pieces (S8).
 5. The debugger shows a `str` as a text up to its 0.

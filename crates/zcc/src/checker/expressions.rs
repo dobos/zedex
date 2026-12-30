@@ -575,6 +575,8 @@ impl Checker<'_> {
                 if operation == BinaryOperation::Add && is_piece(&value) =>
             {
                 self.verify_least_size(&value, *size)?;
+                // How long the text in front of it is, nobody knows.
+                self.warn_truncated_value(&value, None);
                 Some(value)
             }
             KnownKind::Text(_) => {

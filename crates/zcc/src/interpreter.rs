@@ -270,11 +270,7 @@ impl Machine<'_, '_> {
     /// Fails as `Runner::run_function`.
     fn run_blocks(mut self) -> Result<Vec<i64>, Fault> {
         let function = self.function;
-        let parameters = function.parameters.iter();
-        let expected = usize::from(function.result.is_some())
-            + parameters
-                .filter(|p| matches!(p, Parameter::Output(_)))
-                .count();
+        let expected = function.list_result_types().len();
         let mut block = &function.blocks[0];
         loop {
             let place = block.place;

@@ -24,18 +24,19 @@
 //! A constant number is written here already, so the program has no function
 //! for it.
 //!
-//! **A value is never cut off.** `12345` as `123` would look right and be
-//! wrong. If the text of a value does not fit, stars fill the place (D264).
-//! That is why it is marked with `Formatted`. A text in `{}` is cut off as
-//! everywhere, because one sees that.
+//! **A value that does not fit** is cut off as any other text. `12345` as `123`
+//! looks right and is wrong, but to notice it costs time and memory. After
+//! `#pragma stroverflow(stars)`, stars fill the place (D277). So a value is
+//! marked with `Formatted`, which also says what the pragma wants. The warning
+//! `C1012` finds all places where this can happen.
 
 use super::expressions::build_text;
-use super::joins::{build_join, is_piece};
+use super::joins::{build_join, find_length, is_piece};
 use super::typed::{CallForm, Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
 use super::{Checker, SymbolKind};
 use crate::messages::{MessageKind, Place};
-use crate::tree::{Direction, TextPart};
+use crate::tree::{Direction, Overflow, TextPart};
 
 impl Checker<'_> {
     /// Find the types of a text with values.
@@ -81,10 +82,17 @@ impl Checker<'_> {
             return Some(value);
         }
         let place = value.place;
+        let file = &self.program.sources[self.position.source].file;
+        let overflow = file.find_overflow(place);
         if let Some(number) = value.get_value()
             && value.known.is_number()
         {
-            return Some(build_text(number.to_string().as_bytes(), place));
+            let text = build_text(number.to_string().as_bytes(), place);
+            return Some(match overflow {
+                Overflow::Truncate => text,
+                // It can stand behind something whose length is not known.
+                Overflow::Stars => build_value(text, overflow),
+            });
         }
         if value.known.is_address() || value.known.kind.is_array() {
             let text = format!(
@@ -97,9 +105,52 @@ impl Checker<'_> {
             return None;
         }
         let call = self.build_format_call(value)?;
-        let known = call.known.clone();
-        let kind = TypedKind::Formatted(Box::new(call));
-        Some(Typed::new(kind, known, place))
+        Some(build_value(call, overflow))
+    }
+
+    /// Warn about a value that can be cut off.
+    ///
+    /// # Arguments
+    /// * `text` - What is written.
+    /// * `size` - How many bytes are there for it. Nothing if only the running
+    ///   program knows it.
+    ///
+    /// # Details
+    /// One warning for each text is enough. If there are stars, nothing can be
+    /// read wrongly.
+    pub(super) fn warn_truncated_value(
+        &mut self,
+        text: &Typed,
+        size: Option<i64>,
+    ) {
+        let TypedKind::Join(pieces) = &text.kind else {
+            return;
+        };
+        let mut left = size;
+        for piece in pieces {
+            let length = find_length(piece);
+            if let TypedKind::Formatted(_, Overflow::Truncate) = piece.kind
+                && left.zip(length).is_none_or(|(left, most)| left <= most)
+            {
+                let most = length.unwrap_or(0);
+                let place = match left {
+                    Some(left) => {
+                        format!("there is space for {}", (left - 1).max(0))
+                    }
+                    None => "only the running program knows how much space is \
+                             left"
+                        .to_string(),
+                };
+                let text = format!(
+                    "this value can have {most} characters, but {place}, so \
+                     it can be cut off; #pragma stroverflow(stars) shows \
+                     stars instead"
+                );
+                self.report(piece.place, MessageKind::CutValue, text);
+                return;
+            }
+            left = left.zip(length).map(|(left, length)| left - length);
+        }
     }
 
     /// Build the call of the function that makes a text of a value.
@@ -152,6 +203,26 @@ impl Checker<'_> {
         let call = TypedKind::Call(function, vec![value], CallForm::Operator);
         Some(Typed::new(call, KnownType::new(result.kind), place))
     }
+}
+
+/// Build a value in a text.
+///
+/// # Arguments
+/// * `text` - Its characters, or the call that writes them.
+/// * `overflow` - What happens if they do not fit.
+///
+/// # Returns
+/// The piece of the text.
+fn build_value(text: Typed, overflow: Overflow) -> Typed {
+    let (place, size) = match &text.kind {
+        TypedKind::Text(characters) => {
+            let size = characters.len() as i64 + 1;
+            (text.place, KnownKind::Text(Some(size)))
+        }
+        _ => (text.place, text.known.kind.clone()),
+    };
+    let kind = TypedKind::Formatted(Box::new(text), overflow);
+    Typed::new(kind, KnownType::new(size), place)
 }
 
 #[cfg(test)]

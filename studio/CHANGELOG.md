@@ -3,6 +3,7 @@
 ## 0.7.1
 
 - ZC: in texts with values, `$"Score {n}"`, the values have the colours of expressions.
+- ZC: colours for `#pragma stroverflow(stars)`.
 
 ## 0.7.0
 

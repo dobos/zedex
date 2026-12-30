@@ -81,8 +81,9 @@ pub(super) enum Wanted {
     Number(Option<usize>),
     /// It is a struct and goes to this address.
     Bytes(Value),
-    /// It is a text and goes to this address, where so many bytes are.
-    Text(Value, Value),
+    /// It is a text and goes to this address, where so many bytes are. The
+    /// variables get where it ends, and how many bytes are left there.
+    Text(Value, Value, [Option<usize>; 2]),
 }
 
 /// Check whether a struct is the result of a call, or a part of one.
@@ -121,7 +122,8 @@ impl Translator<'_> {
         } else if let KnownKind::Text(_) = call.known.kind {
             let address = self.add_temporary_item(1);
             let size = Value::Constant(1);
-            self.translate_call(call, Wanted::Text(address, size))?;
+            let wanted = Wanted::Text(address, size, [None; 2]);
+            self.translate_call(call, wanted)?;
         } else {
             self.translate_call(call, Wanted::Nothing)?;
         }
@@ -166,11 +168,11 @@ impl Translator<'_> {
         }
         let mut arguments = Vec::new();
         let mut argument_types = Vec::new();
-        if let Wanted::Bytes(address) | Wanted::Text(address, _) = wanted {
+        if let Wanted::Bytes(address) | Wanted::Text(address, ..) = wanted {
             arguments.push(CallArgument::Value(address));
             argument_types.push(ADDRESS_TYPE);
         }
-        if let Wanted::Text(_, size) = wanted {
+        if let Wanted::Text(_, size, _) = wanted {
             arguments.push(CallArgument::Value(size));
             argument_types.push(NumberType::U8);
         }
@@ -227,6 +229,9 @@ impl Translator<'_> {
         ) {
             result_types.push(self.find_type(&call.known.kind)?);
         }
+        if let Wanted::Text(..) = wanted {
+            result_types.extend([ADDRESS_TYPE, NumberType::U8]);
+        }
         for parameter in parameters {
             if let (Direction::Out, Some(known)) =
                 (parameter.direction, &parameter.known)
@@ -240,8 +245,10 @@ impl Translator<'_> {
         let mut moves = Vec::new();
         let mut found = Value::Constant(0);
         match wanted {
-            Wanted::Bytes(address) | Wanted::Text(address, _) => {
+            Wanted::Bytes(address) => found = address,
+            Wanted::Text(address, _, end) => {
                 found = address;
+                results.extend(end);
             }
             Wanted::Nothing if call.known.kind == KnownKind::Void => {}
             Wanted::Nothing => results.push(None),

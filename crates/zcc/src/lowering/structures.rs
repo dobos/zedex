@@ -158,7 +158,7 @@ impl Translator<'_> {
     ) -> Result<(), Gap> {
         if let KnownKind::Text(_) = kind {
             let size = Value::Constant(size);
-            return self.translate_text(value, target, size, TextStart::New);
+            return self.translate_text(value, target, size);
         }
         if matches!(value.kind, TypedKind::List(_) | TypedKind::Text(_))
             && is_known(value)

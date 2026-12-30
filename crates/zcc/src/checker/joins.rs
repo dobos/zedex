@@ -23,7 +23,7 @@
 
 use super::Checker;
 use super::expressions::build_text;
-use super::texts::{MAXIMUM_TEXT, convert_text, is_text};
+use super::texts::{MAXIMUM_TEXT, convert_text, is_text, list_pieces};
 use super::typed::{Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
 use crate::messages::{MessageKind, Place};
@@ -91,6 +91,7 @@ impl Checker<'_> {
             return Some(value);
         }
         self.verify_least_size(&value, size)?;
+        self.warn_truncated_value(&value, size);
         Some(convert_text(value))
     }
 
@@ -107,10 +108,7 @@ impl Checker<'_> {
         value: &Typed,
         size: Option<i64>,
     ) -> Option<()> {
-        let pieces = match &value.kind {
-            TypedKind::Join(pieces) => pieces.iter().collect(),
-            _ => vec![value],
-        };
+        let pieces = list_pieces(value);
         let constants = pieces.into_iter().filter_map(get_constant_text);
         let least = constants.map(|text| text.len() as i64).sum::<i64>() + 1;
         let Some(size) = size.filter(|size| *size < least) else {
@@ -274,7 +272,7 @@ fn get_constant_text(piece: &Typed) -> Option<Vec<u8>> {
 ///
 /// # Returns
 /// The largest number, without the 0. Nothing if it is not known.
-fn find_length(text: &Typed) -> Option<i64> {
+pub(crate) fn find_length(text: &Typed) -> Option<i64> {
     match &text.kind {
         TypedKind::Text(text) => Some(text.len() as i64),
         TypedKind::Join(pieces) => pieces.iter().map(find_length).sum(),

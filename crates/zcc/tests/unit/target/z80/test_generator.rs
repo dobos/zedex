@@ -158,7 +158,7 @@ fn run_function(program: &Translation, name: &str, arguments: &[i64]) -> i64 {
     assert_eq!(registers.pc, RETURN_ADDRESS, "{name} does not come back");
     assert_eq!(registers.sp, STACK + 2, "{name} changes SP");
     assert_eq!((registers.ix, registers.iy), (KEPT, KEPT), "{name}");
-    let kind = function.result;
+    let kind = function.results.first();
     kind.map_or(0, |kind| match kind.get_size() {
         1 => kind.convert_value(registers.a.into()),
         _ => kind.convert_value(registers.get_hl().into()),
@@ -749,7 +749,8 @@ fn verify_texts() {
 }
 
 /// Verify texts as results. The interpreter cannot run the assembly that writes
-/// them, so what is expected is given here.
+/// them, so what is expected is given here. Assembly code also has to give back
+/// where the text ends.
 #[test]
 fn verify_text_results() {
     let source = "#pragma warning(C1010, off)\n\
@@ -759,11 +760,12 @@ fn verify_text_results() {
         [naked] str[6] repeat([register(E)] char c) { asm { \n\
                 LD B,A \n DEC B \n JR Z,.end \n\
         .next:  LD (HL),E \n INC HL \n DJNZ .next \n\
-        .end:   LD (HL),0 \n RET \n } } \
+        .end:   LD (HL),0 \n LD A,1 \n RET \n } } \
         [naked] str[20] twice([register(DE)] const str text) { asm { \n\
-                PUSH DE \n CALL .copy \n POP DE \n\
+                LD C,A \n PUSH DE \n CALL .copy \n POP DE \n\
+                CALL .copy \n LD A,C \n RET \n\
         .copy:  LD A,(DE) \n LD (HL),A \n OR A \n RET Z \n\
-                INC HL \n INC DE \n JR .copy \n } } \
+                INC HL \n INC DE \n DEC C \n JR .copy \n } } \
         str[9] pass(char c) { return repeat(c); } \
         u8 count(const str text) { u8 i = 0; \
             while (text[i] != '\\x00') { i++; } return i; } \

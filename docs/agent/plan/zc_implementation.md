@@ -472,8 +472,8 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **A step and not a call:** as for `*` and `/`, `operators` makes the call just before the generator, and `C0815` says what to import. The interpreter carries out the step itself, so it is a second opinion about the library.
 - **`a + b + c` is one list of pieces** in the checker. Constant pieces beside each other become one, and empty ones disappear. The largest length is the sum, if all are known.
 - **The first piece is special:** the length of a constant is known, so its characters are copied without looking for the 0. If it is the target itself, only its end is needed.
-- **Hidden places** (D262): the search of step 2 also looks at all pieces behind the first one, and for `+=` at all. New: it knows that a `const str` with a constant text as its start value leads nowhere else.
-- **`return "x" + b;`** writes to a place that only the caller knows. The caller has checked its arguments, so only what the function finds elsewhere counts, such as a global variable.
+- **Hidden places** (D262, replaced by D288): the search of step 2 also looks at all pieces behind the first one, and for `+=` at all. New: it knows that a `const str` with a constant text as its start value leads nowhere else.
+- **`return "x" + b;`** (replaced by D288) writes to a place that only the caller knows. The caller has checked its arguments, so only what the function finds elsewhere counts, such as a global variable.
 - **`C1011`** (D256) uses the same search: the address in a `return` leads to a local variable. It also covers `return &number;`, which has nothing to do with texts.
 - **Corrected from step 2:** the search took a `str[8]` and a `str[9]` for different places. But the caller can put the result of a function `str[9]` into a `str[8]`. So `return make(other);` with a global `other` could destroy `other` while it was read.
 - **Corrected from 9c-5:** `a += b` with structs copied `b` to `a`, without a message. Lowering forgot the operator. Now the checker makes the call `add_P(a, b)` of it. In `l[i++] += b`, the place would be calculated twice, so this is an error.
@@ -485,11 +485,31 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 
 - **The lexer cuts the text into parts:** `$"n = {n}!"` gives *start* `n = `, the word `n`, and *end* `!`. With more values, there is a *middle* between them. What stands in `{}` are normal tokens, so it can be any expression, also with another text in it. The lexer keeps a list of the texts that are open, with the number of braces that are open in each value, to know which `}` is the last one.
 - **The checker makes the same list of pieces as for `+`.** A constant becomes characters at once. For any other value, it looks for `format_` and the name of the type, and marks the piece with `Formatted`.
-- **Three steps for a value:** a hidden place, `call format_u16(&t1, 6, n)`, `append_value(&line + 4, 16, &t1)`. Why not directly into the text: see S7 in [zc_strings](zc_strings.md).
-- **`append_value`** goes on as `append_str` does, but if the 0 has not been reached at the end of the place, it begins again and writes stars.
+- **One step for a value:** `t1, t2 = call format_u16(&line + 4, 16, n)`. Each function with a text as its result gives back where the 0 is and how many bytes are left. So it writes directly where the text goes on.
+- **Each piece at its turn (D288, 2026-12-30).** `write_text` in `lowering/texts.rs` calculates a piece and writes it before it looks at the next one. So a function that changes something needs no special care. `checker/buffers.rs` compares the *names* in the source: if the target is named, other than as the first piece of a `=`, the whole text goes to a second buffer (C1010). It replaces `checker/direct.rs`, which looked for functions that could run late, and the search for texts in `checker/results.rs`. What a line does not show, such as a function that reads the global target, is up to the programmer.
+- **Short functions** never write more than their type allows, such as `format_u16`. They get all the space that is left. Others get at most the size of their type (D271), and the difference is added afterwards: `t3 = t2 + 10`. If only the running program knows the space, a comparison finds the smaller size. One trap: a short function can itself get more than its type says, so it must not take its own type for the limit. The first try limited the size inside of each function, but this made `join` in `people.zc` larger by 68 bytes.
+- **Without a `return`** (`#pragma unreturned on`), such a function now gives back an empty text. The caller goes on at the end, so there has to be one.
+- **Stars** (`#pragma stroverflow(stars)`, D277): a hidden place, `call format_u16(&t1, 6, n)`, `append_value(&line + 4, 16, &t1)`. `append_value` goes on as `append_str` does, but if the 0 has not been reached at the end of the place, it begins again and writes stars. Where a value always fits, this is not needed, and the direct way is taken.
+- **`C1012`** compares the largest length of all pieces with the size of the place. If this is not known, it warns, too, so it is off by default.
 - **Found by the random programs:** `line += $"{n}"` with a hidden place wrote the number into a place as large as all of `line`, and the copy cut it off afterwards: `10` for 100. Now the pieces get the size that is really left.
-- **Speed** of `mine = $"n = {n}!"`: 1257 T with n = 5, 1939 T with 12345, 2533 T with 59999, of these 522, 1004 and 1598 T in `format_u16`. With the library in ZC, 7190, 21,356 and 41,222 T.
-- **Tested:** random programs with numbers in their texts; all 65,536 numbers with 16 bits, also in places that are too small; eight breaks on purpose. Seven were found at once. The eighth, a function with a parameter of another type, needed one more test.
+- **Speed** of `mine = $"n = {n}!"`: 1005 T with n = 5, 1487 T with 12345, 2081 T with 59999, of these 551, 1033 and 1627 T in `format_u16`. Through a hidden place, it was 1257, 1939 and 2533 T. With the library in ZC, 5868, 18,038 and 37,904 T. A program with only `line = $"n = {n}!"` has 185 bytes instead of 232.
+- **Tested** (2026-12-30): random programs with numbers, structs and functions that change something in their texts, every second one with stars; all 65,536 numbers with 16 bits, also in places that are too small or larger than needed. About 5000 programs without a difference. Twelve breaks on purpose, all found: ten by the random programs, two only by unit tests (a struct that travels as a copy while a part of it is written, and a function without a `return`).
+- **Corrected:** a struct with a `str[6]` in it and a `str[9]` were taken for different places, although a pointer can lead from one to the other.
+
+**The simple rule (D288, 2026-12-30), measured.** T-states with today's compiler and the one before it, texts of 3 characters:
+
+| | Before | Now |
+|---|---|---|
+| `line = "a" + wrap(other)` | 1004 | 1004 |
+| `line = "a" + hello()`, where `hello` reads a global text | 2349 | 1030 |
+| `line = $"{next()}{next()}"`, where `next` changes a global number | 2900 | 2388 |
+| `goal = "I am " + wrap(text) + "."` with a parameter `goal` | 2307 | 2049 |
+| `line = "a" + wrap(line)` | 1555 | 1499 |
+| `line = $"Length {measure(line)}"` | 2474 | 2871 |
+
+Only the last one is slower and 34 bytes longer: a byte for the number would be enough, but it gets a second buffer like all others. An idea for the optimizer.
+
+**Tested:** about 2300 random programs with both libraries, on the emulator and in the interpreter, without a difference. They leave out functions that read the target in a hidden way. Eight breaks on purpose, all found: six by the random programs, two only by unit tests (an index that names the target, and the trap with short functions).
 
 ### Structs and lists (9c-5)
 
@@ -862,6 +882,37 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 `game.zc` and other programs in `examples/z80/spectrum48` also need `-L library --platform z80/spectrum48/original`.
 
 **Before step 11: three places for local variables (D239).** `--locals stack|pinned|register`; see [optimizations](optimizations.md#variables-at-fixed-addresses). The default is the stack (D240).
+
+**To do: names in the library (owner, 2026-12-30).** Go through all names in `library/` and free those that programs typically want for themselves.
+
+- *Global names* are taken as soon as the file is imported. Candidates: `display`, `colours`, `keys`, `plot`, `beep`, `BRIGHT`, `FLASH`; `ADD`, `MULTIPLY`, `DELETE`, `END` and others in `float.zc`.
+- *Parameters and local variables* are in the way, too: a program with a global `value`, `position`, `row` or (generic library) `count` gets `C0502` in a file of the library. Renaming them one by one does not end, as every library has such names.
+Proposed, not decided: a local name only collides with global names of its own file and of the files that this one imports.
+
+**To do: names in the Rust code for `str` (owner, 2026-12-30), after the formats are finished.** Names such as `buffers.rs`, `joins.rs` and `texts.rs` do not say that they are about `str`, and "text" can also be the text of a message. So the files move into a module `strings`, and the types follow. Nothing else changes in this step.
+
+| Now | Later |
+|---|---|
+| `checker/texts.rs` | `checker/strings.rs` (the type `str`), with the others below it |
+| `checker/joins.rs` | `checker/strings/concatenation.rs` |
+| `checker/formats.rs` | `checker/strings/interpolation.rs` |
+| `checker/buffers.rs` | `checker/strings/buffers.rs` |
+| `lowering/texts.rs` | `lowering/strings.rs` |
+| `KnownKind::Text`, `TextAddress`; `TypeKind::Text` | `String`, `StringAddress`; `String` |
+| `TypedKind::Text`, `Join`, `Formatted`, `TextSize`, `TextCopy` | `StringConstant`, `Concatenation`, `FormattedValue`, `StringSize`, `StringCopy` |
+| `ExpressionKind::Text`, `JoinedText`; `TextPart` | `StringConstant`, `InterpolatedString`; `StringPart` |
+| `StepKind::Text`, `CopyText`; `TextOperation` | `String`, `CopyString`; `StringOperation` |
+| `Wanted::Text`; `Piece`, `TextStart`, `WantedEnd` in the lowering | `String`; `StringPiece`, `StringStart`, `StringEnd` |
+| functions such as `is_text`, `translate_text`, `write_text` | `is_string`, `translate_string`, `write_string` |
+
+The files with unit tests get the same names. There are no traits for `str`, only enums and structs.
+
+**To do: a paper about strings without a heap (owner, 2026-12-30, D287).** First a deeper look at the literature, above all C#, Rust and GCC: is the combination new? Plan and notes: [strings_paper](strings_paper.md).
+
+**To discuss later (owner, 2026-12-30):**
+
+- *A heap*, in the long run. It would relax what is possible with strings.
+- *Second buffers for strings at a fixed address* instead of in the frame, perhaps at a place that the platform names, such as the printer buffer of the Spectrum 48K. They need the same call graph as `pinned` (9d), because a function that is called meanwhile may need such a buffer, too.
 
 Steps 1 to 6 do not know the Z80. Before each step with an algorithm, it is explained with an example (wish of the owner).
 

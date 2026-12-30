@@ -182,9 +182,11 @@ impl Checker<'_> {
             Some(KnownKind::Structure(_)) => {
                 convention.arguments.push(Route::Usual);
             }
-            // For a text, its size follows.
+            // For a text, its size follows. Where the text ends comes back,
+            // with the number of bytes that are left there.
             Some(KnownKind::Text(_)) => {
                 convention.arguments.extend([Route::Usual; 2]);
+                convention.results.extend([Route::Usual; 2]);
             }
             Some(_) => {
                 let route = find_route(&function.attributes, "returns");

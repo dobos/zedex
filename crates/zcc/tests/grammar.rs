@@ -24,8 +24,11 @@ const SENTENCES: usize = 10_000;
 const LEVELS: usize = 32;
 
 /// Words that only have a meaning behind `#pragma`.
-const PRAGMA_WORDS: [&str; 6] = [
+const PRAGMA_WORDS: [&str; 9] = [
     "warning",
+    "stroverflow",
+    "truncate",
+    "stars",
     "wide",
     "fallthrough",
     "unreturned",

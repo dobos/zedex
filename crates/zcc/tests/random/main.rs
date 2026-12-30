@@ -242,7 +242,7 @@ fn run_code(
     if memory.bytes[ABOVE].iter().any(|byte| *byte != 0xEE) {
         return Err("the stack of the caller has changed".into());
     }
-    let result = function.result.unwrap();
+    let result = function.results[0];
     let mut values = vec![result.convert_value(match result.get_size() {
         1 => registers.a.into(),
         _ => registers.get_hl().into(),

@@ -265,11 +265,10 @@ fn verify_text_sizes() {
         void f(char* own, u8 own_size, u8 i, Maker maker) { char[5] small; \
         char[1] t1; ask(line, 20); ask(own, own_size); ask(entry.name, 8); \
         ask(t1, 1); split(WORDS[i], line, 20, small, 5); \
-        change((char*)0x5B00, 7, 'x'); make(line, 9, 1); \
-        make(entry.name, 8, 2); u8 t6 = 9; if (own_size < 9) \
-        { t6 = own_size; } make(own, t6, own_size); \
-        char[6] start; make(start, 6, 3); char[9] t8; make(t8, 9, 4); \
-        show(t8); char[1] t9; make(t9, 1, 5); maker(line, 9, 6); }";
+        change((char*)0x5B00, 7, 'x'); make(line, 20, 1); \
+        make(entry.name, 8, 2); make(own, own_size, own_size); \
+        char[6] start; make(start, 6, 3); char[9] t7; make(t7, 9, 4); \
+        show(t7); char[1] t8; make(t8, 1, 5); maker(line, 9, 6); }";
     let describe = |source: &str| {
         let found = translate_file(source).functions.into_iter();
         let found = found.map(|function| {
@@ -283,8 +282,24 @@ fn verify_text_sizes() {
         });
         found.collect::<Vec<_>>()
     };
-    let (found, expected) = (describe(texts), describe(numbers));
+    let (mut found, mut expected) = (describe(texts), describe(numbers));
     assert_eq!(found.len(), expected.len());
+    // What makes a text also gives back where it ends. No function of the
+    // source could have two results of its own.
+    let index = found.iter().position(|text| text.contains(" make("));
+    let made = found.remove(index.unwrap());
+    expected.remove(index.unwrap());
+    assert_eq!(
+        made,
+        "u16, u8 make(u16 result, u8 result.size, u16 n)\n  \
+         variables: u16 t1, u8 t2, u16 t3, u16 t4, u8 t5\nstart:\n  \
+         if n > 5 go to then, else end           line 1\nthen:\n  \
+         t3 = n - 1                              line 1\n  \
+         t1, t2 = call make(result, result.size, t3)\n  return t1, t2\n\
+         end:\n  \
+         t4, t5 = call make(result, result.size, n) line 1\n  \
+         return t4, t5"
+    );
     for (found, expected) in found.iter().zip(&expected) {
         assert_eq!(found, expected);
     }
@@ -300,16 +315,19 @@ fn verify_hidden_places() {
     for (statement, expected) in [
         (
             "line = make(line);",
-            "call make(&t1, 9, &line)\ncopy 9 bytes from &t1 to &line",
+            "-, t2 = call make(&t1, 9, &line)\n\
+             copy text of 9 bytes, t2 left, from &t1 to &line",
         ),
-        ("line = make(other);", "call make(&line, 9, &other)"),
+        ("line = make(other);", "call make(&line, 20, &other)"),
         (
             "line = copy(other);",
-            "call copy(&t1, 9, &other)\ncopy 9 bytes from &t1 to &line",
+            "-, t2 = call copy(&t1, 9, &other)\n\
+             copy text of 9 bytes, t2 left, from &t1 to &line",
         ),
         (
             "line = make(make(line));",
-            "call make(&t1, 9, &line)\ncall make(&line, 9, &t1)",
+            "call make(&t3, 9, &line)\n-, t2 = call make(&t1, 9, &t3)\n\
+             copy text of 9 bytes, t2 left, from &t1 to &line",
         ),
         // The address is that of before the call, for the text and the result.
         (
@@ -319,8 +337,9 @@ fn verify_hidden_places() {
         ),
         (
             "char* p = other; (str[9])p = make((const str)p++);",
-            "p = &other\nt1 = p\nt3 = p\np = p + 1\ncall make(&t2, 9, t3)\n\
-             copy 9 bytes from &t2 to t1",
+            "p = &other\nt1 = p\nt4 = p\np = p + 1\n\
+             -, t3 = call make(&t2, 9, t4)\n\
+             copy text of 9 bytes, t3 left, from &t2 to t1",
         ),
     ] {
         let source =

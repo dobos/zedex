@@ -75,6 +75,61 @@ fn verify_sizes() {
     assert!(names[0].contains("const str a"), "{names:?}");
 }
 
+/// Verify the warning for values that can be cut off. It is off by default.
+#[test]
+fn verify_truncated_values() {
+    let find = |pragma: &str, body: &str| {
+        let source = format!("{NAMES}\n{pragma}\nvoid f(str s) {{ {body} }}");
+        let program = build_program(&[&source]);
+        let problems = Checker::check(&program).collect_problems(0);
+        let problems = problems.into_iter();
+        let problems = problems.filter(|p| p.kind as u16 == 1012);
+        problems.map(|problem| problem.text).collect::<Vec<_>>()
+    };
+    let on = "#pragma warning(C1012, on)";
+    let end = "so it can be cut off; #pragma stroverflow(stars) shows \
+               stars instead";
+    for (body, most, space) in [
+        ("str[3] d = $\"{b}\";", 3, "there is space for 2"),
+        ("str[6] d = $\"{b}{b}\";", 3, "there is space for 2"),
+        ("line = $\"{line}{w}\";", 5, "there is space for 0"),
+        ("show((str[4])$\"a{b}\");", 3, "there is space for 2"),
+        (
+            "line = $\"{NAME}{w}\";",
+            5,
+            "only the running program knows how much space is left",
+        ),
+        (
+            "s = $\"{w}\";",
+            5,
+            "only the running program knows how much space is left",
+        ),
+        (
+            "line += $\"{w}\";",
+            5,
+            "only the running program knows how much space is left",
+        ),
+    ] {
+        let expected = format!(
+            "this value can have {most} characters, but {space}, {end}"
+        );
+        assert_eq!(find(on, body), [expected], "{body}");
+        assert_eq!(find("", body), [""; 0], "{body}");
+        let stars = "#pragma warning(C1012, on)\n\
+                     #pragma stroverflow(stars)";
+        assert_eq!(find(stars, body), [""; 0], "{body}");
+    }
+    for body in [
+        "str[4] d = $\"{b}\";",
+        "str d = $\"{line}{w}\";",
+        "line = $\"{w}{NAME}\";",
+        "line = $\"{line}{5}\";",
+        "line = NAME;",
+    ] {
+        assert_eq!(find(on, body), [""; 0], "{body}");
+    }
+}
+
 /// Verify the messages for what has no text.
 #[test]
 fn verify_mistakes() {

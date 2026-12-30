@@ -5,7 +5,9 @@
 //     line = name + '!';          append_str, append_char
 //     line += name;               find_end, append_str
 //     line == name                is_equal_str
-//     line = $"n = {n}";          format_u16 for an u16, append_value
+//     line = $"n = {n}";          format_u16 for an u16
+//
+// With #pragma stroverflow(stars), it also uses append_value.
 //
 // Those that write work hand in hand. Each one writes at a position, leaves a 0
 // behind the text, and returns where this 0 is and how many bytes are left
@@ -35,7 +37,8 @@ char* append_str(char* position, u8 size, const str text, out u8 left) {
 }
 
 // Write the text of a value, such as a number. If it does not fit, stars fill
-// the place: a number without its last digits would look right and be wrong.
+// the place. Only used with #pragma stroverflow(stars): a number without
+// its last digits would look right and be wrong.
 char* append_value(char* position, u8 size, const str text, out u8 left) {
     char* start = position;
     u8 size_of_all = size;
@@ -127,7 +130,10 @@ str[6] format_u16(u16 value) {
 }
 
 str[4] format_u8(u8 value) {
-    return format_u16(value);
+    // The largest one has 3 digits, but only the size here says so.
+    str[4] digits = format_u16(value);
+
+    return digits;
 }
 
 str[7] format_i16(i16 value) {
@@ -138,5 +144,7 @@ str[7] format_i16(i16 value) {
 }
 
 str[5] format_i8(i8 value) {
-    return format_i16(value);
+    str[5] digits = format_i16(value);
+
+    return digits;
 }

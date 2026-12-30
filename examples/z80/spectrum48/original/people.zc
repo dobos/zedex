@@ -100,8 +100,8 @@ void main() {
     print_at(10, 0, card);
     print_at(11, 0, card == "Rear. Grace" ? "as expected" : "wrong");
 
-    // $ puts values into a text. A number that does not fit becomes stars,
-    // as one without its last digits would look right and be wrong.
+    // $ puts values into a text. What does not fit is cut off, also of a
+    // number.
     u16 distance = 12345;
     str[12] wide = $"Miles {distance}";
     str[10] narrow = $"Miles {distance}";
@@ -109,4 +109,10 @@ void main() {
     print_at(13, 0, $"{names[1]} uses {count_characters(names[1])} of 9");
     print_at(14, 0, wide);
     print_at(15, 0, narrow);
+
+// From here on, stars show that a number does not fit. This costs some time
+// and memory, but only where it can happen.
+#pragma stroverflow(stars)
+    narrow = $"Miles {distance}";
+    print_at(16, 0, narrow);
 }

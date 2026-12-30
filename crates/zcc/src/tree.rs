@@ -40,6 +40,8 @@ pub struct File {
     pub levels: Vec<LevelChange>,
     /// All pragmas such as `#pragma wide on`, in the order of the source.
     pub allowances: Vec<Allowance>,
+    /// All `#pragma stroverflow`, in the order of the source.
+    pub overflows: Vec<OverflowChange>,
     /// What is suspicious, but no error. In a program, all problems are kept
     /// beside the file.
     pub warnings: Vec<Problem>,
@@ -58,6 +60,57 @@ impl File {
         self.allowances.iter().any(|allowance| {
             allowance.kind == kind && allowance.place.line < place.line
         })
+    }
+
+    /// Find what becomes of a value that does not fit into its text.
+    ///
+    /// # Arguments
+    /// * `place` - Where the value is.
+    ///
+    /// # Returns
+    /// What the last pragma in front of it says.
+    pub fn find_overflow(&self, place: Place) -> Overflow {
+        let changes = self.overflows.iter().rev();
+        let mut earlier =
+            changes.filter(|change| change.place.line < place.line);
+        let last = earlier.next();
+        last.map_or(Overflow::Truncate, |change| change.overflow)
+    }
+}
+
+/// An overflow change is a `#pragma stroverflow(stars)`. It counts from
+/// there to the end of the file, or to the next one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OverflowChange {
+    /// What happens from now on.
+    pub overflow: Overflow,
+    /// Where the line is.
+    pub place: Place,
+}
+
+/// An overflow says what becomes of a value in `$"{n}"` that does not fit into
+/// its text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Overflow {
+    /// It is cut off, as any other text. This is what usually happens.
+    Truncate,
+    /// Stars take its place, so nobody reads a wrong number.
+    Stars,
+}
+
+impl Overflow {
+    /// All of them.
+    pub const ALL: [Self; 2] = [Self::Truncate, Self::Stars];
+
+    /// Get the word in `#pragma stroverflow(...)`.
+    ///
+    /// # Returns
+    /// The word.
+    pub fn get_word(self) -> &'static str {
+        match self {
+            Self::Truncate => "truncate",
+            Self::Stars => "stars",
+        }
     }
 }
 

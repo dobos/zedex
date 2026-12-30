@@ -175,8 +175,9 @@ fn verify_texts() {
     ];
     let results = run_calls(source, &calls);
     let missing = "line 1: nothing was stored at the address";
-    // A value that does not fit becomes stars, as here in the last two calls.
-    let source = "str[5] a; str[5] format_u16(u16 n) { \
+    // A value that does not fit can become stars, as in the last two calls.
+    let source = "#pragma stroverflow(stars)\n\
+        str[5] a; str[5] format_u16(u16 n) { \
         return n > 99 ? \"100\" : \"9\"; } \
         char get(u8 i, u16 n) { a = $\"<{n}>\"; return a[i]; } \
         char get_last(u8 i, u16 n) { a = $\"<<{n}>\"; return a[i]; }";

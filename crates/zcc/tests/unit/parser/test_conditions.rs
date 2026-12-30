@@ -2,8 +2,9 @@
 
 use crate::directives::Definitions;
 use crate::lexer::read_tokens;
-use crate::messages::MessageKind;
+use crate::messages::{MessageKind, Place};
 use crate::parser::{parse_file, parse_statements};
+use crate::tree::Overflow;
 
 /// Parse a file.
 ///
@@ -275,6 +276,39 @@ fn verify_pragmas() {
                     #pragma unassigned on\n";
     assert!(file.to_string().starts_with(expected), "{file}");
     assert!(file.draw_tree().starts_with(expected));
+}
+
+/// Verify `#pragma stroverflow`, which can change several times.
+#[test]
+fn verify_overflows() {
+    let source = b"u8 a;\n#pragma stroverflow(stars)\nu8 b;\n#if 0\n\
+                   #pragma stroverflow(stars)\n#endif\n\
+                   #pragma stroverflow(truncate)\nu8 c;";
+    let (tokens, _) = read_tokens(source);
+    let file = parse_file(&tokens, &Definitions::new()).unwrap();
+    let expected = "#pragma stroverflow(stars)\n\
+                    #pragma stroverflow(truncate)\n";
+    assert!(file.to_string().starts_with(expected), "{file}");
+    assert!(file.draw_tree().starts_with(expected));
+    for (line, overflow) in [
+        (1, Overflow::Truncate),
+        (3, Overflow::Stars),
+        (8, Overflow::Truncate),
+    ] {
+        let place = Place { line, column: 1 };
+        assert_eq!(file.find_overflow(place), overflow, "{line}");
+    }
+    for source in [
+        "#pragma stroverflow on",
+        "#pragma stroverflow",
+        "#pragma stroverflow(on)",
+        "#pragma stroverflow(stars",
+        "#pragma stroverflow stars",
+        "#pragma stroverflow(stars) on",
+    ] {
+        let expected = (MessageKind::UnexpectedToken, 1, 1);
+        verify_mistake(source, expected);
+    }
 }
 
 /// Verify that statements alone can have conditions, too.
