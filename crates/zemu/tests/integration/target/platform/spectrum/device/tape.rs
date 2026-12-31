@@ -9,6 +9,9 @@ use zemu::device::keyboard::Key;
 use zemu::host::files::FileAccess;
 use zemu::target::platform::spectrum::device::tape::{TapeDrive, TapeTool};
 use zemu::target::platform::spectrum::model::spectrum48::SPECTRUM_48;
+use zemu::target::platform::spectrum::model::spectrum128::{
+    SPECTRUM_128, SPECTRUM_PLUS2,
+};
 use zemu::target::platform::spectrum::rom::basic48::basic::BasicTool;
 
 const ROM_FILE: &str = concat!(
@@ -143,7 +146,8 @@ fn run_command(
 /// * `debugger` - The debugger.
 /// * `line` - The line.
 fn enter_line(debugger: &mut Debugger, line: &str) {
-    BasicTool.run(debugger, &[line], &mut || false).unwrap();
+    let mut basic = BasicTool::new(SPECTRUM_48.frame_length);
+    basic.run(debugger, &[line], &mut || false).unwrap();
 }
 
 /// Answer the message of the ROM before saving and run on.
@@ -195,6 +199,61 @@ fn verify_tape() {
     assert!(text.contains("5 of 5 blocks"), "{text}");
     let machine = debugger.get_machine();
     assert_eq!(machine.copy_memory(0x9000, 3), [7, 8, 9]);
+}
+
+/// Verify that `tape run` finds the way through the menus of the 128 and +2.
+#[test]
+fn verify_tape_with_menu() {
+    let path = get_new_path("menu tape.tap");
+    fs::write(&path, build_tape()).unwrap();
+    for (model, name) in [(SPECTRUM_128, "128"), (SPECTRUM_PLUS2, "plus2")] {
+        let roms = ["0", "1"].map(|number| {
+            let file = format!("{name}-{number}.rom");
+            fs::read(ROM_FILE.replace("48.rom", &file)).expect("ROM")
+        });
+        let mut machine = model.build_machine(roms.concat()).unwrap();
+        let drive = TapeDrive::connect(&mut machine, &FileAccess::default());
+        let mut debugger = Debugger::new(machine);
+        let mut tool = TapeTool::new(drive);
+        // The second time, the machine is not at its start.
+        for _ in 0..2 {
+            let command = format!("run {path}");
+            run_command(&mut debugger, &mut tool, &command);
+            assert_eq!(run_on(&mut debugger), StopReason::Goal);
+            assert_eq!(debugger.get_pc(), 0x800D, "{name}");
+            let machine = debugger.get_machine();
+            assert_eq!(machine.copy_memory(0x9000, 3), [7, 8, 9]);
+        }
+    }
+}
+
+/// Verify that the address of the load routine means nothing in another ROM.
+#[test]
+fn verify_tape_with_other_rom() {
+    let path = get_new_path("other rom.tap");
+    fs::write(&path, build_tape()).unwrap();
+    let mut rom = vec![0; 0x4000];
+    rom[..3].copy_from_slice(&[0xC3, 0x56, 0x05]); // JP 0556
+    let code = [
+        // 0554:
+        0xED, 0x79, // OUT (C),A; goes on at 0556 in ROM 1
+        // 0556:
+        0x01, 0xFD, 0x7F, // LD BC,7FFD
+        0x3E, 0x10, // LD A,10
+        0xC3, 0x54, 0x05, // JP 0554
+    ];
+    rom[0x0554..0x055E].copy_from_slice(&code);
+    rom.extend(fs::read(ROM_FILE).expect("ROM"));
+    let mut machine = SPECTRUM_128.build_machine(rom).unwrap();
+    let drive = TapeDrive::connect(&mut machine, &FileAccess::default());
+    let mut debugger = Debugger::new(machine);
+    let mut tool = TapeTool::new(drive);
+    run_command(&mut debugger, &mut tool, &format!("run {path}"));
+    assert_eq!(debugger.get_pc(), 0x0556);
+    let machine = debugger.get_machine();
+    assert_eq!(machine.peek_memory(0x0556), 0x14, "the code of ROM 1");
+    let text = tool.describe_state();
+    assert!(text.contains("0 of 5 blocks"), "{text}");
 }
 
 /// Verify that names next to a tape are loaded and leave with the tape.
@@ -273,7 +332,8 @@ fn verify_two_tapes() {
     assert!(debugger.take_new_request().is_none());
     // Nothing else is entered while the machine stands still.
     let clock = debugger.get_machine().get_clock();
-    let result = BasicTool.run(&mut debugger, &["CLS"], &mut || false);
+    let mut basic = BasicTool::new(SPECTRUM_48.frame_length);
+    let result = basic.run(&mut debugger, &["CLS"], &mut || false);
     assert!(result.is_err());
     assert_eq!(debugger.get_machine().get_clock(), clock);
 

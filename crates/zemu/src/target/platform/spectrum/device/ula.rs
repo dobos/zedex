@@ -1,4 +1,4 @@
-//! The ULA of the 16K and 48K Spectrum: picture, frame interrupt and keyboard.
+//! The ULA of the 16K, 48K, 128 and +2: picture, frame interrupt and keyboard.
 //!
 //! It has no memory. It reads the screen from the memory chips that the CPU
 //! uses, too, and stops the CPU meanwhile. The numbers for this are from the
@@ -16,17 +16,21 @@ use crate::target::platform::spectrum::screen::{
     DISPLAY_SIZE, HEIGHT, add_border, decode_screen,
 };
 
-/// T-states from one frame to the next.
-pub const FRAME_LENGTH: u64 = 69_888;
 /// Delays while the ULA draws a line. They repeat every 8 T-states.
 const DELAYS: [u8; 8] = [6, 5, 4, 3, 2, 1, 0, 0];
 /// T-states of a line in which the ULA draws.
 const DRAWING_LENGTH: usize = 128;
-/// When the picture is drawn.
-const TIMING: FrameTiming = FrameTiming {
-    frame_length: FRAME_LENGTH,
+/// The timing of the 16K and 48K.
+pub const TIMING_48: FrameTiming = FrameTiming {
+    frame_length: 69_888,
     line_length: 224,
     first_delay: 14_335,
+};
+/// The timing of the 128 and +2.
+pub const TIMING_128: FrameTiming = FrameTiming {
+    frame_length: 70_908,
+    line_length: 228,
+    first_delay: 14_361,
 };
 /// T-states for which the interrupt is requested.
 const INTERRUPT_LENGTH: u64 = 32;
@@ -43,13 +47,14 @@ const SPEAKER_BIT: u8 = 0x10;
 const EAR_BIT: u8 = 0x40;
 
 /// A frame timing tells when the ULA of a model draws.
-struct FrameTiming {
+#[derive(Clone, Copy, Debug)]
+pub struct FrameTiming {
     /// T-states from one frame to the next.
-    frame_length: u64,
+    pub frame_length: u64,
     /// T-states from one line to the next.
-    line_length: usize,
+    pub line_length: usize,
     /// T-states from the interrupt to the first delay.
-    first_delay: usize,
+    pub first_delay: usize,
 }
 
 /// A snapshot holds what the television showed in the last frame.
@@ -66,8 +71,9 @@ struct Snapshot {
 /// It shows the memory of the last moment of a frame. Changes made while the
 /// picture is drawn are not shown separately yet.
 pub struct Ula {
-    /// The memory that begins with the screen.
+    /// The memory that begins with the screen, unless a device chooses one.
     screen: MemoryHandle,
+    timing: FrameTiming,
     keyboard: Keyboard,
     /// Last value written to the port.
     output: u8,
@@ -85,15 +91,21 @@ impl Ula {
     ///
     /// # Arguments
     /// * `screen` - The memory that begins with the screen. It does not matter
-    ///   where the CPU sees it.
+    ///   where the CPU sees it. A device can choose another one later.
+    /// * `timing` - When it draws.
     /// * `has_contention` - True if the CPU has to wait while the picture is
     ///   drawn, as on the real machine.
     ///
     /// # Returns
     /// The new ULA.
-    pub fn new(screen: MemoryHandle, has_contention: bool) -> Self {
+    pub fn new(
+        screen: MemoryHandle,
+        timing: FrameTiming,
+        has_contention: bool,
+    ) -> Self {
         Self {
             screen,
+            timing,
             keyboard: Keyboard::default(),
             output: 0,
             frame_count: 0,
@@ -102,10 +114,22 @@ impl Ula {
                 border: 0,
                 is_flash_inverted: false,
             },
-            next_event: FRAME_LENGTH,
+            next_event: timing.frame_length,
             is_interrupt_active: false,
             has_contention,
         }
+    }
+
+    /// Get the bytes of the screen.
+    ///
+    /// # Arguments
+    /// * `memory` - All memories of the machine.
+    ///
+    /// # Returns
+    /// The bytes that are drawn now.
+    fn get_display<'a>(&self, memory: &'a MemoryMap) -> &'a [u8] {
+        let screen = memory.get_displayed_memory().unwrap_or(self.screen);
+        &memory.get_bytes(screen)[..DISPLAY_SIZE]
     }
 
     /// Record what the television shows of the current memory.
@@ -117,7 +141,7 @@ impl Ula {
     /// The picture, not drawn yet.
     fn take_snapshot(&self, memory: &MemoryMap) -> Snapshot {
         Snapshot {
-            display: memory.get_bytes(self.screen)[..DISPLAY_SIZE].to_vec(),
+            display: self.get_display(memory).to_vec(),
             border: self.output & BORDER_BITS,
             is_flash_inverted: self.is_flash_inverted(),
         }
@@ -136,7 +160,7 @@ impl Ula {
     /// # Arguments
     /// * `memory` - All memories of the machine.
     fn finish_frame(&mut self, memory: &MemoryMap) {
-        let display = &memory.get_bytes(self.screen)[..DISPLAY_SIZE];
+        let display = self.get_display(memory);
         self.snapshot.display.copy_from_slice(display);
         self.snapshot.border = self.output & BORDER_BITS;
         self.snapshot.is_flash_inverted = self.is_flash_inverted();
@@ -161,7 +185,7 @@ impl Device for Ula {
     }
 
     fn build_delay_table(&self) -> Option<DelayTable> {
-        self.has_contention.then(|| build_delay_table(&TIMING))
+        self.has_contention.then(|| build_delay_table(&self.timing))
     }
 
     fn list_ports(&self) -> Vec<PortRange> {
@@ -202,7 +226,7 @@ impl Device for Ula {
             self.finish_frame(memory);
             self.next_event += INTERRUPT_LENGTH;
         } else {
-            self.next_event += FRAME_LENGTH - INTERRUPT_LENGTH;
+            self.next_event += self.timing.frame_length - INTERRUPT_LENGTH;
         }
         Effect::None
     }
@@ -302,15 +326,16 @@ fn build_delay_table(timing: &FrameTiming) -> DelayTable {
 ///
 /// # Arguments
 /// * `port` - All 16 bits of the port address.
+/// * `is_like_memory` - True if the CPU would have to wait for memory at this
+///   address.
 ///
 /// # Returns
 /// True for each T-state before which it can stop the CPU.
 ///
 /// # Details
-/// The ULA takes a port from `4000` to `7FFF` for its memory. Even ports are
-/// its own, and it answers them only when it has time.
-fn find_port_stops(port: u16) -> [bool; 4] {
-    let is_like_memory = port & 0xC000 == 0x4000;
+/// The ULA takes a port for its memory if the address fits, as from `4000` to
+/// `7FFF`. Even ports are its own, and it answers them only when it has time.
+fn find_port_stops(port: u16, is_like_memory: bool) -> [bool; 4] {
     let is_even = port & 1 == 0;
     match (is_like_memory, is_even) {
         (false, false) => [false; 4],

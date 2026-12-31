@@ -571,6 +571,12 @@ impl DeviceBus {
         let devices = self.devices.iter();
         self.memory
             .refresh(devices.flat_map(|device| device.list_mappings()));
+        let displayed = self
+            .devices
+            .iter()
+            .filter_map(|device| device.get_displayed_memory())
+            .next_back();
+        self.memory.set_displayed_memory(displayed);
         self.refresh_requests();
     }
 
@@ -738,7 +744,9 @@ impl DeviceBus {
     /// * `port` - All 16 bits of the port address.
     fn wait_for_port(&mut self, port: u16) {
         let stops = match &self.delay_table {
-            Some(table) => table.find_port_stops(port),
+            Some(table) => {
+                table.find_port_stops(port, self.memory.is_contended(port))
+            }
             None => [false; 4],
         };
         for is_stopped in stops {

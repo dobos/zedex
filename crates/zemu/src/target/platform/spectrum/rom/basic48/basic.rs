@@ -5,7 +5,6 @@ use zedex::platform::spectrum::rom::LINE_END;
 use crate::debug::{Debugger, Goal, StopReason, Tool, ToolError, hold_keys};
 use crate::device::keyboard::Key;
 use crate::machine::Machine;
-use crate::target::platform::spectrum::device::ula::FRAME_LENGTH;
 use crate::target::platform::spectrum::rom::basic48::keywords::{
     KeywordKind, Part, PlacedPart, split_line,
 };
@@ -17,7 +16,7 @@ const WAIT_CODE: [u8; 6] = [0xCD, 0xE6, 0x15, 0xD8, 0x28, 0xFA];
 /// Address in the loop that is reached when no key is left to process.
 const IDLE_ADDRESS: u16 = 0x15E2;
 /// Checks for a timeout before giving up: some seconds of emulated time.
-const IDLE_CHECKS: u32 = 500;
+pub(in crate::target::platform::spectrum) const IDLE_CHECKS: u32 = 500;
 
 /// System variable whose bit 3 is clear while the cursor is `K`. Bit 7 is
 /// clear after the syntax of a line was checked, and set when it is executed.
@@ -55,7 +54,23 @@ enum Cursor {
 ///
 /// It looks at the variables of the ROM before each key, so it knows which
 /// cursor is active.
-pub struct BasicTool;
+pub struct BasicTool {
+    /// T-states from one frame to the next.
+    frame_length: u64,
+}
+
+impl BasicTool {
+    /// Create the tool.
+    ///
+    /// # Arguments
+    /// * `frame_length` - T-states from one frame of the machine to the next.
+    ///
+    /// # Returns
+    /// The tool.
+    pub fn new(frame_length: u64) -> Self {
+        Self { frame_length }
+    }
+}
 
 impl Tool for BasicTool {
     fn get_name(&self) -> &str {
@@ -99,7 +114,7 @@ impl Tool for BasicTool {
             return Ok("entered, the program is still running\n".to_string());
         }
         // The next frame shows the finished screen.
-        debugger.run(Goal::Cycles(FRAME_LENGTH), is_pausing);
+        debugger.run(Goal::Cycles(self.frame_length), is_pausing);
         if has_syntax_error(debugger.get_machine()) {
             let message = "syntax error, marked by ? on the screen";
             return Err(message.into());
@@ -173,10 +188,7 @@ fn prepare_editor(
     debugger: &mut Debugger,
     is_pausing: &mut dyn FnMut() -> bool,
 ) -> Result<(), ToolError> {
-    let size = WAIT_CODE.len() as u16;
-    if debugger.get_machine().copy_memory(WAIT_ADDRESS, size) != WAIT_CODE {
-        return Err("basic needs the original 48K ROM; use type".into());
-    }
+    check_basic(debugger.get_machine())?;
     wait_for_editor(debugger, is_pausing)?;
     match read_cursor(debugger.get_machine()) {
         Cursor::Extended => enter_keys(debugger, &[Key::Tab], is_pausing)?,
@@ -207,6 +219,31 @@ fn prepare_editor(
         length = new_length;
     }
     Ok(())
+}
+
+/// Check that the BASIC of the 48K is visible.
+///
+/// # Arguments
+/// * `machine` - The machine.
+///
+/// # Errors
+/// Fails if the machine does not have it, or shows another ROM now.
+fn check_basic(machine: &Machine) -> Result<(), ToolError> {
+    let size = WAIT_CODE.len();
+    if machine.copy_memory(WAIT_ADDRESS, size as u16) == WAIT_CODE {
+        return Ok(());
+    }
+    let start = usize::from(WAIT_ADDRESS);
+    let map = machine.get_memory_map();
+    let has_basic = map.list_memories().into_iter().any(|memory| {
+        let code = map.get_bytes(memory).get(start..start + size);
+        code == Some(&WAIT_CODE)
+    });
+    Err(if has_basic {
+        "basic works only in 48 BASIC, which is in the menu; use type".into()
+    } else {
+        "basic needs the original 48K ROM; use type".into()
+    })
 }
 
 /// Enter one part of a line.
@@ -317,15 +354,16 @@ fn run_until_idle(
     debugger: &mut Debugger,
     is_pausing: &mut dyn FnMut() -> bool,
 ) -> Result<bool, ToolError> {
-    run_until_address(debugger, IDLE_ADDRESS, is_pausing)
+    run_until_address(debugger, IDLE_ADDRESS, IDLE_CHECKS, is_pausing)
 }
 
-/// Run until an address is reached, but not for longer than some seconds of
-/// emulated time.
+/// Run until an address is reached, but only for a certain time.
 ///
 /// # Arguments
 /// * `debugger` - Debugger with the machine.
 /// * `address` - The address.
+/// * `limit` - The time, in checks of the debugger for a pause. Each is some
+///   10 milliseconds of emulated time.
 /// * `is_pausing` - Function that is asked regularly whether to pause.
 ///
 /// # Returns
@@ -336,6 +374,7 @@ fn run_until_idle(
 pub(in crate::target::platform::spectrum) fn run_until_address(
     debugger: &mut Debugger,
     address: u16,
+    limit: u32,
     is_pausing: &mut dyn FnMut() -> bool,
 ) -> Result<bool, ToolError> {
     let mut checks = 0;
@@ -343,7 +382,7 @@ pub(in crate::target::platform::spectrum) fn run_until_address(
     let reason = debugger.run(Goal::Address(address), &mut || {
         checks += 1;
         is_paused = is_pausing();
-        is_paused || checks > IDLE_CHECKS
+        is_paused || checks > limit
     });
     match reason {
         StopReason::Goal => Ok(true),

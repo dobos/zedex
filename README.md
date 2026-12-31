@@ -39,6 +39,9 @@ Watch it in a web browser at `http://localhost:8048/`:
     target/release/spectrum48 --rom third_party/spectrum-roms/48.rom --display web
 
 `target/release/spectrum16` is the same with 16K of RAM. Programs for it have to be below `8000`.
+`spectrum128` and `spectrum_plus2` have 128K in banks and two ROMs, without the sound chip:
+
+    target/release/spectrum128 --rom third_party/spectrum-roms/128-0.rom third_party/spectrum-roms/128-1.rom --display web
 
 Assemble a program ([manual](docs/assembler.md)) and make a tape of it:
 

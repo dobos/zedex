@@ -32,7 +32,8 @@ New in version 7: the 48K is called `spectrum48` everywhere, and the integration
 
 There are two sides: the **target** is the computer that is emulated, the **host** is the PC on which the emulator runs. Everything else is general.
 
-    ./zemu/src/bin/spectrum16.rs, spectrum48.rs  the programs: they only name their model
+    ./zemu/src/bin/spectrum16.rs, spectrum48.rs, spectrum128.rs, spectrum_plus2.rs
+                                                 the programs: they only name their model
     ./zemu/src/machine.rs, runner.rs
     ./zemu/src/memory.rs                         all ROMs and RAMs, and which of them the CPU sees
 
@@ -56,12 +57,12 @@ There are two sides: the **target** is the computer that is emulated, the **host
     ./zemu/src/target/platform/spectrum/
         model.rs                                 what the program has to know about a model
         model/spectrum48.rs                      builds the 16K and the 48K
-        model/spectrum128.rs                     later: 128 and +2
+        model/spectrum128.rs                     builds the 128 and the +2
         model/spectrum_plus3.rs                  later: +3, and +2A, which has no disk drive
         program.rs                               options, tape and pictures, for the programs of all models
         keyboard.rs, screen.rs, screenshot.rs
         device/ula.rs                            picture, keyboard, border, and when the CPU has to wait
-        device/paging.rs                         later: the ports that switch the banks (D319)
+        device/paging.rs                         the port that switches the banks (D319)
         device/sound.rs                          later: the AY chip
         device/tape.rs, tape/drive.rs, tool.rs
         device/tape/profile.rs                   what the drive asks any ROM
@@ -82,7 +83,7 @@ So the program can be in `zemu/src/bin`, too.
 
 ### Larger models and interfaces
 
-The 128, the +2 and the +3 come when memory banks can be switched, and also the ROMs of the interfaces 1 and 2 (D309, D310). There are no empty
+The 128 and the +2 are built. The +3 and the ROMs of the interfaces 1 and 2 follow (D309, D310). There are no empty
 files for them; this section says where things go, and [memory banks](agent/plan/memory_banks.md) has the steps.
 
 **The rule:** three things change independently, so each has its own directory.
@@ -99,11 +100,11 @@ files for them; this section says where things go, and [memory banks](agent/plan
 - **Interface 2** has no ROM of its own. Its cartridge replaces the built-in ROM. It is one way to run our ROM on a real 48K.
 - Both are options of every model that they fit, such as `--interface1 FILE` and `--cartridge FILE`. They do not need memory banks, so they can come first.
 
-**Waits for the memory banks:**
+**With memory banks:**
 
-- The machine has all banks, `device/paging.rs` switches them, and the ULA draws from bank 5 or 7 (D319). The machine and the ULA are ready for this.
-- Breakpoints, names and the tape drive have to know which ROM is visible. Today an address is enough.
-- `--rom` takes one file with 32K or 64K.
+- The machine has all banks, `device/paging.rs` switches them, and the ULA draws from bank 5 or 7 (D319).
+- The tape drive works only while the ROM with its routines is visible. Breakpoints and names have to learn the same; until then, an address means every bank.
+- `--rom` takes one file with all ROMs, or one file for each.
 - The tape routines and the loop that waits for a key are at the same addresses in the last ROM of the larger models (checked).
 
 **Open:**

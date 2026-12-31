@@ -176,8 +176,10 @@ fn start_emulator(port: u16) -> JoinHandle<()> {
         let mut machine = SPECTRUM_48.build_machine(rom).unwrap();
         let files = FileAccess::default();
         let drive = TapeDrive::connect(&mut machine, &files);
-        let tools: Vec<Box<dyn Tool>> =
-            vec![Box::new(BasicTool), Box::new(TapeTool::new(drive))];
+        let tools: Vec<Box<dyn Tool>> = vec![
+            Box::new(BasicTool::new(SPECTRUM_48.frame_length)),
+            Box::new(TapeTool::new(drive)),
+        ];
         let mode = DebugMode::Wait(port);
         debug_machine(machine, tools, &[], mode, None, &files).unwrap();
     })

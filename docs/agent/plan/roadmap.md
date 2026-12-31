@@ -47,7 +47,7 @@ by running it, so the emulator has to exist before the compiler does.
 Only then floating point, and the ROM of our own.
 
 **Changed by the owner (2026-12-31, D315):** before step 9d of ZC come [contention](contention.md), then [memory banks](memory_banks.md) with the 128, +2 and +3 and the ROMs of the
-interfaces. Contention is **built** for the 16K and 48K, the rest is planned. Sound, Microdrives and disk drives wait.
+interfaces. Contention, the 128 and the +2 are **built**, the rest is planned. Sound, Microdrives and disk drives wait.
 
 Phase 8 is design only and should start early, alongside phases 1-5: what the
 language needs decides what ZC must be good at.

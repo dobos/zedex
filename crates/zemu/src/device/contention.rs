@@ -3,14 +3,15 @@
 /// A port rule tells before which T-states of a port access the device can
 /// stop the CPU.
 ///
-/// It gets all 16 bits of the port address. An access has 4 T-states.
-pub type PortRule = fn(u16) -> [bool; 4];
+/// It gets all 16 bits of the port address, and whether the CPU would have to
+/// wait for memory at this address. An access has 4 T-states.
+pub type PortRule = fn(u16, bool) -> [bool; 4];
 
 /// A delay table tells how long the CPU waits for memory that it shares with
 /// a device.
 ///
 /// The delays repeat with each frame. The first frame begins when the machine
-/// starts. Which memory is shared, is a property of its range.
+/// starts. Which memory is shared, is a property of the memory.
 #[derive(Clone, Debug)]
 pub struct DelayTable {
     /// Delay for each T-state of a frame, at least one.
@@ -49,10 +50,15 @@ impl DelayTable {
     ///
     /// # Arguments
     /// * `port` - All 16 bits of the port address.
+    /// * `is_like_memory` - True if memory at this address is shared.
     ///
     /// # Returns
     /// True for each of the 4 T-states before which the CPU can be stopped.
-    pub fn find_port_stops(&self, port: u16) -> [bool; 4] {
-        (self.port_rule)(port)
+    pub fn find_port_stops(
+        &self,
+        port: u16,
+        is_like_memory: bool,
+    ) -> [bool; 4] {
+        (self.port_rule)(port, is_like_memory)
     }
 }

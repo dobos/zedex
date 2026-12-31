@@ -120,7 +120,10 @@ impl Editor {
             let drive = TapeDrive::connect(&mut machine, &files);
             debug_machine(
                 machine,
-                vec![Box::new(TapeTool::new(drive)), Box::new(BasicTool)],
+                vec![
+                    Box::new(TapeTool::new(drive)),
+                    Box::new(BasicTool::new(SPECTRUM_48.frame_length)),
+                ],
                 &[],
                 DebugMode::Wait(port),
                 None,

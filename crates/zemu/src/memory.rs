@@ -154,6 +154,8 @@ pub struct MemoryMap {
     write_starts: [usize; PAGE_COUNT],
     /// True for each page that the CPU shares with a device.
     contended_pages: [bool; PAGE_COUNT],
+    /// The memory that a device has chosen for the picture.
+    displayed: Option<MemoryHandle>,
 }
 
 impl MemoryMap {
@@ -171,6 +173,7 @@ impl MemoryMap {
             read_starts: [EMPTY_PAGE; PAGE_COUNT],
             write_starts: [LOST_PAGE; PAGE_COUNT],
             contended_pages: [false; PAGE_COUNT],
+            displayed: None,
         }
     }
 
@@ -267,6 +270,26 @@ impl MemoryMap {
                 self.contended_pages[page] = entry.is_contended;
             }
         }
+    }
+
+    /// Choose the memory for the picture.
+    ///
+    /// # Arguments
+    /// * `memory` - The memory, or nothing if no device chooses one.
+    pub(crate) fn set_displayed_memory(
+        &mut self,
+        memory: Option<MemoryHandle>,
+    ) {
+        self.displayed = memory;
+    }
+
+    /// Get the memory for the picture.
+    ///
+    /// # Returns
+    /// The memory, or nothing if no device chooses one. The video device then
+    /// uses the one it knows.
+    pub fn get_displayed_memory(&self) -> Option<MemoryHandle> {
+        self.displayed
     }
 
     /// Read a byte for the CPU.

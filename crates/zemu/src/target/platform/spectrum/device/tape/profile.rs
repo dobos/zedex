@@ -42,14 +42,14 @@ pub trait RomProfile: Send {
     /// interrupts on and returns, with carry set if all went well.
     fn get_end_address(&self) -> u16;
 
-    /// Check whether this ROM is in the memory.
+    /// Check whether the profile fits a ROM.
     ///
     /// # Arguments
-    /// * `machine` - The machine.
+    /// * `rom` - Contents of the ROM.
     ///
     /// # Returns
     /// True if both routines are there.
-    fn is_present(&self, machine: &Machine) -> bool;
+    fn is_matching(&self, rom: &[u8]) -> bool;
 
     /// Find the file that BASIC is looking for.
     ///

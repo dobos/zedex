@@ -1,5 +1,6 @@
 //! The models of the Spectrum. Those with the same board share a file.
 
+pub mod spectrum128;
 pub mod spectrum48;
 
 use crate::machine::Machine;
@@ -35,7 +36,11 @@ pub struct Model {
     pub title: &'static str,
     /// Clock rate in T-states per second.
     pub clock_rate: u32,
-    /// Builds the machine from the contents of the ROM.
+    /// T-states from one frame to the next.
+    pub frame_length: u64,
+    /// Number of its ROMs, each of 16K.
+    pub rom_count: usize,
+    /// Builds the machine from the contents of all ROMs.
     builder: fn(Vec<u8>, Setup) -> Result<Machine, MemorySizeError>,
 }
 
@@ -43,7 +48,7 @@ impl Model {
     /// Build the machine with all its hardware.
     ///
     /// # Arguments
-    /// * `rom` - Contents of the ROM.
+    /// * `rom` - Contents of the ROM; of several, one behind the other.
     ///
     /// # Returns
     /// The machine, ready to boot.
@@ -60,7 +65,7 @@ impl Model {
     /// Build the machine, but only with certain parts.
     ///
     /// # Arguments
-    /// * `rom` - Contents of the ROM.
+    /// * `rom` - Contents of the ROM; of several, one behind the other.
     /// * `setup` - The parts.
     ///
     /// # Returns

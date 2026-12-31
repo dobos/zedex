@@ -1,6 +1,6 @@
 # Memory contention
 
-Status: **built** for the 16K and 48K. Wanted by the owner on 2026-12-31 (D315); on by default (D316). The numbers of the 128 and +3 come with those models. Related: [memory banks](memory_banks.md), [emulator](emulator.md),
+Status: **built** for the 16K, 48K, 128 and +2. Wanted by the owner on 2026-12-31 (D315); on by default (D316). The numbers of the +3 come with that model. Related: [memory banks](memory_banks.md), [emulator](emulator.md),
 [hardware tricks](hardware-tricks.md).
 
 ## What it is
@@ -36,11 +36,15 @@ Waits happen in 192 lines of each frame. A port access takes 4 T-states. The ULA
 
 | High byte of the port | Even port (ULA) | Odd port |
 |---|---|---|
-| `40` to `7F` | before the 1st and the 2nd | before each of the 4 |
+| `40` to `7F`; on the 128 also `C0` to `FF` while a slow bank is at `C000` | before the 1st and the 2nd | before each of the 4 |
 | any other | before the 2nd | never |
 
 The numbers are from the FAQ of comp.sys.sinclair, see [sources](../../sources.md). Not certain: some real machines do everything 1 T-state later (the FAQ
 says so itself), and another source has the +2A and +3 start 4 T-states earlier.
+
+**The sources disagree about ports from `C000` on the 128.** The FAQ makes only `40` to `7F` slow. The [Sinclair wiki](https://sinclair.wiki.zxnet.co.uk/wiki/Contended_I/O) adds `C0` to `FF`
+while a slow bank is visible there. We follow the wiki, because it describes this case and the FAQ does not mention it. Not checked on a real machine. It matters
+for example to programs that write to the sound chip at port `FFFD`.
 
 ## How it is built
 
@@ -51,7 +55,7 @@ addresses with independent data for each T-state. Only the bus has to add the wa
   rule for ports. For the +2A and +3 it will also have to say that internal work does not wait. This names no computer, so it may be in the general part.
 - `machine.rs`: the bus keeps a list of slow pages, renewed together with the list of readers and writers. So a slow bank at `C000` works without extra code.
   Before each access to a slow page, it adds `table[clock % frame length]`.
-- `device/ula.rs` of the Spectrum builds the table from three numbers of the model. It belongs to the ULA (owner).
+- `device/ula.rs` of the Spectrum builds the table from three numbers of the model, `TIMING_48` or `TIMING_128`. It belongs to the ULA (owner).
 - Option `--contention on|off` for all models, and in Studio. `--ula off` has no contention, because there is no ULA.
 
 ## What it changes
@@ -80,7 +84,7 @@ Measured, first in an experiment, and the same in the final version:
 2. **Ports.** *Exit:* the four cases of the table, at all 8 positions.
 3. **Option, Studio, documents.** *Exit:* `--contention off` gives exactly the T-states of today; the emulator is at most 15 % slower than now.
 
-The numbers for the 128 and the +3 come with those models, see [memory banks](memory_banks.md).
+The 128 was added later: the same test runs with its numbers and with fast and slow banks at `C000`. The +3 follows, see [memory banks](memory_banks.md).
 
 ## Not part of it
 

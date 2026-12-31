@@ -7,7 +7,7 @@ Prepare a terminal and start the emulator with the debugger in it:
     target/release/spectrum48 --rom third_party/spectrum-roms/48.rom --debug console
 
 `spectrum16` instead of `spectrum48` starts a 16K Spectrum, with the same options and the same ROM. It has no memory from
-`8000` on: these addresses read as `FF`.
+`8000` on: these addresses read as `FF`. `spectrum128` and `spectrum_plus2` need two ROMs, see [memory banks](#memory-banks).
 
 `help` lists all commands. The most common ones have short forms.
 
@@ -106,6 +106,34 @@ The devices cannot tell this from the instructions `IN` and `OUT`, but no emulat
 The ULA does not. `press` releases its keys at the end; use a breakpoint to see them in `in`.
 
 `poke` works in the same way if a device has registers in memory. `peek` and `dump` never change anything.
+
+## Memory banks
+
+The 128 and the +2 have two ROMs and 8 banks of 16K. Give `--rom` both files, in this order:
+
+    target/release/spectrum128 --rom third_party/spectrum-roms/128-0.rom third_party/spectrum-roms/128-1.rom --debug console
+
+| Addresses | What the CPU sees |
+|---|---|
+| `0000` | `rom0`, the menu, or `rom1`, the BASIC of the 48K |
+| `4000` | always bank 5, the normal screen |
+| `8000` | always bank 2 |
+| `C000` | any bank, 0 to 7 |
+
+Programs choose with port `7FFD`. You can do the same:
+
+| Enter | What it does |
+|---|---|
+| `devices` | lists all memories, and shows what `paging` has chosen |
+| `out 7FFD 14` | bank 4 to `C000`, `rom1` to `0000` |
+| `set paging.bank 3` | bank 3 to `C000`; this also works after a program has locked the port |
+| `set paging.screen 7` | shows the second screen, at the start of bank 7 |
+| `dump 3@0123` | bytes from address `0123` of bank 3, even if the CPU does not see it |
+
+- **Breakpoints do not know banks yet.** `break C123` stops there in every bank, and `break 0556` in both ROMs.
+- `tape run FILE` works as on the 48K. It chooses the first line of the menu, which loads from tape.
+- `basic LINE` needs `48 BASIC` from the menu, because `128 BASIC` takes letters instead of keywords. `type` works in both.
+- There is no sound chip yet: what programs write to its ports has no effect.
 
 ## Two kinds of pictures
 

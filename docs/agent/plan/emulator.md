@@ -94,7 +94,7 @@ behavior, so a device only writes the functions it needs. See
 | Request a maskable interrupt, hold it for a time, and supply a data byte | ULA frame interrupt |
 | Request a non-maskable interrupt | Snapshot hardware |
 | Take the bus and transfer data itself (DMA) | Disk interfaces, later |
-| Delay the CPU during an access | ULA [contention](contention.md); built for 16K and 48K |
+| Delay the CPU during an access | ULA [contention](contention.md); built for 16K, 48K, 128 and +2 |
 | Name the T-state at which it next needs attention | ULA, tape |
 | Reset | All |
 | Show its registers to the debugger, without side effects | All |
@@ -130,7 +130,7 @@ A small invented plug-in ROM in the unit tests will prove this in the first sess
 | Spectrum 48K | ROM, RAM and ULA; then keyboard, tape, beeper | First session, then phase 6 |
 | CP/M machine | 64K RAM, console port, disk images | After the assembler |
 | Interface 1, Interface 2 | ROMs that cover the built-in one; see [structure](../../structure.md#larger-models-and-interfaces) | Later, need no memory paging |
-| Spectrum 128K, +2 | Memory paging, AY sound chip, slightly different timing | Later |
+| Spectrum 128K, +2 | Memory paging, slightly different timing; the AY sound chip later | Built without sound (`spectrum128`, `spectrum_plus2`) |
 | Spectrum +3, +2A | More paging, the disk drive of the +3 | After the 128K |
 
 The ZX80, ZX81 and Spectrum Next are excluded.

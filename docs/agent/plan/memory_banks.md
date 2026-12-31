@@ -1,6 +1,6 @@
 # Memory banks and the ROMs of the interfaces
 
-Status: step 1 is built, the rest is planned. Wanted by the owner on 2026-12-31 (D309, D315). Without sound, Microdrives and disk drives; programs come from TAP files.
+Status: steps 1 and 2 are built (128 and +2), the rest is planned. Wanted by the owner on 2026-12-31 (D309, D315). Without sound, Microdrives and disk drives; programs come from TAP files.
 The directories are agreed, see [structure](../../structure.md#larger-models-and-interfaces). Related: [contention](contention.md),
 [hardware tricks](hardware-tricks.md).
 
@@ -40,17 +40,18 @@ A quick version outside of the project, with the original ROMs:
   the real machine: the interface needs 58 bytes for its variables.
 - **The tape routines are at the same addresses** in ROM 1 of the 128 and +2 and in ROM 3 of the +3: `0556`, `04C2`, `053F`. This answers an open question
   of [structure](../../structure.md). These ROMs differ from `48.rom` mainly in the free space from `386E` to `3CFF`.
-- **`tape play` refuses at the menu**, because it looks for the tape routines in the visible ROM only.
-- **The debugger shows wrong names:** in the menu of the 128 it says `dec_jr_nz+B`, a name that belongs to the ROM of the 48K.
+- `tape play` refused at the menu, because it looked for the tape routines in the visible ROM only. Solved in step 2.
+- The debugger showed wrong names: in the menu of the 128 it said `dec_jr_nz+B`, a name that belongs to the ROM of the 48K. Now it has no names for the 128 until
+  step 3, unless a debug file is next to the last ROM.
 
 ## How it is built
 
-**Banks** (D319). The machine owns all ROMs and banks, in `memory.rs`; each has a name, such as `rom1` or `3`, and a mark if it is slow. `device/paging.rs` has only the ports `7FFD` and
-`1FFD`, and says which memory is visible where. The ULA has no memory: it gets the handle of the one it draws from, no matter where the CPU sees it. The machine builds its
+**Banks** (D319). The machine owns all ROMs and banks, in `memory.rs`; each has a name, such as `rom1` or `3`, and a mark if it is slow. `device/paging.rs` has only the port `7FFD`, later also
+`1FFD`, and says which memory is visible where and which one is displayed. The ULA has no memory: it gets the handle of the one it draws from, no matter where the CPU sees it. The machine builds its
 table again when a device says that something changed. A slow bank is slow wherever it is visible, see [contention](contention.md).
 
 **Models.** `model/spectrum128.rs` and `model/spectrum_plus3.rs`; the programs are `spectrum128`, `spectrum_plus2` and `spectrum_plus3`. 128 and +2 have the same board and
-differ only in the ROM. The clock is 3.5469 MHz.
+differ only in the ROM. The clock is 3.5469 MHz. The banks are called `0` to `7`, the ROMs `rom0` and `rom1`.
 
 **ROM files.** `--rom` takes one file with 32K or 64K, or several files of 16K in order: `--rom 128-0.rom 128-1.rom` (D317).
 The original ROMs come in this form. So an option may have several values; one that takes a single value reports the second as a mistake.
@@ -64,9 +65,10 @@ ROM off (not looked up).
 - Breakpoints: see [below](#addresses-and-breakpoints).
 - A debug file belongs to one memory. `48.dbg` is used for ROM 1 of the 128 and ROM 3 of the +3, except in the part that is different. The other ROMs show plain addresses,
   because we have no names for them.
-- The registers of the paging device show both ports and what is in each window. Memory that is not visible can already be shown as a memory area of a device.
+- The device `paging` has the registers `rom`, `bank`, `screen` (5 or 7) and `locked`. `set paging.bank 3` works even if the port is locked. `dump 3@0123` shows memory that is not visible.
 
-**Tape.** The drive accepts a tape if *any* ROM of the machine has the routines. `tape run` presses ENTER at the menu, where the 48K gets `LOAD ""`. `basic LINE` works in 48 BASIC
+**Tape.** The drive accepts a tape if *any* ROM of the machine has the routines, but works only while this ROM is visible. `tape run` holds ENTER from the reset on: the first line of the
+menu loads from tape. The 48K gets `LOAD ""` instead. `basic LINE` works in 48 BASIC
 only, and says so elsewhere: 128 BASIC takes letters instead of keywords.
 
 ## Addresses and breakpoints
@@ -121,7 +123,7 @@ The 128 comes before the debugger. Only the 128 has hidden RAM and a bank that c
 1. **Preparation:** the ULA without its own memory, and each device can say which memory is behind an address and which memories exist.
    *Exit:* on 16K and 48K nothing changes, all tests pass. **Built.** The memories of the 48K are `rom0`, `low` (slow, with the screen) and `high`.
 2. **128 and +2:** port `7FFD`, screen in bank 7, lock, several files after `--rom`, contention with their numbers, tapes from the menu.
-   *Exit:* a program writes a different byte into each of the 8 banks and reads all back; both menus appear; a ZC program loads from the menu; the lock holds until a reset.
+   *Exit:* a program writes a different byte into each of the 8 banks and reads all back; both menus appear; a ZC program loads from the menu; the lock holds until a reset. **Built.**
 3. **Addresses in the debugger:** `:` and `@` in all commands that take an address, breakpoints, debug files that belong to one memory, call list, history and step by line.
    *Exit:* `break 3:C123` does not stop in bank 4; `break 5@0123` stops at both addresses; `dump 3@0123` shows a hidden bank; no names of the 48K in ROM 0; `next` works when
    an interrupt switches banks.
@@ -138,4 +140,7 @@ Each step ends with a test by the owner. Contention for the 48K is done, see [co
 - How a ZC program uses more than 64K, and how it chooses board and ROM (D22).
 - Sound chip, Microdrives, network and serial port of Interface 1, disk drives, the joysticks of Interface 2.
 - Names for the other ROMs. They would need a disassembly.
-- The faulty circuit of the 128 where *reading* port `7FFD` changes the banks.
+- The faulty circuit of the 128 where *reading* port `7FFD` changes the banks. The FAQ does not mention it.
+
+**Not verified for the 128:** the length of the interrupt. The FAQ gives none, so it stays at 32 T-states as on the 48K. Also not stated is what the port holds after switching on;
+0 fits, because the ROMs start with it.

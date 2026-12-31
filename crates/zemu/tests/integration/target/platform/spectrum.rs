@@ -13,6 +13,7 @@ mod device {
     mod ula;
 }
 mod model {
+    mod spectrum128;
     mod spectrum48;
 }
 mod rom {

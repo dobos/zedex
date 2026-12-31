@@ -45,9 +45,10 @@ impl RomProfile for Basic48 {
         END_ADDRESS
     }
 
-    fn is_present(&self, machine: &Machine) -> bool {
-        let has_code = |address, code: &[u8]| {
-            machine.copy_memory(address, code.len() as u16) == code
+    fn is_matching(&self, rom: &[u8]) -> bool {
+        let has_code = |address: u16, code: &[u8]| {
+            let start = usize::from(address);
+            rom.get(start..start + code.len()) == Some(code)
         };
         has_code(LOAD_ADDRESS, &LOAD_CODE) && has_code(SAVE_ADDRESS, &SAVE_CODE)
     }

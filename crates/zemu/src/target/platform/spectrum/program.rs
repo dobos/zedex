@@ -24,8 +24,8 @@ use crate::target::platform::spectrum::screenshot::{
 };
 
 /// Description of the options, without the line that names the program.
-const OPTIONS: &str = "  --rom FILE         16K ROM image to boot
-  --screenshot FILE  PNG file to write when the machine has stopped
+const OPTIONS: &str =
+    "  --screenshot FILE  PNG file to write when the machine has stopped
                      (can be left out with --debug or --display)
   --ula on|off       off: no interrupts, keyboard and border; the PNG file
                      shows the screen memory (default: on)
@@ -36,7 +36,7 @@ const OPTIONS: &str = "  --rom FILE         16K ROM image to boot
   --record FILE      new TAP file for everything that programs save";
 
 /// Emulated seconds if no limit is given: long enough to boot the original
-/// ROM.
+/// ROMs.
 const DEFAULT_SECONDS: u64 = 3;
 
 /// Run the program of a model.
@@ -47,12 +47,29 @@ const DEFAULT_SECONDS: u64 = 3;
 /// # Returns
 /// Success, or failure after an error.
 pub fn run_model(model: &Model) -> ExitCode {
-    let Model { program, title, .. } = model;
+    let Model {
+        program,
+        title,
+        rom_count,
+        ..
+    } = model;
+    let (rom, description) = if *rom_count == 1 {
+        ("FILE", "FILE         16K ROM image to boot".to_string())
+    } else {
+        let size = rom_count * ROM_SIZE / 1024;
+        let text = format!(
+            "FILE...      ROM images to boot, together {size}K: \
+             one file, or\n{:21}one for each ROM in their order",
+            ""
+        );
+        ("FILE...", text)
+    };
     let usage = format!(
-        "Usage: {program} --rom FILE \
+        "Usage: {program} --rom {rom} \
          [--cycles N | --seconds S | --debug MODE] OPTIONS\n\n\
          Emulates a {title}. Without a limit it runs for \
-         {DEFAULT_SECONDS} emulated seconds.\n\n{OPTIONS}"
+         {DEFAULT_SECONDS} emulated seconds.\n\n  \
+         --rom {description}\n{OPTIONS}"
     );
     run_program(program, &usage, |options| run_spectrum(model, options))
 }
@@ -64,13 +81,20 @@ pub fn run_model(model: &Model) -> ExitCode {
 /// * `options` - Options of the command line.
 ///
 /// # Errors
-/// Fails if an option is wrong, a file cannot be read or written, or the ROM
-/// does not have 16K.
+/// Fails if an option is wrong, a file cannot be read or written, or the ROMs
+/// do not have the right size.
 fn run_spectrum(
     model: &Model,
     mut options: Options,
 ) -> Result<(), Box<dyn Error>> {
-    let rom_path = PathBuf::from(options.take_required("--rom")?);
+    let rom_paths: Vec<PathBuf> = options
+        .take_values("--rom")
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+    let Some(last_rom_path) = rom_paths.last() else {
+        return Err(UsageError::new("--rom is missing".to_string()).into());
+    };
     let default_limit =
         RunLimit::Cycles(DEFAULT_SECONDS * u64::from(model.clock_rate));
     let settings = RunSettings::take_from(&mut options, default_limit)?;
@@ -87,16 +111,24 @@ fn run_spectrum(
     let record_path = options.take_value("--record");
     options.check_all_taken()?;
 
-    let rom = read_file(&rom_path)?;
-    if rom.len() != ROM_SIZE {
-        return Err(
-            format!("the ROM has {} bytes, not {ROM_SIZE}", rom.len()).into()
-        );
+    let mut rom = Vec::new();
+    for path in &rom_paths {
+        rom.extend(read_file(path)?);
+    }
+    let size = model.rom_count * ROM_SIZE;
+    if rom.len() != size {
+        let found = rom.len();
+        return Err(format!(
+            "the ROM of the {} has {size} bytes, but --rom gives {found}",
+            model.title
+        )
+        .into());
     }
     let mut machine = model.build_machine_with(rom, setup)?;
     let files = FileAccess::default();
     let drive = TapeDrive::connect(&mut machine, &files);
-    let mut programs = vec![rom_path.as_path()];
+    // On larger models, the last ROM is the BASIC that programs call.
+    let mut programs = vec![last_rom_path.as_path()];
     if let Some(path) = &tape_path {
         drive.check_rom(&machine)?;
         drive.insert_tape(&UserFile::new(path))?;
@@ -110,7 +142,7 @@ fn run_spectrum(
     let machine = settings.run(
         machine,
         vec![
-            Box::new(BasicTool),
+            Box::new(BasicTool::new(model.frame_length)),
             Box::new(TapeTool::new(drive)),
             Box::new(ScreenDumpTool::new(files.clone())),
         ],

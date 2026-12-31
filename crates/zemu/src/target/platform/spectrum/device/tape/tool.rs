@@ -11,7 +11,7 @@ use crate::device::drive::{DriveAction, Request};
 use crate::device::keyboard::Key;
 use crate::host::files::{FileAccess, UserFile};
 use crate::target::platform::spectrum::rom::basic48::basic::{
-    prepare_line, run_until_address,
+    IDLE_CHECKS, prepare_line, run_until_address,
 };
 
 /// Option of `tape run` that stops at the first instruction of the program.
@@ -22,6 +22,9 @@ const START_NAME: &str = "main";
 const REPLACE_OPTION: &str = "--replace";
 /// Ending of the names of tape files.
 const FILE_ENDING: &str = "tap";
+/// How often another ROM may come past the address of the load routine before
+/// the tool gives up.
+const LARGEST_DETOUR: u32 = 100;
 /// Name for a file without a usable name.
 const UNKNOWN_NAME: &str = "unnamed";
 
@@ -438,7 +441,7 @@ impl TapeTool {
             })
     }
 
-    /// Enter `LOAD ""` and stop when the ROM wants the first block.
+    /// Let the ROM load, and stop when it wants the first block.
     ///
     /// # Arguments
     /// * `debugger` - Debugger with the machine, just reset.
@@ -446,21 +449,57 @@ impl TapeTool {
     ///
     /// # Errors
     /// Fails if the machine stops before that.
+    ///
+    /// # Details
+    /// The 48K gets the line `LOAD ""`. Larger models begin with a menu whose
+    /// first line loads from tape. They only need ENTER, which the menu also
+    /// takes if the key is held since the reset.
     fn enter_load_command(
         &self,
         debugger: &mut Debugger,
         is_pausing: &mut dyn FnMut() -> bool,
     ) -> Result<(), ToolError> {
-        prepare_line(debugger, "LOAD \"\"", is_pausing)?;
+        if self.drive.is_rom_visible(debugger.get_machine()) {
+            prepare_line(debugger, "LOAD \"\"", is_pausing)?;
+        }
         // The first block is wanted while the key is still pressed.
         debugger.get_machine_mut().press_key(Key::Enter);
-        let address = self.drive.get_load_address();
-        let result = run_until_address(debugger, address, is_pausing);
+        let result = self.run_until_loading(debugger, is_pausing);
         debugger.get_machine_mut().release_all_keys();
         if !result? {
             return Err("the ROM does not start to load".into());
         }
         Ok(())
+    }
+
+    /// Run until the load routine begins.
+    ///
+    /// # Arguments
+    /// * `debugger` - Debugger with the machine.
+    /// * `is_pausing` - Function that is asked regularly whether to pause.
+    ///
+    /// # Returns
+    /// False if this does not happen within some seconds of emulated time.
+    ///
+    /// # Errors
+    /// Fails if the machine stops at a breakpoint or the user pauses it.
+    fn run_until_loading(
+        &self,
+        debugger: &mut Debugger,
+        is_pausing: &mut dyn FnMut() -> bool,
+    ) -> Result<bool, ToolError> {
+        let address = self.drive.get_load_address();
+        for _ in 0..LARGEST_DETOUR {
+            if !run_until_address(debugger, address, IDLE_CHECKS, is_pausing)? {
+                return Ok(false);
+            }
+            if self.drive.is_rom_visible(debugger.get_machine()) {
+                return Ok(true);
+            }
+            // Another ROM has other code at this address.
+            debugger.run(Goal::Steps(1), is_pausing);
+        }
+        Ok(false)
     }
 
     /// Run the machine until the program begins.

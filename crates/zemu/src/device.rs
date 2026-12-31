@@ -9,7 +9,7 @@ use contention::DelayTable;
 use keyboard::Key;
 use video::Frame;
 
-use crate::memory::{Mapping, MemoryMap};
+use crate::memory::{Mapping, MemoryHandle, MemoryMap};
 
 /// An effect tells the machine whether a device changed its connections.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,6 +137,15 @@ pub trait Device: Send {
         clock: u64,
     ) -> Option<Effect> {
         let _ = (address, value, clock);
+        None
+    }
+
+    /// Get the memory that the device wants to have displayed.
+    ///
+    /// # Returns
+    /// The memory, or nothing if the device does not choose it. The video
+    /// device finds it in the memory map.
+    fn get_displayed_memory(&self) -> Option<MemoryHandle> {
         None
     }
 

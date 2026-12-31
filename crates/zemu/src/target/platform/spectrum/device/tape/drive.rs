@@ -113,19 +113,35 @@ impl TapeDrive {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Check that the drive knows the ROM of a machine.
+    /// Check that the drive knows a ROM of a machine.
     ///
     /// # Arguments
-    /// * `machine` - The machine.
+    /// * `machine` - The machine. The ROM can be hidden at present.
     ///
     /// # Errors
-    /// Fails for another ROM.
+    /// Fails if it has only other ROMs.
     pub fn check_rom(&self, machine: &Machine) -> Result<(), String> {
-        if self.get_state().profile.is_present(machine) {
+        let state = self.get_state();
+        let map = machine.get_memory_map();
+        let mut memories = map.list_memories().into_iter();
+        if memories
+            .any(|memory| state.profile.is_matching(map.get_bytes(memory)))
+        {
             Ok(())
         } else {
             Err("tape needs the original 48K ROM".to_string())
         }
+    }
+
+    /// Check whether the CPU sees the ROM with the tape routines.
+    ///
+    /// # Arguments
+    /// * `machine` - The machine.
+    ///
+    /// # Returns
+    /// False if another ROM is visible, for example that of the menu.
+    pub fn is_rom_visible(&self, machine: &Machine) -> bool {
+        self.get_state().is_rom_visible(machine)
     }
 
     /// Get the routine of the ROM that reads a block.
@@ -312,7 +328,7 @@ impl Drive for TapeDrive {
 
     fn handle_address(&mut self, machine: &mut Machine) -> DriveAnswer {
         let mut state = self.get_state();
-        if !state.is_on || !state.profile.is_present(machine) {
+        if !state.is_on || !state.is_rom_visible(machine) {
             return DriveAnswer::NotMine;
         }
         if machine.cpu.registers.pc == state.profile.get_load_address() {
@@ -324,6 +340,22 @@ impl Drive for TapeDrive {
 }
 
 impl TapeState {
+    /// Check whether the CPU sees the ROM with the tape routines.
+    ///
+    /// # Arguments
+    /// * `machine` - The machine.
+    ///
+    /// # Returns
+    /// True if both routines are at their addresses.
+    fn is_rom_visible(&self, machine: &Machine) -> bool {
+        let map = machine.get_memory_map();
+        let address = self.profile.get_load_address();
+        map.locate_address(address).is_some_and(|(memory, offset)| {
+            offset == usize::from(address)
+                && self.profile.is_matching(map.get_bytes(memory))
+        })
+    }
+
     /// Add the name of a file to an error.
     ///
     /// # Arguments

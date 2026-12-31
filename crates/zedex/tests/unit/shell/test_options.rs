@@ -35,4 +35,18 @@ fn verify_malformed_options() {
     assert!(parse_text("--rom").is_err());
     assert!(parse_text("rom a.rom").is_err());
     assert!(parse_text("--rom a --rom b").is_err());
+    assert!(parse_text("--rom --speed 2").is_err());
+}
+
+/// Verify options with several values, and those that take only one.
+#[test]
+fn verify_several_values() {
+    let mut options = parse_text("--rom a b c --speed 2 --tape d e").unwrap();
+    assert_eq!(options.take_values("--rom"), ["a", "b", "c"]);
+    assert!(options.take_values("--rom").is_empty());
+    assert_eq!(options.take_values("--speed"), ["2"]);
+    assert!(options.take_value("--other").is_none());
+    assert_eq!(options.take_value("--tape").as_deref(), Some("d"));
+    let error = options.check_all_taken().unwrap_err();
+    assert_eq!(error.to_string(), "--tape takes one value, but e follows");
 }

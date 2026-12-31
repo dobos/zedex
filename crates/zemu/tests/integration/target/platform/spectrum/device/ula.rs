@@ -5,10 +5,72 @@
 //! waits if HL is in slow memory, and works for 3 T-states.
 
 use zemu::machine::Machine;
+use zemu::target::platform::spectrum::model::Model;
 use zemu::target::platform::spectrum::model::spectrum48::SPECTRUM_48;
+use zemu::target::platform::spectrum::model::spectrum128::SPECTRUM_128;
 
-/// First T-state of a frame with a delay.
-const FIRST_DELAY: u64 = 14_335;
+/// A board is a model with the numbers of the FAQ.
+struct Board {
+    model: Model,
+    /// First T-state of a frame with a delay.
+    first_delay: u64,
+    /// T-states of a line.
+    line_length: u64,
+    /// The bank at `C000`, if the model has banks.
+    bank: Option<u8>,
+}
+
+/// The 48K.
+const BOARD_48: Board = Board {
+    model: SPECTRUM_48,
+    first_delay: 14_335,
+    line_length: 224,
+    bank: None,
+};
+
+/// The 128 with the fast bank 0 at `C000`.
+const BOARD_128: Board = Board {
+    model: SPECTRUM_128,
+    first_delay: 14_361,
+    line_length: 228,
+    bank: Some(0),
+};
+
+impl Board {
+    /// Check whether the CPU has to wait for an address.
+    ///
+    /// # Arguments
+    /// * `address` - The address of memory, or a port.
+    ///
+    /// # Returns
+    /// True in slow memory.
+    fn is_slow(&self, address: u16) -> bool {
+        match address >> 14 {
+            1 => true,
+            3 => self.bank.is_some_and(|bank| bank % 2 == 1),
+            _ => false,
+        }
+    }
+
+    /// Get the delay of the FAQ.
+    ///
+    /// # Arguments
+    /// * `clock` - T-state of the first frame.
+    ///
+    /// # Returns
+    /// T-states to wait.
+    fn get_delay(&self, clock: u64) -> u64 {
+        let Some(time) = clock.checked_sub(self.first_delay) else {
+            return 0;
+        };
+        let line = time / self.line_length;
+        let position = time % self.line_length;
+        if line >= 192 || position >= 128 {
+            return 0;
+        }
+        6_u64.saturating_sub(position % 8)
+    }
+}
 
 /// Bytes of an instruction and what it does. `2x1` is `1 x 2` in the FAQ: two
 /// times 1 T-state. `n` is the address `NN`, `io` a port access.
@@ -92,53 +154,40 @@ const INSTRUCTIONS: [(&[u8], &str); 59] = [
 /// Stands for both bytes of the address `NN`. The test fills it in.
 const NN: u8 = 0xAA;
 
-/// Get the delay of the FAQ.
-///
-/// # Arguments
-/// * `clock` - T-state of the first frame.
-///
-/// # Returns
-/// T-states to wait.
-fn get_delay(clock: u64) -> u64 {
-    let Some(time) = clock.checked_sub(FIRST_DELAY) else {
-        return 0;
-    };
-    let (line, position) = (time / 224, time % 224);
-    if line >= 192 || position >= 128 {
-        return 0;
-    }
-    6_u64.saturating_sub(position % 8)
-}
-
 /// Calculate from the FAQ when an instruction ends.
 ///
 /// # Arguments
+/// * `board` - The board.
 /// * `text` - What the instruction does.
 /// * `clock` - When it begins.
-/// * `is_code_slow` - True if the program is in slow memory.
-/// * `is_data_slow` - True if all other addresses are.
+/// * `program` - Address of the instruction.
+/// * `data` - All other addresses are near this one.
 /// * `port` - The port of `io`.
 ///
 /// # Returns
 /// The T-state behind it.
 fn calculate_end(
+    board: &Board,
     text: &str,
     mut clock: u64,
-    is_code_slow: bool,
-    is_data_slow: bool,
+    program: u16,
+    data: u16,
     port: u16,
 ) -> u64 {
     for part in text.split(' ') {
         if part == "io" {
-            let is_high = port & 0xC000 == 0x4000;
-            let stops = match (is_high, port & 1) {
+            let stops = match (board.is_slow(port), port & 1) {
                 (false, 0) => "NCNN",
                 (false, _) => "NNNN",
                 (true, 0) => "CCNN",
                 (true, _) => "CCCC",
             };
             for stop in stops.chars() {
-                clock += if stop == 'C' { get_delay(clock) } else { 0 };
+                clock += if stop == 'C' {
+                    board.get_delay(clock)
+                } else {
+                    0
+                };
                 clock += 1;
             }
             continue;
@@ -146,9 +195,9 @@ fn calculate_end(
         let (place, time) = part.split_once(':').unwrap();
         let (count, time) = time.split_once('x').unwrap_or(("1", time));
         let is_code = place.starts_with("pc");
-        let is_slow = if is_code { is_code_slow } else { is_data_slow };
+        let is_slow = board.is_slow(if is_code { program } else { data });
         for _ in 0..count.parse().unwrap() {
-            clock += if is_slow { get_delay(clock) } else { 0 };
+            clock += if is_slow { board.get_delay(clock) } else { 0 };
             clock += time.parse::<u64>().unwrap();
         }
     }
@@ -158,6 +207,7 @@ fn calculate_end(
 /// Run one instruction at a certain moment.
 ///
 /// # Arguments
+/// * `board` - The board.
 /// * `code` - Its bytes.
 /// * `start` - The moment, in T-states since the machine started.
 /// * `program` - Address of the instruction.
@@ -165,8 +215,18 @@ fn calculate_end(
 ///
 /// # Returns
 /// The T-state behind it.
-fn run_instruction(code: &[u8], start: u64, program: u16, data: u16) -> u64 {
-    let mut machine = SPECTRUM_48.build_machine(vec![0; 0x4000]).unwrap();
+fn run_instruction(
+    board: &Board,
+    code: &[u8],
+    start: u64,
+    program: u16,
+    data: u16,
+) -> u64 {
+    let rom = vec![0; board.model.rom_count * 0x4000];
+    let mut machine = board.model.build_machine(rom).unwrap();
+    if let Some(bank) = board.bank {
+        machine.write_port(0x7FFD, bank);
+    }
     // LD A,0 takes 7 T-states and all others are NOP, so any time can be met.
     let long_count =
         (0..4).find(|n| (start - n * 7).is_multiple_of(4)).unwrap();
@@ -211,34 +271,49 @@ fn finish_instruction(machine: &mut Machine) {
     }
 }
 
-/// Verify the time of each kind of instruction at 8 moments and with program
+/// Verify the time of each kind of instruction at 9 moments and with program
 /// and data in slow and in fast memory.
 #[test]
 fn verify_instructions() {
+    for place in [
+        (0x6000, 0x7080),
+        (0x6000, 0x9080),
+        (0x8000, 0x7080),
+        (0x8000, 0x9080),
+    ] {
+        check_instructions(&BOARD_48, place);
+    }
+}
+
+/// Verify the same on the 128, where the bank at `C000` can be slow, too.
+#[test]
+fn verify_instructions_in_banks() {
+    let slow_board = Board {
+        bank: Some(1),
+        ..BOARD_128
+    };
+    check_instructions(&BOARD_128, (0x6000, 0xD080));
+    check_instructions(&BOARD_128, (0xC000, 0x7080));
+    check_instructions(&slow_board, (0x8000, 0xD080));
+    check_instructions(&slow_board, (0xC000, 0x9080));
+}
+
+/// Check the time of each kind of instruction at 9 moments.
+///
+/// # Arguments
+/// * `board` - The board.
+/// * `place` - Address of the instruction, and the one in all registers.
+fn check_instructions(board: &Board, place: (u16, u16)) {
+    let (program, data) = place;
     for (code, text) in INSTRUCTIONS {
-        for moment in FIRST_DELAY - 1..FIRST_DELAY + 8 {
-            for (program, data) in [
-                (0x6000, 0x7080),
-                (0x6000, 0x9080),
-                (0x8000, 0x7080),
-                (0x8000, 0x9080),
-            ] {
-                let is_code_slow = program < 0x8000;
-                let is_data_slow = data < 0x8000;
-                let port = find_port(code, data);
-                let end = calculate_end(
-                    text,
-                    moment,
-                    is_code_slow,
-                    is_data_slow,
-                    port,
-                );
-                assert_eq!(
-                    run_instruction(code, moment, program, data) - moment,
-                    end - moment,
-                    "{code:02X?} at {program:04X} with {data:04X}, {moment}"
-                );
-            }
+        for moment in board.first_delay - 1..board.first_delay + 8 {
+            let port = find_port(code, data);
+            let end = calculate_end(board, text, moment, program, data, port);
+            assert_eq!(
+                run_instruction(board, code, moment, program, data) - moment,
+                end - moment,
+                "{code:02X?} at {program:04X} with {data:04X}, {moment}"
+            );
         }
     }
 }
@@ -263,6 +338,8 @@ fn find_port(code: &[u8], data: u16) -> u16 {
 /// Verify the two examples of the FAQ: `LD (HL),A` at 25000 and at 40000.
 #[test]
 fn verify_examples() {
-    assert_eq!(run_instruction(&[0x77], 14_335, 25_000, 26_000), 14_352);
-    assert_eq!(run_instruction(&[0x77], 14_335, 40_000, 26_000), 14_344);
+    let run_example =
+        |program| run_instruction(&BOARD_48, &[0x77], 14_335, program, 26_000);
+    assert_eq!(run_example(25_000), 14_352);
+    assert_eq!(run_example(40_000), 14_344);
 }
