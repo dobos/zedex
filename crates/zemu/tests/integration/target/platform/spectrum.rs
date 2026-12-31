@@ -9,8 +9,8 @@ use zemu::device::video::Frame;
 use zemu::target::platform::spectrum::screen::{HEIGHT, WIDTH};
 
 mod device {
-    mod contention;
     mod tape;
+    mod ula;
 }
 mod model {
     mod spectrum48;

@@ -51,7 +51,7 @@ addresses with independent data for each T-state. Only the bus has to add the wa
   rule for ports. For the +2A and +3 it will also have to say that internal work does not wait. This names no computer, so it may be in the general part.
 - `machine.rs`: the bus keeps a list of slow pages, renewed together with the list of readers and writers. So a slow bank at `C000` works without extra code.
   Before each access to a slow page, it adds `table[clock % frame length]`.
-- `device/contention.rs` of the Spectrum builds the table from three numbers of the model.
+- `device/ula.rs` of the Spectrum builds the table from three numbers of the model. It belongs to the ULA (owner).
 - Option `--contention on|off` for all models, and in Studio. `--ula off` has no contention, because there is no ULA.
 
 ## What it changes
@@ -70,7 +70,8 @@ Measured, first in an experiment, and the same in the final version:
   without waits. To compare two versions of a routine, `--contention off` is the better measure.
 - **The stack of our ZC programs is slow memory:** `SP` is `7FEE` when `main` of `triangles.zc` returns, just below the program. Every call and every variable on the stack may have to wait. How
   much a stack above `8000` would save is not measured; it is an idea for [optimizations](optimizations.md).
-- **The emulator** became about 5 % slower, from 342 to 327 times the speed of the real machine.
+- **The emulator** became about 9 % slower, measured with `--contention off`, where the CPU does the same work as before: from 342 to 313 times the speed of the real machine. With contention
+  it is 327 times, because some of the T-states are only waiting.
 
 ## Steps (all done)
 

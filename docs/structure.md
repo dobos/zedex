@@ -60,8 +60,7 @@ There are two sides: the **target** is the computer that is emulated, the **host
         model/spectrum_plus3.rs                  later: +3, and +2A, which has no disk drive
         program.rs                               options, tape and pictures, for the programs of all models
         keyboard.rs, screen.rs, screenshot.rs
-        device/ula.rs                            picture, keyboard, border
-        device/contention.rs                     when the ULA makes the CPU wait
+        device/ula.rs                            picture, keyboard, border, and when the CPU has to wait
         device/paging.rs                         later: the banks and the ports that switch them (D33)
         device/sound.rs                          later: the AY chip
         device/tape.rs, tape/drive.rs, tool.rs

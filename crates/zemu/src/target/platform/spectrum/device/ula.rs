@@ -1,17 +1,18 @@
 //! The ULA of the 16K and 48K Spectrum: picture, frame interrupt and keyboard.
+//!
+//! It reads the screen from the memory chips that the CPU uses, too, and stops
+//! the CPU meanwhile. The numbers for this are from the FAQ of
+//! comp.sys.sinclair, see `docs/agent/plan/contention.md`.
 
 use crate::device::contention::DelayTable;
 use crate::device::keyboard::Key;
 use crate::device::video::Frame;
 use crate::device::{Device, DeviceRegister, Effect, MemoryArea, MemoryRange};
-use crate::target::platform::spectrum::device::contention::{
-    FrameTiming, build_delay_table,
-};
 use crate::target::platform::spectrum::keyboard::{
     Keyboard, has_equivalent, list_strokes,
 };
 use crate::target::platform::spectrum::screen::{
-    DISPLAY_SIZE, add_border, decode_screen,
+    DISPLAY_SIZE, HEIGHT, add_border, decode_screen,
 };
 
 /// First address of the memory behind the ULA.
@@ -20,6 +21,10 @@ pub const MEMORY_ADDRESS: u16 = 0x4000;
 pub const MEMORY_SIZE: usize = 0x4000;
 /// T-states from one frame to the next.
 pub const FRAME_LENGTH: u64 = 69_888;
+/// Delays while the ULA draws a line. They repeat every 8 T-states.
+const DELAYS: [u8; 8] = [6, 5, 4, 3, 2, 1, 0, 0];
+/// T-states of a line in which the ULA draws.
+const DRAWING_LENGTH: usize = 128;
 /// When the picture is drawn.
 const TIMING: FrameTiming = FrameTiming {
     frame_length: FRAME_LENGTH,
@@ -39,6 +44,16 @@ const MICROPHONE_BIT: u8 = 0x08;
 const SPEAKER_BIT: u8 = 0x10;
 /// Bit of the port that reads the tape input.
 const EAR_BIT: u8 = 0x40;
+
+/// A frame timing tells when the ULA of a model draws.
+struct FrameTiming {
+    /// T-states from one frame to the next.
+    frame_length: u64,
+    /// T-states from one line to the next.
+    line_length: usize,
+    /// T-states from the interrupt to the first delay.
+    first_delay: usize,
+}
 
 /// A snapshot holds what the television showed in the last frame.
 ///
@@ -281,6 +296,48 @@ impl Device for Ula {
             name: "contents",
             bytes: &self.memory,
         }]
+    }
+}
+
+/// Build the table of the delays of a ULA.
+///
+/// # Arguments
+/// * `timing` - When it draws.
+///
+/// # Returns
+/// The table for all lines of a frame.
+fn build_delay_table(timing: &FrameTiming) -> DelayTable {
+    let mut delays = vec![0; timing.frame_length as usize];
+    for line in 0..HEIGHT {
+        let start = timing.first_delay + line * timing.line_length;
+        let pattern = DELAYS.iter().cycle();
+        let places = &mut delays[start..start + DRAWING_LENGTH];
+        for (place, delay) in places.iter_mut().zip(pattern) {
+            *place = *delay;
+        }
+    }
+    DelayTable::new(delays, find_port_stops)
+}
+
+/// Find out when the ULA can stop a port access.
+///
+/// # Arguments
+/// * `port` - All 16 bits of the port address.
+///
+/// # Returns
+/// True for each T-state before which it can stop the CPU.
+///
+/// # Details
+/// The ULA takes a port from `4000` to `7FFF` for its memory. Even ports are
+/// its own, and it answers them only when it has time.
+fn find_port_stops(port: u16) -> [bool; 4] {
+    let is_like_memory = port & 0xC000 == 0x4000;
+    let is_even = port & 1 == 0;
+    match (is_like_memory, is_even) {
+        (false, false) => [false; 4],
+        (false, true) => [false, true, false, false],
+        (true, true) => [true, true, false, false],
+        (true, false) => [true; 4],
     }
 }
 
