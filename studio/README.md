@@ -109,6 +109,7 @@ start; `Zedex: Open Display of the Emulator` opens it again.
   `main+3`. In parentheses, it shows the byte and the word at this address:
   `(hl)`, `(ix+5)`.
 - A breakpoint on a line without code moves to the next line with code.
+- **Breakpoints without a source line:** see [below](#breakpoints-at-an-address).
 - Code without source, such as that of the ROM, is passed over by `F10` and
   `F11`. In the call stack it is gray.
 - If the program needs a tape, it stops, and a window for the file opens. The
@@ -153,6 +154,52 @@ another one:
 "zedex.build.results": ["tape", "debugFile", "assembly"]
 ```
 
+### Breakpoints at an address
+
+Click `+` at the top of the _Breakpoints_ view (_Add Function Breakpoint_) and
+enter the same text as after the command `break`:
+
+| Text                   | Where the machine stops                                |
+| ---------------------- | ------------------------------------------------------ |
+| `print_text`           | at this function or label                              |
+| `0C0A`                 | at this address                                        |
+| `3:C123`               | at `C123` while memory bank 3 is there                 |
+| `3@0123`               | at byte `0123` of bank 3, wherever the program sees it |
+| `rom1:0556`            | at this address of ROM 1                               |
+| `8100 if 3:C000`       | at `8100`, but only while bank 3 is at `C000`          |
+| `8100 if 3@0123 == 05` | at `8100`, but only if this byte of bank 3 is `05`     |
+
+- Numbers are hexadecimal.
+- A gray breakpoint has no effect. The reason appears under the mouse, for example
+  that the name is unknown. After you load another program, it is tried again.
+- VS Code keeps these breakpoints for the next start. That is why registers such
+  as `$hl` do not work here.
+
+### Spectrum 128 and +2
+
+They need both ROMs, in this order:
+
+```json
+{
+  "type": "zedex",
+  "request": "launch",
+  "name": "Debug on the 128",
+  "machine": "spectrum128",
+  "program": "${workspaceFolder}/examples/z80/spectrum/basic48/demo.asm",
+  "rom": [
+    "${workspaceFolder}/third_party/spectrum-roms/128-0.rom",
+    "${workspaceFolder}/third_party/spectrum-roms/128-1.rom"
+  ],
+  "stopOnEntry": true
+}
+```
+
+- **Visible memory** in the _Variables_ view shows the memory at each part of the
+  addresses: `0000: rom1`, `4000: 5`, `8000: 2`, `C000: 0`. For a caller, it is what
+  the caller saw. To switch, enter `set paging.bank 3` in the debug console.
+- A breakpoint at a source line stops only in the bank of the program.
+- For `F5` without `launch.json`, the machine is always a Spectrum with 48K.
+
 ### Debug console
 
 The debug console takes [the commands of `zdb`](https://github.com/dobos/zedex/blob/master/docs/debugger.md). They also
@@ -172,7 +219,7 @@ work while the program runs. Some examples:
   the project.
 - The commands use the routine that is selected in the call stack. This replaces
   `up`, `down` and `frame`.
-- `break` sets breakpoints, also at addresses in the ROM. The editor does not
+- `break` sets breakpoints here, too. The editor does not
   show them; `break` alone lists all, and `delete` removes them.
 - `!` for commands of the shell does not work here, because the debugger has no
   password. Use the terminal.
@@ -212,16 +259,16 @@ choose the ROM in the list at the top of the _Run and Debug_ view:
 }
 ```
 
-| Attribute           | Meaning                                                        | Without it        |
-| ------------------- | -------------------------------------------------------------- | ----------------- |
-| `program`           | a main source (`.asm`, `.zc`), which is built first, or a tape | only the ROM runs |
-| `stopOnEntry`       | stop at the label `main`, in ZC at its first statement         | `false`           |
-| `machine`           | the emulator: `spectrum48` or `spectrum16`                     | `spectrum48`      |
-| `rom`               | the ROM                                                        | `zedex.rom`       |
-| `display`           | show the screen and run at the speed of the real machine       | `true`            |
-| `displayPort`       | port of the page with the screen                               | `8048`            |
-| `contention`        | the ULA makes the CPU wait, as on the real machine             | `true`            |
-| `emulatorArguments` | more options for the emulator                                  | none              |
+| Attribute           | Meaning                                                                     | Without it        |
+| ------------------- | --------------------------------------------------------------------------- | ----------------- |
+| `program`           | a main source (`.asm`, `.zc`), which is built first, or a tape              | only the ROM runs |
+| `stopOnEntry`       | stop at the label `main`, in ZC at its first statement                      | `false`           |
+| `machine`           | the emulator: `spectrum48`, `spectrum16`, `spectrum128` or `spectrum_plus2` | `spectrum48`      |
+| `rom`               | the ROM, or a list of ROMs                                                  | `zedex.rom`       |
+| `display`           | show the screen and run at the speed of the real machine                    | `true`            |
+| `displayPort`       | port of the page with the screen                                            | `8048`            |
+| `contention`        | the ULA makes the CPU wait, as on the real machine                          | `true`            |
+| `emulatorArguments` | more options for the emulator                                               | none              |
 
 Programs start from a tape. This needs a ROM with the tape routines of the
 original one at the same addresses. Other ROMs can be debugged without `program`.

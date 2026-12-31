@@ -154,7 +154,7 @@ It needs the tape signal of phase 6; blocks served through the ROM take no time 
 
 ### Open: sound while the machine is stopped
 
-Sound probably has to be silent when the debugger stops the machine, so that it does not make noise. Whether
+See the draft in [sound](sound.md). Sound probably has to be silent when the debugger stops the machine, so that it does not make noise. Whether
 this is a problem at all is not known yet. The owner thinks about it; to be settled when sound is built.
 
 ## Limits at first
@@ -180,4 +180,4 @@ Each step ends with something the owner can try.
    *Test:* the copyright screen in the browser, together with `zdb`.
 4. **Keyboard in the browser. Done.** By character, not by position.
    *Test:* typing BASIC in the browser.
-5. **Contention**, and drawing in step with the beam. Then sound and tape.
+5. **Contention**, and drawing in step with the beam. Then [sound](sound.md) and tape. Also on the list: [device status](device_status.md) in the page.

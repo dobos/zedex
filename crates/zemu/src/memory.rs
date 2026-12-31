@@ -550,33 +550,8 @@ impl MemoryMap {
     /// The parts in ascending order of their addresses. Empty if the memory
     /// is hidden, several if it is visible more than once.
     pub fn list_mappings(&self, memory: MemoryHandle) -> Vec<Mapping> {
-        let mut mappings: Vec<Mapping> = Vec::new();
-        for page in 0..=u8::MAX {
-            let first = u16::from_be_bytes([page, 0]);
-            let last = u16::from_be_bytes([page, u8::MAX]);
-            let Some((found, offset)) = self.locate_address(first) else {
-                continue;
-            };
-            if found != memory {
-                continue;
-            }
-            match mappings.last_mut() {
-                Some(mapping)
-                    if mapping.last.checked_add(1) == Some(first)
-                        && mapping.offset
-                            + usize::from(first - mapping.first)
-                            == offset =>
-                {
-                    mapping.last = last;
-                }
-                _ => mappings.push(Mapping {
-                    first,
-                    last,
-                    memory,
-                    offset,
-                }),
-            }
-        }
+        let mut mappings = self.get_layout().list_mappings();
+        mappings.retain(|mapping| mapping.memory == memory);
         mappings
     }
 }

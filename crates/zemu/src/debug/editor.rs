@@ -19,8 +19,9 @@ use zedex::vscode::debug::{
 use super::console::SharedLink;
 use super::console::session::{Ending, describe_consequence};
 use crate::debug::symbols::{LineCode, MacroCode, SourcePlace};
+use crate::debug::text::parse_breakpoint;
 use crate::debug::{
-    Debugger, Goal, LineMode, Place, RunTime, StopReason, Tool,
+    Condition, Debugger, Goal, LineMode, Place, RunTime, StopReason, Tool,
 };
 use crate::device::drive::{DriveAction, Request};
 use crate::host::display::LiveDisplay;
@@ -53,15 +54,44 @@ enum Run {
     },
 }
 
-/// A file breakpoint is a line at which the user wants to stop.
+/// A breakpoint list is what the editor replaces as a whole.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum BreakpointList {
+    /// The breakpoints at the lines of a source file.
+    File(PathBuf),
+    /// Those that the user has typed.
+    Typed,
+}
+
+/// A wanted place is where the user wants to stop.
 #[derive(Clone, Debug)]
-struct FileBreakpoint {
-    /// The line that the user has chosen.
-    wanted_line: usize,
+enum WantedPlace {
+    /// A line in a source file.
+    Line(PathBuf, usize),
+    /// A text as after the command `break`.
+    Text(String),
+}
+
+/// Found code is what a wanted place means in the program that is loaded.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct FoundCode {
+    /// The line that has code, which can be a later one. Nothing for a text.
+    line: Option<usize>,
+    /// Places of the code.
+    places: Vec<Place>,
+    /// What has to be true to stop there.
+    condition: Option<Condition>,
+}
+
+/// An editor breakpoint is one that the editor knows.
+#[derive(Clone, Debug)]
+struct EditorBreakpoint {
+    /// Where the user wants to stop.
+    wanted: WantedPlace,
     /// What has become of it, for the editor.
     state: Breakpoint,
-    /// Places of its code.
-    places: Vec<Place>,
+    /// Its code. Without a place if it has no effect.
+    code: FoundCode,
 }
 
 /// An adapter carries out the requests of an editor until it leaves.
@@ -90,8 +120,8 @@ pub struct Adapter<'a> {
     /// Number of macros that begin at the next instruction and that the user
     /// has entered, from the outermost one.
     entered_macros: usize,
-    /// The breakpoints in each source file.
-    breakpoints: BTreeMap<PathBuf, Vec<FileBreakpoint>>,
+    /// All breakpoints of the editor.
+    breakpoints: BTreeMap<BreakpointList, Vec<EditorBreakpoint>>,
     /// Number of the last breakpoint.
     breakpoint_number: usize,
     /// Breakpoints that somebody else has set.
@@ -173,8 +203,8 @@ impl<'a> Adapter<'a> {
             }
             self.announce_request();
         };
-        for path in self.breakpoints.keys().cloned().collect::<Vec<_>>() {
-            self.remove_breakpoints(&path);
+        for list in self.breakpoints.keys().cloned().collect::<Vec<_>>() {
+            self.remove_breakpoints(&list);
         }
         ending
     }
@@ -363,7 +393,21 @@ impl<'a> Adapter<'a> {
                 return Ok((Reply::Done, Some(Event::Initialized)));
             }
             Action::SetBreakpoints { path, lines } => {
-                Reply::Breakpoints(self.set_breakpoints(&path, &lines))
+                let path = resolve_links(Path::new(&path));
+                let build = |line| WantedPlace::Line(path.clone(), line);
+                let wanted = lines.into_iter().map(build).collect();
+                Reply::Breakpoints(
+                    self.set_breakpoints(&BreakpointList::File(path), wanted),
+                )
+            }
+            Action::SetTypedBreakpoints { texts } => {
+                let wanted = texts.into_iter().map(WantedPlace::Text);
+                Reply::Breakpoints(
+                    self.set_breakpoints(
+                        &BreakpointList::Typed,
+                        wanted.collect(),
+                    ),
+                )
             }
             Action::FinishConfiguration => {
                 return Ok((Reply::Done, self.begin()));
@@ -593,12 +637,13 @@ impl<'a> Adapter<'a> {
         let macros = symbols.count_macro_starts(pc);
         let has_breakpoint = |place: &SourcePlace| {
             let location = place.file.location.as_deref();
-            let breakpoints = location
-                .and_then(|path| self.breakpoints.get(&resolve_links(path)));
+            let list =
+                location.map(|path| BreakpointList::File(resolve_links(path)));
+            let breakpoints = list.and_then(|list| self.breakpoints.get(&list));
             breakpoints.into_iter().flatten().any(|breakpoint| {
-                let mut places = breakpoint.places.iter();
+                let mut places = breakpoint.code.places.iter();
                 places.any(|place| place.is_reached(map, address))
-                    && breakpoint.state.line == Ok(place.line)
+                    && breakpoint.code.line == Some(place.line)
             })
         };
         let place = symbols.find_place(pc);
@@ -607,67 +652,128 @@ impl<'a> Adapter<'a> {
         level.map_or(0, |level| macros.saturating_sub(level))
     }
 
-    /// Replace the breakpoints in a source file.
+    /// Replace the breakpoints of a list.
     ///
     /// # Arguments
-    /// * `path` - The file, as the editor knows it.
-    /// * `lines` - The lines.
+    /// * `list` - The list.
+    /// * `wanted` - Where the user wants to stop now.
     ///
     /// # Returns
     /// What has become of each of them.
     fn set_breakpoints(
         &mut self,
-        path: &str,
-        lines: &[usize],
+        list: &BreakpointList,
+        wanted: Vec<WantedPlace>,
     ) -> Vec<Breakpoint> {
-        let path = resolve_links(Path::new(path));
-        self.remove_breakpoints(&path);
-        let mut breakpoints = Vec::new();
-        for line in lines {
+        self.remove_breakpoints(list);
+        let mut states = Vec::new();
+        for wanted in wanted {
             self.breakpoint_number += 1;
             let number = self.breakpoint_number;
-            breakpoints.push(self.place_breakpoint(&path, *line, number));
+            states.push(self.place_breakpoint(list, wanted, number));
         }
-        let states = breakpoints
-            .iter()
-            .map(|breakpoint| breakpoint.state.clone());
-        let states = states.collect();
-        self.breakpoints.insert(path, breakpoints);
         states
     }
 
-    /// Set a breakpoint at a line, if it has code.
+    /// Add a breakpoint to a list, and set it if its code is known.
     ///
     /// # Arguments
-    /// * `path` - The file.
-    /// * `line` - The line.
+    /// * `list` - The list.
+    /// * `wanted` - Where the user wants to stop.
     /// * `number` - Number of the breakpoint.
     ///
     /// # Returns
-    /// The breakpoint.
+    /// What has become of it.
     fn place_breakpoint(
         &mut self,
-        path: &Path,
-        line: usize,
+        list: &BreakpointList,
+        wanted: WantedPlace,
         number: usize,
-    ) -> FileBreakpoint {
-        let (state, places) = match self.find_code(path, line) {
-            Ok((line, places)) => (Ok(line), places),
-            Err(reason) => (Err(reason), Vec::new()),
+    ) -> Breakpoint {
+        let found = self.find_code(&wanted);
+        let found = found.and_then(|code| match self.has_conflict(&code) {
+            false => Ok(code),
+            true => Err("another breakpoint at this address has another \
+                         condition"
+                .to_string()),
+        });
+        let line = found.as_ref().map(|code| code.line);
+        let state = Breakpoint {
+            number,
+            line: line.map_err(String::clone),
         };
-        for place in &places {
-            // One of the user can be there already, with a condition.
-            if !self.debugger.get_breakpoints().contains_key(place) {
-                self.debugger.add_breakpoint(*place);
-            }
+        let code = found.unwrap_or_default();
+        let breakpoint = EditorBreakpoint {
+            wanted,
+            state: state.clone(),
+            code: code.clone(),
+        };
+        let breakpoints = self.breakpoints.entry(list.clone()).or_default();
+        breakpoints.push(breakpoint);
+        for place in code.places {
+            self.refresh_breakpoint(place);
         }
-        FileBreakpoint {
-            wanted_line: line,
-            state: Breakpoint {
-                number,
-                line: state,
-            },
-            places,
+        state
+    }
+
+    /// Check whether a place has a breakpoint with another condition.
+    ///
+    /// # Arguments
+    /// * `code` - Code that shall get a breakpoint.
+    ///
+    /// # Returns
+    /// True if there is one. The debugger has only one condition for each
+    /// place.
+    fn has_conflict(&self, code: &FoundCode) -> bool {
+        let is_other = |condition: Option<Condition>| {
+            condition.is_some() && condition != code.condition
+        };
+        code.condition.is_some()
+            && code.places.iter().any(|place| {
+                let present = self.debugger.get_breakpoints().get(place);
+                present.is_some_and(|condition| is_other(*condition))
+                    || self.list_conditions(*place).into_iter().any(is_other)
+            })
+    }
+
+    /// List the conditions that the editor has for a place.
+    ///
+    /// # Arguments
+    /// * `place` - The place.
+    ///
+    /// # Returns
+    /// One entry for each breakpoint of the editor there.
+    fn list_conditions(&self, place: Place) -> Vec<Option<Condition>> {
+        let breakpoints = self.breakpoints.values().flatten();
+        breakpoints
+            .filter(|breakpoint| breakpoint.code.places.contains(&place))
+            .map(|breakpoint| breakpoint.code.condition)
+            .collect()
+    }
+
+    /// Give the debugger what the editor wants at a place.
+    ///
+    /// # Arguments
+    /// * `place` - The place. If somebody else has set a breakpoint there,
+    ///   it stays as it is.
+    ///
+    /// # Details
+    /// A line and a text can mean the same place. The machine always stops
+    /// there if one of them has no condition.
+    fn refresh_breakpoint(&mut self, place: Place) {
+        if self.foreign_breakpoints.contains(&place) {
+            return;
+        }
+        let conditions = self.list_conditions(place);
+        match conditions.first() {
+            None => {
+                self.debugger.remove_breakpoint(place);
+            }
+            Some(first) => {
+                let is_free = conditions.contains(&None);
+                let condition = first.filter(|_| !is_free);
+                self.debugger.set_breakpoint(place, condition);
+            }
         }
     }
 
@@ -686,32 +792,42 @@ impl<'a> Adapter<'a> {
         for place in old.difference(&new) {
             self.foreign_breakpoints.remove(place);
         }
-        for path in self.breakpoints.keys().cloned().collect::<Vec<_>>() {
-            let breakpoints = &self.breakpoints[&path];
+        for list in self.breakpoints.keys().cloned().collect::<Vec<_>>() {
+            let breakpoints = &self.breakpoints[&list];
             let is_moved = breakpoints.iter().any(|breakpoint| {
-                let found = self.find_code(&path, breakpoint.wanted_line);
-                found.map_or_else(
-                    |_| !breakpoint.places.is_empty(),
-                    |(_, places)| places != breakpoint.places,
-                )
+                let found = self.find_code(&breakpoint.wanted);
+                found.unwrap_or_default() != breakpoint.code
             });
             if !is_moved {
                 continue;
             }
             let breakpoints = breakpoints.clone();
-            self.remove_breakpoints(&path);
-            let mut moved = Vec::new();
+            self.remove_breakpoints(&list);
             for breakpoint in breakpoints {
-                let number = breakpoint.state.number;
-                let line = breakpoint.wanted_line;
-                let placed = self.place_breakpoint(&path, line, number);
-                if placed.state != breakpoint.state {
-                    let state = placed.state.clone();
-                    self.send_event(&Event::BreakpointChanged(state));
+                let EditorBreakpoint { wanted, state, .. } = breakpoint;
+                let new = self.place_breakpoint(&list, wanted, state.number);
+                if new != state {
+                    self.send_event(&Event::BreakpointChanged(new));
                 }
-                moved.push(placed);
             }
-            self.breakpoints.insert(path, moved);
+        }
+    }
+
+    /// Find the code of a wanted place.
+    ///
+    /// # Arguments
+    /// * `wanted` - The place.
+    ///
+    /// # Returns
+    /// The code.
+    ///
+    /// # Errors
+    /// Fails if no program that is loaded has code there, or if the text is
+    /// no place.
+    fn find_code(&self, wanted: &WantedPlace) -> Result<FoundCode, String> {
+        match wanted {
+            WantedPlace::Line(path, line) => self.find_line(path, *line),
+            WantedPlace::Text(text) => self.find_text(text),
         }
     }
 
@@ -722,15 +838,11 @@ impl<'a> Adapter<'a> {
     /// * `line` - The line, counted from 1.
     ///
     /// # Returns
-    /// The line that has code, which can be a later one, and its places.
+    /// The code of this line or a later one.
     ///
     /// # Errors
     /// Fails if no program that is loaded has code there.
-    fn find_code(
-        &self,
-        path: &Path,
-        line: usize,
-    ) -> Result<(usize, Vec<Place>), String> {
+    fn find_line(&self, path: &Path, line: usize) -> Result<FoundCode, String> {
         let symbols = &self.debugger.symbols;
         let file = symbols
             .get_files()
@@ -742,32 +854,54 @@ impl<'a> Adapter<'a> {
         let (place, locations) = symbols
             .find_code(&file.path, line)
             .map_err(|_| "there is no code at or behind this line")?;
-        let places = locations.into_iter().map(Place::from);
-        Ok((place.line, places.collect()))
+        Ok(FoundCode {
+            line: Some(place.line),
+            places: locations.into_iter().map(Place::from).collect(),
+            condition: None,
+        })
     }
 
-    /// Remove the breakpoints of a source file.
+    /// Find what the user has typed.
     ///
     /// # Arguments
-    /// * `path` - The file.
+    /// * `text` - A text as after the command `break`, such as `draw`,
+    ///   `3:C123` or `8100 if 3:C000`.
+    ///
+    /// # Returns
+    /// The code.
+    ///
+    /// # Errors
+    /// Fails if the text is no place, or if it names a register: the editor
+    /// keeps the text for later, when the register has another value.
+    fn find_text(&self, text: &str) -> Result<FoundCode, String> {
+        if text.contains('$') {
+            let reason = "a register has another value each time; enter break \
+                          in the debug console instead";
+            return Err(reason.into());
+        }
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let (place, rest) = words.split_first().ok_or("there is no text")?;
+        let (places, condition) = parse_breakpoint(self.debugger, place, rest)?;
+        Ok(FoundCode {
+            line: None,
+            places,
+            condition,
+        })
+    }
+
+    /// Remove the breakpoints of a list.
+    ///
+    /// # Arguments
+    /// * `list` - The list.
     ///
     /// # Details
-    /// Those that somebody else has set, or that another file has at the same
+    /// Those that somebody else has set, or that another list has at the same
     /// place, stay.
-    fn remove_breakpoints(&mut self, path: &Path) {
-        let removed = self.breakpoints.remove(path).unwrap_or_default();
-        let others: BTreeSet<Place> = self
-            .breakpoints
-            .values()
-            .flatten()
-            .flat_map(|breakpoint| breakpoint.places.iter().copied())
-            .chain(self.foreign_breakpoints.iter().copied())
-            .collect();
+    fn remove_breakpoints(&mut self, list: &BreakpointList) {
+        let removed = self.breakpoints.remove(list).unwrap_or_default();
         for breakpoint in removed {
-            for place in breakpoint.places {
-                if !others.contains(&place) {
-                    self.debugger.remove_breakpoint(place);
-                }
+            for place in breakpoint.code.places {
+                self.refresh_breakpoint(place);
             }
         }
     }

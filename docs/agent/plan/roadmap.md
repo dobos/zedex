@@ -47,7 +47,7 @@ by running it, so the emulator has to exist before the compiler does.
 Only then floating point, and the ROM of our own.
 
 **Changed by the owner (2026-12-31, D315):** before step 9d of ZC come [contention](contention.md), then [memory banks](memory_banks.md) with the 128, +2 and +3 and the ROMs of the
-interfaces. Contention, the 128, the +2 and their addresses in the debugger are **built**, the rest is planned. Sound, Microdrives and disk drives wait.
+interfaces. Contention, the 128, the +2 and their addresses in the debugger and VS Code are **built**, the rest is planned. Sound, Microdrives and disk drives wait.
 
 Phase 8 is design only and should start early, alongside phases 1-5: what the
 language needs decides what ZC must be good at.
@@ -192,6 +192,12 @@ editing; procedures; strings and arrays; graphics, sound and tape commands.
 - Profiling and size reduction; user manual.
 - **Exit:** runs from EPROM or a ROM cartridge interface on a real 48K machine.
 
+### Later: device status and sound
+Wishes of the owner, 2026-12-31. For both there is only a draft, which the owner wants to review before anything is built.
+
+- [Device status](device_status.md): the web page shows what the devices are doing, such as the visible banks.
+- [Sound](sound.md): the speaker, then the sound chip of the 128.
+
 ### Later: `dzasm`, a disassembler for files
 Agreed as an item for later (2026-12-26); nothing depends on it. A small program on top of
 `zemu::disassembler`, which needs no running machine.
@@ -210,7 +216,7 @@ time after the phase given. Details in [emulator](emulator.md).
 | Machine | After |
 |---|---|
 | CP/M with a terminal | Phase 3, because its BIOS needs our assembler |
-| Spectrum 128K, +2, then +3 | 128 and +2 are built, also in the debugger; next is VS Code, see [memory banks](memory_banks.md). For ROM code, paged memory is a matter for the ZC design (D22) |
+| Spectrum 128K, +2, then +3 | 128 and +2 are built, also in the debugger and in VS Code; next is Interface 1, see [memory banks](memory_banks.md). For ROM code, paged memory is a matter for the ZC design (D22) |
 
 ## Unit tests
 

@@ -10,14 +10,14 @@ import {
 
 test("the emulator gets its options", () => {
     const settings = {
-        rom: "/a.rom",
+        roms: ["/a.rom", "/b.rom"],
         displayPort: 5,
         hasContention: true,
         arguments: ["--x"],
     };
     assert.equal(
         listEmulatorOptions(settings).join(" "),
-        "--rom /a.rom --debug wait --debug-port 0 " +
+        "--rom /a.rom /b.rom --debug wait --debug-port 0 " +
             "--display web --display-port 5 --x",
     );
     const fast = listEmulatorOptions({ ...settings, hasContention: false });

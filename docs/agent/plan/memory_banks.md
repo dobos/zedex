@@ -1,6 +1,6 @@
 # Memory banks and the ROMs of the interfaces
 
-Status: steps 1 to 3 are built (128 and +2, and their addresses in the debugger), the rest is planned. Wanted by the owner on 2026-12-31 (D309, D315). Without sound, Microdrives and disk drives; programs come from TAP files.
+Status: steps 1 to 4 are built (128 and +2, their addresses in the debugger, VS Code), the rest is planned. Wanted by the owner on 2026-12-31 (D309, D315). Without sound, Microdrives and disk drives; programs come from TAP files.
 The directories are agreed, see [structure](../../structure.md#larger-models-and-interfaces). Related: [contention](contention.md),
 [hardware tricks](hardware-tricks.md).
 
@@ -120,14 +120,15 @@ cannot switch memory. **To check with Interface 1**, whose ROM appears by a fetc
 
 ### In VS Code
 
-Read in [its source](https://github.com/microsoft/vscode/tree/main/src/vs/workbench/contrib/debug) and the [protocol](https://microsoft.github.io/debug-adapter-protocol/specification), not tried yet:
+Read in [its source](https://github.com/microsoft/vscode/tree/main/src/vs/workbench/contrib/debug) and the [protocol](https://microsoft.github.io/debug-adapter-protocol/specification), only the first and the last point are built:
 
-- **Debug Console and function breakpoints** (`+` in the Breakpoints panel) send text, so all three forms work. We do not support function breakpoints yet.
+- **Debug Console and function breakpoints** (`+` in the Breakpoints panel) send text, so all three forms work, with names and conditions as after `break`. **Built** in step 4. Registers are refused, because VS Code
+  keeps the text for the next start. The debugger has one condition for each address: without one, the machine always stops there; two different ones are reported as a mistake.
 - **Memory view:** the start is a text, too, but the view counts from 0 at this start. So it has to begin at `3@0000` for a bank or `0000` for the CPU; then the numbers are right.
   It needs the extension Hex Editor, which VS Code offers to install.
 - **Disassembly view:** each line needs a number, by which VS Code finds breakpoints; lines with text are left out. So the bank goes in front of the CPU address: `0x3C123` for `3:C123`,
   `0x110556` for `rom1:0556`, `0x200008` for `if1:0008`. A breakpoint there always means one bank, and the view ends at the edge of a bank.
-- **Visible banks:** a group in the Variables panel, `0000: rom1`, `4000: 5`, `8000: 2`, `C000: 3`.
+- **Visible banks:** a group in the Variables panel, `0000: rom1`, `4000: 5`, `8000: 2`, `C000: 3`. **Built** as *Visible memory*, for the selected frame: a caller shows what it saw.
 
 ## Steps
 
@@ -141,7 +142,7 @@ The 128 comes before the debugger. Only the 128 has hidden RAM and a bank that c
    *Exit:* `break 3:C123` does not stop in bank 4; `break 5@0123` stops at both addresses; `dump 3@0123` shows a hidden bank; no names of the 48K in ROM 0; `next` works when
    an interrupt switches banks. **Built.**
 4. **VS Code:** 128 and +2 in the list of machines, function breakpoints, the group with the visible banks.
-   *Exit:* a program for the 128 started with `F5`; all three kinds of address in the Breakpoints panel.
+   *Exit:* a program for the 128 started with `F5`; all three kinds of address in the Breakpoints panel. **Built** as version 0.8.0, tested with the real emulator, but not in a window of VS Code.
 5. **Interface 1 and `--cartridge`**, for 16K and 48K. *Exit:* `CAT 1` answers as above; `break if1:0008` does not stop in the ROM of the 48K; a ZC program loads and runs.
 6. **+2A and +3:** port `1FFD`, four ROMs, the four layouts without ROM, their contention. *Exit:* as in step 2, for each layout.
 7. **Memory view and disassembly view** in VS Code.

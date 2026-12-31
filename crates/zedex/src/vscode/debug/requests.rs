@@ -43,6 +43,12 @@ pub enum Action {
         /// Lines with a breakpoint.
         lines: Vec<usize>,
     },
+    /// Replace all breakpoints that the user has typed. The protocol calls
+    /// them function breakpoints, but the text can be any place.
+    SetTypedBreakpoints {
+        /// The texts.
+        texts: Vec<String>,
+    },
     /// Begin to run, because all breakpoints are set.
     FinishConfiguration,
     /// List the threads.
@@ -169,6 +175,12 @@ fn parse_action(name: &str, arguments: &Value) -> Result<Action, String> {
                 .to_string(),
             lines: list_lines(&arguments["breakpoints"])?,
         },
+        "setFunctionBreakpoints" => Action::SetTypedBreakpoints {
+            texts: list_breakpoints(&arguments["breakpoints"])
+                .iter()
+                .map(|breakpoint| read_text(breakpoint, "name"))
+                .collect::<Result<_, _>>()?,
+        },
         "configurationDone" => Action::FinishConfiguration,
         "threads" => Action::ListThreads,
         "stackTrace" => Action::ListFrames {
@@ -276,6 +288,17 @@ fn parse_number(value: &Value) -> Option<usize> {
         .and_then(|number| usize::try_from(number).ok())
 }
 
+/// List breakpoints.
+///
+/// # Arguments
+/// * `breakpoints` - The list; null if there are none.
+///
+/// # Returns
+/// Their descriptions.
+fn list_breakpoints(breakpoints: &Value) -> &[Value] {
+    breakpoints.as_array().map_or(&[], Vec::as_slice)
+}
+
 /// Read the lines of breakpoints.
 ///
 /// # Arguments
@@ -287,8 +310,7 @@ fn parse_number(value: &Value) -> Option<usize> {
 /// # Errors
 /// Fails if one has no line.
 fn list_lines(breakpoints: &Value) -> Result<Vec<usize>, String> {
-    let breakpoints = breakpoints.as_array().map_or(&[][..], Vec::as_slice);
-    breakpoints
+    list_breakpoints(breakpoints)
         .iter()
         .map(|breakpoint| {
             parse_number(&breakpoint["line"])

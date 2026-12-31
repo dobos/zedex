@@ -18,11 +18,25 @@ export interface LaunchConfiguration extends vscode.DebugConfiguration {
     program?: string;
     stopOnEntry?: boolean;
     machine?: string;
-    rom?: string;
+    /** One file, or several in the order of their numbers. */
+    rom?: string | string[];
     display?: boolean;
     displayPort?: number;
     contention?: boolean;
     emulatorArguments?: string[];
+}
+
+/**
+ * List the ROMs of a configuration.
+ *
+ * @param rom - What is written there.
+ * @returns The files, without empty names.
+ */
+export function listRoms(
+    rom: string | readonly string[] | undefined,
+): string[] {
+    const files = typeof rom === "string" ? [rom] : (rom ?? []);
+    return files.filter((file) => file !== "");
 }
 
 /** A configuration provider prepares each start of the debugger. */
@@ -112,13 +126,17 @@ export class ConfigurationProvider
         const locate = (path: string): vscode.Uri =>
             project ? resolvePath(project.uri, path) : vscode.Uri.file(path);
         const rom = configuration.rom ?? readSettings(project).get("rom", "");
-        if (rom === "") {
+        const roms = listRoms(rom);
+        if (roms.length === 0) {
             throw new Error(
                 'The emulator needs a ROM. Name it as "rom" in launch.json, ' +
                     "or for all configurations in the setting zedex.rom.",
             );
         }
-        const complete = { ...configuration, rom: locate(rom).fsPath };
+        const complete = {
+            ...configuration,
+            rom: roms.map((path) => locate(path).fsPath),
+        };
         if (configuration.program === undefined) {
             return complete;
         }

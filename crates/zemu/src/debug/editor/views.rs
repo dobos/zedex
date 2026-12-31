@@ -13,6 +13,7 @@ use crate::debug::stack::{StackEntry, list_stack};
 use crate::debug::symbols::SourcePlace;
 use crate::debug::text::{format_flags, parse_number, parse_value};
 use crate::debug::{AddressView, Debugger, RunTime, StackFrame};
+use crate::memory::Mapping;
 use crate::target::{REGISTER_GROUPS, Registers, TIME_UNIT};
 
 /// Values below this one are not shown as names, because they are rarely
@@ -37,6 +38,8 @@ enum VariableGroup {
     Flags(&'static Register, &'static [Flag]),
     /// The values on the stack.
     Stack,
+    /// Which memory is where.
+    Memory,
 }
 
 /// A target is something that the user can change.
@@ -299,6 +302,11 @@ impl Views {
                 Target::Word(entry.address)
             });
         }
+        if let VariableGroup::Memory = group {
+            let reason = "a device chooses the memory; see devices and set in \
+                          the debug console";
+            return Err(reason.into());
+        }
         if owner != 0 {
             let reason = "only the registers of the current routine can be \
                           changed; a caller gets them from it";
@@ -360,6 +368,10 @@ impl Views {
             if index == 0 {
                 groups.push((format!("{title}{time}"), group));
                 groups.push(("Stack".into(), VariableGroup::Stack));
+                if debugger.get_machine().get_memory_map().has_banks() {
+                    let group = VariableGroup::Memory;
+                    groups.push(("Visible memory".into(), group));
+                }
             } else {
                 groups.push((title.into(), group));
             }
@@ -413,6 +425,15 @@ impl Views {
             VariableGroup::Stack => {
                 let entries = list_stack(debugger, symbols, owner, STACK_SIZE);
                 return Some(entries.iter().map(build_stack_value).collect());
+            }
+            VariableGroup::Memory => {
+                let build_part = |mapping: &Mapping| Variable {
+                    name: format!("{:04X}", mapping.first),
+                    value: view.map.get_view(mapping.memory).name.to_string(),
+                    ..Variable::default()
+                };
+                let mappings = view.layout.list_mappings();
+                return Some(mappings.iter().map(build_part).collect());
             }
             // They were listed above.
             _ => return None,

@@ -2,7 +2,7 @@
   "name": "zedex",
   "displayName": "Zedex Studio",
   "description": "Z80 assembly and ZC for the ZX Spectrum with the tools of the zedex project",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "publisher": "dobos",
   "license": "MIT",
   "repository": {
@@ -390,14 +390,22 @@
                 "type": "string",
                 "enum": [
                   "spectrum48",
-                  "spectrum16"
+                  "spectrum16",
+                  "spectrum128",
+                  "spectrum_plus2"
                 ],
                 "default": "spectrum48",
-                "description": "The emulator: a Spectrum with 48K or 16K."
+                "description": "The emulator: a Spectrum with 48K, 16K or 128K, or a Spectrum +2."
               },
               "rom": {
-                "type": "string",
-                "description": "ROM of the machine. Starts at the directory of the project. Without it, the setting zedex.rom counts."
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "ROM of the machine, or a list of its ROMs in the order of their numbers. Starts at the directory of the project. Without it, the setting zedex.rom counts."
               },
               "display": {
                 "type": "boolean",
@@ -412,7 +420,7 @@
               "contention": {
                 "type": "boolean",
                 "default": true,
-                "description": "The ULA makes the CPU wait for the memory from 4000 to 7FFF, as on the real machine. Without it, the same code always takes the same time."
+                "description": "The ULA makes the CPU wait for the memory that they share, as on the real machine. Without it, the same code always takes the same time."
               },
               "emulatorArguments": {
                 "type": "array",

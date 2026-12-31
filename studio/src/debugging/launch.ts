@@ -2,7 +2,8 @@
 
 /** What a launch needs to know. All paths are complete. */
 export interface LaunchSettings {
-    rom: string;
+    /** The ROMs in their order. */
+    roms: readonly string[];
     /** TCP port of the display, or nothing for none. */
     displayPort: number | undefined;
     /** False if the CPU never waits for the ULA. */
@@ -27,7 +28,7 @@ export function listEmulatorOptions(settings: LaunchSettings): string[] {
             : ["--display", "web", "--display-port", String(displayPort)];
     return [
         "--rom",
-        settings.rom,
+        ...settings.roms,
         "--debug",
         "wait",
         "--debug-port",

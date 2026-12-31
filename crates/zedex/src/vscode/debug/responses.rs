@@ -44,9 +44,10 @@ pub enum Reply {
 pub struct Breakpoint {
     /// Number for later events.
     pub number: usize,
-    /// The line at which it is set, which can be behind the one asked for.
-    /// Otherwise the reason why it has no effect.
-    pub line: Result<usize, String>,
+    /// The line at which it is set, which can be behind the one asked for;
+    /// nothing if the user has typed the place instead. Otherwise the reason
+    /// why it has no effect.
+    pub line: Result<Option<usize>, String>,
 }
 
 /// An ending is what can stand at the end of an unfinished command.
@@ -191,6 +192,7 @@ impl Reply {
             Self::Done | Self::Failed(_) => json!({}),
             Self::Capabilities => json!({
                 "supportsConfigurationDoneRequest": true,
+                "supportsFunctionBreakpoints": true,
                 "supportTerminateDebuggee": true,
                 "supportsSetVariable": true,
                 "supportsEvaluateForHovers": true,
@@ -277,9 +279,10 @@ impl Breakpoint {
     /// A JSON object.
     fn build_body(&self) -> Value {
         match &self.line {
-            Ok(line) => {
+            Ok(Some(line)) => {
                 json!({"id": self.number, "verified": true, "line": line})
             }
+            Ok(None) => json!({"id": self.number, "verified": true}),
             Err(reason) => json!({
                 "id": self.number, "verified": false, "message": reason
             }),

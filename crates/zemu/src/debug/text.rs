@@ -262,6 +262,36 @@ pub fn parse_condition(
     Ok(Condition { place, value })
 }
 
+/// Parse a place with a condition, as after `break`.
+///
+/// # Arguments
+/// * `debugger` - Debugger that knows registers, names and the machine.
+/// * `place` - A text as for `parse_places`.
+/// * `rest` - The words behind it: none, or `if` and a text as for
+///   `parse_condition`.
+///
+/// # Returns
+/// The places, at least one, and the condition if there is one.
+///
+/// # Errors
+/// Fails if one of them is something else.
+pub fn parse_breakpoint(
+    debugger: &Debugger,
+    place: &str,
+    rest: &[&str],
+) -> Result<(Vec<Place>, Option<Condition>), String> {
+    let condition = match rest.split_first() {
+        None => None,
+        Some((&"if", words)) if !words.is_empty() => {
+            Some(parse_condition(debugger, &words.join(" "))?)
+        }
+        Some(_) => {
+            return Err("only if and a condition can follow, see help".into());
+        }
+    };
+    Ok((parse_places(debugger, place)?, condition))
+}
+
 /// Parse a source line.
 ///
 /// # Arguments

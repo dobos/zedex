@@ -20,7 +20,9 @@ use zemu::debug::{DebugMode, debug_machine};
 use zemu::host::files::FileAccess;
 use zemu::machine::Machine;
 use zemu::target::platform::spectrum::device::tape::{TapeDrive, TapeTool};
+use zemu::target::platform::spectrum::model::Model;
 use zemu::target::platform::spectrum::model::spectrum48::SPECTRUM_48;
+use zemu::target::platform::spectrum::model::spectrum128::SPECTRUM_128;
 use zemu::target::platform::spectrum::rom::basic48::basic::BasicTool;
 
 const ROM_FILE: &str = concat!(
@@ -53,6 +55,20 @@ proc work
     JR NZ,.again
     RET
 end proc
+";
+
+/// A program for the 128 that calls the same address in two banks.
+const BANK_SOURCE: &str = "\
+org 0x8000
+main:
+    LD BC,0x7FFD
+    LD A,0x13
+    OUT (C),A
+    CALL 0xC123
+    LD A,0x14
+    OUT (C),A
+    CALL 0xC123
+    JR main
 ";
 
 /// A compiled program. The tests know its lines, too.
@@ -105,24 +121,40 @@ struct Editor {
 }
 
 impl Editor {
-    /// Start an emulator and connect to it.
+    /// Start an emulator with 48K and connect to it.
     ///
     /// # Returns
     /// The editor.
     fn connect() -> Self {
+        Self::connect_to(SPECTRUM_48, &["48"])
+    }
+
+    /// Start an emulator and connect to it.
+    ///
+    /// # Arguments
+    /// * `model` - The model that it emulates.
+    /// * `roms` - Names of its ROMs without the ending.
+    ///
+    /// # Returns
+    /// The editor.
+    fn connect_to(model: Model, roms: &[&str]) -> Self {
+        let roms: Vec<Vec<u8>> = roms
+            .iter()
+            .map(|name| fs::read(ROM_FILE.replace("48", name)).unwrap())
+            .collect();
+        let rom = roms.concat();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         drop(listener);
         let emulator = thread::spawn(move || {
-            let rom = fs::read(ROM_FILE).unwrap();
-            let mut machine = SPECTRUM_48.build_machine(rom).unwrap();
+            let mut machine = model.build_machine(rom).unwrap();
             let files = FileAccess::default();
             let drive = TapeDrive::connect(&mut machine, &files);
             debug_machine(
                 machine,
                 vec![
                     Box::new(TapeTool::new(drive)),
-                    Box::new(BasicTool::new(SPECTRUM_48.frame_length)),
+                    Box::new(BasicTool::new(model.frame_length)),
                 ],
                 &[],
                 DebugMode::Wait(port),
@@ -265,6 +297,21 @@ impl Editor {
         body["breakpoints"].take()
     }
 
+    /// Set the breakpoints that the user types.
+    ///
+    /// # Arguments
+    /// * `texts` - What the user types.
+    ///
+    /// # Returns
+    /// The breakpoints as the debugger describes them.
+    fn type_breakpoints(&mut self, texts: &[&str]) -> Value {
+        let texts: Vec<Value> =
+            texts.iter().map(|text| json!({"name": text})).collect();
+        let arguments = json!({"breakpoints": texts});
+        let mut body = self.request("setFunctionBreakpoints", arguments);
+        body["breakpoints"].take()
+    }
+
     /// Take a step or run, and wait until the machine stops.
     ///
     /// # Arguments
@@ -326,6 +373,20 @@ impl Editor {
         let body = self.request("scopes", json!({"frameId": frame["id"]}));
         let scope = &body["scopes"][1];
         assert_eq!(scope["name"], "Stack");
+        self.list_variables(&scope["variablesReference"].clone())
+    }
+
+    /// Get the memories that a frame sees.
+    ///
+    /// # Arguments
+    /// * `frame` - The frame.
+    ///
+    /// # Returns
+    /// A text such as `C000=3` for each part of the addresses.
+    fn list_memories(&mut self, frame: &Value) -> Vec<String> {
+        let body = self.request("scopes", json!({"frameId": frame["id"]}));
+        let scope = &body["scopes"][2];
+        assert_eq!(scope["name"], "Visible memory");
         self.list_variables(&scope["variablesReference"].clone())
     }
 
@@ -447,10 +508,22 @@ struct Program {
 /// # Returns
 /// The program.
 fn build_program(name: &str) -> Program {
+    assemble_program(name, SOURCE)
+}
+
+/// Assemble a program.
+///
+/// # Arguments
+/// * `name` - Name of the directory for its files.
+/// * `text` - Its source.
+///
+/// # Returns
+/// The program.
+fn assemble_program(name: &str, text: &str) -> Program {
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     fs::create_dir_all(&directory).unwrap();
     let source = directory.join("test.asm");
-    fs::write(&source, SOURCE).unwrap();
+    fs::write(&source, text).unwrap();
     let program = assemble(&source, &|path| fs::read(path)).unwrap();
     let tape = source.with_extension("tap");
     fs::write(&tape, build_tape("test", &program).unwrap()).unwrap();
@@ -1083,5 +1156,124 @@ fn verify_hovering() {
     for text in ["DEC", "10", "CALL"] {
         assert_eq!(hover(text), Value::Null, "{text}");
     }
+    editor.quit();
+}
+
+/// Verify breakpoints that the user has typed instead of clicking at a line.
+#[test]
+fn verify_typed_breakpoints() {
+    let program = build_program("typed");
+    let mut editor = Editor::connect();
+    editor.start_program(&program, &[], true);
+    editor.wait_for_stop();
+    let texts = ["work", "test.asm:8 if 9000 == 05", "nowhere", "$hl", ""];
+    let states = editor.type_breakpoints(&texts);
+    assert_eq!(states[0]["verified"], true);
+    assert_eq!(states[0]["line"], Value::Null);
+    assert_eq!(states[1]["verified"], true);
+    for (index, reason) in [(2, "nowhere"), (3, "register"), (4, "no text")] {
+        assert_eq!(states[index]["verified"], false);
+        let message = states[index]["message"].as_str().unwrap();
+        assert!(message.contains(reason), "{message}");
+    }
+    // The condition is not met, so the machine passes line 8.
+    let stop = editor.go("continue");
+    assert_eq!(skip_rom(stop), build_stop("breakpoint", &[15, 8]));
+
+    // Without a condition, a line at the same address always stops. It gives
+    // the place back when it goes.
+    let list = "break\n";
+    let has_condition = |editor: &mut Editor| editor.enter(list).contains("if");
+    assert!(has_condition(&mut editor));
+    editor.set_breakpoints(&program, &[8]);
+    assert!(!has_condition(&mut editor));
+    editor.set_breakpoints(&program, &[]);
+    assert!(has_condition(&mut editor));
+    // There can be only one condition for each address.
+    let states =
+        editor.type_breakpoints(&["main if 9000 == 1", "main if 9000 == 2"]);
+    assert_eq!(states[0]["verified"], true);
+    assert_eq!(states[1]["verified"], false);
+    // One without a condition always counts, also as the second one.
+    editor.type_breakpoints(&["main if 9000 == 1", "main"]);
+    assert!(!has_condition(&mut editor));
+    // One of the console stays as it is.
+    editor.enter("break wait if 9000 == 3");
+    editor.type_breakpoints(&["wait"]);
+    editor.type_breakpoints(&[]);
+    let shown = editor.enter(list);
+    assert!(shown.contains("wait:") && shown.contains("if 9000 == 03"));
+    assert!(!shown.contains("main:"), "{shown}");
+    // Without banks, there is nothing to tell about the memory.
+    let body = editor.request("scopes", json!({"frameId": 0}));
+    assert!(!body.to_string().contains("Visible memory"));
+    editor.quit();
+}
+
+/// Verify that a typed name is found when its program is loaded.
+#[test]
+fn verify_later_name() {
+    let program = build_program("later");
+    let mut editor = Editor::connect();
+    editor.request("initialize", json!({"adapterID": "zedex"}));
+    editor.request("launch", json!({"stopOnEntry": true}));
+    let states = editor.type_breakpoints(&["work"]);
+    assert_eq!(states[0]["verified"], false);
+    editor.request("configurationDone", json!({}));
+    editor.wait_for_stop();
+    editor.enter(&format!("tape run {}", program.tape.display()));
+    let event = editor.wait_for("breakpoint");
+    assert_eq!(event["breakpoint"]["id"], states[0]["id"]);
+    assert_eq!(event["breakpoint"]["verified"], true);
+    let stop = editor.wait_for_stop();
+    assert_eq!(skip_rom(stop), build_stop("breakpoint", &[15, 8]));
+    editor.quit();
+}
+
+/// Verify addresses in banks and the list of visible memories on the 128.
+#[test]
+fn verify_banks() {
+    let program = assemble_program("banks", BANK_SOURCE);
+    let mut editor = Editor::connect_to(SPECTRUM_128, &["128-0", "128-1"]);
+    editor.start_program(&program, &[8], true);
+    editor.wait_for_stop();
+    editor.enter("poke 3@0123 C9\npoke 4@0123 C9");
+    let stop = editor.go("continue");
+    assert_eq!(skip_rom(stop), build_stop("breakpoint", &[8]));
+    editor.set_breakpoints(&program, &[]);
+    let states = editor.type_breakpoints(&["0:4123", "9:C123", "4:C123"]);
+    for (index, is_set) in [false, false, true].into_iter().enumerate() {
+        assert_eq!(states[index]["verified"], is_set);
+    }
+    let (reason, lines) = editor.go("continue");
+    assert_eq!((reason.as_str(), &lines[..2]), ("breakpoint", &[0, 9][..]));
+    let frames = editor.list_frames();
+    assert_eq!(frames[0]["name"], "4:C123");
+    let visible = ["0000=rom1", "4000=5", "8000=2", "C000=4"];
+    assert_eq!(editor.list_memories(&frames[0]), visible);
+
+    // Each kind of address stops where it should.
+    for (text, name) in [
+        ("3@0123", "3:C123"),
+        ("C123", "4:C123"),
+        ("C123 if 3:C000", "3:C123"),
+        ("C123 if 3@0000 == 0", "4:C123"),
+        ("3:C123", "3:C123"),
+    ] {
+        editor.type_breakpoints(&[text]);
+        editor.go("continue");
+        assert_eq!(editor.list_frames()[0]["name"], name, "{text}");
+    }
+
+    // A caller has seen another bank than the routine sees now.
+    editor.enter("set paging.bank 6");
+    let frames = editor.list_frames();
+    let banks = [0, 1].map(|frame| {
+        let memories = editor.list_memories(&frames[frame]);
+        memories.last().unwrap().clone()
+    });
+    assert_eq!(banks, ["C000=6", "C000=3"]);
+    let reason = editor.change(0, 2, "C000", "4");
+    assert!(reason.contains("a device chooses"), "{reason}");
     editor.quit();
 }

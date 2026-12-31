@@ -1,5 +1,11 @@
 # Changes
 
+## 0.8.0
+
+- `"machine": "spectrum128"` and `"spectrum_plus2"` in `launch.json`. They need two ROMs: `"rom": ["128-0.rom", "128-1.rom"]`.
+- Breakpoints at any address: `+` in the _Breakpoints_ view takes a name, `C123`, `3:C123` for memory bank 3, `rom1:0556`, and conditions such as `8100 if 3:C000`.
+- _Visible memory_ in the _Variables_ view shows which bank and ROM the program sees.
+
 ## 0.7.2
 
 - `"machine": "spectrum16"` in `launch.json` debugs on a 16K Spectrum.

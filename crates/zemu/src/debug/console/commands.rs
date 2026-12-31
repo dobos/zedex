@@ -16,9 +16,9 @@ use crate::debug::symbols::{LineLevel, SourcePlace, Symbols};
 use crate::debug::text::{
     format_all_registers, format_instruction, format_instruction_at,
     format_machine_registers, format_source, format_source_lines,
-    format_source_places, has_memory, parse_address, parse_byte,
-    parse_condition, parse_number, parse_place, parse_places,
-    parse_source_line, parse_value,
+    format_source_places, has_memory, parse_address, parse_breakpoint,
+    parse_byte, parse_number, parse_place, parse_places, parse_source_line,
+    parse_value,
 };
 use crate::debug::{
     Condition, Goal, HistoryEvent, LineMode, Place, StopReason, ToolError,
@@ -503,17 +503,9 @@ fn set_breakpoint(session: &mut Session, arguments: &[&str]) -> CommandResult {
     let Some((place, rest)) = arguments.split_first() else {
         return Ok(list_breakpoints(session));
     };
-    let condition = match rest.split_first() {
-        None => None,
-        Some((&"if", words)) if !words.is_empty() => {
-            Some(parse_condition(session.debugger, &words.join(" "))?)
-        }
-        Some(_) => {
-            return Err("only if and a condition can follow, see help".into());
-        }
-    };
+    let (places, condition) = parse_breakpoint(session.debugger, place, rest)?;
     let mut reply = String::new();
-    for place in parse_places(session.debugger, place)? {
+    for place in places {
         session.debugger.set_breakpoint(place, condition);
         let source = describe_place(session, place);
         let condition = format_condition(session, condition);

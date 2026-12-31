@@ -6,7 +6,7 @@ import * as vscode from "vscode";
 
 import { readSettings } from "../building/builder.ts";
 import { locateTool } from "../building/job.ts";
-import type { LaunchConfiguration } from "./configurations.ts";
+import { type LaunchConfiguration, listRoms } from "./configurations.ts";
 import type { DisplayTab } from "./display.ts";
 import { findDebuggerPort, listEmulatorOptions } from "./launch.ts";
 import { SessionLogger } from "./log.ts";
@@ -107,8 +107,8 @@ export class EmulatorStarter
         const configuration = session.configuration as LaunchConfiguration;
         const folder =
             session.workspaceFolder ?? vscode.workspace.workspaceFolders?.[0];
-        const rom = configuration.rom ?? "";
-        const directory = folder?.uri.fsPath ?? dirname(rom);
+        const roms = listRoms(configuration.rom);
+        const directory = folder?.uri.fsPath ?? dirname(roms[0] ?? "");
         const command = await locateTool(
             configuration.machine ?? "spectrum48",
             readSettings(folder).get("toolsDirectory", ""),
@@ -119,7 +119,7 @@ export class EmulatorStarter
                 ? undefined
                 : (configuration.displayPort ?? DEFAULT_DISPLAY_PORT);
         const options = listEmulatorOptions({
-            rom,
+            roms,
             displayPort,
             hasContention: configuration.contention !== false,
             arguments: configuration.emulatorArguments ?? [],

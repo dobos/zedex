@@ -105,6 +105,40 @@ impl MemoryLayout {
         let page = self.pages[super::get_page(address)];
         page.map(|(memory, start)| (memory, start + super::get_offset(address)))
     }
+
+    /// List the parts of memories that the CPU sees.
+    ///
+    /// # Returns
+    /// The parts in ascending order of their addresses. A memory that is
+    /// visible more than once has several.
+    pub fn list_mappings(&self) -> Vec<Mapping> {
+        let mut mappings: Vec<Mapping> = Vec::new();
+        for page in 0..=u8::MAX {
+            let first = u16::from_be_bytes([page, 0]);
+            let last = u16::from_be_bytes([page, u8::MAX]);
+            let Some((memory, offset)) = self.find_byte(first) else {
+                continue;
+            };
+            match mappings.last_mut() {
+                Some(mapping)
+                    if mapping.memory == memory
+                        && mapping.last.checked_add(1) == Some(first)
+                        && mapping.offset
+                            + usize::from(first - mapping.first)
+                            == offset =>
+                {
+                    mapping.last = last;
+                }
+                _ => mappings.push(Mapping {
+                    first,
+                    last,
+                    memory,
+                    offset,
+                }),
+            }
+        }
+        mappings
+    }
 }
 
 #[cfg(test)]

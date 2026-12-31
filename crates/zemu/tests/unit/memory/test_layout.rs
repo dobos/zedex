@@ -46,3 +46,28 @@ fn verify_copied_part() {
     assert_eq!(layout.find_byte(0x10FF), Some((MemoryHandle(0), 0xFF)));
     assert_eq!(layout.find_byte(0x1100), Some((MemoryHandle(1), 0x100)));
 }
+
+/// Verify that neighboring pages are one part only if the bytes follow.
+#[test]
+fn verify_listed_parts() {
+    let mut mirror = build_mapping(0, 0x1200);
+    let mappings = [
+        build_mapping(0, 0x1000),
+        mirror,
+        build_mapping(1, 0x1400),
+        build_mapping(1, 0xFE00),
+    ];
+    let layout = MemoryLayout::new(&mappings);
+    assert_eq!(layout.list_mappings(), mappings);
+    // Here, the second one goes on where the first one ends.
+    mirror.offset = 0x200;
+    let layout = MemoryLayout::new(&[mappings[0], mirror]);
+    let last = mirror.last;
+    assert_eq!(
+        layout.list_mappings(),
+        [Mapping {
+            last,
+            ..mappings[0]
+        }]
+    );
+}

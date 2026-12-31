@@ -33,6 +33,13 @@ fn verify_requests() {
             lines: vec![3, 9]
         })
     );
+    let arguments = json!({"breakpoints": [{"name": "3:C123"}]});
+    assert_eq!(
+        parse("setFunctionBreakpoints", arguments),
+        Ok(Action::SetTypedBreakpoints {
+            texts: vec!["3:C123".to_string()]
+        })
+    );
     assert_eq!(
         parse("stackTrace", json!({"threadId": 1, "levels": 0})),
         Ok(Action::ListFrames {

@@ -9,7 +9,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import { connect, type Socket } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -24,8 +24,13 @@ const locate = (path: string, base: URL): string =>
 const buildDirectory = locate("build/", EXTENSION_DIRECTORY);
 const toolsDirectory = locate("target/release", PROJECT_DIRECTORY);
 const rom = locate("third_party/spectrum-roms/48.rom", PROJECT_DIRECTORY);
+const roms128 = ["128-0.rom", "128-1.rom"].map((name) =>
+    join(dirname(rom), name),
+);
 const hasEmulator =
-    existsSync(join(toolsDirectory, "spectrum48")) && existsSync(rom);
+    ["spectrum48", "spectrum128"].every((name) =>
+        existsSync(join(toolsDirectory, name)),
+    ) && [rom, ...roms128].every((path) => existsSync(path));
 
 mkdirSync(buildDirectory, { recursive: true });
 const directory = mkdtempSync(join(buildDirectory, "test-"));
@@ -239,10 +244,17 @@ test("what is missing is explained", async () => {
     assert.match(world.errors[0] ?? "", /zedex\.rom/);
     world.settings.set("zedex.rom", "48.rom");
     const other = await resolveConfiguration({ ...launch, rom: "my/new.rom" });
-    assert.equal(other?.["rom"], join(directory, "my/new.rom"));
+    assert.deepEqual(other?.["rom"], [join(directory, "my/new.rom")]);
+    const several = { ...launch, rom: ["0.rom", "1.rom"] };
+    assert.deepEqual((await resolveConfiguration(several))?.["rom"], [
+        join(directory, "0.rom"),
+        join(directory, "1.rom"),
+    ]);
+    assert.equal(await resolveConfiguration({ ...launch, rom: [] }), undefined);
+    assert.match(world.errors.pop() ?? "", /needs a ROM/);
     // Without a program, only the ROM runs.
     const complete = await resolveConfiguration(launch);
-    assert.equal(complete?.["rom"], join(directory, "48.rom"));
+    assert.deepEqual(complete?.["rom"], [join(directory, "48.rom")]);
     const wrong = { ...launch, program: "demo.txt" };
     assert.equal(await resolveConfiguration(wrong), undefined);
     assert.match(world.errors[1] ?? "", /neither a main source file nor/);
@@ -274,24 +286,35 @@ test(
 
 /** Programs, and the line at which each of them stops first. */
 const PROGRAMS = [
-    { name: "demo.asm", line: 3, hasVariables: false },
-    { name: "game.zc", line: 3, hasVariables: true },
+    { name: "demo.asm", line: 3, hasVariables: false, launch: {} },
+    { name: "game.zc", line: 3, hasVariables: true, launch: {} },
+    {
+        name: "demo.asm",
+        line: 3,
+        hasVariables: false,
+        launch: { machine: "spectrum128", rom: roms128 },
+    },
 ];
 
-for (const { name, line, hasVariables } of PROGRAMS) {
+for (const { name, line, hasVariables, launch } of PROGRAMS) {
+    const machine = launch.machine ?? "spectrum48";
     test(
-        `F5 builds ${name} and stops at its first line`,
+        `F5 builds ${name} and stops at its first line on the ${machine}`,
         { skip: !hasEmulator },
         async () => {
             const source = join(directory, name);
             world.openFile = source;
-            const configuration = await resolveConfiguration({});
+            // Without anything of its own, it starts without launch.json.
+            const start = { type: "zedex", request: "launch", name };
+            const configuration = await resolveConfiguration(
+                launch.machine ? { ...start, program: source, ...launch } : {},
+            );
             assert.equal(
                 configuration?.["program"],
                 join(directory, "build", name.replace(/\.\w+$/, ".tap")),
             );
             const session = {
-                id: name,
+                id: `${name} ${machine}`,
                 configuration: { ...configuration, displayPort: 0 },
             };
             const address =
@@ -318,7 +341,7 @@ for (const { name, line, hasVariables } of PROGRAMS) {
                     await new Promise((resolve) => setTimeout(resolve, 20));
                 }
             };
-            const start = performance.now();
+            const startTime = performance.now();
             sendRequest(socket, "initialize", {});
             sendRequest(socket, "launch", {
                 program: configuration["program"],
@@ -328,7 +351,7 @@ for (const { name, line, hasVariables } of PROGRAMS) {
             sendRequest(socket, "configurationDone", {});
             await waitFor(/"reason":"entry"/);
             console.log(
-                `start: ${String(Math.round(performance.now() - start))} ms`,
+                `start: ${String(Math.round(performance.now() - startTime))} ms`,
             );
             sendRequest(socket, "stackTrace", { threadId: 1 });
             await waitFor(/"command":"stackTrace"/);
@@ -337,6 +360,8 @@ for (const { name, line, hasVariables } of PROGRAMS) {
             sendRequest(socket, "scopes", { frameId: 0 });
             await waitFor(/"command":"scopes"/);
             assert.equal(received.includes("Local variables"), hasVariables);
+            const hasBanks = machine === "spectrum128";
+            assert.equal(received.includes("Visible memory"), hasBanks);
 
             const closed = new Promise((resolve) =>
                 socket.on("close", resolve),
