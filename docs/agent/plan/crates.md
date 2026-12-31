@@ -10,7 +10,7 @@ Asked for by the owner on 2026-12-30: keep the general part and the platform-spe
 | `target/z80/operand.rs`, `instruction.rs` | registers, conditions, machine code |
 | `target/z80/timing.rs`, `effects.rs` | T-states; what each instruction reads and changes |
 | `target/z80.rs` | reads an instruction and a `jump`; memory size, reach of `JR` |
-| `target/z80/spectrum48.rs`, `spectrum48/tape.rs` | the character for `\n`; the tape with its BASIC loader |
+| `target/spectrum.rs` | the tape with its BASIC loader. The format of tapes and the character for `\n` are in `zedex/src/platform/spectrum` |
 | `target.rs` | the only door for the general part |
 | `part.rs` | `Part`, `ValueKind`, `Jump`: what both sides exchange |
 
@@ -37,19 +37,18 @@ The kind decides how the register is shown and what it can hold. `Character` giv
 `Flags` and `Pair` can be unfolded. The debugger goes through the list and names no register. A new register is one more row, and its
 name in a group.
 
-**Left in the general part** (the last three are on the to-do list in [zc_implementation](zc_implementation.md)):
+**Left in the general part** (the last two are on the to-do list in [zc_implementation](zc_implementation.md)):
 
 - `registers.pc` and `registers.sp` in `zemu/src/debug`: every processor has them, and the emulator stays Z80 only.
 - Addresses have 16 bits, words have the low byte first, and the stack grows down.
 - `T-states` in two help texts, `cycles` and `--cycles`.
-- `\n` is 13 in `zemu/src/debug/console/variables.rs`, in two places. It changes together with `zcc`, when `--platform` decides it.
 
 **The Spectrum** is in `zemu/src/target/platform/spectrum`: hardware, screen, tapes and BASIC.
 
 ## The place of `spectrum` and of the shared parts
 
 Decided on 2026-12-31 (D306), in [structure](../../structure.md): `spectrum` is in `zemu/src/target/platform` (**built**), and what several programs need
-goes to `zedex`. This replaces the opinion below that splitting `spectrum` is not worth it.
+is in `zedex`: the format of tapes, the character for `\n`, and how characters in quotes are written (`text.rs`, **built**). This replaces the opinion below that splitting `spectrum` is not worth it.
 
 **Not worth it:**
 

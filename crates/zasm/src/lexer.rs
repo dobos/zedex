@@ -1,5 +1,7 @@
 //! Splitting a line into tokens.
 
+use zedex::text::{ESCAPE_RULE, describe_character, read_escape};
+
 use crate::messages::{MessageKind, Problem};
 use crate::target::TEXT_LINE_END;
 use crate::text::TextForm;
@@ -145,7 +147,7 @@ impl Lexer<'_> {
         let sign = SIGNS
             .iter()
             .find(|sign| self.rest.starts_with(sign.as_bytes()))
-            .ok_or_else(|| describe_character(self.rest))?;
+            .ok_or_else(|| report_character(self.rest))?;
         self.rest = &self.rest[sign.len()..];
         Ok(Token::Sign(sign))
     }
@@ -202,54 +204,28 @@ impl Lexer<'_> {
     fn read_text_byte(&mut self) -> Result<Option<u8>, Problem> {
         let (byte, size) = match self.rest {
             [] => return Ok(None),
-            [b'\\', b'n', ..] => (TEXT_LINE_END, 2),
-            [b'\\', sign @ (b'"' | b'\'' | b'\\'), ..] => (*sign, 2),
-            [b'\\', b'x', high, low, ..]
-                if high.is_ascii_hexdigit() && low.is_ascii_hexdigit() =>
-            {
-                let digit = |byte: &u8| char::from(*byte).to_digit(16);
-                let value = digit(high).zip(digit(low));
-                let value = value.map_or(0, |(high, low)| high * 16 + low);
-                (value as u8, 4)
-            }
             [b'\\', ..] => {
-                return Err(MessageKind::WrongEscape.describe(
-                    "behind a \\ only n, \", ', \\ and x with two \
-                     hexadecimal digits have a meaning",
-                ));
+                read_escape(self.rest, TEXT_LINE_END).ok_or_else(|| {
+                    MessageKind::WrongEscape.describe(ESCAPE_RULE)
+                })?
             }
             [byte, ..] if byte.is_ascii() => (*byte, 1),
-            _ => return Err(describe_character(self.rest)),
+            _ => return Err(report_character(self.rest)),
         };
         self.rest = &self.rest[size..];
         Ok(Some(byte))
     }
 }
 
-/// Describe a character that is not allowed.
+/// Report a character that is not allowed.
 ///
 /// # Arguments
 /// * `rest` - The line from this character on.
 ///
 /// # Returns
 /// The message.
-fn describe_character(rest: &[u8]) -> Problem {
-    let text = String::from_utf8_lossy(&rest[..rest.len().min(4)]);
-    let text = match text.chars().next() {
-        Some(char::REPLACEMENT_CHARACTER) | None => format!(
-            "the byte 0x{:02X} is only allowed in comments",
-            rest.first().copied().unwrap_or_default()
-        ),
-        Some(character) if character.is_ascii_graphic() => {
-            format!("{character} has no meaning here")
-        }
-        Some(character) => format!(
-            "the character {character} (Unicode {:04X}) is only allowed in \
-             comments",
-            u32::from(character)
-        ),
-    };
-    MessageKind::WrongCharacter.describe(text)
+fn report_character(rest: &[u8]) -> Problem {
+    MessageKind::WrongCharacter.describe(describe_character(rest).0)
 }
 
 /// Split a list at its commas.

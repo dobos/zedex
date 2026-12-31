@@ -995,7 +995,7 @@ Proposed, not decided: a local name only collides with global names of its own f
 
 **To do: what is still specific in the general part of the debugger (owner, 2026-12-30).** Small things that were left when the Z80 got its own place (D304, [crates](crates.md)):
 
-- *`\n` is 13* in `zemu/src/debug/console/variables.rs`, once for reading and once for showing a string. This belongs to the ROM, not to the processor. When: together with `zcc`, as soon as `--platform` decides it.
+- *`\n` is 13.* **Done:** the debugger asks the machine (`Machine::get_line_end`), and the function that builds the machine sets it.
 - *"T-states"* in the help of the command `cycles` (`commands.rs`) and of the option `--cycles` (`zemu/src/host.rs`). Everywhere else, the name comes from `TIME_UNIT` in `target`.
 - *Addresses have 16 bits, and words have the low byte first,* in `stack.rs`, `views.rs`, `variables.rs`, `evaluation.rs` and `zemu/src/debug/calls.rs`. All planned machines have a Z80, so this only matters if another processor comes; the byte order could then move to `target`.
 
@@ -1015,7 +1015,7 @@ Still there, each one a question for the owner:
 | What | Where | On another processor |
 |---|---|---|
 | A `str` has at most 255 bytes, and its size is a `u8` | `checker/strings.rs`, the steps for strings | known, D283 |
-| `\n` is 13, as on the Spectrum | `lexer.rs`, `LINE_END` | belongs to the ROM (owner), not to the processor: the last part of `--platform z80/spectrum48/original` |
+| `\n` is 13, as on the Spectrum | `TEXT_LINE_END` in `target.rs`, from `zedex/src/platform/spectrum/rom.rs` | belongs to the ROM (owner), not to the processor: the last part of `--platform z80/spectrum48/original` |
 | Fields of a struct have no gaps | `checker/types.rs` | wrong where 2 bytes have to be at an even address, as on the 68000 |
 | Distances in arrays of at most 256 bytes are calculated with 8 bits (D220) | `lowering/addresses.rs`, `SMALL_SIZE` | right everywhere, but only better with 8 bits |
 | An address has 16 bits: `[at(...)]`, a pointer in a register, the values of an `enum` | `checker/sections.rs`, `attributes.rs`, `registers.rs`, `values.rs` | wrong with larger addresses |

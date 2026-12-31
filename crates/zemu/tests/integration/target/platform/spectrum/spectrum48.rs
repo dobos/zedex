@@ -171,6 +171,7 @@ pub(crate) fn run_commands(
 fn verify_boot_with_ula() {
     let rom = read_rom();
     let mut machine = build_machine(rom.clone()).unwrap();
+    assert_eq!(machine.get_line_end(), 13);
     machine.run_cycles(10_500_000);
     let frame = machine.get_frame().unwrap();
     check_copyright_screen(&frame, &rom);
@@ -189,6 +190,7 @@ fn verify_boot_with_ula() {
 fn verify_boot_without_ula() {
     let rom = read_rom();
     let mut machine = build_machine_without_ula(rom.clone()).unwrap();
+    assert_eq!(machine.get_line_end(), 13);
     machine.run_cycles(10_500_000);
     assert!(machine.get_frame().is_none());
     let path = get_path("memory.png");

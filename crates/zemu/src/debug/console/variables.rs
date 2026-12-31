@@ -12,7 +12,8 @@
 //! At the end, the type says how to read the bytes there.
 
 use std::ops::Range;
-use std::str::Chars;
+
+use zedex::text::{ESCAPE_RULE, read_escape, write_escaped};
 
 use super::commands::{CommandResult, check_count};
 use super::session::Session;
@@ -452,7 +453,7 @@ impl<'a> ObjectReader<'a> {
         if let Some(VariableType::String(..)) = self.get_type(object) {
             return self.encode_string(object, text);
         }
-        let word = read_character(text).map_or_else(
+        let word = read_character(text, self.get_line_end()).map_or_else(
             || {
                 text.split_whitespace()
                     .next()
@@ -529,7 +530,7 @@ impl<'a> ObjectReader<'a> {
     ) -> Result<Vec<u8>, String> {
         let text = text.trim();
         let name = self.describe_type(object);
-        let mut bytes = read_string(text)
+        let mut bytes = read_string(text, self.get_line_end())
             .map_err(|problem| format!("{text} is no {name}: {problem}"))?;
         bytes.push(0);
         let space = self.count_elements(object);
@@ -953,6 +954,14 @@ impl<'a> ObjectReader<'a> {
         }
     }
 
+    /// Get the character that is shown as `\n`.
+    ///
+    /// # Returns
+    /// Its code. It depends on the software of the machine.
+    fn get_line_end(&self) -> u8 {
+        self.debugger.get_machine().get_line_end()
+    }
+
     /// Format a text.
     ///
     /// # Arguments
@@ -964,6 +973,7 @@ impl<'a> ObjectReader<'a> {
     /// The text in quotes, with `...` behind it if it is longer.
     fn format_text(&self, address: u16, size: Option<u16>) -> String {
         let limit = size.unwrap_or(u16::MAX);
+        let line_end = self.get_line_end();
         let mut text = String::new();
         for index in 0..limit {
             let byte = self.read_byte(address.wrapping_add(index));
@@ -972,13 +982,7 @@ impl<'a> ObjectReader<'a> {
                 _ if index == SHOWN_CHARACTERS => {
                     return format!("\"{text}\"...");
                 }
-                b'\r' => text += "\\n",
-                b'"' | b'\\' => {
-                    text.push('\\');
-                    text.push(char::from(byte));
-                }
-                b' '..=b'~' => text.push(char::from(byte)),
-                _ => text += &format!("\\x{byte:02X}"),
+                _ => text += &write_escaped(&[byte], b"\"", line_end),
             }
         }
         format!("\"{text}\"")
@@ -1006,38 +1010,37 @@ fn select_field(object: Object, field: &VariableField) -> Object {
 ///
 /// # Arguments
 /// * `text` - The text, such as `'A' (65)`.
+/// * `line_end` - The character for `\n`.
 ///
 /// # Returns
 /// Its code, or nothing if this is something else.
-fn read_character(text: &str) -> Option<u8> {
-    let mut signs = text.trim().strip_prefix('\'')?.chars();
-    let code = take_character(&mut signs).ok()?;
-    (signs.next()? == '\'').then_some(code)
+fn read_character(text: &str, line_end: u8) -> Option<u8> {
+    let mut rest = text.trim().strip_prefix('\'')?;
+    let code = take_character(&mut rest, line_end).ok()?;
+    rest.starts_with('\'').then_some(code)
 }
 
 /// Read a string in quotes.
 ///
 /// # Arguments
 /// * `text` - The text, such as `"Moon"`.
+/// * `line_end` - The character for `\n`.
 ///
 /// # Returns
 /// The characters, without a 0 at the end.
 ///
 /// # Errors
 /// Fails with a reason if this is something else, or more than that.
-fn read_string(text: &str) -> Result<Vec<u8>, String> {
-    let mut signs = text
-        .strip_prefix('"')
-        .ok_or("it has to be in quotes")?
-        .chars();
+fn read_string(text: &str, line_end: u8) -> Result<Vec<u8>, String> {
+    let mut rest = text.strip_prefix('"').ok_or("it has to be in quotes")?;
     let mut characters = Vec::new();
-    while !signs.as_str().starts_with('"') {
-        match take_character(&mut signs)? {
+    while !rest.starts_with('"') {
+        match take_character(&mut rest, line_end)? {
             0 => return Err("a 0 would end it".into()),
             character => characters.push(character),
         }
     }
-    match &signs.as_str()[1..] {
+    match &rest[1..] {
         "" => Ok(characters),
         "..." => Err("it was not shown to its end, so the rest would be \
                       lost; without the ... it is accepted"
@@ -1049,40 +1052,30 @@ fn read_string(text: &str) -> Result<Vec<u8>, String> {
 /// Take a character from a text in quotes.
 ///
 /// # Arguments
-/// * `signs` - The text from here on. The character is taken away.
+/// * `rest` - The text from here on. The character is taken away.
+/// * `line_end` - The character for `\n`.
 ///
 /// # Returns
 /// Its code.
 ///
 /// # Errors
 /// Fails with a reason if the source could not have it.
-fn take_character(signs: &mut Chars) -> Result<u8, String> {
-    let sign = signs.next().ok_or("the quote at its end is missing")?;
-    if sign != '\\' {
-        return match u8::try_from(sign) {
-            Ok(code) if code.is_ascii() => Ok(code),
-            _ => Err(format!("{sign} is not ASCII, use \\x and its code")),
-        };
-    }
-    let code = match signs.next() {
-        // The Spectrum begins a new line with this one.
-        Some('n') => Some(b'\r'),
-        Some('0') => Some(0),
-        Some('"') => Some(b'"'),
-        Some('\'') => Some(b'\''),
-        Some('\\') => Some(b'\\'),
-        Some('x') => {
-            let mut take_digit = || signs.next()?.to_digit(16);
-            let digits = take_digit().zip(take_digit());
-            digits.map(|(high, low)| (high * 16 + low) as u8)
+fn take_character(rest: &mut &str, line_end: u8) -> Result<u8, String> {
+    let sign = rest
+        .chars()
+        .next()
+        .ok_or("the quote at its end is missing")?;
+    let (code, size) = match u8::try_from(sign) {
+        // The source has no such character, but a variable can have it.
+        Ok(b'\\') if rest.starts_with("\\0") => (0, 2),
+        Ok(b'\\') => {
+            read_escape(rest.as_bytes(), line_end).ok_or(ESCAPE_RULE)?
         }
-        _ => None,
+        Ok(code) if code.is_ascii() => (code, 1),
+        _ => return Err(format!("{sign} is not ASCII, use \\x and its code")),
     };
-    code.ok_or_else(|| {
-        "behind a \\ only n, \", ', \\ and x with two hexadecimal digits \
-         have a meaning"
-            .to_string()
-    })
+    *rest = &rest[size..];
+    Ok(code)
 }
 
 /// Find the characters that are shown behind an address.

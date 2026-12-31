@@ -14,6 +14,9 @@ pub const MEMORY_SIZE: i64 = 1 << (8 * POINTER_SIZE);
 
 mod z80;
 
+/// The character for `\n` in a string of the program.
+pub use zedex::platform::spectrum::rom::LINE_END as TEXT_LINE_END;
+
 pub use z80::costs::{is_buffer_smaller, is_callback_function_shorter};
 pub use z80::generator::{generate_function, is_function_needed};
 pub use z80::instructions::Code;

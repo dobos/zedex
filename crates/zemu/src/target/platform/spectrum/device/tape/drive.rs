@@ -7,6 +7,8 @@
 use std::fmt::Display;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use zedex::platform::spectrum::tape::{DATA_KIND, LARGEST_SIZE, add_block};
+
 use super::Tape;
 use super::profile::{Header, RomProfile};
 use crate::device::drive::{Drive, DriveAction, DriveAnswer, Request};
@@ -26,11 +28,6 @@ const SAVED_FLAGS: u8 = 0x51;
 const SAVED_ALTERNATE_AF: u16 = 0x0DBA;
 /// C after a block was saved.
 const SAVED_C: u8 = 0x0E;
-/// Kind of block with the contents of a file.
-const DATA_KIND: u8 = 0xFF;
-/// Kind of block and checksum are saved together with the bytes, and a TAP
-/// file has 16 bits for the length of all.
-const LARGEST_SIZE: u16 = 0xFFFF - 2;
 
 /// A record mode tells what happens to a file that exists already.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -493,19 +490,6 @@ fn describe_block(machine: &Machine, direction: &str) -> String {
         "a block of kind {:02X}, {size} bytes (decimal) {direction} {:04X}",
         registers.a, registers.ix
     )
-}
-
-/// Add a block to the contents of a TAP file.
-///
-/// # Arguments
-/// * `bytes` - The contents.
-/// * `kind` - First byte of the block: 0 for a header, FF for data.
-/// * `contents` - The other bytes, without the checksum.
-fn add_block(bytes: &mut Vec<u8>, kind: u8, contents: &[u8]) {
-    bytes.extend((contents.len() as u16 + 2).to_le_bytes());
-    bytes.push(kind);
-    bytes.extend(contents);
-    bytes.push(contents.iter().fold(kind, |sum, byte| sum ^ byte));
 }
 
 /// Set the registers as the ROM leaves them after it has saved a block.

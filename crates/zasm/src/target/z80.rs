@@ -8,7 +8,6 @@
 pub mod effects;
 pub(super) mod instruction;
 pub(super) mod operand;
-pub(super) mod spectrum48;
 pub(super) mod timing;
 
 use std::ops::RangeInclusive;

@@ -6,11 +6,10 @@ Proposed by the owner: `shell`, `vscode` and what is shared about platforms go b
 1. `shell` and `vscode` into `zedex`. **Built.**
 2. `machine_driver` and `web_display` into `zemu`, as `host` and `debug`, and the integration tests of `zemu`. **Built.**
 3. `spectrum` into `zemu/src/target/platform`, the CPU into `target/cpu`, the devices into `device`, and the new rule in `check_style.py`. **Built.**
-4. The format of tapes, `\n` and the characters after `\` into `zedex`.
+4. The format of tapes, `\n` and the characters after `\` into `zedex`. **Built.**
 5. The integration tests of `zasm`, `zcc` and `zdb` into `tests/integration`.
 
 New in version 7: the 48K is called `spectrum48` everywhere, and the integration tests mirror `src`, too (see [Tests](#tests)).
-All files, with their present places, are in [structure-tree.md](structure-tree.md).
 
 ## Crates
 
@@ -165,7 +164,7 @@ The table of what each instruction reads and changes (`effects.rs`) is also in `
 |---|---|---|
 | Characters after a `\` | both `lexer.rs`, and `variables.rs` of the debugger | `zedex/text.rs` |
 | Text for a character that is not allowed | both `lexer.rs` | the same |
-| The character for `\n` | both, also in the debugger and in `basic.rs` | `zedex/platform` |
+| The character for `\n` | both, also in the debugger and in `basic.rs` | `zedex/platform`. The debugger is general and must not name it: it asks the `Machine`, which gets it from `spectrum48.rs` |
 
 **Looks alike, but should stay apart:**
 

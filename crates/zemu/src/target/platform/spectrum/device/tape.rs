@@ -11,40 +11,7 @@ mod tool;
 pub use drive::{RecordMode, TapeDrive};
 pub use tool::TapeTool;
 
-use std::error::Error;
-use std::fmt;
-
-/// First bytes of a file in the TZX format.
-const TZX_START: &[u8] = b"ZXTape!";
-
-/// A tape error tells what is wrong with a tape file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TapeError {
-    /// The file has the TZX format.
-    OtherFormat,
-    /// The file has no blocks.
-    Empty,
-    /// The block that starts at this offset is incomplete.
-    DamagedBlock(usize),
-}
-
-impl fmt::Display for TapeError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::OtherFormat => {
-                write!(formatter, "TZX files are not supported, only TAP")
-            }
-            Self::Empty => write!(formatter, "the tape is empty"),
-            Self::DamagedBlock(offset) => write!(
-                formatter,
-                "not a TAP file, or damaged: the block at byte {offset} \
-                 (decimal) is incomplete"
-            ),
-        }
-    }
-}
-
-impl Error for TapeError {}
+use zedex::platform::spectrum::tape::{TapeError, split_blocks};
 
 /// A tape is a sequence of blocks with a position.
 ///
@@ -72,27 +39,9 @@ impl Tape {
     /// # Details
     /// Checksums are left to the ROM, as on the real machine.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, TapeError> {
-        if bytes.starts_with(TZX_START) {
-            return Err(TapeError::OtherFormat);
-        }
-        let mut blocks = Vec::new();
-        let mut rest = bytes;
-        while !rest.is_empty() {
-            let error = TapeError::DamagedBlock(bytes.len() - rest.len());
-            let (size, contents) = rest.split_first_chunk().ok_or(error)?;
-            let size = usize::from(u16::from_le_bytes(*size));
-            if size == 0 || size > contents.len() {
-                return Err(error);
-            }
-            let (block, next) = contents.split_at(size);
-            blocks.push(block.to_vec());
-            rest = next;
-        }
-        if blocks.is_empty() {
-            return Err(TapeError::Empty);
-        }
+        let blocks = split_blocks(bytes)?;
         Ok(Self {
-            blocks,
+            blocks: blocks.into_iter().map(<[u8]>::to_vec).collect(),
             position: 0,
         })
     }

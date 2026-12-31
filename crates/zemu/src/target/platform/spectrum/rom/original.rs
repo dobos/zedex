@@ -3,6 +3,10 @@
 pub mod basic;
 pub mod keywords;
 
+use zedex::platform::spectrum::tape::{
+    self, FileKind, HEADER_KIND, HEADER_SIZE,
+};
+
 use crate::machine::Machine;
 use crate::target::platform::spectrum::device::tape::profile::{
     Header, RomProfile,
@@ -23,20 +27,8 @@ const SAVE_CODE: [u8; 8] = [0x21, 0x3F, 0x05, 0xE5, 0x21, 0x80, 0x1F, 0xCB];
 const END_ADDRESS: u16 = 0x053F;
 /// Address behind the call with which BASIC loads a header.
 const HEADER_RETURN_ADDRESS: u16 = 0x0771;
-/// Length of a header without its kind of block and checksum.
-const HEADER_SIZE: u16 = 17;
-/// Offset of the name in a header, behind the kind of file.
-const NAME_OFFSET: u16 = 1;
-/// Length of the name.
-const NAME_SIZE: u16 = 10;
-/// Offset of the length of the data.
-const SIZE_OFFSET: u16 = 11;
 /// First character of the name if any file will do.
 const ANY_NAME: u8 = 0xFF;
-/// Kinds of files, in the order of their numbers and as the ROM shows them.
-const FILE_KINDS: [&str; 4] =
-    ["Program", "Number array", "Character array", "Bytes"];
-
 impl RomProfile for OriginalRom {
     fn get_load_address(&self) -> u16 {
         LOAD_ADDRESS
@@ -63,7 +55,7 @@ impl RomProfile for OriginalRom {
             return None;
         }
         // The wanted header is directly before the one that is loaded.
-        let address = registers.ix.wrapping_sub(HEADER_SIZE);
+        let address = registers.ix.wrapping_sub(HEADER_SIZE as u16);
         let header = read_header(machine, address)?;
         Some(Header { size: 0, ..header })
     }
@@ -71,7 +63,7 @@ impl RomProfile for OriginalRom {
     fn read_saved_header(&self, machine: &Machine) -> Option<Header> {
         let registers = &machine.cpu.registers;
         let size = u16::from_be_bytes([registers.d, registers.e]);
-        if registers.a != 0 || size != HEADER_SIZE {
+        if registers.a != HEADER_KIND || usize::from(size) != HEADER_SIZE {
             return None;
         }
         read_header(machine, registers.ix)
@@ -87,19 +79,23 @@ impl RomProfile for OriginalRom {
 /// # Returns
 /// The header, or nothing if there is no such kind of file.
 fn read_header(machine: &Machine, address: u16) -> Option<Header> {
-    let kind = usize::from(machine.peek_memory(address));
-    let kind = *FILE_KINDS.get(kind)?;
-    let name_address = address.wrapping_add(NAME_OFFSET);
-    let name = machine.copy_memory(name_address, NAME_SIZE);
-    let name = if name[0] == ANY_NAME {
+    let bytes = machine.copy_memory(address, HEADER_SIZE as u16);
+    let header = tape::Header::from_bytes(bytes.first_chunk()?)?;
+    let name = if header.name[0] == ANY_NAME {
         String::new()
     } else {
-        name.into_iter().map(translate_character).collect()
+        header.name.into_iter().map(translate_character).collect()
     };
     Some(Header {
-        kind,
+        // As the ROM shows it.
+        kind: match header.kind {
+            FileKind::Program => "Program",
+            FileKind::NumberArray => "Number array",
+            FileKind::CharacterArray => "Character array",
+            FileKind::Code => "Bytes",
+        },
         name: name.trim_end().to_string(),
-        size: read_word(machine, address.wrapping_add(SIZE_OFFSET)),
+        size: header.size,
     })
 }
 
@@ -131,3 +127,7 @@ fn read_word(machine: &Machine, address: u16) -> u16 {
     let bytes = [address, address.wrapping_add(1)];
     u16::from_le_bytes(bytes.map(|address| machine.peek_memory(address)))
 }
+
+#[cfg(test)]
+#[path = "../../../../../tests/unit/target/platform/spectrum/rom/test_original.rs"]
+mod tests;

@@ -31,12 +31,11 @@
 use std::fmt;
 use std::num::IntErrorKind;
 
-use crate::messages::{MessageKind, Place, Problem};
-use crate::words::{Keyword, Sign};
+use zedex::text::{ESCAPE_RULE, read_escape};
 
-/// The character for `\n`. It is 13 as in `zasm`, because the Spectrum ends
-/// its lines with it.
-const LINE_END: u8 = b'\r';
+use crate::messages::{MessageKind, Place, Problem};
+use crate::target::TEXT_LINE_END;
+use crate::words::{Keyword, Sign};
 
 /// Bytes at the start of a file that only say that it is UTF-8.
 const UTF_8_MARK: &[u8] = b"\xEF\xBB\xBF";
@@ -575,25 +574,12 @@ impl<'a> Lexer<'a> {
     /// # Returns
     /// The character, or the backslash itself after a mistake.
     fn read_escape(&mut self) -> u8 {
-        let (byte, size) = match self.get_rest() {
-            [_, b'n', ..] => (LINE_END, 2),
-            [_, sign @ (b'"' | b'\'' | b'\\'), ..] => (*sign, 2),
-            [_, b'x', high, low, ..]
-                if high.is_ascii_hexdigit() && low.is_ascii_hexdigit() =>
-            {
-                let digit = |byte: &u8| char::from(*byte).to_digit(16);
-                let value = digit(high).zip(digit(low));
-                let value = value.map_or(0, |(high, low)| high * 16 + low);
-                (value as u8, 4)
-            }
-            _ => {
-                let place = self.find_place();
-                let text = "behind a \\ only n, \", ', \\ and x with two \
-                            hexadecimal digits have a meaning";
-                self.report(place, MessageKind::WrongEscape, text);
-                (b'\\', 1)
-            }
-        };
+        let escape = read_escape(self.get_rest(), TEXT_LINE_END);
+        let (byte, size) = escape.unwrap_or_else(|| {
+            let place = self.find_place();
+            self.report(place, MessageKind::WrongEscape, ESCAPE_RULE);
+            (b'\\', 1)
+        });
         self.position += size;
         byte
     }
@@ -747,32 +733,12 @@ fn parse_number(word: &str) -> Result<i64, (MessageKind, String)> {
 /// # Returns
 /// The text of the message, and the number of bytes of the character.
 fn describe_character(rest: &[u8]) -> (String, usize) {
-    let text = String::from_utf8_lossy(&rest[..rest.len().min(4)]);
-    match text.chars().next() {
-        Some('\\') => {
-            let text = "a \\ joins two lines and must be the last character \
-                        of the first one";
-            (text.to_string(), 1)
-        }
-        Some(char::REPLACEMENT_CHARACTER) | None => {
-            let byte = rest.first().copied().unwrap_or_default();
-            let text =
-                format!("the byte 0x{byte:02X} is only allowed in comments");
-            (text, 1)
-        }
-        Some(character) if character.is_ascii_graphic() => {
-            (format!("{character} has no meaning here"), 1)
-        }
-        Some(character) => {
-            let text = format!(
-                "the character {} (Unicode {:04X}) is only allowed in \
-                 comments",
-                character.escape_debug(),
-                u32::from(character)
-            );
-            (text, character.len_utf8())
-        }
+    if rest.starts_with(b"\\") {
+        let text = "a \\ joins two lines and must be the last character of the \
+                    first one";
+        return (text.to_string(), 1);
     }
+    zedex::text::describe_character(rest)
 }
 
 /// Write characters as they can stand in quotes.
@@ -783,19 +749,7 @@ fn describe_character(rest: &[u8]) -> (String, usize) {
 /// # Returns
 /// The text without quotes. The lexer reads the same characters from it.
 pub fn write_escaped(text: &[u8]) -> String {
-    let mut escaped = String::new();
-    for byte in text {
-        match byte {
-            b'"' | b'\'' | b'\\' => {
-                escaped.push('\\');
-                escaped.push(char::from(*byte));
-            }
-            &LINE_END => escaped += "\\n",
-            b' '..=b'~' => escaped.push(char::from(*byte)),
-            _ => escaped += &format!("\\x{byte:02X}"),
-        }
-    }
-    escaped
+    zedex::text::write_escaped(text, b"\"'", TEXT_LINE_END)
 }
 
 #[cfg(test)]

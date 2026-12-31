@@ -32,6 +32,7 @@ pub struct Machine {
     pub cpu: Cpu,
     bus: DeviceBus,
     clock_rate: u32,
+    line_end: u8,
     frame_observer: Option<FrameObserver>,
     /// Frames completed when the observer was last called.
     frame_count: u64,
@@ -59,6 +60,7 @@ impl Machine {
             cpu: Cpu::new(),
             bus: DeviceBus::new(),
             clock_rate,
+            line_end: b'\n',
             frame_observer: None,
             frame_count: 0,
             drives: Vec::new(),
@@ -67,6 +69,22 @@ impl Machine {
             request: None,
             declined_request: None,
         }
+    }
+
+    /// Get the character with which the software of the machine begins a line.
+    ///
+    /// # Returns
+    /// Its code. The debugger shows it as `\n`.
+    pub fn get_line_end(&self) -> u8 {
+        self.line_end
+    }
+
+    /// Set the character with which the software of the machine begins a line.
+    ///
+    /// # Arguments
+    /// * `code` - Its code. Without this call, it is 10 as on a PC.
+    pub fn set_line_end(&mut self, code: u8) {
+        self.line_end = code;
     }
 
     /// Plug in a device.

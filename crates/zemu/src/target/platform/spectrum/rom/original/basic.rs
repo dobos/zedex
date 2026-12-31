@@ -1,5 +1,7 @@
 //! A debugger command that enters lines into the original ROM.
 
+use zedex::platform::spectrum::rom::LINE_END;
+
 use crate::debug::{Debugger, Goal, StopReason, Tool, ToolError, hold_keys};
 use crate::device::keyboard::Key;
 use crate::machine::Machine;
@@ -35,8 +37,6 @@ const LETTER_BIT: u8 = 0x08;
 const EXECUTION_BIT: u8 = 0x80;
 /// Bit 5 of `INPUT_FLAGS`.
 const INPUT_BIT: u8 = 0x20;
-/// Code that ends the line being edited.
-const LINE_END: u8 = 0x0D;
 
 /// A cursor tells what the next key will enter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

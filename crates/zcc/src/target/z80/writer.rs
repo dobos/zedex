@@ -36,6 +36,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, absolute};
 
 use zasm::is_reserved;
+use zedex::text::write_escaped;
 
 use super::generator::generate_function;
 use super::instructions::{Code, Line, Operand, Operation};
@@ -47,6 +48,7 @@ use crate::intermediate::{
 use crate::lowering::{Gap, Translation};
 use crate::messages::{MessageKind, Place, Problem};
 use crate::operators::prepare_functions;
+use crate::target::TEXT_LINE_END;
 
 /// How many bytes one line of data has.
 const LINE_SIZE: usize = 16;
@@ -711,12 +713,8 @@ fn find_whole_path(path: &Path) -> String {
 /// The path in quotes. Whatever has a meaning there, or is no ASCII, is
 /// written as a number.
 fn write_path(path: &str) -> String {
-    let write_byte = |byte: u8| match byte {
-        b'"' | b'\\' => format!("\\{}", char::from(byte)),
-        b' '..=b'~' => char::from(byte).to_string(),
-        _ => format!("\\x{byte:02X}"),
-    };
-    format!("\"{}\"", path.bytes().map(write_byte).collect::<String>())
+    let path = write_escaped(path.as_bytes(), b"\"", TEXT_LINE_END);
+    format!("\"{path}\"")
 }
 
 /// Check whether a tape can start the program.

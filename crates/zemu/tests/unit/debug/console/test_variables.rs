@@ -63,6 +63,7 @@ variable 0000 10000 15 address A00F names
 /// The debugger.
 fn build_debugger() -> Debugger {
     let mut machine = Machine::new(1_000_000);
+    machine.set_line_end(b'\r');
     machine.add_device(MemoryBlock::create_ram("ram", 0, 0x10000).unwrap());
     machine.cpu.registers.pc = 0x8002;
     machine.cpu.registers.ix = 0x9000;

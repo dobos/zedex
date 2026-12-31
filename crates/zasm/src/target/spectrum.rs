@@ -1,5 +1,10 @@
 //! Tape files for the ZX Spectrum, with a BASIC program that loads the code.
 
+use zedex::platform::spectrum::rom::LINE_END;
+use zedex::platform::spectrum::tape::{
+    DATA_KIND, FileKind, HEADER_KIND, Header, NAME_SIZE, add_block,
+};
+
 use crate::messages::{MessageKind, Problem};
 use crate::program::{Image, Program};
 
@@ -47,11 +52,17 @@ pub fn build_tape(name: &str, program: &Program) -> Result<Vec<u8>, Problem> {
     let size = loader.len() as u16;
     let mut tape = Vec::new();
     // Line 10 starts by itself. The variables follow behind the program.
-    add_file(&mut tape, 0, name, [10, size], &loader);
+    add_file(&mut tape, FileKind::Program, name, [10, size], &loader);
     // The ROM does not use the second value of a code file.
-    add_file(&mut tape, 3, name, [image.start, 0x8000], &image.bytes);
+    add_file(
+        &mut tape,
+        FileKind::Code,
+        name,
+        [image.start, 0x8000],
+        &image.bytes,
+    );
     for part in &program.parts {
-        add_block(&mut tape, 0xFF, &part.image.bytes);
+        add_block(&mut tape, DATA_KIND, &part.image.bytes);
     }
     Ok(tape)
 }
@@ -94,7 +105,7 @@ fn build_loader(start: u16, main: u16) -> Vec<u8> {
     add_number(&mut line, start - 1);
     line.extend([b':', LOAD, b'"', b'"', CODE, b':', RANDOMIZE, USR]);
     add_number(&mut line, main);
-    line.push(0x0D);
+    line.push(LINE_END);
     let mut program = vec![0, 10]; // the line number has its high byte first
     program.extend((line.len() as u16).to_le_bytes());
     program.extend(line);
@@ -119,35 +130,25 @@ fn add_number(line: &mut Vec<u8>, number: u16) {
 ///
 /// # Arguments
 /// * `tape` - The file.
-/// * `kind` - 0 for a BASIC program, 3 for code.
+/// * `kind` - What is in the file.
 /// * `name` - Name of the program.
 /// * `parameters` - Two values, which depend on the kind.
 /// * `contents` - The data.
 fn add_file(
     tape: &mut Vec<u8>,
-    kind: u8,
+    kind: FileKind,
     name: &str,
     parameters: [u16; 2],
     contents: &[u8],
 ) {
-    let mut header = vec![kind];
-    let characters = name.chars().filter(|c| matches!(c, ' '..='~'));
-    header.extend(characters.chain([' '; 10]).take(10).map(|c| c as u8));
-    header.extend((contents.len() as u16).to_le_bytes());
-    header.extend(parameters.map(u16::to_le_bytes).concat());
-    add_block(tape, 0, &header);
-    add_block(tape, 0xFF, contents);
-}
-
-/// Add a block to a tape file.
-///
-/// # Arguments
-/// * `tape` - The file.
-/// * `kind` - First byte of the block: 0 for a header, FF for data.
-/// * `contents` - The other bytes, without the checksum.
-fn add_block(tape: &mut Vec<u8>, kind: u8, contents: &[u8]) {
-    tape.extend((contents.len() as u16 + 2).to_le_bytes());
-    tape.push(kind);
-    tape.extend(contents);
-    tape.push(contents.iter().fold(kind, |sum, byte| sum ^ byte));
+    let characters = name.bytes().filter(|byte| matches!(byte, b' '..=b'~'));
+    let mut characters = characters.chain([b' '; NAME_SIZE]);
+    let header = Header {
+        kind,
+        name: std::array::from_fn(|_| characters.next().unwrap_or(b' ')),
+        size: contents.len() as u16,
+        parameters,
+    };
+    add_block(tape, HEADER_KIND, &header.to_bytes());
+    add_block(tape, DATA_KIND, contents);
 }
