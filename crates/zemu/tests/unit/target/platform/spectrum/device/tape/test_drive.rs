@@ -1,7 +1,9 @@
 //! Tests of the module `drive`.
 
 use super::*;
-use crate::target::platform::spectrum::spectrum48::build_machine;
+use crate::device::memory::MemoryBlock;
+use crate::target::platform::spectrum::model::spectrum48::SPECTRUM_48;
+use crate::target::platform::spectrum::rom::ROM_SIZE;
 
 /// Load a block as the ROM would.
 ///
@@ -14,7 +16,7 @@ use crate::target::platform::spectrum::spectrum48::build_machine;
 /// # Returns
 /// The machine afterwards.
 fn load(address: u16, size: u16, flags: u8, block: &[u8]) -> Machine {
-    let mut machine = build_machine(vec![0; ROM_SIZE]).unwrap();
+    let mut machine = SPECTRUM_48.build_machine(vec![0; ROM_SIZE]).unwrap();
     machine.poke_memory(0x8000, 5);
     let registers = &mut machine.cpu.registers;
     registers.a = 0xFF;
@@ -64,6 +66,20 @@ fn verify_loading_into_rom() {
     let machine = load(0x3FFF, 2, CARRY_BIT, &block);
     assert!(is_successful(&machine));
     assert_eq!(machine.copy_memory(0x3FFF, 2), [0, 2]);
+}
+
+/// Verify that a block is loaded wherever there is RAM.
+#[test]
+fn verify_loading_into_low_ram() {
+    let mut machine = Machine::new(1);
+    machine.add_device(MemoryBlock::create_ram("ram", 0, 0x4000).unwrap());
+    let registers = &mut machine.cpu.registers;
+    [registers.a, registers.f, registers.e] = [0xFF, CARRY_BIT, 2];
+    registers.d = 0;
+    registers.ix = 0x3FFF;
+    load_block(&mut machine, &[0xFF, 1, 2, 0xFF ^ 3]);
+    assert!(is_successful(&machine));
+    assert_eq!(machine.copy_memory(0x3FFF, 2), [1, 0xFF]);
 }
 
 /// Verify the comparison with the memory.

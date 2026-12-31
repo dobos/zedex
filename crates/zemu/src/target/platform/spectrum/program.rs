@@ -1,0 +1,134 @@
+//! The program that all models share: boots a ROM and saves the screen.
+//!
+//! The programs in `src/bin` only say which model it is.
+
+use std::error::Error;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use zedex::shell::options::{Options, UsageError};
+
+use crate::host::files::{FileAccess, UserFile};
+use crate::host::pictures::encode_screenshot;
+use crate::host::running::{RunLimit, read_file, write_file};
+use crate::host::{RunSettings, run_program};
+use crate::target::platform::spectrum::device::tape::{
+    RecordMode, TapeDrive, TapeTool,
+};
+use crate::target::platform::spectrum::model::Model;
+use crate::target::platform::spectrum::rom::ROM_SIZE;
+use crate::target::platform::spectrum::rom::basic48::basic::BasicTool;
+use crate::target::platform::spectrum::screen::DISPLAY_ADDRESS;
+use crate::target::platform::spectrum::screenshot::{
+    ScreenDumpTool, encode_screen_memory,
+};
+
+/// Description of the options, without the line that names the program.
+const OPTIONS: &str = "  --rom FILE         16K ROM image to boot
+  --screenshot FILE  PNG file to write when the machine has stopped
+                     (can be left out with --debug or --display)
+  --ula on|off       off: no interrupts, keyboard and border; the PNG file
+                     shows the screen memory (default: on)
+  --tape FILE        TAP file from which programs load
+  --record FILE      new TAP file for everything that programs save";
+
+/// Emulated seconds if no limit is given: long enough to boot the original
+/// ROM.
+const DEFAULT_SECONDS: u64 = 3;
+
+/// Run the program of a model.
+///
+/// # Arguments
+/// * `model` - The model.
+///
+/// # Returns
+/// Success, or failure after an error.
+pub fn run_model(model: &Model) -> ExitCode {
+    let Model { program, title, .. } = model;
+    let usage = format!(
+        "Usage: {program} --rom FILE \
+         [--cycles N | --seconds S | --debug MODE] OPTIONS\n\n\
+         Emulates a {title}. Without a limit it runs for \
+         {DEFAULT_SECONDS} emulated seconds.\n\n{OPTIONS}"
+    );
+    run_program(program, &usage, |options| run_spectrum(model, options))
+}
+
+/// Boot the machine, let it run and write the screenshot.
+///
+/// # Arguments
+/// * `model` - The model.
+/// * `options` - Options of the command line.
+///
+/// # Errors
+/// Fails if an option is wrong, a file cannot be read or written, or the ROM
+/// does not have 16K.
+fn run_spectrum(
+    model: &Model,
+    mut options: Options,
+) -> Result<(), Box<dyn Error>> {
+    let rom_path = PathBuf::from(options.take_required("--rom")?);
+    let default_limit =
+        RunLimit::Cycles(DEFAULT_SECONDS * u64::from(model.clock_rate));
+    let settings = RunSettings::take_from(&mut options, default_limit)?;
+    let picture_path = if settings.is_interactive() {
+        options.take_value("--screenshot")
+    } else {
+        Some(options.take_required("--screenshot")?)
+    };
+    let has_ula = match options.take_value("--ula").as_deref() {
+        None | Some("on") => true,
+        Some("off") => false,
+        Some(other) => {
+            let message = format!("--ula is on or off, not {other}");
+            return Err(UsageError::new(message).into());
+        }
+    };
+    let tape_path = options.take_value("--tape").map(PathBuf::from);
+    let record_path = options.take_value("--record");
+    options.check_all_taken()?;
+
+    let rom = read_file(&rom_path)?;
+    if rom.len() != ROM_SIZE {
+        return Err(
+            format!("the ROM has {} bytes, not {ROM_SIZE}", rom.len()).into()
+        );
+    }
+    let mut machine = if has_ula {
+        model.build_machine(rom)?
+    } else {
+        model.build_machine_without_ula(rom)?
+    };
+    let files = FileAccess::default();
+    let drive = TapeDrive::connect(&mut machine, &files);
+    let mut programs = vec![rom_path.as_path()];
+    if let Some(path) = &tape_path {
+        drive.check_rom(&machine)?;
+        drive.insert_tape(&UserFile::new(path))?;
+        programs.push(path);
+    }
+    if let Some(path) = record_path {
+        drive.check_rom(&machine)?;
+        let file = UserFile::new(Path::new(&path));
+        drive.start_recording(&file, RecordMode::New, true)?;
+    }
+    let machine = settings.run(
+        machine,
+        vec![
+            Box::new(BasicTool),
+            Box::new(TapeTool::new(drive)),
+            Box::new(ScreenDumpTool::new(files.clone())),
+        ],
+        &programs,
+        &files,
+    )?;
+    if let Some(path) = picture_path {
+        let picture = if has_ula {
+            encode_screenshot(&machine)?
+        } else {
+            encode_screen_memory(&machine, DISPLAY_ADDRESS)?
+        };
+        write_file(Path::new(&path), &picture)?;
+    }
+    Ok(())
+}

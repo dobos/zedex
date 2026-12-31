@@ -14,8 +14,7 @@ use super::profile::{Header, RomProfile};
 use crate::device::drive::{Drive, DriveAction, DriveAnswer, Request};
 use crate::host::files::{FileAccess, UserFile};
 use crate::machine::Machine;
-use crate::target::platform::spectrum::rom::original::OriginalRom;
-use crate::target::platform::spectrum::spectrum48::ROM_SIZE;
+use crate::target::platform::spectrum::rom::basic48::Basic48;
 
 /// Name of the drive in messages.
 pub(super) const DRIVE_NAME: &str = "tape";
@@ -92,7 +91,7 @@ impl TapeDrive {
     /// A handle for the drive. It is switched on and has no tape.
     pub fn connect(machine: &mut Machine, files: &FileAccess) -> Self {
         let state = TapeState {
-            profile: Box::new(OriginalRom),
+            profile: Box::new(Basic48),
             is_on: true,
             tape: None,
             recording: None,
@@ -534,7 +533,7 @@ fn load_block(machine: &mut Machine, block: &[u8]) {
         };
         if !is_loading {
             is_matching = machine.peek_memory(address) == *byte;
-        } else if usize::from(address) >= ROM_SIZE {
+        } else if machine.is_writable(address) {
             machine.poke_memory(address, *byte);
         }
         checksum ^= byte;

@@ -1,4 +1,4 @@
-//! The ULA of the 48K Spectrum: picture, frame interrupt and keyboard.
+//! The ULA of the 16K and 48K Spectrum: picture, frame interrupt and keyboard.
 
 use crate::device::keyboard::Key;
 use crate::device::video::Frame;
@@ -11,9 +11,9 @@ use crate::target::platform::spectrum::screen::{
 };
 
 /// First address of the memory behind the ULA.
-const MEMORY_ADDRESS: u16 = 0x4000;
+pub const MEMORY_ADDRESS: u16 = 0x4000;
 /// Size of the memory behind the ULA.
-const MEMORY_SIZE: usize = 0x4000;
+pub const MEMORY_SIZE: usize = 0x4000;
 /// T-states from one frame to the next.
 pub const FRAME_LENGTH: u64 = 69_888;
 /// T-states for which the interrupt is requested.

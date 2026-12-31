@@ -64,7 +64,7 @@ Move each item to "Settled", with the date, once agreed.
 | D18 | Cargo and rustup may use `~/.cargo` and `~/.rustup` | 2026-12-25 |
 | D19 | As few external libraries as possible: `png`, and for the debugger terminal `rustyline` (editing, history) and `ctrlc` (pausing) | 2026-12-25 |
 | D2c | Exact T-state counting in virtual time, following the timing documentation. Real-time running comes later | 2026-12-25 |
-| D20 | Spectrum 16K and up, plain Z80 only: no ZX80, ZX81 or Spectrum Next. +2A and +3 are put aside | 2026-12-25 |
+| D20 | Spectrum 16K and up, plain Z80 only: no ZX80, ZX81 or Spectrum Next. +2A and +3 are put aside (the +3 no longer, D309) | 2026-12-25 |
 | D23 | All hardware, built-in or added later, plugs in through one device interface: interrupts, ports, and memory that can cover ROM or RAM | 2026-12-25 |
 | D25 | A machine is defined in a Rust file; changing hardware means recompiling | 2026-12-25 |
 | D26 | Devices show their registers and memory to the debugger. The debugger is designed for later use with ZC symbols and VS Code | 2026-12-25 |
@@ -345,3 +345,6 @@ Move each item to "Settled", with the date, once agreed.
 | D305 | The crate `debug_protocol` becomes the module `debug` of a crate `vscode`, with `answers.rs` as `responses.rs`; the crate `terminal` is called `shell`, and its `shell.rs` is `system.rs` (owner). **Built** | 2026-12-31 |
 | D306 | New structure of the Rust crates, see [structure](../../structure.md): what the programs share is in one crate `zedex` with the modules `shell` and `vscode`, later also facts about platforms (owner). It uses none of our other crates. `machine_driver` and `web_display` are the modules `debug` and `host` of `zemu` (owner). Built in steps; `shell`, `vscode`, `debug` and `host` are **built**, also the Spectrum in `target/platform` and the Z80 in `target/cpu` of `zemu`, and in `zedex` the format of tapes, the character for `\n` and the characters after `\` | 2026-12-31 |
 | D307 | Integration tests mirror the directories of `src`, too (owner). Proposed by the agent, built after the owner had seen it: they are in `tests/integration`, with one `main.rs` for each crate. Changes D156. **Built** in all crates | 2026-12-31 |
+| D308 | A 16K Spectrum is emulated, too, as a test of the new structure (owner). D10 is about our ROM and stays. How it is built was the agent's choice: the options of all models are in `target/platform/spectrum/program.rs`; for the rest see D310. **Built** | 2026-12-31 |
+| D309 | 128, +2 and +3 will be emulated, too, and the ROMs of the interfaces 1 and 2 (owner). Not yet, because memory banks cannot be switched yet. Changes D20 for the +3 | 2026-12-31 |
+| D310 | Board, ROM and plugged-in hardware of the Spectrum are separate: `model`, `rom` and `extension`, see [structure](../../structure.md#larger-models-and-interfaces). Proposed by the agent, agreed by the owner. 16K and 48K are both in `model/spectrum48.rs`, `rom/original` is `rom/basic48`, and the tape drive asks whether an address is writable. Not chosen: empty files for the later models. **Built** as far as it concerns 16K and 48K | 2026-12-31 |

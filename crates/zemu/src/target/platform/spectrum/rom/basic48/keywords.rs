@@ -182,5 +182,5 @@ fn count_spaces(text: &str) -> usize {
 }
 
 #[cfg(test)]
-#[path = "../../../../../../tests/unit/target/platform/spectrum/rom/original/test_keywords.rs"]
+#[path = "../../../../../../tests/unit/target/platform/spectrum/rom/basic48/test_keywords.rs"]
 mod tests;

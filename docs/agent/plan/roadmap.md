@@ -209,7 +209,7 @@ time after the phase given. Details in [emulator](emulator.md).
 | Machine | After |
 |---|---|
 | CP/M with a terminal | Phase 3, because its BIOS needs our assembler |
-| Spectrum 128K, +2 | Phase 6. For ROM code, paged memory is a matter for the ZC design (D22) |
+| Spectrum 128K, +2, then +3 | Phase 6. For ROM code, paged memory is a matter for the ZC design (D22) |
 
 ## Unit tests
 

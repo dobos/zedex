@@ -216,6 +216,7 @@ choose the ROM in the list at the top of the _Run and Debug_ view:
 | ------------------- | -------------------------------------------------------------- | ----------------- |
 | `program`           | a main source (`.asm`, `.zc`), which is built first, or a tape | only the ROM runs |
 | `stopOnEntry`       | stop at the label `main`, in ZC at its first statement         | `false`           |
+| `machine`           | the emulator: `spectrum48` or `spectrum16`                     | `spectrum48`      |
 | `rom`               | the ROM                                                        | `zedex.rom`       |
 | `display`           | show the screen and run at the speed of the real machine       | `true`            |
 | `displayPort`       | port of the page with the screen                               | `8048`            |

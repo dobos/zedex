@@ -1,5 +1,9 @@
 # Changes
 
+## 0.7.2
+
+- `"machine": "spectrum16"` in `launch.json` debugs on a 16K Spectrum.
+
 ## 0.7.1
 
 - ZC: in texts with values, `$"Score {n}"`, the values have the colours of expressions.

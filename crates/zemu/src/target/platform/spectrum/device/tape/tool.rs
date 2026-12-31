@@ -10,7 +10,7 @@ use crate::debug::{
 use crate::device::drive::{DriveAction, Request};
 use crate::device::keyboard::Key;
 use crate::host::files::{FileAccess, UserFile};
-use crate::target::platform::spectrum::rom::original::basic::{
+use crate::target::platform::spectrum::rom::basic48::basic::{
     prepare_line, run_until_address,
 };
 

@@ -203,7 +203,7 @@ fn observe_frames(
 pub fn run_program(
     name: &str,
     usage: &str,
-    run: fn(Options) -> Result<(), Box<dyn Error>>,
+    run: impl FnOnce(Options) -> Result<(), Box<dyn Error>>,
 ) -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
     if arguments.iter().any(|argument| argument == "--help") {

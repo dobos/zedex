@@ -288,6 +288,17 @@ impl Machine {
         }
     }
 
+    /// Check whether the CPU can write to an address.
+    ///
+    /// # Arguments
+    /// * `address` - Address to check.
+    ///
+    /// # Returns
+    /// True for RAM, false for ROM and where nothing is.
+    pub fn is_writable(&self, address: u16) -> bool {
+        self.bus.writers[get_page(address)].is_some()
+    }
+
     /// Change a register of a device.
     ///
     /// # Arguments

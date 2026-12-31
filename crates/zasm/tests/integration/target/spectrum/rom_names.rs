@@ -9,7 +9,7 @@ use zasm::names::NameKind;
 use zasm::program::Program;
 use zemu::machine::Machine;
 use zemu::target::Registers;
-use zemu::target::platform::spectrum::spectrum48::build_machine;
+use zemu::target::platform::spectrum::model::spectrum48::SPECTRUM_48;
 
 const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
@@ -43,7 +43,7 @@ fn read_names() -> Program {
 /// The machine, waiting for a command.
 fn start_machine() -> Machine {
     let rom = fs::read(format!("{PROJECT}/third_party/spectrum-roms/48.rom"));
-    let mut machine = build_machine(rom.expect("ROM")).unwrap();
+    let mut machine = SPECTRUM_48.build_machine(rom.expect("ROM")).unwrap();
     machine.run_cycles(7_000_000);
     machine
 }

@@ -90,7 +90,7 @@ All paths are below `crates/`.
 | `zemu/src/host/client.rs` | Connection to a client, with commands and files |
 | `zedex/src/vscode/debug/` | Messages of the Debug Adapter Protocol for VS Code |
 | `zdb` | The program `zdb`: sends lines, prints replies, sends `pause` on Ctrl+C, serves files |
-| `zemu/src/target/platform/spectrum/screenshot.rs`, `rom/original/basic.rs`, `device/tape/tool.rs` | Tools of the Spectrum |
+| `zemu/src/target/platform/spectrum/screenshot.rs`, `rom/basic48/basic.rs`, `device/tape/tool.rs` | Tools of the Spectrum |
 
 **Tools** are commands that only some machines have. A tool implements the trait
 `debug::Tool` (name, arguments, summary, run) and is passed to `RunSettings::run` by the program
@@ -113,7 +113,7 @@ of the machine. It then appears in `help`. The first one is `ScreenDumpTool` in
 ## How `basic` waits for the ROM
 
 `basic` never guesses how long the ROM needs. It runs the machine until the ROM itself has
-nothing left to do. Code: `zemu/src/target/platform/spectrum/rom/original/basic.rs`, function `run_until_idle`.
+nothing left to do. Code: `zemu/src/target/platform/spectrum/rom/basic48/basic.rs`, function `run_until_idle`.
 
 While the original ROM waits for a key, it goes round this loop:
 

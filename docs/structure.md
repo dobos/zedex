@@ -32,7 +32,7 @@ New in version 7: the 48K is called `spectrum48` everywhere, and the integration
 
 There are two sides: the **target** is the computer that is emulated, the **host** is the PC on which the emulator runs. Everything else is general.
 
-    ./zemu/src/bin/spectrum48.rs                 the program, one for each machine
+    ./zemu/src/bin/spectrum16.rs, spectrum48.rs  the programs: they only name their model
     ./zemu/src/machine.rs, runner.rs
 
     ./zemu/src/device.rs                         what every device can do
@@ -53,17 +53,24 @@ There are two sides: the **target** is the computer that is emulated, the **host
 
     ./zemu/src/target/cpu/z80/                   arithmetic.rs, bus.rs, disassembler.rs, register_list.rs, ...
     ./zemu/src/target/platform/spectrum/
-        spectrum48.rs                            builds the machine
-        spectrum128.rs                           later, also for the +2
+        model.rs                                 what the program has to know about a model
+        model/spectrum48.rs                      builds the 16K and the 48K
+        model/spectrum128.rs                     later: 128 and +2
+        model/spectrum_plus3.rs                  later: +3, and +2A, which has no disk drive
+        program.rs                               options, tape and pictures, for the programs of all models
         keyboard.rs, screen.rs, screenshot.rs
-        device/ula.rs                            later also paging.rs, sound.rs
+        device/ula.rs                            picture, keyboard, border
+        device/paging.rs                         later: the banks and the ports that switch them (D33)
+        device/sound.rs                          later: the AY chip
         device/tape.rs, tape/drive.rs, tool.rs
         device/tape/profile.rs                   what the drive asks any ROM
-        rom/original.rs                          the answers of the original ROM: its addresses
-        rom/original/basic.rs, keywords.rs
+        rom/basic48.rs                           the answers of the original 48K ROM: its addresses
+        rom/basic48/basic.rs, keywords.rs
+        extension/interface1.rs                  later: its ROM, then Microdrives and the serial port
+        extension/interface2.rs                  later: ROM cartridges and two joysticks
 
-**Names:** `spectrum` is what all models share, `spectrum48` is the 48K. The program `bin/spectrum48.rs` starts the machine that
-`target/platform/spectrum/spectrum48.rs` builds.
+**Names:** `spectrum` is what all models share, `spectrum48` is the board of the 48K, which the 16K has, too. The programs `bin/spectrum16.rs` and
+`bin/spectrum48.rs` start the two models of `model/spectrum48.rs`. See [larger models](#larger-models-and-interfaces) for the rule.
 
 **Why one crate:** the machine needs the CPU, and the Spectrum needs the machine. Between crates, Rust refuses such a circle; inside of one crate, it is allowed.
 So the program can be in `zemu/src/bin`, too.
@@ -71,6 +78,37 @@ So the program can be in `zemu/src/bin`, too.
 **The price:** today, `machine_driver` cannot use anything of `spectrum`, because it is another crate and not in its `Cargo.toml`. In one crate, a line such as
 `use crate::target::platform::spectrum::screen` in `debug/console` would compile, although this code is for all machines. So there is a rule: outside of
 `target` and `bin`, nothing names `target::platform`. `scripts/check_style.py` checks it. The processors and `target.rs` may not name one either.
+
+### Larger models and interfaces
+
+The 128, the +2 and the +3 come when memory banks can be switched, and also the ROMs of the interfaces 1 and 2 (D309, D310). There are no empty
+files for them; this section is the plan.
+
+**The rule:** three things change independently, so each has its own directory.
+
+| | Directory | Examples |
+|---|---|---|
+| The board: memory, clock, ports | `model` | 48K, 128, +3 |
+| The ROM: addresses, BASIC | `rom` | `basic48`, later ours |
+| What is plugged in | `extension` | Interface 1, Interface 2 |
+
+- Models with the same board share a file. What all models use must not name one of them.
+- `basic48` is not part of a model: the larger ones have the BASIC of the 48K as their last ROM, number 1 of 0 and 1, or 3 of 0 to 3.
+- **Interface 1** has 8K of ROM. It appears when the CPU fetches an instruction from `0008` or `1708`, and disappears after the fetch from `0700`.
+- **Interface 2** has no ROM of its own. Its cartridge replaces the built-in ROM. It is one way to run our ROM on a real 48K.
+- Both are options of every model that they fit, such as `--interface1 FILE` and `--cartridge FILE`. They do not need memory banks, so they can come first.
+
+**Waits for the memory banks:**
+
+- One device has all banks and shows the picture from bank 5 or 7 (D33). Today the ULA has the memory from `4000` to `7FFF`.
+- Breakpoints, names and the tape drive have to know which ROM is visible. Today an address is enough.
+- `--rom` takes one file with 32K or 64K.
+
+**Open:**
+
+- Are the tape routines and the loop that waits for a key at the same addresses in the larger models?
+- How does a ZC program choose both its board and its ROM? The directories of `library` are one path. The proposal is `library/z80/spectrum` for the hardware
+  and `library/z80/spectrum/basic48` for the ROM; it is on the list of names to review.
 
 ## `zasm` and `zcc`
 
@@ -115,7 +153,7 @@ All tests have the directories of `src`:
 - **Unit tests** keep their rule. They only move together with the code.
 - **Integration tests** are where the module is that they test, and have its name. If a test is about a whole directory, it is in this directory and named after its topic: `target/cpu/z80/exercisers.rs`.
 - **Tests of a whole program** have no place in `src` to mirror. They are at the top of `tests/integration`: `comfort`, `programs` and `structure` in `zasm`; `arithmetic`, `library`, `random`, `spectrum` and `strings` in `zcc`; `zdb` in `zdb`.
-- **`boot.rs` is split,** because it tests two modules: starting the machine goes to `spectrum48.rs`, typing and the command `basic` to `rom/original/basic.rs`.
+- **`boot.rs` is split,** because it tests two modules: starting the machine goes to `spectrum48.rs`, typing and the command `basic` to `rom/basic48/basic.rs`.
 - **Tests may name a platform.** `debug/console.rs` and `debug/editor.rs` test general code, but on a real 48K. The rule about `target::platform` is only for `src`.
 
 **How Cargo finds them:** it only looks at files directly in `tests`, and at a `main.rs` one directory below. So each crate gets one `main.rs`, which lists the others:
@@ -136,7 +174,7 @@ All tests have the directories of `src`:
 
 Almost everything. A 16K Spectrum is a 48K one with less memory.
 
-| | 48K | 128K, +2 | +2A, +3 (put aside, D20) |
+| | 48K | 128K, +2 | +2A, +3 |
 |---|---|---|---|
 | **Tape files** | TAP | same | same |
 | **Tape routines in the ROM** | known addresses | 48K BASIC is ROM 1; addresses to be checked | 48K BASIC is ROM 3; addresses to be checked |
@@ -164,7 +202,7 @@ The table of what each instruction reads and changes (`effects.rs`) is also in `
 |---|---|---|
 | Characters after a `\` | both `lexer.rs`, and `variables.rs` of the debugger | `zedex/text.rs` |
 | Text for a character that is not allowed | both `lexer.rs` | the same |
-| The character for `\n` | both, also in the debugger and in `basic.rs` | `zedex/platform`. The debugger is general and must not name it: it asks the `Machine`, which gets it from `spectrum48.rs` |
+| The character for `\n` | both, also in the debugger and in `basic.rs` | `zedex/platform`. The debugger is general and must not name it: it asks the `Machine`, which gets it from `model/spectrum48.rs` |
 
 **Looks alike, but should stay apart:**
 

@@ -6,7 +6,7 @@ use crate::debug::{Debugger, Goal, StopReason, Tool, ToolError, hold_keys};
 use crate::device::keyboard::Key;
 use crate::machine::Machine;
 use crate::target::platform::spectrum::device::ula::FRAME_LENGTH;
-use crate::target::platform::spectrum::rom::original::keywords::{
+use crate::target::platform::spectrum::rom::basic48::keywords::{
     KeywordKind, Part, PlacedPart, split_line,
 };
 

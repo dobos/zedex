@@ -1,8 +1,6 @@
 //! Types on the keyboard and enters BASIC lines into the original ROM.
 
-use crate::target::platform::spectrum::spectrum48::{
-    get_path, read_png, run_commands,
-};
+use crate::target::platform::spectrum::{get_path, read_png, run_commands};
 
 /// Verify that the ROM executes a BASIC line that was typed.
 #[test]

@@ -1,4 +1,7 @@
 //! The original ROM of the 48K Spectrum: its tape routines and its BASIC.
+//!
+//! It is named after its BASIC, because larger models have it as one of their
+//! ROMs.
 
 pub mod basic;
 pub mod keywords;
@@ -13,7 +16,7 @@ use crate::target::platform::spectrum::device::tape::profile::{
 };
 
 /// The original ROM of the 48K Spectrum.
-pub struct OriginalRom;
+pub struct Basic48;
 
 /// Address of `LD_BYTES`.
 const LOAD_ADDRESS: u16 = 0x0556;
@@ -29,7 +32,7 @@ const END_ADDRESS: u16 = 0x053F;
 const HEADER_RETURN_ADDRESS: u16 = 0x0771;
 /// First character of the name if any file will do.
 const ANY_NAME: u8 = 0xFF;
-impl RomProfile for OriginalRom {
+impl RomProfile for Basic48 {
     fn get_load_address(&self) -> u16 {
         LOAD_ADDRESS
     }
@@ -129,5 +132,5 @@ fn read_word(machine: &Machine, address: u16) -> u16 {
 }
 
 #[cfg(test)]
-#[path = "../../../../../tests/unit/target/platform/spectrum/rom/test_original.rs"]
+#[path = "../../../../../tests/unit/target/platform/spectrum/rom/test_basic48.rs"]
 mod tests;

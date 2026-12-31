@@ -6,6 +6,9 @@ Prepare a terminal and start the emulator with the debugger in it:
     cargo build --release
     target/release/spectrum48 --rom third_party/spectrum-roms/48.rom --debug console
 
+`spectrum16` instead of `spectrum48` starts a 16K Spectrum, with the same options and the same ROM. It has no memory from
+`8000` on: these addresses read as `FF`.
+
 `help` lists all commands. The most common ones have short forms.
 
 **All numbers are hexadecimal**, including counts and sizes: `step 10` executes 16

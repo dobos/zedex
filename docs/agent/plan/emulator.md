@@ -123,11 +123,12 @@ A small invented plug-in ROM in the unit tests will prove this in the first sess
 | Machine | Adds | When |
 |---|---|---|
 | Test machine | Flat 64K RAM, minimal CP/M print call for ZEX | First session |
-| Spectrum 16K | As the 48K, but nothing at `8000-FFFF` | With the 48K, only a smaller RAM |
+| Spectrum 16K | As the 48K, but nothing at `8000-FFFF` | Built (`spectrum16`) |
 | Spectrum 48K | ROM, RAM and ULA; then keyboard, tape, beeper | First session, then phase 6 |
 | CP/M machine | 64K RAM, console port, disk images | After the assembler |
+| Interface 1, Interface 2 | ROMs that cover the built-in one; see [structure](../../structure.md#larger-models-and-interfaces) | Later, need no memory paging |
 | Spectrum 128K, +2 | Memory paging, AY sound chip, slightly different timing | Later |
-| Spectrum +2A, +3 | Further hardware | Put aside |
+| Spectrum +3, +2A | More paging, the disk drive of the +3 | After the 128K |
 
 The ZX80, ZX81 and Spectrum Next are excluded.
 

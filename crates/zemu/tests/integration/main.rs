@@ -15,16 +15,6 @@ mod target {
         }
     }
     mod platform {
-        mod spectrum {
-            mod device {
-                mod tape;
-            }
-            mod rom {
-                mod original {
-                    mod basic;
-                }
-            }
-            mod spectrum48;
-        }
+        mod spectrum;
     }
 }

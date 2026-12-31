@@ -12,9 +12,10 @@ use std::time::Duration;
 use zemu::debug::{DebugMode, Tool, debug_machine};
 use zemu::host::files::FileAccess;
 use zemu::target::platform::spectrum::device::tape::{TapeDrive, TapeTool};
-use zemu::target::platform::spectrum::rom::original::basic::BasicTool;
+use zemu::target::platform::spectrum::model::spectrum48::SPECTRUM_48;
+use zemu::target::platform::spectrum::rom::ROM_SIZE;
+use zemu::target::platform::spectrum::rom::basic48::basic::BasicTool;
 use zemu::target::platform::spectrum::screenshot::ScreenDumpTool;
-use zemu::target::platform::spectrum::spectrum48::{ROM_SIZE, build_machine};
 
 const ROM_FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -110,7 +111,7 @@ fn verify_sessions() {
     let port = find_port();
     let emulator = thread::spawn(move || {
         // The ROM contains only NOP instructions and never stops.
-        let machine = build_machine(vec![0; ROM_SIZE]).unwrap();
+        let machine = SPECTRUM_48.build_machine(vec![0; ROM_SIZE]).unwrap();
         let files = FileAccess::default();
         let tools = vec![Box::new(ScreenDumpTool::new(files.clone())) as _];
         let mode = DebugMode::Wait(port);
@@ -143,7 +144,7 @@ fn verify_sessions() {
 fn verify_open_input() {
     let port = find_port();
     let emulator = thread::spawn(move || {
-        let machine = build_machine(vec![0; ROM_SIZE]).unwrap();
+        let machine = SPECTRUM_48.build_machine(vec![0; ROM_SIZE]).unwrap();
         let mode = DebugMode::Wait(port);
         let files = FileAccess::default();
         debug_machine(machine, vec![], &[], mode, None, &files).unwrap();
@@ -172,7 +173,7 @@ fn verify_open_input() {
 fn start_emulator(port: u16) -> JoinHandle<()> {
     thread::spawn(move || {
         let rom = fs::read(ROM_FILE).expect("ROM");
-        let mut machine = build_machine(rom).unwrap();
+        let mut machine = SPECTRUM_48.build_machine(rom).unwrap();
         let files = FileAccess::default();
         let drive = TapeDrive::connect(&mut machine, &files);
         let tools: Vec<Box<dyn Tool>> =

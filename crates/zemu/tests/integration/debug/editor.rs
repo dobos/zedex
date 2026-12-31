@@ -20,8 +20,8 @@ use zemu::debug::{DebugMode, debug_machine};
 use zemu::host::files::FileAccess;
 use zemu::machine::Machine;
 use zemu::target::platform::spectrum::device::tape::{TapeDrive, TapeTool};
-use zemu::target::platform::spectrum::rom::original::basic::BasicTool;
-use zemu::target::platform::spectrum::spectrum48::build_machine;
+use zemu::target::platform::spectrum::model::spectrum48::SPECTRUM_48;
+use zemu::target::platform::spectrum::rom::basic48::basic::BasicTool;
 
 const ROM_FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -115,7 +115,7 @@ impl Editor {
         drop(listener);
         let emulator = thread::spawn(move || {
             let rom = fs::read(ROM_FILE).unwrap();
-            let mut machine = build_machine(rom).unwrap();
+            let mut machine = SPECTRUM_48.build_machine(rom).unwrap();
             let files = FileAccess::default();
             let drive = TapeDrive::connect(&mut machine, &files);
             debug_machine(

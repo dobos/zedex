@@ -13,7 +13,7 @@ use zemu::device::keyboard::Key;
 use zemu::host::files::FileAccess;
 use zemu::machine::Machine;
 use zemu::target::platform::spectrum::device::tape::{TapeDrive, TapeTool};
-use zemu::target::platform::spectrum::spectrum48::build_machine;
+use zemu::target::platform::spectrum::model::spectrum48::SPECTRUM_48;
 
 const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
@@ -289,7 +289,8 @@ fn run_example(name: &str, key: Option<Key>) -> Vec<String> {
 
     let rom = fs::read(format!("{PROJECT}/third_party/spectrum-roms/48.rom"))
         .expect("ROM");
-    let mut debugger = Debugger::new(build_machine(rom.clone()).unwrap());
+    let mut debugger =
+        Debugger::new(SPECTRUM_48.build_machine(rom.clone()).unwrap());
     // Give the program enough time.
     let checks = Cell::new(0);
     let mut is_pausing = || {

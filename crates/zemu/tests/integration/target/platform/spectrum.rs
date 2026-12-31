@@ -1,4 +1,4 @@
-//! Boots the original 48K ROM and checks the copyright screen.
+//! What the tests of the Spectrum share, and the files with the tests.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -6,13 +6,19 @@ use std::process::{Command, Stdio};
 use std::{env, fs};
 
 use zemu::device::video::Frame;
-use zemu::target::platform::spectrum::screen::{
-    BORDER_HEIGHT, BORDER_WIDTH, HEIGHT, WIDTH,
-};
-use zemu::target::platform::spectrum::screenshot::encode_screen_memory;
-use zemu::target::platform::spectrum::spectrum48::{
-    build_machine, build_machine_without_ula,
-};
+use zemu::target::platform::spectrum::screen::{HEIGHT, WIDTH};
+
+mod device {
+    mod tape;
+}
+mod model {
+    mod spectrum48;
+}
+mod rom {
+    mod basic48 {
+        mod basic;
+    }
+}
 
 const ROM_FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -21,8 +27,6 @@ const ROM_FILE: &str = concat!(
 
 /// Address of the font for characters 32 to 127 in the ROM.
 const FONT: usize = 0x3D00;
-/// White, the colour of the empty screen.
-const WHITE: u8 = 7;
 
 /// Read the text on the screen by comparing it with the ROM font.
 ///
@@ -64,7 +68,7 @@ fn read_text(picture: &Frame, rom: &[u8]) -> Vec<String> {
 /// # Arguments
 /// * `picture` - Frame of the screen.
 /// * `rom` - The ROM.
-fn check_copyright_screen(picture: &Frame, rom: &[u8]) {
+pub(crate) fn check_copyright_screen(picture: &Frame, rom: &[u8]) {
     let lines = read_text(picture, rom);
     let (last, others) = lines.split_last().unwrap();
     assert_eq!(last.trim_end(), "(c) 1982 Sinclair Research Ltd");
@@ -112,19 +116,25 @@ pub(crate) fn get_path(name: &str) -> PathBuf {
 ///
 /// # Returns
 /// Its contents.
-fn read_rom() -> Vec<u8> {
+pub(crate) fn read_rom() -> Vec<u8> {
     fs::read(ROM_FILE).expect("ROM; see third_party/README.md")
 }
 
 /// Run the driver and check the screenshot it writes.
 ///
 /// # Arguments
+/// * `program` - Path of the program of a model.
 /// * `name` - Name of the screenshot file.
 /// * `options` - Options in addition to the ROM and the file.
 /// * `size` - Expected width and height.
-fn check_driver(name: &str, options: &[&str], size: (usize, usize)) {
+pub(crate) fn check_driver(
+    program: &str,
+    name: &str,
+    options: &[&str],
+    size: (usize, usize),
+) {
     let path = get_path(name);
-    let status = Command::new(env!("CARGO_BIN_EXE_spectrum48"))
+    let status = Command::new(program)
         .args(["--rom", ROM_FILE, "--screenshot"])
         .arg(&path)
         .args(options)
@@ -136,7 +146,7 @@ fn check_driver(name: &str, options: &[&str], size: (usize, usize)) {
     check_copyright_screen(&picture, &read_rom());
 }
 
-/// Run debugger commands after the ROM has booted.
+/// Run debugger commands on a 48K Spectrum after the ROM has booted.
 ///
 /// # Arguments
 /// * `name` - Name of the screenshot file to write at the end.
@@ -148,8 +158,25 @@ pub(crate) fn run_commands(
     name: &str,
     commands: &str,
 ) -> (Vec<String>, String) {
+    run_commands_on(env!("CARGO_BIN_EXE_spectrum48"), name, commands)
+}
+
+/// Run debugger commands on any model after the ROM has booted.
+///
+/// # Arguments
+/// * `program` - Path of the program of the model.
+/// * `name` - Name of the screenshot file to write at the end.
+/// * `commands` - Commands, one per line.
+///
+/// # Returns
+/// The text on the screen and the output of the debugger.
+pub(crate) fn run_commands_on(
+    program: &str,
+    name: &str,
+    commands: &str,
+) -> (Vec<String>, String) {
     let path = get_path(name);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_spectrum48"))
+    let mut child = Command::new(program)
         .args(["--rom", ROM_FILE, "--debug", "console"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -164,51 +191,4 @@ pub(crate) fn run_commands(
     let output = child.wait_with_output().unwrap();
     let output = String::from_utf8(output.stdout).unwrap();
     (read_text(&read_png(&path), &read_rom()), output)
-}
-
-/// Verify that the ROM boots, enables interrupts and counts frames.
-#[test]
-fn verify_boot_with_ula() {
-    let rom = read_rom();
-    let mut machine = build_machine(rom.clone()).unwrap();
-    assert_eq!(machine.get_line_end(), 13);
-    machine.run_cycles(10_500_000);
-    let frame = machine.get_frame().unwrap();
-    check_copyright_screen(&frame, &rom);
-    assert!(
-        frame.pixels[..BORDER_HEIGHT * frame.width + BORDER_WIDTH]
-            .iter()
-            .all(|pixel| *pixel == WHITE)
-    );
-    let count = machine.peek_memory(0x5C78);
-    machine.run_cycles(50 * 69_888);
-    assert_eq!(machine.peek_memory(0x5C78), count.wrapping_add(50));
-}
-
-/// Verify that the ROM boots when only ROM and RAM are plugged in.
-#[test]
-fn verify_boot_without_ula() {
-    let rom = read_rom();
-    let mut machine = build_machine_without_ula(rom.clone()).unwrap();
-    assert_eq!(machine.get_line_end(), 13);
-    machine.run_cycles(10_500_000);
-    assert!(machine.get_frame().is_none());
-    let path = get_path("memory.png");
-    let picture = encode_screen_memory(&machine, 0x4000).unwrap();
-    fs::write(&path, picture).unwrap();
-    check_copyright_screen(&read_png(&path), &rom);
-    assert!(encode_screen_memory(&machine, 0xF000).is_err());
-}
-
-/// Verify the driver with a run limited by T-states.
-#[test]
-fn verify_driver_with_cycles() {
-    check_driver("cycles.png", &["--cycles", "10500000"], (320, 240));
-}
-
-/// Verify the driver with a run limited by real time and without ULA.
-#[test]
-fn verify_driver_with_seconds() {
-    let options = ["--seconds", "3", "--ula", "off"];
-    check_driver("seconds.png", &options, (256, 192));
 }

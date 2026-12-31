@@ -12,7 +12,7 @@ use zemu::debug::{Debugger, Goal, LineMode, Tool};
 use zemu::host::files::FileAccess;
 use zemu::machine::Machine;
 use zemu::target::platform::spectrum::device::tape::{TapeDrive, TapeTool};
-use zemu::target::platform::spectrum::spectrum48::build_machine;
+use zemu::target::platform::spectrum::model::spectrum48::SPECTRUM_48;
 
 const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
@@ -74,7 +74,8 @@ fn run_source(source: &str, name: &str, expected: &str) -> Debugger {
 
     let rom = fs::read(format!("{PROJECT}/third_party/spectrum-roms/48.rom"))
         .expect("ROM");
-    let mut debugger = Debugger::new(build_machine(rom.clone()).unwrap());
+    let mut debugger =
+        Debugger::new(SPECTRUM_48.build_machine(rom.clone()).unwrap());
     let checks = Cell::new(0);
     let mut is_pausing = || {
         checks.set(checks.get() + 1);
@@ -463,8 +464,9 @@ fn verify_debugger() {
         let (status, text) = run_zcc(&arguments);
         assert_eq!(status, Some(0), "{text}");
 
-        let mut debugger =
-            Debugger::new(build_machine(fs::read(&rom).unwrap()).unwrap());
+        let mut debugger = Debugger::new(
+            SPECTRUM_48.build_machine(fs::read(&rom).unwrap()).unwrap(),
+        );
         let drive = TapeDrive::connect(
             debugger.get_machine_mut(),
             &FileAccess::default(),
