@@ -56,13 +56,13 @@ Run from the project root, in the conda environment, before handing over code:
 
     cargo fmt --check && cargo clippy --all-targets && cargo test
     python scripts/check_style.py
-    cargo test --release --test exercisers -- --ignored    # after CPU changes
+    cargo test --release -p zemu exercisers -- --ignored    # after CPU changes
     cd studio && npm run package    # after changes there, or of words in zasm
 
-- Commands for one kind of machine are debugger tools (`debugger::Tool`), not built-in
+- Commands for one kind of machine are debugger tools (`debug::Tool`), not built-in
   commands.
-- Each machine is a program of its own. Code for one kind of machine stays in its crate, never in
-  `zemu` or `machine_driver`.
+- Each machine is a program of its own. Code for one kind of machine stays in `target/platform`,
+  never in the general part of `zemu`.
 - Use enums, not numbers, to select between operations. Raw opcode bits belong only in the
   instruction decoder.
 

@@ -9,7 +9,7 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use terminal::options::UsageError;
+use zedex::shell::options::UsageError;
 
 use crate::debug_file::build_debug_file;
 use crate::header::build_header;

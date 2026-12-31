@@ -64,16 +64,16 @@ program of its own, such as `spectrum48`, with everything linked in.
 
 | Crate | Contents |
 |---|---|
-| `zemu` | CPU, bus, device interface, common devices, debugger core, the thread that runs a machine. Gets ROM images as bytes; never reads the command line or opens files |
-| `terminal` | Command-line options, line editing, command history, Ctrl+C |
+| `zemu` | CPU, bus, device interface, common devices, the thread that runs a machine; gets ROM images as bytes |
+| `zemu`, module `target` | What is emulated: `target/cpu/z80`, and in `target/platform/spectrum` the hardware, screen, tapes, original ROM and debugger tools of the Spectrum. Only the programs in `src/bin`, one for each model, may name a platform; `check_style.py` checks this |
+| `zemu`, module `debug` | The debugger: core, console, and what VS Code sees |
+| `zemu`, module `host` | What all machines share on the PC: run limits, speed, files, pictures, live display in a browser. Only this module opens files and reads the command line |
+| `zedex` | What all programs share: `shell` (command-line options, line editing, command history, Ctrl+C) and `vscode` (messages of the debug protocol) |
 | `zdb` | The program `zdb`, which knows no machine |
-| `machine_driver` | What all machines share: run limits, debug modes, files, debugger commands, TCP |
-| `web_display` | HTTP server for picture and keyboard in a browser |
-| `spectrum` | Spectrum hardware, screen decoding, debugger tools, and one program per model in `src/bin` |
 
 To add a machine, write a function that builds it and a `main` that passes its name, usage
-text and run function to `machine_driver::run_program`. `RunSettings` then supplies the run limits
-and all debug modes. Another Spectrum goes into `spectrum`, other machines get their own crate.
+text and run function to `zemu::host::run_program`. `RunSettings` then supplies the run limits
+and all debug modes. Another Spectrum goes into `target/platform/spectrum`, other machines get a directory next to it.
 
 Unit tests use the libraries directly and do not need the programs.
 
@@ -131,9 +131,8 @@ A small invented plug-in ROM in the unit tests will prove this in the first sess
 
 The ZX80, ZX81 and Spectrum Next are excluded.
 
-- Code for one family of machines goes in a module of its own. `spectrum` holds the screen
-  decoder and the ULA; a CP/M machine gets its own crate. Everything else in the
-  library, including the CPU and the debugger core, is free of Spectrum details.
+- Code for one family of machines goes in a module of its own. `target/platform/spectrum` holds
+  the screen decoder and the ULA; a CP/M machine gets a directory next to it. Everything else in `zemu`, including the CPU and the debugger core, is free of Spectrum details.
 - Debugger addresses can carry an optional memory bank, for paged machines.
 
 ### CP/M machine

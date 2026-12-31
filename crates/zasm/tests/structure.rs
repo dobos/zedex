@@ -1,9 +1,8 @@
 //! Checks sections, routines, structures, conditions and exports.
 
-use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::{fs, io};
 
 use zasm::assembler::assemble;
 use zasm::debug_file::build_debug_file;
@@ -11,7 +10,7 @@ use zasm::header::build_header;
 use zasm::listing::write_listing;
 use zasm::program::{Program, SourceMessage};
 use zasm::target::build_tape;
-use zemu::debugger::symbols::SymbolTable;
+use zemu::debug::symbols::SymbolTable;
 
 /// Assemble a source text that can include `other.asm`.
 ///

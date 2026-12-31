@@ -196,10 +196,10 @@ The owner may want a full editor for screens later. The code has room for it:
 
 ### 4d. Debugger, basics
 - **Written 2026-12-26** as 0.4.0. Tested with the real emulator, but not in a window of VS Code. Manual: `studio/README.md`.
-- **One port for both.** The emulator recognizes the protocol by its first bytes (`client_link.rs`), so that `--debug wait` and
+- **One port for both.** The emulator recognizes the protocol by its first bytes (`zemu/src/host/client.rs`), so that `--debug wait` and
   `listen` serve `zdb` and editors without an option.
-- `crates/debug_protocol`: messages as Rust types, the only crate with `serde_json`; it knows no emulator. `adapter.rs` and
-  `views.rs` in `machine_driver/src/debugging`: what the requests do.
+- `crates/zedex/src/vscode/debug/`: messages as Rust types, the only place with `serde_json`; it knows no emulator. `editor.rs` and
+  `editor/views.rs` in `zemu/src/debug`: what the requests do.
 - **Requests while the machine runs** interrupt it for a moment; `Run` remembers how to go on, also for a step over a call.
 - **Macros** appear as with inlined functions in C debuggers: the machine first stands at the line that uses the macro, and
   `F11` enters it without executing anything.
@@ -219,7 +219,7 @@ The owner may want a full editor for screens later. The code has room for it:
 
 ### 4e. Debugger, commands and time
 - **Written 2026-12-26** as 0.5.0; not tested in a window of VS Code yet.
-- The debug console uses the same `Session` as `zdb` (`debugging/evaluation.rs`), with a `Console` that sends its text as events.
+- The debug console uses the same `Session` as `zdb` (`debug/editor/evaluation.rs`), with a `Console` that sends its text as events.
 - **Running on:** `run` and `tape run` do not wait in the debug console; the adapter runs the machine as after `F5`. For this, a tool
   only prepares the machine if `Tool::is_endless` is true. Other commands that take long can be paused.
 - After each command, breakpoints of the editor are looked up again, because the command may have loaded another program.
@@ -251,7 +251,7 @@ The owner may want a full editor for screens later. The code has room for it:
 - On the roadmap since 2026-12-28 (D193), once names and types of ZC are complete. The hard part: today there is no tree after a syntax error. A damaged statement has to become a
   part of the tree that the checker skips, so that everything around it keeps its names and types.
 - To discuss: one server for both languages, since ZC contains inline assembly; the protocol in Rust, with the framing of
-  `debug_protocol`, which is the same; whether assembly comes first as a small trial.
+  `vscode/src/debug`, which is the same; whether assembly comes first as a small trial.
 
 ### 4i. Viewer for tapes
 Wish of the owner, 2026-12-26; no date yet. It needs no other step and can come before or after ZC.

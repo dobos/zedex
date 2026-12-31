@@ -1,6 +1,8 @@
 //! Tests of conversions, silent ones and casts.
 
-use crate::checker::tests::{describe_types, list_mistakes, list_numbers};
+use crate::checker::tests::{
+    NO_NUMBERS, describe_types, list_mistakes, list_numbers,
+};
 
 /// The variables of each type, as in the tests of expressions.
 const VARIABLES: [(&str, &str); 6] = [
@@ -27,7 +29,7 @@ fn verify_numbers() {
             let expected: &[u16] = if is_silent { &[] } else { &[603] };
             assert_eq!(found, expected, "{from} to {to}");
             let found = list_numbers(&format!("{target} = ({to}){value};"));
-            assert_eq!(found, [], "({to}) {from}");
+            assert_eq!(found, NO_NUMBERS, "({to}) {from}");
         }
     }
 }
@@ -56,7 +58,7 @@ fn verify_enum_values() {
          default: break; }",
         "switch (c) { case FIRST: break; default: break; }",
     ] {
-        assert_eq!(check(body), [], "{body}");
+        assert_eq!(check(body), NO_NUMBERS, "{body}");
     }
     for (body, number) in [
         ("c = LEFT + 1;", 603),

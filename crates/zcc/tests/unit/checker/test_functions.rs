@@ -1,6 +1,6 @@
 //! Tests of calls, and of the functions behind operators.
 
-use crate::checker::tests::{list_mistakes, list_numbers};
+use crate::checker::tests::{NO_NUMBERS, list_mistakes, list_numbers};
 
 /// Verify the arguments of calls.
 #[test]
@@ -21,7 +21,7 @@ fn verify_arguments() {
         "send({1, 2, 3});",
         "print(\"abc\");",
     ] {
-        assert_eq!(check(body), [], "{body}");
+        assert_eq!(check(body), NO_NUMBERS, "{body}");
     }
     for (body, number) in [
         ("get();", 606),
@@ -115,7 +115,7 @@ fn verify_struct_operators() {
         "x = -y;",
         "t = x < y || x > y || x <= y || x >= y;",
     ] {
-        assert_eq!(check(body), [], "{body}");
+        assert_eq!(check(body), NO_NUMBERS, "{body}");
     }
     for (body, number) in [
         ("x = y - z;", 601),

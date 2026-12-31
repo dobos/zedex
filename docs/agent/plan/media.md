@@ -1,7 +1,7 @@
 # Tapes and other media
 
-Status: steps 1 and 2 are done (D53 to D56, D64). Dialogs (steps 3 and 4) come after ZC. The code: `zemu/src/drive.rs`,
-`spectrum/src/tape/` and `machine_driver/src/debugging/session.rs`. For users, see [the manual](../../debugger.md#loading-and-saving-with-tape-files).
+Status: steps 1 and 2 are done (D53 to D56, D64). Dialogs (steps 3 and 4) come after ZC. The code: `zemu/src/device/drive.rs`,
+`zemu/src/target/platform/spectrum/device/tape/` and `zemu/src/debug/console/session.rs`. For users, see [the manual](../../debugger.md#loading-and-saving-with-tape-files).
 
 Related: [emulator](emulator.md) (hardware), [debugger](debugger.md), [display](display.md),
 [rom](rom.md) (tape format of our ROM).
@@ -18,7 +18,7 @@ the Spectrum.
 
 ## What existed before
 
-The debugger command `tape FILE` (`spectrum/src/tape.rs`) stopped at the ROM routine `0556`, copied a block and
+The debugger command `tape FILE` (now `device/tape.rs`) stopped at the ROM routine `0556`, copied a block and
 continued at the end of the routine. The transfer itself was right and stayed. What was missing:
 
 - It worked only while this command ran. After `run` or `step`, or without a debugger, nobody served the ROM.
@@ -46,7 +46,7 @@ not have. Intercepting the address has the same effect, and
 ## Parts
 
 ```
- emulator (any machine)      spectrum                    machine_driver (any machine)
+ emulator (any machine)      spectrum                    zemu::host, debug (any machine)
  Machine -- asks --> Drive <== TapeDrive, RomProfile     who answers: command line,
     |                                                    debugger, web page
     +-- Request --------------------------------------->  shows it, inserts a file
@@ -70,7 +70,7 @@ The answer of a drive at an address is one of three:
 | Served | the bytes are copied, registers are set, `PC` is at the end of the routine | goes on there |
 | Waiting | a medium is needed | stops **before** the instruction, with a request |
 
-`TapeDrive` reads and writes files through `FileAccess` of `machine_driver`, so they can also be on the computer of `zdb`. The
+`TapeDrive` reads and writes files through `FileAccess` of `zemu::host`, so they can also be on the computer of `zdb`. The
 page of step 4 can become a further place there.
 
 ### Request: a description for the user, in `zemu`
@@ -95,7 +95,7 @@ empty.
   such as a file that cannot be written, is a new request. The ROM then waits for a signal, as on a real machine
   without a tape, and BREAK ends that. Without this choice, the user could never leave.
 
-### TapeDrive and RomProfile, in `spectrum`
+### TapeDrive and RomProfile, in `target/platform/spectrum`
 
 A profile holds what depends on the ROM. The transfer is the same for all. It is Rust code, not a text file: a
 trait with one small type for each ROM. Finding the name needs logic, and a text file would end up as a
@@ -209,7 +209,7 @@ can do the same.
   `rustyline` can do this. With a simple program such as `nc`, the user still sees what to type.
 - Files are on the side of `zdb` by default, as in all commands. Existing names are checked there too.
 
-The commands follow a tape recorder. `tape` stays a tool that the `spectrum` crate plugs into the debugger, so
+The commands follow a tape recorder. `tape` stays a tool that the program `spectrum48` plugs into the debugger, so
 the debugger itself has no command for tapes:
 
 | Command | Purpose |

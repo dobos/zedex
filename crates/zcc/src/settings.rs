@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use terminal::options::UsageError;
+use zedex::shell::options::UsageError;
 
 use crate::directives::{DEFAULT_VALUE, Definitions};
 use crate::lexer::{TokenKind, read_tokens};

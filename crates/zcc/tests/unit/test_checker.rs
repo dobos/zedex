@@ -9,6 +9,11 @@ use crate::parser::parse_partly;
 use crate::program::Source;
 use crate::tree::StatementKind;
 
+/// What a program without mistakes gives.
+///
+/// The type has to be here: with `[]`, Rust does not know what is compared.
+pub(super) const NO_NUMBERS: [u16; 0] = [];
+
 /// Build a program without files.
 ///
 /// # Arguments

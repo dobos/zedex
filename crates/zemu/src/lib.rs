@@ -1,15 +1,12 @@
 //! A Z80 emulator for any Z80 machine.
 //!
-//! The library never opens files and never reads the command line. Programs
-//! that use it do that and pass data in as bytes.
+//! Only the module `host` opens files, reads the command line and knows about
+//! displays. All others get their data as bytes, except for the console and
+//! the editor in `debug`, which use `host`.
 
-pub mod debugger;
+pub mod debug;
 pub mod device;
-pub mod devices;
-pub mod drive;
-pub mod flat_memory;
-pub mod keyboard;
+pub mod host;
 pub mod machine;
 pub mod runner;
 pub mod target;
-pub mod video;

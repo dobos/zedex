@@ -6,13 +6,13 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-use machine_driver::files::FileAccess;
-use spectrum::spectrum_48k::build_machine;
-use spectrum::tape::{TapeDrive, TapeTool};
-use zemu::debugger::symbols::SymbolTable;
-use zemu::debugger::variables::VariablePlace;
-use zemu::debugger::{Debugger, Goal, LineMode, Tool};
+use zemu::debug::symbols::SymbolTable;
+use zemu::debug::variables::VariablePlace;
+use zemu::debug::{Debugger, Goal, LineMode, Tool};
+use zemu::host::files::FileAccess;
 use zemu::machine::Machine;
+use zemu::target::platform::spectrum::device::tape::{TapeDrive, TapeTool};
+use zemu::target::platform::spectrum::spectrum48::build_machine;
 
 const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 

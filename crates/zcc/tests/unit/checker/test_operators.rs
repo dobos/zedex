@@ -1,6 +1,8 @@
 //! Tests of the types of calculations.
 
-use crate::checker::tests::{describe_types, list_mistakes, list_numbers};
+use crate::checker::tests::{
+    NO_NUMBERS, describe_types, list_mistakes, list_numbers,
+};
 
 /// Verify the type of a calculation with two types.
 #[test]
@@ -41,9 +43,9 @@ fn verify_common_types() {
             assert_eq!(known, format!("0 +: {expected}"), "{text}");
         }
     }
-    assert_eq!(list_numbers("v = a - 1000; w = w - 1000;"), []);
+    assert_eq!(list_numbers("v = a - 1000; w = w - 1000;"), NO_NUMBERS);
     let body = "w = w + s; t = w < v; w = t ? w : s; w += s; w -= v; w *= -1;";
-    assert_eq!(list_numbers(body), []);
+    assert_eq!(list_numbers(body), NO_NUMBERS);
     for body in ["w = w + 0x10000;", "w = w - 40000 * 2;", "w = b + -40000;"] {
         assert_eq!(list_numbers(body), [604], "{body}");
     }
@@ -83,7 +85,7 @@ fn verify_lost_bits() {
         "w = t ? a : b;",
         "w = a++;",
     ] {
-        assert_eq!(list_numbers(body), [], "{body}");
+        assert_eq!(list_numbers(body), NO_NUMBERS, "{body}");
     }
     for body in [
         "w = a + b;",
@@ -130,7 +132,7 @@ fn verify_lost_comparisons() {
         "switch (a + b) { default: break; }",
     ] {
         assert_eq!(check(body), [(1006, 3)], "{body}");
-        assert_eq!(list_numbers(body), [], "{body}");
+        assert_eq!(list_numbers(body), NO_NUMBERS, "{body}");
     }
     assert_eq!(check("t = (u8)(a + b) > 5;"), []);
     assert_eq!(check("t = (a & 7) + 1 > b;"), []);
@@ -184,7 +186,7 @@ fn verify_wide_operands() {
     for body in ["w = a;", "w = w + (u16)a;", "w += a;", "w = w + 1;"] {
         assert_eq!(check(body), [], "{body}");
     }
-    assert_eq!(list_numbers("w = w + a;"), []);
+    assert_eq!(list_numbers("w = w + a;"), NO_NUMBERS);
 }
 
 /// Verify the warning about comparisons with and without a sign. It is off by
@@ -201,7 +203,7 @@ fn verify_mixed_signs() {
     for body in ["t = w > s;", "t = v == w;", "t = w > -1;", "t = v < 40000;"] {
         assert_eq!(check(body, ""), [(1004, 4)], "{body}");
         assert_eq!(check(body, "#pragma wide on"), [(1004, 4)], "{body}");
-        assert_eq!(list_numbers(body), [], "{body}");
+        assert_eq!(list_numbers(body), NO_NUMBERS, "{body}");
     }
     for body in [
         "t = w > a;",

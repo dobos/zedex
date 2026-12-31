@@ -8,13 +8,11 @@ name = "zcc"
 path = "src/main.rs"
 
 [dependencies]
-terminal = { path = "../terminal" }
 zasm = { path = "../zasm" }
+zedex = { path = "../zedex" }
 
 # Only the tests run what the compiler writes.
 [dev-dependencies]
-machine_driver = { path = "../machine_driver" }
-spectrum = { path = "../spectrum" }
 zemu = { path = "../zemu" }
 
 [lints]

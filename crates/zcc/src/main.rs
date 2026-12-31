@@ -6,7 +6,6 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::thread;
 
-use terminal::options::report_error;
 use zcc::checker::Checker;
 use zcc::constants::calculate_value;
 use zcc::directives::Definitions;
@@ -21,6 +20,7 @@ use zcc::program::Program;
 use zcc::results::{Failure, write_files};
 use zcc::settings::{Settings, Stage, Task};
 use zcc::target::{Fault, describe_contents, generate_function};
+use zedex::shell::options::report_error;
 
 const USAGE: &str = "\
 usage: zcc FILE [OPTIONS]

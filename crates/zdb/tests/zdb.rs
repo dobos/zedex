@@ -2,32 +2,46 @@
 
 use std::fs;
 use std::io::Write;
-use std::net::TcpListener;
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{self, Command, Output, Stdio};
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use machine_driver::debugging::{DebugMode, debug_machine};
-use machine_driver::files::FileAccess;
-use spectrum::basic::BasicTool;
-use spectrum::spectrum_48k::{ROM_SIZE, build_machine};
-use spectrum::tape::{TapeDrive, TapeTool};
-use spectrum::tools::ScreenDumpTool;
-use zemu::debugger::Tool;
+use zemu::debug::{DebugMode, Tool, debug_machine};
+use zemu::host::files::FileAccess;
+use zemu::target::platform::spectrum::device::tape::{TapeDrive, TapeTool};
+use zemu::target::platform::spectrum::rom::original::basic::BasicTool;
+use zemu::target::platform::spectrum::screenshot::ScreenDumpTool;
+use zemu::target::platform::spectrum::spectrum48::{ROM_SIZE, build_machine};
 
 const ROM_FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../third_party/spectrum-roms/48.rom"
 );
 
-/// Find a TCP port that nobody uses.
+/// Number of ports that the tests have tried.
+static PORT_COUNT: AtomicU16 = AtomicU16::new(0);
+
+/// Find a free port.
 ///
 /// # Returns
-/// The port.
+/// Its number. No other test gets it.
+///
+/// # Details
+/// The system gives ports above these to every program that asks, and to each
+/// connection. The port must not be opened here: if another test starts a
+/// program at this moment, that program has it for an instant, too, and the
+/// emulator finds it in use.
 fn find_port() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port()
+    let first = 20_000 + (process::id() % 1_000) as u16 * 10;
+    loop {
+        let port = first + PORT_COUNT.fetch_add(1, Ordering::Relaxed);
+        if TcpStream::connect(("127.0.0.1", port)).is_err() {
+            return port;
+        }
+    }
 }
 
 /// Run `zdb` with a script.

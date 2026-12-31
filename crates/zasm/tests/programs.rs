@@ -1,20 +1,19 @@
 //! Checks whole programs, error messages and the files that are written.
 
 use std::cell::Cell;
-use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::{fs, io};
 
-use machine_driver::files::FileAccess;
-use spectrum::spectrum_48k::build_machine;
-use spectrum::tape::{TapeDrive, TapeTool};
 use zasm::assembler::assemble;
 use zasm::listing::write_listing;
 use zasm::program::{Image, Program, SourceMessage};
-use zemu::debugger::{Debugger, Goal, Tool};
-use zemu::keyboard::Key;
+use zemu::debug::{Debugger, Goal, Tool};
+use zemu::device::keyboard::Key;
+use zemu::host::files::FileAccess;
 use zemu::machine::Machine;
+use zemu::target::platform::spectrum::device::tape::{TapeDrive, TapeTool};
+use zemu::target::platform::spectrum::spectrum48::build_machine;
 
 const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 

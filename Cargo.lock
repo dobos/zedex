@@ -65,18 +65,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "debug_protocol"
-version = "0.1.0"
-dependencies = [
- "machine_driver",
- "serde_json",
- "spectrum",
- "zasm",
- "zcc",
- "zemu",
-]
-
-[[package]]
 name = "dispatch2"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -131,17 +119,6 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
-
-[[package]]
-name = "machine_driver"
-version = "0.1.0"
-dependencies = [
- "debug_protocol",
- "png",
- "terminal",
- "web_display",
- "zemu",
-]
 
 [[package]]
 name = "memchr"
@@ -294,15 +271,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
-name = "spectrum"
-version = "0.1.0"
-dependencies = [
- "machine_driver",
- "png",
- "zemu",
-]
-
-[[package]]
 name = "syn"
 version = "3.0.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -311,14 +279,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
-]
-
-[[package]]
-name = "terminal"
-version = "0.1.0"
-dependencies = [
- "ctrlc",
- "rustyline",
 ]
 
 [[package]]
@@ -346,13 +306,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
 
 [[package]]
-name = "web_display"
-version = "0.1.0"
-dependencies = [
- "zemu",
-]
-
-[[package]]
 name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -371,9 +324,7 @@ dependencies = [
 name = "zasm"
 version = "0.1.0"
 dependencies = [
- "machine_driver",
- "spectrum",
- "terminal",
+ "zedex",
  "zemu",
 ]
 
@@ -381,10 +332,8 @@ dependencies = [
 name = "zcc"
 version = "0.1.0"
 dependencies = [
- "machine_driver",
- "spectrum",
- "terminal",
  "zasm",
+ "zedex",
  "zemu",
 ]
 
@@ -392,15 +341,29 @@ dependencies = [
 name = "zdb"
 version = "0.1.0"
 dependencies = [
- "machine_driver",
- "spectrum",
- "terminal",
+ "zedex",
  "zemu",
+]
+
+[[package]]
+name = "zedex"
+version = "0.1.0"
+dependencies = [
+ "ctrlc",
+ "rustyline",
+ "serde_json",
 ]
 
 [[package]]
 name = "zemu"
 version = "0.1.0"
+dependencies = [
+ "png",
+ "serde_json",
+ "zasm",
+ "zcc",
+ "zedex",
+]
 
 [[package]]
 name = "zlib-rs"

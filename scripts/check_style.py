@@ -2,7 +2,7 @@
 
 Layout and naming case are left to rustfmt, rustc and clippy. This script
 checks function verbs, abbreviations, line length, documentation comments and
-the places of unit tests.
+the places of tests. It also checks that general code names no platform.
 Run: python scripts/check_style.py [files]
 """
 
@@ -53,6 +53,10 @@ TEST_CODE = re.compile(
     r"^ *#\[cfg\(test\)\]\n(?: *#\[path = \"(?P<path>[^\"]*)\"\]\n)? *(?:pub\(crate\) )?mod |^ *#\[test\]",
     re.MULTILINE,
 )
+# A module in a file of its own, or one whose files are named in its braces.
+MODULE = re.compile(r"^(?P<indent> *)mod (?P<name>\w+)(?P<end>;| \{)$", re.MULTILINE)
+# Code that uses something of a platform, but not the line `pub mod platform;`.
+PLATFORM = re.compile(r"^(?! *//).*(?:\bplatform::|::platform\b|\{.*\bplatform\b)", re.MULTILINE)
 TYPE = re.compile(
     r"^ *(?:pub(?:\([^)]*\))? )?(?:struct|enum|trait|type) (?P<name>[A-Z]\w*)",
     re.MULTILINE,
@@ -163,7 +167,8 @@ def check_text(text):
         return text.count("\n", 0, position) + 1
 
     for number, line in enumerate(text.splitlines(), 1):
-        if len(line) > MAX_WIDTH:
+        # Rust cannot break the path of a file.
+        if len(line) > MAX_WIDTH and not line.startswith('#[path = "'):
             yield number, f"line has {len(line)} characters"
 
     trait_ranges = find_trait_ranges(text)
@@ -238,6 +243,70 @@ def check_unit_tests(crate):
             yield path, 1, "no source file names these tests, so they never run"
 
 
+def list_named_files(path):
+    """Yield the files that a file of integration tests names with `mod`."""
+    directory = path.parent if path.name == "main.rs" else path.with_suffix("")
+    # The modules around this place, each with its indentation.
+    around = []
+    for match in MODULE.finditer(path.read_text()):
+        indent = len(match["indent"])
+        while around and around[-1][0] >= indent:
+            around.pop()
+        place = directory.joinpath(*(name for _, name in around), match["name"])
+        if match["end"] == ";":
+            yield place.with_suffix(".rs")
+        else:
+            around.append((indent, match["name"]))
+
+
+def check_integration_tests(crate):
+    """Yield (path, line number, message) for integration tests in a wrong place.
+
+    Their directories are those of src. A file has the name of the module that
+    it tests, or of a topic if it is about the whole directory.
+    """
+    directory = crate / "tests" / "integration"
+    main_file = directory / "main.rs"
+    if not main_file.exists():
+        return
+    for path in sorted((crate / "tests").glob("*.rs")):
+        yield path, 1, "integration tests belong into tests/integration"
+    waiting, named = [main_file], set()
+    while waiting:
+        path = waiting.pop()
+        named.add(path)
+        if path.exists():
+            waiting.extend(list_named_files(path))
+    for path in sorted(directory.rglob("*.rs")):
+        if path not in named:
+            yield path, 1, "no file names these tests, so they never run"
+        parent = path.parent.relative_to(directory)
+        module = crate / "src" / parent
+        # A topic with parts, such as random.rs and random/numbers.rs.
+        is_topic = path.parent.with_suffix(".rs").exists()
+        is_module = module.with_suffix(".rs").exists() or (module / "mod.rs").exists()
+        if parent.parts and not is_topic and not is_module:
+            yield path, 1, f"src has no module {parent}"
+
+
+def check_platforms(crate):
+    """Yield (path, line number, message) for general code that names a platform.
+
+    Only the platforms themselves and the programs in src/bin may do that.
+    """
+    source = crate / "src"
+    platforms = source / "target" / "platform"
+    if not platforms.exists():
+        return
+    for path in sorted(source.rglob("*.rs")):
+        if platforms in path.parents or source / "bin" in path.parents:
+            continue
+        text = path.read_text()
+        for match in PLATFORM.finditer(text):
+            line = text.count("\n", 0, match.start()) + 1
+            yield path, line, "only target/platform and bin may name a platform"
+
+
 def main():
     """Check all files and return the exit status."""
     paths = [pathlib.Path(name) for name in sys.argv[1:]]
@@ -249,7 +318,12 @@ def main():
             count += 1
     if not sys.argv[1:]:
         for crate in sorted((ROOT / "crates").iterdir()):
-            for path, line, message in check_unit_tests(crate):
+            problems = [
+                *check_unit_tests(crate),
+                *check_integration_tests(crate),
+                *check_platforms(crate),
+            ]
+            for path, line, message in problems:
                 print(f"{path}:{line}: {message}")
                 count += 1
     print(f"{len(paths)} files, {count} problems")

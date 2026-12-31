@@ -61,6 +61,6 @@ Install or update it from the project root in the terminal of VS Code, then run 
 
     cargo test
     ZEDEX_RANDOM_PROGRAMS=200 cargo test -p zcc --test random  # more random programs
-    cargo test --release --test exercisers -- --ignored    # slow CPU tests
+    cargo test --release -p zemu exercisers -- --ignored    # slow CPU tests
     python scripts/check_style.py
     python scripts/test_check_style.py

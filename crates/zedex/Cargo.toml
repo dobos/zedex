@@ -1,0 +1,13 @@
+[package]
+name = "zedex"
+version.workspace = true
+edition.workspace = true
+
+# None of our other crates may be here, as all of them use this one.
+[dependencies]
+ctrlc = "3.5.4"
+rustyline = { version = "19.0.0", default-features = false, features = ["with-file-history"] }
+serde_json = "1.0.157"
+
+[lints]
+workspace = true

@@ -238,13 +238,13 @@ the command line with the same results.
 ## Proposed repository layout
 
     Cargo.toml            workspace
-    crates/zemu/          CPU, bus, devices, debugger core; no files, no command line
-                          (the Z80 is in `target/z80`)
-    crates/terminal/      command-line options, line editing and history
+    crates/zemu/          CPU, bus, devices; the debugger
+                          in `debug`; options, files and display in `host`
+    crates/zedex/         what all programs share: command-line options, line
+                          editing and history (`shell`), messages for VS Code
     crates/zdb/           the console for a running emulator
-    crates/machine_driver/  options, running, debugger commands, TCP
-    crates/web_display/   HTTP server and page for picture and keyboard
-    crates/spectrum/      Spectrum hardware and tools; one program per model
+                          Z80 and Spectrum are in `target`, one program per model
+                          in `src/bin`
     crates/zasm/          assembler; all about the Z80 is in `target/z80`
     crates/zcc/      ZC compiler
     scripts/              Python helpers, such as style checks

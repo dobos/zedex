@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 
-use crate::drive::Request;
+use crate::device::drive::Request;
 use crate::machine::Machine;
 
 /// T-states between two checks for a stop request.

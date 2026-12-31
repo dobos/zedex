@@ -1,6 +1,6 @@
 //! Tests of the type `str`.
 
-use crate::checker::tests::{list_mistakes, list_names};
+use crate::checker::tests::{NO_NUMBERS, list_mistakes, list_names};
 
 /// What the statements below can use.
 const NAMES: &str = "struct Entry { str[8] name; u8 score; } str[20] line; \
@@ -179,7 +179,7 @@ fn verify_conversions() {
         "const str a = line; show(a); str b = \"b\"; show(b);",
         "char c = line[1]; c = GREETING[n]; line[n] = c; c = *line;",
     ] {
-        assert_eq!(list_numbers(body), [], "{body}");
+        assert_eq!(list_numbers(body), NO_NUMBERS, "{body}");
     }
     for (body, number) in [
         ("show(q);", 603),
@@ -216,7 +216,7 @@ fn verify_changes() {
     ] {
         assert_eq!(list_numbers(body), [number], "{body}");
     }
-    assert_eq!(list_numbers("line = \"19 characters fit..\";"), []);
+    assert_eq!(list_numbers("line = \"19 characters fit..\";"), NO_NUMBERS);
 }
 
 /// Verify that a string needs a value before it is read, unlike an array.
@@ -231,7 +231,7 @@ fn verify_values() {
         "char[9] a; show((const str)a);",
         "static str[9] a; show(a);",
     ] {
-        assert_eq!(list_numbers(body), [], "{body}");
+        assert_eq!(list_numbers(body), NO_NUMBERS, "{body}");
     }
     for body in [
         "str[9] a; show(a);",
@@ -266,6 +266,6 @@ fn verify_operators() {
     }
     // Without a str, all is as in C.
     for body in ["q = \"abc\" + 1;", "t = q == \"abc\";", "q = &line[5];"] {
-        assert_eq!(list_numbers(body), [], "{body}");
+        assert_eq!(list_numbers(body), NO_NUMBERS, "{body}");
     }
 }

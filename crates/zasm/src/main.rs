@@ -6,12 +6,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use terminal::options::{Options, report_error};
 use zasm::assembler::assemble;
 use zasm::results::{
     ResultPaths, build_results, describe_program, write_results,
 };
 use zasm::sizes::build_size_report;
+use zedex::shell::options::{Options, report_error};
 
 const USAGE: &str = "\
 usage: zasm FILE [OPTIONS]

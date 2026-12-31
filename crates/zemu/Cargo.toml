@@ -3,5 +3,15 @@ name = "zemu"
 version.workspace = true
 edition.workspace = true
 
+[dependencies]
+png = "0.18"
+zedex = { path = "../zedex" }
+
+# Only the tests know a machine, the assembler and the compiler.
+[dev-dependencies]
+serde_json = "1.0.157"
+zasm = { path = "../zasm" }
+zcc = { path = "../zcc" }
+
 [lints]
 workspace = true

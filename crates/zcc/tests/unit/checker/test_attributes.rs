@@ -1,6 +1,6 @@
 //! Tests of attributes.
 
-use crate::checker::tests::list_mistakes;
+use crate::checker::tests::{NO_NUMBERS, list_mistakes};
 
 /// List the mistakes in a program.
 ///
@@ -30,7 +30,7 @@ fn verify_right_attributes() {
         "[section(S)] u8 a, b; section S { start = 0; size = 9; }",
         "[noreturn, at(8)] extern void f([atreturnaddress] u8 a);",
     ] {
-        assert_eq!(check(source), [], "{source}");
+        assert_eq!(check(source), NO_NUMBERS, "{source}");
     }
 }
 
@@ -90,5 +90,5 @@ fn verify_banana() {
     }
     assert_eq!(check("[banana, banana] u8 a;"), [1008, 1008]);
     let source = "#pragma warning(C1008, off)\n[banana] u8 a;";
-    assert_eq!(check(source), []);
+    assert_eq!(check(source), NO_NUMBERS);
 }

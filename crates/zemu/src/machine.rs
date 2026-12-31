@@ -1,10 +1,10 @@
 //! A computer made of a CPU and plugged-in devices.
 
+use crate::device::drive::{Drive, DriveAnswer, Request};
+use crate::device::keyboard::Key;
+use crate::device::video::Frame;
 use crate::device::{Device, Effect};
-use crate::drive::{Drive, DriveAnswer, Request};
-use crate::keyboard::Key;
 use crate::target::{Bus, Cpu, StepOutcome};
-use crate::video::Frame;
 
 /// Number of 256-byte pages the CPU can address.
 const PAGE_COUNT: usize = 256;

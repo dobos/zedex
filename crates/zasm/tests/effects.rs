@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::thread;
 
 use zasm::target::z80::effects::*;
-use zemu::target::z80::cpu::flags;
+use zemu::target::cpu::z80::flags;
 use zemu::target::{Bus, Cpu, Disassembly};
 
 /// Where the instruction is.

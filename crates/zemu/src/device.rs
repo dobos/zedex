@@ -1,7 +1,12 @@
 //! The interface through which all hardware is plugged into a machine.
 
-use crate::keyboard::Key;
-use crate::video::Frame;
+pub mod drive;
+pub mod keyboard;
+pub mod memory;
+pub mod video;
+
+use keyboard::Key;
+use video::Frame;
 
 /// A memory range tells which addresses a device answers.
 ///

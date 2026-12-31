@@ -1,6 +1,6 @@
 //! Tests of what is reached, and of what has a value.
 
-use crate::checker::tests::list_mistakes;
+use crate::checker::tests::{NO_NUMBERS, list_mistakes};
 
 /// List the mistakes in a function.
 ///
@@ -38,7 +38,11 @@ fn verify_missing_returns() {
         "switch (x) { case 1: while (true) {} default: return 2; }",
         "{ { return 1; } }",
     ] {
-        assert_eq!(check_function("u8 f(u8 x)", body, ""), [], "{body}");
+        assert_eq!(
+            check_function("u8 f(u8 x)", body, ""),
+            NO_NUMBERS,
+            "{body}"
+        );
     }
     for body in [
         "",
@@ -59,7 +63,11 @@ fn verify_missing_returns() {
             body.matches("return ").count()
         });
         let pragma = "#pragma unreturned on";
-        assert_eq!(check_function("u8 f(u8 x)", body, pragma), [], "{body}");
+        assert_eq!(
+            check_function("u8 f(u8 x)", body, pragma),
+            NO_NUMBERS,
+            "{body}"
+        );
     }
 }
 
@@ -93,7 +101,7 @@ fn verify_dead_code() {
     }
     let body = "return; g = 1;";
     let pragma = "#pragma warning(C1005, off)";
-    assert_eq!(check_function("void f()", body, pragma), []);
+    assert_eq!(check_function("void f()", body, pragma), NO_NUMBERS);
 }
 
 /// Verify functions that never come back, and calls of them.
@@ -170,7 +178,7 @@ fn verify_assigned_variables() {
             check_function("void f(u8 x)", &format!("u8 a; {body}"), "");
         // Statements behind a return are another topic.
         found.retain(|number| *number != 1005);
-        assert_eq!(found, [], "{body}");
+        assert_eq!(found, NO_NUMBERS, "{body}");
     }
 }
 
@@ -210,7 +218,7 @@ fn verify_unassigned_variables() {
         assert_eq!(found, [706], "{body}");
         let pragma = "#pragma unassigned on";
         let found = check_function("void f(u8 x)", &body, pragma);
-        assert_eq!(found, [], "{body}");
+        assert_eq!(found, NO_NUMBERS, "{body}");
     }
     let body = "u8 a; return a;";
     assert_eq!(check_function("u8 f()", body, ""), [706]);
@@ -231,7 +239,7 @@ fn verify_results() {
         "while (true) {}",
         "asm { NOP }\nreturn 1;",
     ] {
-        assert_eq!(check_function(head, body, ""), [], "{body}");
+        assert_eq!(check_function(head, body, ""), NO_NUMBERS, "{body}");
     }
     for (body, count) in [
         ("return 1;", 1),
@@ -242,7 +250,7 @@ fn verify_results() {
     ] {
         assert_eq!(check_function(head, body, ""), vec![706; count], "{body}");
         let pragma = "#pragma unassigned on";
-        assert_eq!(check_function(head, body, pragma), [], "{body}");
+        assert_eq!(check_function(head, body, pragma), NO_NUMBERS, "{body}");
     }
     for body in ["", "if (x > 1) { r = 1; }"] {
         assert_eq!(check_function("void f(u8 x, out u8 r)", body, ""), [706]);

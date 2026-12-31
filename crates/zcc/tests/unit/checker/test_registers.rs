@@ -1,6 +1,6 @@
 //! Tests of registers in attributes.
 
-use crate::checker::tests::list_mistakes;
+use crate::checker::tests::{NO_NUMBERS, list_mistakes};
 
 /// List the mistakes in a program.
 ///
@@ -38,7 +38,7 @@ fn verify_right_registers() {
         "void f([register(DE)] str a, [register(A)] u8 b) {}",
         "[naked] str[9] f([register(DE)] u16 a) { asm { RET } }",
     ] {
-        assert_eq!(check(source), [], "{source}");
+        assert_eq!(check(source), NO_NUMBERS, "{source}");
     }
 }
 

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 use std::{env, fs};
 
-use terminal::transfer::{
+use zedex::shell::transfer::{
     FileReply, FileRequest, LOCAL_PREFIX, get_debug_path, list_source_places,
 };
 

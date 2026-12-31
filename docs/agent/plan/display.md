@@ -50,8 +50,8 @@ They name no machine.
 
 | Command | Shows | Belongs to |
 |---|---|---|
-| `screenshot FILE` | last frame of the video device, with border: 320 x 240 on the Spectrum | `machine_driver`, for every machine |
-| `dumpscreen FILE [ADDRESS]` | memory decoded as a Spectrum screen, without border: 256 x 192. Default address `4000` | tool in `spectrum` |
+| `screenshot FILE` | last frame of the video device, with border: 320 x 240 on the Spectrum | `zemu`, for every machine |
+| `dumpscreen FILE [ADDRESS]` | memory decoded as a Spectrum screen, without border: 256 x 192. Default address `4000` | tool in `target/platform/spectrum` |
 
 Only the finished frame is generic. The layout of video memory stays in the crate of the machine.
 Both commands use the same Spectrum decoder.
@@ -73,8 +73,8 @@ ULA and the memory paging are one device that holds all banks.
 
 ## Web display
 
-A crate `web_display` with a small HTTP server on the TCP sockets of the standard library.
-No external library. `machine_driver` connects it to the machine, so every machine has it.
+A module `zemu/src/host/display/web.rs` with a small HTTP server on the TCP sockets of the standard library.
+No external library. `host/display.rs` connects it to the machine, so every machine has it.
 
     browser <-- GET /        the page: a canvas and a little JavaScript
             <-- GET /frames  a response that never ends, one frame after another
@@ -96,17 +96,17 @@ No external library. `machine_driver` connects it to the machine, so every machi
   (`draw_picture`), not the last complete frame, which `screenshot` saves.
 
 How the machine reaches it: `Machine` calls a frame observer after each frame. The observer, in
-`machine_driver/src/lib.rs` (`observe_frames`), passes on the frame and then waits to keep real
+`zemu/src/host.rs` (`observe_frames`), passes on the frame and then waits to keep real
 speed. It passes on at most 100 frames per second of the host.
 
 ### Keys
 
 - The page only passes on events: key down or up, its place on the keyboard, and its name. All
   translation is in Rust, where it can be tested.
-- `web_display/src/browser_keys.rs` turns them into key events for any machine. While a character
+- `zemu/src/host/display/web/browser_keys.rs` turns them into key events for any machine. While a character
   is held, Shift and Control are not passed on: `:` needs Shift in the browser but only SYMBOL
   SHIFT on the Spectrum.
-- `machine_driver/src/key_player.rs` presses the keys at the end of a frame. Each stays pressed for
+- `zemu/src/host/display/key_player.rs` presses the keys at the end of a frame. Each stays pressed for
   at least 2 frames, because press and release can arrive together over a network.
 - A paused machine gets the keys that are held when the next command starts.
 - When a browser disconnects, its keys are released.

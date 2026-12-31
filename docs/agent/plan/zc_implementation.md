@@ -993,6 +993,12 @@ Proposed, not decided: a local name only collides with global names of its own f
 
 **To do: a paper about strings without a heap (owner, 2026-12-30, D287).** First a deeper look at the literature, above all C#, Rust and GCC: is the combination new? Plan and notes: [strings_paper](strings_paper.md).
 
+**To do: what is still specific in the general part of the debugger (owner, 2026-12-30).** Small things that were left when the Z80 got its own place (D304, [crates](crates.md)):
+
+- *`\n` is 13* in `zemu/src/debug/console/variables.rs`, once for reading and once for showing a string. This belongs to the ROM, not to the processor. When: together with `zcc`, as soon as `--platform` decides it.
+- *"T-states"* in the help of the command `cycles` (`commands.rs`) and of the option `--cycles` (`zemu/src/host.rs`). Everywhere else, the name comes from `TIME_UNIT` in `target`.
+- *Addresses have 16 bits, and words have the low byte first,* in `stack.rs`, `views.rs`, `variables.rs`, `evaluation.rs` and `zemu/src/debug/calls.rs`. All planned machines have a Z80, so this only matters if another processor comes; the byte order could then move to `target`.
+
 **To do: `override` (owner, 2026-12-30, D290).** A program wants to replace one function of a library and use the rest. Today, the second function with the same name is `C0502`.
 
 - `override` in front of a function removes the other one with this name, for the whole program, also for calls inside of the library.

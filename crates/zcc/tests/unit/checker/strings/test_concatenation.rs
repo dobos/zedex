@@ -1,6 +1,6 @@
 //! Tests of joined and compared strings.
 
-use crate::checker::tests::{list_mistakes, list_names};
+use crate::checker::tests::{NO_NUMBERS, list_mistakes, list_names};
 
 /// What the statements below can use. It is one line.
 const NAMES: &str = "struct Entry { str[8] name; u8 score; } str[20] line; \
@@ -51,7 +51,7 @@ fn verify_concatenations() {
         "t = line + other == GREETING;",
         "if (line == other || GREETING != line) { n = 1; }",
     ] {
-        assert_eq!(list_numbers(body), [], "{body}");
+        assert_eq!(list_numbers(body), NO_NUMBERS, "{body}");
     }
 }
 
@@ -102,7 +102,7 @@ fn verify_unknown_sizes() {
     }
     let body = "show(line + line + line + line + line + line + line + line + \
                 line + line + line + line + line);";
-    assert_eq!(list_numbers(body), []);
+    assert_eq!(list_numbers(body), NO_NUMBERS);
 }
 
 /// Verify that a string that surely does not fit is an error.

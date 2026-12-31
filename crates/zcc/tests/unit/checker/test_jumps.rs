@@ -1,6 +1,6 @@
 //! Tests of `switch` and of the statements that jump.
 
-use crate::checker::tests::{list_mistakes, list_numbers};
+use crate::checker::tests::{NO_NUMBERS, list_mistakes, list_numbers};
 
 /// Verify what a `switch` can look like.
 #[test]
@@ -26,7 +26,7 @@ fn verify_right_switches() {
         "switch (a) { case 1: if (t) { break; } else { return; } default: \
          break; }",
     ] {
-        assert_eq!(list_numbers(body), [], "{body}");
+        assert_eq!(list_numbers(body), NO_NUMBERS, "{body}");
     }
 }
 

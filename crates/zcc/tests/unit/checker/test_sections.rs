@@ -1,6 +1,6 @@
 //! Tests of sections and of where everything goes.
 
-use crate::checker::tests::{list_mistakes, list_names};
+use crate::checker::tests::{NO_NUMBERS, list_mistakes, list_names};
 
 /// Three sections as in a ROM.
 const SECTIONS: &str = "section ROM { start = 0; size = 0x4000; readonly; \
@@ -87,7 +87,7 @@ fn verify_wrong_entries() {
         assert_eq!(check(&source), [number], "{source}");
     }
     let whole = "section A { start = 0; size = 0x10000; file = \"a.bin\"; }";
-    assert_eq!(check(whole), []);
+    assert_eq!(check(whole), NO_NUMBERS);
 }
 
 /// Verify sections that do not go together.
@@ -142,6 +142,6 @@ fn verify_wrong_contents() {
         "[section(SLOW)] void f() { static u8 a = 1; }",
         "[at(0)] u8 a = 1;",
     ] {
-        assert_eq!(check(&format!("{SECTIONS} {text}")), [], "{text}");
+        assert_eq!(check(&format!("{SECTIONS} {text}")), NO_NUMBERS, "{text}");
     }
 }

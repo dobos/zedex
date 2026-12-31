@@ -1,6 +1,6 @@
 //! Files that tell the debugger about names and source lines.
 //!
-//! The debugger reads them in `zemu::debugger::symbols`. One fact per
+//! The debugger reads them in `zemu::debug::symbols`. One fact per
 //! line; addresses and sizes are hexadecimal, values and line numbers
 //! decimal. A name or path is always last, because paths can have spaces:
 //!

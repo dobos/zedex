@@ -12,10 +12,10 @@ use std::io::{self, IsTerminal};
 use std::process::ExitCode;
 use std::{env, fs, iter};
 
-use terminal::options::{Options, UsageError, report_error};
-use terminal::shell::{SHELL_MARK, run_shell_command};
-use terminal::transfer::{LOCAL_PREFIX, REMOTE_PREFIX};
-use terminal::{DEFAULT_HISTORY, Terminal};
+use zedex::shell::options::{Options, UsageError, report_error};
+use zedex::shell::system::{SHELL_MARK, run_shell_command};
+use zedex::shell::transfer::{LOCAL_PREFIX, REMOTE_PREFIX};
+use zedex::shell::{DEFAULT_HISTORY, Terminal};
 
 use connection::{Connection, PROMPT, ReplyState};
 

@@ -1,7 +1,7 @@
 //! Tests of the types of expressions.
 
 use crate::checker::tests::{
-    describe_types, list_mistakes, list_names, list_numbers,
+    NO_NUMBERS, describe_types, list_mistakes, list_names, list_numbers,
 };
 
 /// Verify the types of all kinds of expressions.
@@ -80,7 +80,7 @@ fn verify_right_statements() {
         "u8[3] m = {1, 2}; char[4] n = \"abc\"; Ball q = {1, 2, &ball, {3}};",
         "static const char* text = \"abc\"; const char* other = text + 1;",
     ] {
-        assert_eq!(list_numbers(body), [], "{body}");
+        assert_eq!(list_numbers(body), NO_NUMBERS, "{body}");
     }
 }
 
@@ -183,7 +183,7 @@ fn verify_wrong_indexes() {
         "a = ball.z[1]; p = &ball.z[2];",
         "a = sizeof(list[9]);",
     ] {
-        assert_eq!(list_numbers(body), [], "{body}");
+        assert_eq!(list_numbers(body), NO_NUMBERS, "{body}");
     }
     for body in [
         "a = list[4];",

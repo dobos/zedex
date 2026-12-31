@@ -46,19 +46,23 @@ The headings are fixed so that scripts can check them.
 
     src/parser/files.rs             code only
     tests/unit/parser/test_files.rs its unit tests
-    tests/grammar.rs                an integration test
+    tests/integration/parser/grammar.rs  an integration test
+    tests/integration/main.rs       the list of the integration tests
 
 - **Unit tests** test one module, also its private functions. They are in `tests/unit`, with the same directories as in `src` and `test_` in
-  front of the file name. For `lib.rs` it is `test_lib.rs`, for `debugging/mod.rs` it is `test_debugging.rs`.
+  front of the file name. For `lib.rs` it is `test_lib.rs`, for `parser/mod.rs` it is `test_parser.rs`.
 - The source file ends with the path to its tests, which makes them a part of the module:
 
       #[cfg(test)]
       #[path = "../../tests/unit/parser/test_files.rs"]
       mod tests;
 
-- **Integration tests** use a crate from outside, only what is `pub`. They are directly in `tests` and named after their topic, without `test_`.
-- Unit tests must not be directly in `tests`: Cargo builds each file there as a program of its own, which cannot use private functions.
-- `scripts/check_style.py` finds tests in `src`, wrong paths, and files in `tests/unit` that no source file names. Cargo would leave those out silently.
+- **Integration tests** use a crate from outside, only what is `pub`. They are in `tests/integration`, also with the directories of `src`.
+  A file has the name of the module that it tests, without `test_`, or that of its topic if it is about the whole directory. Tests of a whole program
+  are at the top. `main.rs` names all files with `mod`, or the file of a directory names those in it.
+  (`zemu` is built like this; in the other crates, the tests are still directly in `tests` until they get their turn.)
+- Nothing else is directly in `tests`: Cargo builds each file there as a program of its own, which cannot use private functions.
+- `scripts/check_style.py` finds tests in `src`, wrong paths, and files in `tests/unit` and `tests/integration` that nobody names. Rust would leave those out silently.
 
 ## Example
 

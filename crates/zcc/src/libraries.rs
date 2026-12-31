@@ -29,7 +29,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use terminal::options::UsageError;
+use zedex::shell::options::UsageError;
 
 /// The directory with what works for every processor.
 const GENERIC: &str = "generic";

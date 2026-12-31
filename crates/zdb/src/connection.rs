@@ -4,9 +4,11 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
-use terminal::SUGGESTION_MARK;
-use terminal::completion::Completion;
-use terminal::transfer::{ANNOUNCEMENT, FileReply, FileRequest, TRANSFER_MARK};
+use zedex::shell::SUGGESTION_MARK;
+use zedex::shell::completion::Completion;
+use zedex::shell::transfer::{
+    ANNOUNCEMENT, FileReply, FileRequest, TRANSFER_MARK,
+};
 
 use crate::file_server::FileServer;
 

@@ -78,30 +78,33 @@ All paths are below `crates/`.
 
 | Where | What |
 |---|---|
-| `zemu/src/debugger/` | Core: running, breakpoints, calls, history, registers |
-| `zemu/src/debugger/registers.rs` | What the debugger can know about a register: name, kind, flags, how to read and write it |
-| `zemu/src/target/z80/register_list.rs` | The list of the Z80 registers, their groups and lines. Console and VS Code show what it says |
-| `zemu/src/target/z80/disassembler.rs` | Disassembler; uses the instruction decoder of the CPU |
-| `machine_driver/src/debugging/` | Console, TCP, commands and their text |
-| `terminal` | Line editing, history and Ctrl+C |
-| `machine_driver/src/client_link.rs` | Connection to a client, with commands and files |
-| `debug_protocol` | Messages of the Debug Adapter Protocol for VS Code; `debugging/adapter.rs` carries them out |
+| `zemu/src/debug.rs`, `debug/` | Core: running, breakpoints, calls, history, registers |
+| `zemu/src/debug/registers.rs` | What the debugger can know about a register: name, kind, flags, how to read and write it |
+| `zemu/src/target/cpu/z80/register_list.rs` | The list of the Z80 registers, their groups and lines. Console and VS Code show what it says |
+| `zemu/src/target/cpu/z80/disassembler.rs` | Disassembler; uses the instruction decoder of the CPU |
+| `zemu/src/debug/console.rs`, `console/` | Console, commands |
+| `zemu/src/debug/editor.rs`, `editor/` | What VS Code sees: carries out the messages of its protocol |
+| `zemu/src/debug/mode.rs` | `--debug console`, `wait` and `listen`; TCP |
+| `zemu/src/debug/text.rs`, `stack.rs` | Texts and the stack, for the console and for VS Code |
+| `zedex/src/shell/` | Line editing, history and Ctrl+C |
+| `zemu/src/host/client.rs` | Connection to a client, with commands and files |
+| `zedex/src/vscode/debug/` | Messages of the Debug Adapter Protocol for VS Code |
 | `zdb` | The program `zdb`: sends lines, prints replies, sends `pause` on Ctrl+C, serves files |
-| `spectrum/src/tools.rs` | Tools of the Spectrum |
+| `zemu/src/target/platform/spectrum/screenshot.rs`, `rom/original/basic.rs`, `device/tape/tool.rs` | Tools of the Spectrum |
 
 **Tools** are commands that only some machines have. A tool implements the trait
-`debugger::Tool` (name, arguments, summary, run) and is passed to `RunSettings::run` by the program
+`debug::Tool` (name, arguments, summary, run) and is passed to `RunSettings::run` by the program
 of the machine. It then appears in `help`. The first one is `ScreenDumpTool` in
-`crates/spectrum/src/tools.rs`. VS Code can offer the same tools later.
+`zemu/src/target/platform/spectrum/screenshot.rs`. VS Code can offer the same tools later.
 
 ## Files and shell
 
-- All files of the user go through `FileAccess` (`machine_driver/src/files.rs`). `locate` turns a name with or without
+- All files of the user go through `FileAccess` (`zemu/src/host/files.rs`). `locate` turns a name with or without
   prefix into a `UserFile`, which remembers its side. Commands, tools and drives share one access; a new tool must not
   use `std::fs`.
 - Over TCP, `zdb` first sends the line `\x01files`. Then the debugger may send lines `check NAME`, `read NAME` and `write HEX
   NAME`, each after `\x01`, while it carries out a command or runs the machine. `zdb` answers each with one line. The format is
-  in `terminal/src/transfer.rs`.
+  in `shell/src/transfer.rs`.
 - `zdb` does not know the commands. It allows a file if its name is made of whole words of a command that was sent
   (`zdb/src/file_server.rs`).
 - `zdb` carries out `!` and local `source` itself. So the names in a local script count as entered by the user.
@@ -110,7 +113,7 @@ of the machine. It then appears in `help`. The first one is `ScreenDumpTool` in
 ## How `basic` waits for the ROM
 
 `basic` never guesses how long the ROM needs. It runs the machine until the ROM itself has
-nothing left to do. Code: `crates/spectrum/src/basic.rs`, function `run_until_idle`.
+nothing left to do. Code: `zemu/src/target/platform/spectrum/rom/original/basic.rs`, function `run_until_idle`.
 
 While the original ROM waits for a key, it goes round this loop:
 
@@ -166,9 +169,9 @@ be changed later.
 
 Phase 3b, done. The debug file has a `code` record for each instruction and a `used` record for each use of a macro. Its
 paths are as given to `zasm`, so sources are looked for from the directory of `zdb`, then from that of the debug file,
-there with fewer and fewer directories of their own (`list_source_places` in `terminal/src/transfer.rs`).
+there with fewer and fewer directories of their own (`list_source_places` in `shell/src/transfer.rs`).
 
-- **Core:** `zemu/src/debugger/lines.rs` has the lines, `Symbols` answers questions about them, and
+- **Core:** `zemu/src/debug/lines.rs` has the lines, `Symbols` answers questions about them, and
   `Debugger::step_line` steps. The driver gives it the texts when it loads a debug file, so they fit the program even
   if the user goes on with writing.
 - **Origin** (done, 2026-12-28): `origin` gives the line of the ZC source for each instruction. The table has two layers, and
@@ -181,9 +184,9 @@ there with fewer and fewer directories of their own (`list_source_places` in `te
 - **ROM:** `scripts/build_rom_names.py` leaves out the source lines. For our own ROM they are welcome.
 
 - **Completion** (done): on Tab, `zdb` sends the line so far, and the emulator answers with possible words
-  (`machine_driver/src/debugging/completion.rs`). They come from the arguments in the help text of each command, so
+  (`zemu/src/debug/console/completion.rs`). They come from the arguments in the help text of each command, so
   a new command needs nothing else; a tool with subcommands lists them in `Tool::list_usages`. The program at the terminal
-  adds local files (`terminal/src/completion.rs`). `remote:` files are left out.
+  adds local files (`shell/src/completion.rs`). `remote:` files are left out.
 - **At each stop:** file, line and text of the source above the instruction, if a debug file knows the address.
 - **`break FILE:LINE`**, and `list` for the source around PC, a label or a line.
 - **`line` and `nextline`** step to the next source line, into or over calls. `step` and `next` stay with instructions. Code
@@ -198,7 +201,7 @@ there with fewer and fewer directories of their own (`list_source_places` in `te
 
 Done after phase 3b. `Debugger::list_frames` gives each routine that has not ended with its place, its part of the stack
 and the call that began it; VS Code needs the same for its call stack. The commands `up`, `down`, `frame` and
-`stack` are in `machine_driver/src/debugging/frames.rs`.
+`stack` are in `zemu/src/debug/console/frames.rs`.
 
 ## Local variables of ZC
 
@@ -210,8 +213,8 @@ information of ZC" in [assembler](assembler.md).
    behind its declaration to the end of its block.
 2. `writer.rs` compares, before each instruction, which variables are known with those that the debugger knows, and writes a
    `debug_variable` for each difference.
-3. `zemu/src/debugger/variables.rs` reads types and variables. It knows no memory, so it can be tested alone.
-4. `machine_driver/src/debugging/variables.rs` reads `balls[2].x` from left to right. Each part goes from an address with a type to
+3. `zemu/src/debug/variables.rs` reads types and variables. It knows no memory, so it can be tested alone.
+4. `zemu/src/debug/console/variables.rs` reads `balls[2].x` from left to right. Each part goes from an address with a type to
    another one. The type at the end says how to show the bytes. The views of VS Code can use the same `ObjectReader`.
 
 The notes below are for step 11, when variables move into registers.

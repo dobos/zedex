@@ -4,12 +4,12 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use spectrum::spectrum_48k::build_machine;
 use zasm::assembler::assemble;
 use zasm::names::NameKind;
 use zasm::program::Program;
 use zemu::machine::Machine;
 use zemu::target::Registers;
+use zemu::target::platform::spectrum::spectrum48::build_machine;
 
 const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 

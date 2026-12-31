@@ -1,6 +1,6 @@
 //! Tests of rules between attributes.
 
-use crate::checker::tests::list_mistakes;
+use crate::checker::tests::{NO_NUMBERS, list_mistakes};
 
 /// List the mistakes in a program.
 ///
@@ -103,7 +103,7 @@ fn verify_changes() {
         "[changes(A)] void f(u8 a) { switch (a) { default: asm { NOP } \
          break; } }",
     ] {
-        assert_eq!(check(source), [], "{source}");
+        assert_eq!(check(source), NO_NUMBERS, "{source}");
     }
     for source in [
         "[changes(A)] void f() {}",

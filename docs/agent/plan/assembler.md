@@ -176,7 +176,7 @@ The owner wants to know more before this is decided. Topics:
 No object files and no linker: all sources are assembled together.
 
 The debug file is text with one fact per line. The format is described in
-`crates/zasm/src/debug_file.rs`; the debugger reads it in `crates/zemu/src/debugger/symbols.rs`. It already
+`crates/zasm/src/debug_file.rs`; the debugger reads it in `crates/zemu/src/debug/symbols.rs`. It already
 has the source line of each instruction, and each use of a macro with its code.
 
 ## Later on the Z80
