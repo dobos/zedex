@@ -7,7 +7,7 @@ Proposed by the owner: `shell`, `vscode` and what is shared about platforms go b
 2. `machine_driver` and `web_display` into `zemu`, as `host` and `debug`, and the integration tests of `zemu`. **Built.**
 3. `spectrum` into `zemu/src/target/platform`, the CPU into `target/cpu`, the devices into `device`, and the new rule in `check_style.py`. **Built.**
 4. The format of tapes, `\n` and the characters after `\` into `zedex`. **Built.**
-5. The integration tests of `zasm`, `zcc` and `zdb` into `tests/integration`.
+5. The integration tests of `zasm`, `zcc` and `zdb` into `tests/integration`. **Built.**
 
 New in version 7: the 48K is called `spectrum48` everywhere, and the integration tests mirror `src`, too (see [Tests](#tests)).
 
@@ -109,11 +109,11 @@ All tests have the directories of `src`:
     ./zemu/tests/unit/debug/console/test_commands.rs          its unit tests, as today
 
     ./zemu/src/debug/lines.rs                                 the code
-    ./zemu/tests/integration/debug/lines.rs                   its integration tests, now zemu/tests/lines.rs
+    ./zemu/tests/integration/debug/lines.rs                   its integration tests
     ./zemu/tests/integration/main.rs                          the list of the files
 
 - **Unit tests** keep their rule. They only move together with the code.
-- **Integration tests** are directly in `tests` today, named after their topic. Now they are where the module is that they test, and have its name. If a test is about a whole directory, it is in this directory and named after its topic: `target/cpu/z80/exercisers.rs`.
+- **Integration tests** are where the module is that they test, and have its name. If a test is about a whole directory, it is in this directory and named after its topic: `target/cpu/z80/exercisers.rs`.
 - **Tests of a whole program** have no place in `src` to mirror. They are at the top of `tests/integration`: `comfort`, `programs` and `structure` in `zasm`; `arithmetic`, `library`, `random`, `spectrum` and `strings` in `zcc`; `zdb` in `zdb`.
 - **`boot.rs` is split,** because it tests two modules: starting the machine goes to `spectrum48.rs`, typing and the command `basic` to `rom/original/basic.rs`.
 - **Tests may name a platform.** `debug/console.rs` and `debug/editor.rs` test general code, but on a real 48K. The rule about `target::platform` is only for `src`.
@@ -128,7 +128,7 @@ All tests have the directories of `src`:
 - All integration tests of a crate become one program, so Cargo links 1 instead of 7 in `zasm`, for example.
 - `cargo test -p zemu debug::lines` runs the unit tests and the integration tests of this module.
 - Two commands change: `cargo test --release -p zemu exercisers -- --ignored` and `cargo test -p zcc random::`.
-- **The price:** Rust silently leaves out a file that nobody lists. `scripts/check_style.py` already finds this for unit tests, and gets the same check for integration tests, also for their directories.
+- **The price:** Rust silently leaves out a file that nobody lists. `scripts/check_style.py` finds this for unit tests and for integration tests, also for their directories.
 
 ## Answers
 
@@ -174,8 +174,6 @@ The table of what each instruction reads and changes (`effects.rs`) is also in `
 
 So the compiler and the assembler need no crate of their own for this; `zedex` is enough.
 
-## To decide
+## Decided
 
-1. `target/platform/spectrum` for what the models share, with `spectrum48.rs` and later `spectrum128.rs` in it?
-2. `zedex` with `shell`, `vscode` and only the shared facts about platforms?
-3. Integration tests in `tests/integration`, with the directories of `src` and one `main.rs` for each crate? This changes the rule in `coding-style-rust.md` (D156).
+The structure is D306 and the place of the integration tests is D307 in [decisions](agent/plan/decisions.md).

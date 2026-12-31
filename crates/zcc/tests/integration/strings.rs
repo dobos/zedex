@@ -14,11 +14,8 @@
 //! The programs are the same each time. For more of them:
 //!
 //! ```text
-//! ZEDEX_RANDOM_PROGRAMS=2000 cargo test -p zcc --test strings
+//! ZEDEX_RANDOM_PROGRAMS=2000 cargo test -p zcc strings::
 //! ```
-
-#[path = "random/numbers.rs"]
-mod numbers;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -37,7 +34,7 @@ use zcc::target::write_program;
 use zemu::device::memory::FlatMemory;
 use zemu::target::Cpu;
 
-use numbers::RandomSource;
+use crate::random::numbers::RandomSource;
 
 /// Where the code begins, as the programs say.
 const START: u16 = 0x4000;

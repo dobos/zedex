@@ -238,7 +238,7 @@ Done (D63). Each error and warning has a fixed number: `demo.asm:12: error Z0203
   10 warnings.
 - A number stands for a kind of mistake, not for a wording. It never changes and is never used again. A new
   kind gets the next free number of its group.
-- `crates/zasm/tests/messages.rs` has a wrong program for each number, and checks that each one is in the
+- `crates/zasm/tests/integration/messages.rs` has a wrong program for each number, and checks that each one is in the
   manual. Tests compare numbers, and texts only where these contain a value.
 - Mistakes on the command line, such as an unknown option, have no number. All tools share that code.
 

@@ -32,9 +32,9 @@
 //! another `SP`, `IX` or `IY` than it had.
 //!
 //! What it cannot find: a wrong calculation, such as `ADD` instead of `SUB`.
-//! The random programs in `tests/random` are for that. It believes that no
-//! pointer leads to a variable, because those have a place in memory of their
-//! own if the program takes their address.
+//! The random programs in `tests/integration/random` are for that. It believes
+//! that no pointer leads to a variable, because those have a place in memory of
+//! their own if the program takes their address.
 
 use std::collections::{BTreeMap, BTreeSet};
 

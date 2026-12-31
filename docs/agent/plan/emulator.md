@@ -46,7 +46,7 @@ documented cost of each access to the clock of the machine:
 `INC (HL)`, for example: fetch 4, read 3, wait 1, write 3, together 11. Conditional and
 repeated instructions get the right time without special cases. The time of each access within
 an instruction is known too, which the ULA needs for contention; that is also why `wait` gets
-the address that is on the bus. `tests/instructions.rs` compares both with independent data.
+the address that is on the bus. `crates/zemu/tests/integration/target/cpu/z80/instructions.rs` compares both with independent data.
 
 ## Machines and devices
 

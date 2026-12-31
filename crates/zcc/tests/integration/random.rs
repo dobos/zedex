@@ -9,13 +9,13 @@
 //! time. For more of them, or to repeat one:
 //!
 //! ```text
-//! ZEDEX_RANDOM_PROGRAMS=200 cargo test -p zcc --test random
-//! ZEDEX_RANDOM_SEED=17 ZEDEX_RANDOM_PROGRAMS=1 cargo test -p zcc --test random
+//! ZEDEX_RANDOM_PROGRAMS=200 cargo test -p zcc random::
+//! ZEDEX_RANDOM_SEED=17 ZEDEX_RANDOM_PROGRAMS=1 cargo test -p zcc random::
 //! ```
 //!
 //! They are left in `target/tmp/random`.
 
-mod numbers;
+pub(crate) mod numbers;
 mod writer;
 
 use std::collections::BTreeMap;

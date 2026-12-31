@@ -8,7 +8,7 @@
 //! No program can run forever: each loop has a counter that nothing else
 //! changes.
 
-use crate::numbers::RandomSource;
+use super::numbers::RandomSource;
 
 /// The types of numbers.
 const KINDS: [&str; 4] = ["u8", "i8", "u16", "i16"];

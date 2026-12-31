@@ -60,7 +60,6 @@ The headings are fixed so that scripts can check them.
 - **Integration tests** use a crate from outside, only what is `pub`. They are in `tests/integration`, also with the directories of `src`.
   A file has the name of the module that it tests, without `test_`, or that of its topic if it is about the whole directory. Tests of a whole program
   are at the top. `main.rs` names all files with `mod`, or the file of a directory names those in it.
-  (`zemu` is built like this; in the other crates, the tests are still directly in `tests` until they get their turn.)
 - Nothing else is directly in `tests`: Cargo builds each file there as a program of its own, which cannot use private functions.
 - `scripts/check_style.py` finds tests in `src`, wrong paths, and files in `tests/unit` and `tests/integration` that nobody names. Rust would leave those out silently.
 

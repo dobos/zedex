@@ -333,7 +333,7 @@ that travels as a `u16`.
   - *Example*, `(first + second) ^ (second + third)`: `t1` is still needed when `t2` is written, so `t2` lies elsewhere. `t3 = t1 ^ t2` reads both for the last time, so `t3` lies where `t1` was. That is safe because a step reads everything before it writes.
   - Variables of the source and parameters keep places of their own, so that the debugger can show them until the end of the function.
 - **Open:** a function with more than 128 bytes of its own variables is still reported.
-- **Random programs as a test of the project (7d):** `crates/zcc/tests/random` writes each function in ZC and in C++. `verify_emulator` compares the emulator with the interpreter: result, global variables, `SP`, `IX`, `IY`, the stack of the caller, and that the program did not change itself. `verify_interpreter` compares the interpreter with GCC, also `*`, `/`, `%` and `switch`; without `g++` it is skipped. So the first finds mistakes of the generator, the second those before it.
+- **Random programs as a test of the project (7d):** `crates/zcc/tests/integration/random` writes each function in ZC and in C++. `verify_emulator` compares the emulator with the interpreter: result, global variables, `SP`, `IX`, `IY`, the stack of the caller, and that the program did not change itself. `verify_interpreter` compares the interpreter with GCC, also `*`, `/`, `%` and `switch`; without `g++` it is skipped. So the first finds mistakes of the generator, the second those before it.
   `cargo test` runs 160 and 80 functions, always the same ones, with 10 calls each. `ZEDEX_RANDOM_PROGRAMS` and `ZEDEX_RANDOM_SEED` select more or others. Run once with 5000 functions on the emulator and 1200 against GCC (2026-12-28): no difference. `verify_mistakes` changes three instructions and expects to see it; a frame that ignores one conflict of each value was found in the first program. Not in it yet: calls, structs, function pointers. They follow with steps 9 and 10. Calls came with 9a, see below.
 - **Compared with the interpreter** (2026-12-28): 10,240 random functions with 102,400 calls on the emulator, with up to 7 parameters, pointers to variables and arrays in the frame. They also check that `SP`, `IX`, `IY` and other memory stay the same. No
   difference. All five breaks on purpose were found, one of them only by a unit test: the order of two addresses matters for a pointer to a pointer.
@@ -362,7 +362,7 @@ that travels as a `u16`.
 - **Routines of the ROM** without special attributes, such as `clear_screen()`, are called the same way.
 - **The verifier** forgets what the called function changes. The generator says it in a claim before each `CALL`.
 - **Tested** (2026-12-28): the random programs have six more functions that call each other, with up to 7 arguments and 2 further results. Five runs with 60 programs each on the emulator and two against GCC: no difference. Breaks on purpose: a wrong order on the stack was found as a difference, arguments that stay on the stack and a result that is lost by the verifier. The random calls pass no pointers, so addresses in the wrong registers were only found by a unit test.
-- **The program** `examples/z80/spectrum48/original/triangles.zc` draws triangles in triangles by recursion. `crates/zcc/tests/spectrum.rs` compares its points with another rule for the same picture.
+- **The program** `examples/z80/spectrum48/original/triangles.zc` draws triangles in triangles by recursion. `crates/zcc/tests/integration/spectrum.rs` compares its points with another rule for the same picture.
 
 ### Registers from the source (9b)
 
@@ -477,7 +477,7 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **`C1011`** (D256) uses the same search: the address in a `return` leads to a local variable. It also covers `return &number;`, which has nothing to do with texts.
 - **Corrected from step 2:** the search took a `str[8]` and a `str[9]` for different places. But the caller can put the result of a function `str[9]` into a `str[8]`. So `return make(other);` with a global `other` could destroy `other` while it was read.
 - **Corrected from 9c-5:** `a += b` with structs copied `b` to `a`, without a message. Lowering forgot the operator. Now the checker makes the call `add_P(a, b)` of it. In `l[i++] += b`, the place would be calculated twice, so this is an error.
-- **Tested** (2026-12-29): `tests/strings.rs` writes random programs and calculates each text in Rust at the same time. The interpreter and the emulator, with both versions of the library, give the same texts: about 7000 programs. They found two flaws: `"a" == "a"` compared addresses, and S9 in [zc_strings](zc_strings.md). Eight breaks on purpose in the compiler and in both libraries: the random programs find all of them.
+- **Tested** (2026-12-29): `crates/zcc/tests/integration/strings.rs` writes random programs and calculates each text in Rust at the same time. The interpreter and the emulator, with both versions of the library, give the same texts: about 7000 programs. They found two flaws: `"a" == "a"` compared addresses, and S9 in [zc_strings](zc_strings.md). Eight breaks on purpose in the compiler and in both libraries: the random programs find all of them.
 - **Afterwards (2026-12-29):** the smaller size travels (D271), `find_passed_size` in `lowering/strings.rs`. From a hidden place, a joined text is copied only up to its 0, with a step of its own: the last piece says how many bytes are left, so `LDIR` gets `size - left + 1`. For 10 characters in a `str[255]`, the statement `mine = "* " + name + '!'` needs 1472 T instead of 6483 T. The `verifier` cannot know this number, so the generator claims the largest one. The text of a function is still copied with its whole place, because it does not say where it ends. It will with S7. Seven more breaks, all found; 3500 more random programs without a difference.
 - **Speed of the two libraries**, for each character: `append_str` 50 T in assembly, 525 T in ZC (865 T with `text[i]`, before it used a pointer); `find_end` 33 and 300; `is_equal_str` 49 and 498. The compiler keeps all variables in the frame. With registers, the loop in ZC would need about 71 T, counted by hand. A good measure for the optimizer.
 
@@ -665,7 +665,7 @@ The first way is faster but grows with each byte. As with `switch`, it is used w
 
 - **Short name,** `<multiply.zc>`: the version for the platform. **Full path,** `<generic/multiply.zc>`: always this one.
 - **The file is what a platform replaces,** never a single function. So libraries consist of small files: `arithmetic.zc` only imports `multiply.zc` and `divide.zc`, and a platform can have only one of them.
-- **Files of our library** import others only by short names. So every file of a program gets the same version. All versions of a file offer the same functions with the same types; registers can differ. More functions belong in another file. `crates/zcc/tests/library.rs` checks all this.
+- **Files of our library** import others only by short names. So every file of a program gets the same version. All versions of a file offer the same functions with the same types; registers can differ. More functions belong in another file. `crates/zcc/tests/integration/library.rs` checks all this.
 - **Two versions in one program** are one message, `C0903`, if they have a name in common. It says who imports them.
 - **Another version for the whole program:** a file `multiply.zc` with the line `import <generic/multiply.zc>;` in a directory of its own, and `-L` with this directory first.
 - **Files in `"..."`** are searched beside the file with the import, as before (D114).
@@ -719,7 +719,7 @@ The owner keeps both versions, to see what the optimizer makes of the pure one (
 3. Instructions of the Z80 for special cases: `DJNZ`, `BIT`.
 
 - **Division by 0** is not noticed: the quotient has 1 in all bits, and the rest is the first value.
-- **Tested** (2026-12-28): `crates/zcc/tests/arithmetic.rs` compares all functions with Rust, for all 65,536 pairs with 8 bits. The random programs now use `*`, `/` and `%` on the emulator, too.
+- **Tested** (2026-12-28): `crates/zcc/tests/integration/arithmetic.rs` compares all functions with Rust, for all 65,536 pairs with 8 bits. The random programs now use `*`, `/` and `%` on the emulator, too.
 
 Questions for the owner:
 
@@ -738,7 +738,7 @@ changes. A part is a register with 8 bits or one flag, also memory, ports and th
 takes a text, so it works for the instructions of `zcc` and for those in `asm` blocks. The encoder of `zasm` decides what exists, and the table has only the effects.
 
 - *Reads* means that the result depends on it. `XOR A` reads nothing. *Changes* means that it can be different afterwards. `OR A` does not change `A`.
-- `tests/effects.rs` measures the same with the emulator, for all 1144 instructions: 300 random states each, and then each part gets another value. If the outcome differs, the part was read. The table is exact, and the test
+- `crates/zasm/tests/integration/target/z80/effects.rs` measures the same with the emulator, for all 1144 instructions: 300 random states each, and then each part gets another value. If the outcome differs, the part was read. The table is exact, and the test
   found one mistake in it: `SBC A,A` does not change the carry.
 - Without a documented meaning, bits 3 and 5 of `F` are left out. `R` counts all instructions, which is not listed.
 - The parts are the same as in `target/z80.rs`, which takes them from here.
@@ -914,7 +914,7 @@ This is how checkers such as Clippy for Rust are built: many small rules, each w
 - **Variables:** with `--debug-file`, `debug_type` and `debug_variable` tell the debugger types and places, see "Local variables of ZC" in [debugger](debugger.md).
 - **Mistakes** that only matter now: no section (D192) and an `extern` without an address (D208), both `C0813`, and a tape without `main`, `C0814`. All are reported at once, also gaps. If `zasm` rejects the text, `--assembly` still writes it. A full section is found by `zasm`, too.
 - **Missing:** `[at]` without `extern`, and anything in a `noload` section (10).
-- **Tested** (2026-12-28): 36 random programs with 28,800 calls, with start values of all kinds, went through writer and assembler to the emulator. No difference to the interpreter; a wrong start value on purpose was found. `crates/zcc/tests/spectrum.rs` loads `colours.zc` from a tape
+- **Tested** (2026-12-28): 36 random programs with 28,800 calls, with start values of all kinds, went through writer and assembler to the emulator. No difference to the interpreter; a wrong start value on purpose was found. `crates/zcc/tests/integration/spectrum.rs` loads `colours.zc` from a tape
   in the emulated Spectrum, compares the colours and waits for the `0 OK` of BASIC.
 - **Measured:** `colours.zc` has 236 bytes and needs 415,000 T-states to draw the 768 places once, so 540 T for each.
 
@@ -939,7 +939,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 4b | `#define`, `#pragma warning`. Done | `zcc --show tree examples/conditions.zc` |
 | 4c | `#if`, `#elif`, `#ifdef`, `#else`, `#endif`. Done | the same with `-D LIVES=9 -D DEBUG` |
 | 4d | `import`. Done | `zcc --show tree -L examples/circle/library examples/circle/ping.zc` |
-| 4e | `#` lines in the grammar and its test, colours. Done | [zc-grammar](../../zc-grammar.md), `cargo test -p zcc --test grammar -- --nocapture` |
+| 4e | `#` lines in the grammar and its test, colours. Done | [zc-grammar](../../zc-grammar.md), `cargo test -p zcc grammar:: -- --nocapture` |
 | 5a | Names of the whole program; `char` and the reserved words. Done | `zcc --show names examples/z80/spectrum48/original/game.zc` |
 | 5b | Types, sizes, constants. Done | the same, and `examples/names.zc` |
 | 5c | Local names. Done | the same |
@@ -962,8 +962,8 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 7c | The writer: text for `zasm`, sections, a tape file. Done | `zcc examples/z80/spectrum48/colours.zc --tap FILE`, then `tape run FILE` in the debugger |
 | 7c+ | Debugging in `zdb`: lines of the source, `variables`, `print`. Done | [debugger](../../debugger.md#zc-programs) |
 | 4j | The same in VS Code: building, breakpoints, variables. Written | `F5` on `colours.zc`, see [vscode](vscode.md) |
-| 7d | Random programs as a test; values share places in the frame. Done | `cargo test -p zcc --test random`; `combine` in `zcc --show instructions examples/z80/spectrum48/instructions.zc` |
-| 8a | Table of effects, compared with the emulator. Done | `cargo test -p zasm --test effects` |
+| 7d | Random programs as a test; values share places in the frame. Done | `cargo test -p zcc random::`; `combine` in `zcc --show instructions examples/z80/spectrum48/instructions.zc` |
+| 8a | Table of effects, compared with the emulator. Done | `cargo test -p zasm effects::` |
 | 8b | The verifier. Done | `zcc --show contents examples/z80/spectrum48/instructions.zc` |
 | 9a | Calls between functions: arguments, several results, recursion. Done | `zcc examples/z80/spectrum48/original/triangles.zc --tap FILE`; `draw_triangle` with `--show instructions` |
 | 9b | `[register]`, `[returns]`, `[stack]`, `[changes]`: routines of the ROM. Done | `zcc examples/z80/spectrum48/original/text.zc -L library --platform z80/spectrum48/original --tap FILE`: text on the screen |

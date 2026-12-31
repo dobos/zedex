@@ -54,7 +54,7 @@ TEST_CODE = re.compile(
     re.MULTILINE,
 )
 # A module in a file of its own, or one whose files are named in its braces.
-MODULE = re.compile(r"^(?P<indent> *)mod (?P<name>\w+)(?P<end>;| \{)$", re.MULTILINE)
+MODULE = re.compile(r"^(?P<indent> *)(?:pub(?:\([^)]*\))? )?mod (?P<name>\w+)(?P<end>;| \{)$", re.MULTILINE)
 # Code that uses something of a platform, but not the line `pub mod platform;`.
 PLATFORM = re.compile(r"^(?! *//).*(?:\bplatform::|::platform\b|\{.*\bplatform\b)", re.MULTILINE)
 TYPE = re.compile(
@@ -265,12 +265,10 @@ def check_integration_tests(crate):
     Their directories are those of src. A file has the name of the module that
     it tests, or of a topic if it is about the whole directory.
     """
-    directory = crate / "tests" / "integration"
-    main_file = directory / "main.rs"
-    if not main_file.exists():
-        return
     for path in sorted((crate / "tests").glob("*.rs")):
         yield path, 1, "integration tests belong into tests/integration"
+    directory = crate / "tests" / "integration"
+    main_file = directory / "main.rs"
     waiting, named = [main_file], set()
     while waiting:
         path = waiting.pop()

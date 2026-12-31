@@ -457,8 +457,8 @@ fn verify_symbols() {
 /// Verify that the names of the ROM are there from the start.
 #[test]
 fn verify_names_of_rom() {
-    let rom = get_path("named.rom");
-    let names = get_path("named.dbg");
+    let rom = get_path("named_rom.rom");
+    let names = get_path("named_rom.dbg");
     fs::copy(ROM_FILE, &rom).unwrap();
     let text = "zasm-debug 1\narea 0000 4000\nlabel 0000 START\n\
                 label 11CB START_NEW\n";

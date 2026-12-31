@@ -79,7 +79,6 @@ class StyleTest(unittest.TestCase):
             "tests/unit/test_a.rs": "",
             "tests/unit/a/test_b.rs": "",
             "tests/unit/test_c.rs": "",
-            "tests/whole.rs": "",
         }
         self.check_crate(good, [])
         wrong = {"src/d.rs": link.format("../tests/unit/test_a.rs")}
@@ -98,7 +97,7 @@ class StyleTest(unittest.TestCase):
             "src/c.rs": "",
             tests + "c/d.rs": "",
             tests + "e.rs": "",
-            tests + "f.rs": "mod numbers;",
+            tests + "f.rs": "pub(crate) mod numbers;",
             tests + "f/numbers.rs": "",
         }
         self.check_crate(good, [])
