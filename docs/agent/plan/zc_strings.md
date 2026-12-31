@@ -99,7 +99,7 @@ The functions are part of the library and have fixed names, as for the operators
 ```c
 char* append_str(char* position, u8 size, const str text, out u8 left);
 char* append_char(char* position, u8 size, char character, out u8 left);
-char* find_end(char* position, u8 size, out u8 left);
+char* find_str_end(char* position, u8 size, out u8 left);
 bool is_equal_str(const str left, const str right);
 ```
 
@@ -154,7 +154,7 @@ void describe(char* result, u8 result_size, u16 n) {
 
 A call such as `line = describe(65535)` is `LD HL,line`, `LD A,20`, `LD DE,65535`, `CALL describe`. In ZC, `append_str` has 161 bytes and `append_u16` 235, so both should be written in assembly for the Z80.
 
-Noticed while writing it, not tried: `find_end` has to stop when the room is used up, which the version by hand does not do. Otherwise, a buffer without a 0 is read far beyond its end, and the room becomes wrong.
+Noticed while writing it, not tried: `find_str_end` has to stop when the room is used up, which the version by hand does not do. Otherwise, a buffer without a 0 is read far beyond its end, and the room becomes wrong.
 
 ## Open
 
@@ -174,11 +174,11 @@ Noticed while writing it, not tried: `find_end` has to stop when the room is use
 | `{n,8:X4}` | both |
 | `{{`, `}}` | `{` and `}` |
 
-**S7. How a value becomes a text.** Settled for integers (D272) and built: a function with a fixed name, whose result type gives the maximum: `str[6] format_u16(u16 value)`, `str[14] format_Point(in Point value)`.
+**S7. How a value becomes a text.** Settled for integers (D272) and built: a function with a fixed name, whose result type gives the maximum: `str[6] format_u16(u16 value)`, `str[14] format_point(in Point value)`.
 
 - Each function with a result `str` also returns the place of its 0 in `HL` and the bytes that are left in `A`. So it can write directly into the text, and the next piece goes on there. `[naked]` functions have to do the same.
 - Directly, each piece at its turn (D288). See `checker/strings/buffers.rs`.
-- With `#pragma stroverflow(stars)` (D277), a value that may not fit goes to a hidden place of the size of its type, and `append_value` copies it from there or writes stars.
+- With `#pragma stroverflow(stars)` (D277), a value that may not fit goes to a hidden place of the size of its type, and `append_str_or_stars` copies it from there or writes stars.
 - `line = change(line)` also copies only the text now, not the whole place.
 
 **S9. How long is the text of a function?** Settled (D271): never longer than its result type says.
@@ -195,7 +195,7 @@ Noticed while writing it, not tried: `find_end` has to stop when the room is use
 | `{time:T}` with an own struct | `format_Time_T(time, 0)`: own letters are possible |
 
 - No format is read while the program runs, and only the functions that are used are in it. `f5` is a struct of a library (D129), so the compiler needs to know nothing about it.
-- The width, `{x,8:F2}`, is the same work for all types: a step behind the call, `align_right`, moves the number to the right and puts spaces in front. The function knows nothing of it. Built.
+- The width, `{x,8:F2}`, is the same work for all types: a step behind the call, `align_str_right`, moves the number to the right and puts spaces in front. The function knows nothing of it. Built.
 - Without a format, `{x}` becomes exponential by itself if the number is very large or small. The exponent has two digits.
 - Step 4 builds the rule with `D` and `X`. `F` and `E` come together with `f5`, as two functions in its library.
 
@@ -213,9 +213,9 @@ Not confirmed yet, `*` marks the recommendation:
 **S8. Printing without a buffer.** From an idea of the owner: a function takes a callback that gives the pieces.
 
 ```c
-function bool Piece(u8 number, out const char* text);
+function bool str_callback(u8 number, out const char* text);
 
-void print(Piece get_piece) {
+void print(str_callback get_piece) {
     const char* text;
 
     for (u8 i = 0; get_piece(i, out text); i++) {
@@ -234,14 +234,14 @@ What the compiler passes:
 
 | Text | Callback | Producer |
 |---|---|---|
-| a constant | `CALL produce_constant` in front of the characters, 3 bytes in the program | one for all constants, an idea of the owner |
-| a finished `str` or `const str` | 6 bytes in the frame: `LD HL,text`, `JP produce_text` | one for all; it is `produce_constant` without its first instruction |
-| `$"..."` with values, `a + b` | 6 bytes in the frame: `LD HL,hidden`, `JP produce` | a hidden function for this text, `bool produce(Hidden* hidden, u8 number, out const char* text)` with a `switch` |
+| a constant | `CALL get_const_str_ptr` in front of the characters, 3 bytes in the program | one for all constants, an idea of the owner |
+| a finished `str` or `const str` | 6 bytes in the frame: `LD HL,text`, `JP get_str_ptr` | one for all; it is `get_const_str_ptr` without its first instruction |
+| `$"..."` with values, `a + b` | 6 bytes in the frame: `LD HL,hidden`, `JP produce` | a hidden function for this text, `bool produce(hidden_values* hidden, u8 number, out const char* text)` with a `switch` |
 
 ```asm
-produce_constant:
+get_const_str_ptr:
         POP HL              ; the text behind the CALL
-produce_text:               ; HL = text, A = number of the piece
+get_str_ptr:                ; HL = text, A = number of the piece
         OR A
         LD A,1
         RET Z               ; piece 0: this is it
@@ -249,14 +249,14 @@ produce_text:               ; HL = text, A = number of the piece
         RET                 ; there is no other one
 ```
 
-The `Hidden` struct is in the frame of the caller. It has the 6 bytes of code, the values from `{...}`, calculated once before the call, and space for the longest number. GCC does the same for nested functions and calls the code a *trampoline*. Everything else is normal ZC.
+The `hidden_values` struct is in the frame of the caller. It has the 6 bytes of code, the values from `{...}`, calculated once before the call, and space for the longest number. GCC does the same for nested functions and calls the code a *trampoline*. Everything else is normal ZC.
 The callback is only valid until the call ends.
 
 **Functions in the string** are called once, before the call (D296), and their results have places of their own in the block. **A string of known length** goes to a buffer if this needs less memory (D300).
 
 Not chosen so far: a marked parameter and `foreach`, with a loop body that the producer calls; one call of the function for each piece (wrong for `print_at`); a counter in the hidden struct instead of the number (then a constant needs a struct in RAM, too).
 
-Tried in today's ZC on the Spectrum, with the hidden parts written by hand, for all three rows of the table: printed, printed at a position, and centred by going through the text twice.
+Tried in today's ZC on the Spectrum, with the hidden parts written by hand, for all three rows of the table: printed, printed at a position, and centered by going through the text twice.
 
 ## Later: strings on a heap
 
@@ -277,7 +277,7 @@ Only a plan (2026-12-30), nothing is decided. The owner wants to add a heap in t
 2. Hidden sizes: parameters, `out`, results, hidden places. **Done.** A normal function can only return what another one returns, until step 3 copies texts. In `a = f(a)` with a parameter `str a`, the hidden place has no known size; this waits for the same copy.
 3. Assigning, `==`, `+=` and `+`, with the library. **Done**, also the hidden place for `a = f(a)` with a parameter `str a`, and the warning for returned addresses (`C1011`).
 4. `$"..."`, in three parts:
-   1. Texts, characters and whole numbers, own types with `format_Point`, stars with a pragma. **Done.**
+   1. Texts, characters and whole numbers, own types with `format_point`, stars with a pragma. **Done.**
    2. Width and format: `{n,5}`, `{n:D5}`, `{n:X4}`. In four steps: reading them (**done**), the formats `D` and `X` (**done**), the width (**done**), and then stars, warnings and second buffers together with both (**done**).
    3. `print($"...")` with a callback for the pieces (S8). In four parts:
       1. Constants and finished strings, `show("hello")`, `show(name)`. **Done.**

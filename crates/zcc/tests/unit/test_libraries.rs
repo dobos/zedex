@@ -22,15 +22,15 @@ fn create_directories(name: &str, paths: &[&str]) -> PathBuf {
 /// Verify the order of the search, and what is said about wrong platforms.
 #[test]
 fn verify_order() {
-    let paths = ["one/generic", "one/z80/spectrum48", "two"];
+    let paths = ["one/generic", "one/z80/spectrum", "two"];
     let outer = create_directories("order", &paths);
     let libraries = [outer.join("one"), outer.join("two")];
     for (platform, expected) in [
         (None, "one/generic one two"),
         (Some("z80"), "one/z80 one/generic one two"),
         (
-            Some("z80/spectrum48"),
-            "one/z80/spectrum48 one/z80 one/generic one two",
+            Some("z80/spectrum"),
+            "one/z80/spectrum one/z80 one/generic one two",
         ),
     ] {
         let found = list_directories(&libraries, platform).unwrap();
@@ -40,10 +40,10 @@ fn verify_order() {
             .collect();
         assert_eq!(found.join(" ").replace('\\', "/"), expected);
     }
-    for platform in ["z80/spectrum", "", "/", "z80/", "../one", "z80/../z80"] {
+    for platform in ["z80/spec", "", "/", "z80/", "../one", "z80/../z80"] {
         let error = list_directories(&libraries, Some(platform)).unwrap_err();
         let error = error.to_string();
-        assert!(error.contains("there are z80, z80/spectrum48"), "{error}");
+        assert!(error.contains("there are z80, z80/spectrum"), "{error}");
     }
     let error = list_directories(&libraries[1..], Some("z80")).unwrap_err();
     assert!(error.to_string().contains("needs a directory"), "{error}");

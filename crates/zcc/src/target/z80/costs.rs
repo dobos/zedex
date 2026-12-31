@@ -23,7 +23,7 @@
 //! So most strings with numbers go to a buffer. Long ones with few values come
 //! in pieces, and always those with nothing but what is outside of functions.
 //!
-//! **The code of a callback** has 6 bytes, `LD HL,name` and `JP produce_str`.
+//! **The code of a callback** has 6 bytes, `LD HL,name` and `JP get_str_ptr`.
 //! To call a function that writes it is about 10 bytes shorter than to write it
 //! directly, and this function has 17 bytes itself.
 

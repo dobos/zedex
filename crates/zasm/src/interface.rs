@@ -127,7 +127,7 @@ fn is_word(token: &Token, word: &str) -> bool {
 /// * `values` - Each register with its meaning.
 ///
 /// # Returns
-/// A text such as `HL text, A colour`.
+/// A text such as `HL text, A color`.
 fn format_values(values: &[(String, String)]) -> String {
     let texts: Vec<String> = values
         .iter()
@@ -139,7 +139,7 @@ fn format_values(values: &[(String, String)]) -> String {
 /// Parse registers with their meanings.
 ///
 /// # Arguments
-/// * `tokens` - A list such as `HL text, A colour`.
+/// * `tokens` - A list such as `HL text, A color`.
 ///
 /// # Returns
 /// Each register with its meaning.

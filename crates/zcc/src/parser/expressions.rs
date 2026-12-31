@@ -311,7 +311,7 @@ impl Parser<'_> {
         Ok(operand)
     }
 
-    /// Check whether a cast such as `(u8)` or `(Ball*)` begins here.
+    /// Check whether a cast such as `(u8)` or `(ball*)` begins here.
     ///
     /// # Returns
     /// True for a cast, false for a value in brackets or something else.

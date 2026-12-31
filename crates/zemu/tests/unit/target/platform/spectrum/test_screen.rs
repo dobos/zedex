@@ -2,14 +2,14 @@
 
 use super::*;
 
-/// Verify the order of rows, the colours and flashing.
+/// Verify the order of rows, the colors and flashing.
 #[test]
 fn verify_decoding() {
     let mut memory = vec![0; DISPLAY_SIZE];
     // Second pixel row, first character: only the leftmost pixel is set.
     memory[256] = 0x80;
     // Flashing, bright, red paper, green ink.
-    memory[COLOUR_OFFSET] = 0xC0 | (2 << 3) | 4;
+    memory[COLOR_OFFSET] = 0xC0 | (2 << 3) | 4;
     let picture = decode_screen(&memory, false);
     assert_eq!(picture.pixels[WIDTH..WIDTH + 2], [12, 10]);
     assert_eq!(picture.pixels[0], 10);

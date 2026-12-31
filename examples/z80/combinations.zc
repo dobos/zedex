@@ -13,7 +13,7 @@ extern void calculate(
 );
 
 [at(0x0010), changes(AF)]
-extern void print_character(
+extern void print_char(
     [register(A), stack]                    // C0804: in which of them?
     char character
 );
@@ -64,9 +64,9 @@ u8 increase(u8 value) {
 [changes(AF)]
 void set_border(
     [register(A)]
-    u8 colour
+    u8 color
 ) {
-    if (colour < 8) {
+    if (color < 8) {
         asm {
             OUT (0xFE),A
         }

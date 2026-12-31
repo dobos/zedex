@@ -18,8 +18,8 @@ use crate::device::video::Frame;
 /// | 0-3 | width and height |
 /// | 4-7 | width and height of a pixel in relation to each other |
 /// | 8 | bits per pixel: 1, 2, 4 or 8 |
-/// | 9 | number of colours less 1 |
-/// | then | red, green and blue of each colour |
+/// | 9 | number of colors less 1 |
+/// | then | red, green and blue of each color |
 /// | then | palette indexes; each row starts with a new byte |
 pub fn encode_frame(frame: &Frame) -> Vec<u8> {
     let (bits, pixels) = frame.pack_pixels();

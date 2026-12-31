@@ -1,4 +1,4 @@
-// Checks the colours of assembly sources.
+// Checks the colors of assembly sources.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -6,10 +6,7 @@ import { test } from "node:test";
 
 import { PROJECT_DIRECTORY, readTokens } from "../support/tokenizer.ts";
 
-const EXAMPLES = new URL(
-    "examples/z80/spectrum48/original/",
-    PROJECT_DIRECTORY,
-);
+const EXAMPLES = new URL("examples/z80/spectrum/basic48/", PROJECT_DIRECTORY);
 const ASSEMBLER = new URL("crates/zasm/src/", PROJECT_DIRECTORY);
 
 /** The scope of words that are neither instructions nor statements. */
@@ -58,7 +55,7 @@ async function describeLine(line: string): Promise<string> {
         .join(" ");
 }
 
-test("every instruction of zasm has a colour", async () => {
+test("every instruction of zasm has a color", async () => {
     const source = readAssemblerSource("target/z80/instruction.rs");
     const words = [
         ...findWords(source, "PLAIN_INSTRUCTIONS", "];"),
@@ -74,7 +71,7 @@ test("every instruction of zasm has a colour", async () => {
     }
 });
 
-test("every statement of zasm has a colour", async () => {
+test("every statement of zasm has a color", async () => {
     const source = readAssemblerSource("statement.rs");
     const start = "match name.as_str() {";
     const arms = source.slice(
@@ -94,7 +91,7 @@ test("every statement of zasm has a colour", async () => {
     }
 });
 
-test("every register and condition of zasm has a colour", async () => {
+test("every register and condition of zasm has a color", async () => {
     const source = readAssemblerSource("target/z80/operand.rs");
     const words = findWords(source, "NAMED_OPERANDS", "];");
     assert.equal(words.length, 29);

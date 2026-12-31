@@ -1,7 +1,7 @@
 // Texts: str is a buffer with a text in it, const str says where a text is.
 //
-//     zcc examples/z80/spectrum48/original/people.zc --tap target/people.tap \
-//         -L library --platform z80/spectrum48/original
+//     zcc examples/z80/spectrum/basic48/people.zc --tap target/people.tap \
+//         -L library --platform z80/spectrum/basic48
 //
 // It prints names in different forms, and how much memory they have.
 // docs/zc-strings.md explains what happens here.
@@ -62,7 +62,7 @@ void shorten(str line, u8 count) {
 void print_row(u8 row) {
     print_at(row, 0, names[row]);
     print_at(row, LENGTH_COLUMN, "");
-    print_number(count_characters(names[row]));
+    print_small_u16(count_characters(names[row]));
     print_at(row, SIZE_COLUMN, TITLES[row]);
 }
 
@@ -80,9 +80,9 @@ void main() {
     planet[4] = '\x00';                 // now the text ends here
     print_at(4, 0, planet);
     print_at(4, LENGTH_COLUMN, "");
-    print_number(count_characters(planet));
+    print_small_u16(count_characters(planet));
     print_at(4, SIZE_COLUMN, "of ");
-    print_number(sizeof(planet));
+    print_small_u16(sizeof(planet));
 
     print_at(6, 0, "Longest: ");
     print(find_longest(TITLES[0], TITLES[1]));

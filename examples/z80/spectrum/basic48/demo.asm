@@ -3,7 +3,7 @@
 ;
 ; It uses nearly all statements of the assembler.
 
-include "spectrum48.inc"        ; names in the ROM, such as CLS
+include "basic48.inc"           ; names in the ROM, such as CLS
 
 ; ---- Constants, number formats and expressions -------------------------
 
@@ -72,7 +72,7 @@ export proc main
     LD A,2                      ; the upper screen
     CALL CHAN_OPEN
     LD A,BLUE
-    CALL BORDER_COLOUR
+    CALL BORDER_COLOR
 
     print_at 1, 8
     LD HL,title
@@ -91,7 +91,7 @@ export proc main
     LD BC,STAR_COUNT            ; third
     CALL draw_row
     POP HL                      ; the caller removes the fourth argument
-    CALL colour_row
+    CALL color_row
 
     LD HL,0
     LD (score),HL
@@ -107,7 +107,7 @@ export proc main
     CALL play_tune
 
     LD A,WHITE
-    CALL BORDER_COLOUR
+    CALL BORDER_COLOR
 
     if DEBUG
         LD HL,"Debug version"
@@ -195,9 +195,9 @@ proc draw_ball
     RET
 end proc
 
-; Give the stars their colours.
-proc colour_row
-    LD HL,colours
+; Give the stars their colors.
+proc color_row
+    LD HL,colors
     LD DE,ATTRIBUTES + STAR_ROW * 32 + 4
     LD B,STAR_COUNT
 .next:
@@ -205,7 +205,7 @@ proc colour_row
     LD (DE),A
     INC DE
     INC L
-    RES 3,L                     ; back to the start after 8 colours
+    RES 3,L                     ; back to the start after 8 colors
     DJNZ .next
     RET
 end proc
@@ -260,11 +260,11 @@ const BALL_SIZE = $ - ball
 assert BALL_SIZE == 8
 
 align 16                        ; so that INC L cannot cross a page
-colours:
+colors:
 repeat 8, index
     byte 0x40 | (7 - index) << 3 | index        ; bright; paper and ink differ
 end repeat
-assert low(colours) & 15 == 0
+assert low(colors) & 15 == 0
 
 strings                         ; string literals are stored here, each once
 

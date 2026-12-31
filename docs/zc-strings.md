@@ -72,14 +72,14 @@ In `{}` can be any expression with a value of one of these types:
 | `u16`, `i16` | a number | 5 and 6 |
 | `char` | the character | 1 |
 | `str`, `const str`, `"..."` | its characters | the size without the 0; unknown for a `const str` |
-| a struct `Point` | what your function `format_Point` makes of it | from its result type |
+| a struct `point` | what your function `format_point` makes of it | from its result type |
 
 `{{` and `}}` are the characters `{` and `}`. A `bool` needs a decision: `{is_done ? "yes" : "no"}`.
 
 ```c
-struct Point { u8 x; u8 y; }
+struct point { u8 x; u8 y; }
 
-str[10] format_Point(in Point value) {
+str[10] format_point(in point value) {
     return $"({value.x},{value.y})";    // at most (255,255)
 }
 
@@ -113,12 +113,12 @@ A letter behind a `:` says how a number is written. The number behind it says ho
 - **Only numbers and your own types have formats.** For a `char c`, write `{(u8)c:X2}`.
 - **`{a ? b : c:X4}`** needs no brackets, unlike in C#.
 
-**Your own letters:** `{t:T}` calls `format_Time_T`. The number is an argument, or 0 if there is none.
+**Your own letters:** `{t:T}` calls `format_time_T`. The number is an argument, or 0 if there is none.
 
 ```c
-struct Time { u8 hour; u8 minute; }
+struct time { u8 hour; u8 minute; }
 
-str[6] format_Time_T(in Time value, u8 digits) {
+str[6] format_time_T(in time value, u8 digits) {
     return $"{value.hour:D2}:{value.minute:D2}";    // 09:05
 }
 ```
@@ -176,9 +176,9 @@ A function never provides the memory for a string that its caller gets. The call
 A function that prints or measures a string does not need it as a whole. It can take a function as its parameter, and ask it for one piece after the other:
 
 ```c
-import <strings.zc>;                    // has: function bool Piece(u8 number, out const char* text);
+import <strings.zc>;                    // has: function bool str_callback(u8 number, out const char* text);
 
-void show(Piece get_piece) {
+void show(str_callback get_piece) {
     const char* text;
 
     for (u8 i = 0; get_piece(i, out text); i++) {   // false: there are no more
@@ -191,14 +191,14 @@ show(name);
 show(wrap(name));
 ```
 
-**`print` and `print_at` of the Spectrum are such functions,** so all of this works with them. They are in `<rom.zc>`. A function that gets a `Piece` can also pass it on, as `print_centred` in [centred.zc](../examples/z80/spectrum48/original/centred.zc): it measures the string, and then calls `print_at(row, column, get_piece)`.
+**`print` and `print_at` of the Spectrum are such functions,** so all of this works with them. They are in `<rom.zc>`. A function that gets a `str_callback` can also pass it on, as `print_centered` in [centered.zc](../examples/z80/spectrum/basic48/centered.zc): it measures the string, and then calls `print_at(row, column, get_piece)`.
 
 A `const char*` is not a string for the compiler, as it can also lead to a single character. The cast `(const str)` says that there is a 0 at the end.
 
 The compiler sees that a string is given where such a function is expected, and makes the function itself, a *callback*. A function can go through the string as often as it wants, for example to measure it first and then print it in the middle.
 
-- **Only the types count,** not the name `Piece` and not the name of the function. Your own type can have any name.
-- **It ends with the call.** So a string can only be an argument here: `Piece p = "hello";` is an error. Do not keep the callback, nor the address of a piece.
+- **Only the types count,** not the name `str_callback` and not the name of the function. Your own type can have any name.
+- **It ends with the call.** So a string can only be an argument here: `str_callback p = "hello";` is an error. Do not keep the callback, nor the address of a piece.
 - **A string with values can come in one piece or in several.** The compiler decides, and the function sees no difference. For `show($"{name}: {n}")`, it either makes the whole string in a buffer before the call, or `show` asks for `name`, `": "` and the characters of `n` one after the other. Everything that is possible in `{}` can be a piece.
 
 **A buffer or pieces?** The compiler takes what needs less memory, the bytes on the stack and those in the program together:
@@ -270,8 +270,8 @@ Both cases are only about a **whole string** on the left. For a [single characte
 
 ```c
 str[3][10] names;                       // three strings, so names[0] is a string
-struct Entry { str[8] first; str[8] last; }
-Entry entry;
+struct person { str[8] first; str[8] last; }
+person entry;
 
 names[0] = "a" + names[1];              // case 1: two different strings
 entry.first = "a" + entry.last;         // case 1
@@ -370,7 +370,7 @@ A function that gets the address as an argument can store it, too. The compiler 
 
 | | |
 |---|---|
-| `C0601` | types that do not fit, such as `line + 5`; a value in `{}` without a function such as `format_Point`; or a string where a function is expected that does not give pieces |
+| `C0601` | types that do not fit, such as `line + 5`; a value in `{}` without a function such as `format_point`; or a string where a function is expected that does not give pieces |
 | `C0602` | a size is missing or impossible: a constant or a field with a width does not fit, a format wants too many digits, or the length is unknown. The message says how to write a cast |
 | `C1010` | a second buffer is made |
 | `C1011` | an address is kept longer than its buffer exists: a function returns the address of its own buffer, or a variable gets the address of a buffer without a name |
@@ -439,8 +439,8 @@ So nothing is searched twice, and no piece has to know what comes before or afte
 | a `char` | `append_char(position, size, character)` |
 | a number | `format_u16` and its relatives; `{n:X4}` is `format_u16_X(position, size, n, 4)` |
 | a function with the result `str[N]` | the function itself |
-| a value with a width | the step of the value, then `align_right` or `align_left`, see [below](#a-width) |
-| the target, as the first piece | `find_end(position, size)` |
+| a value with a width | the step of the value, then `align_str_right` or `align_str_left`, see [below](#a-width) |
+| the target, as the first piece | `find_str_end(position, size)` |
 
 Every function that writes a piece keeps to this, also your own `[naked]` ones. They are in `<strings.zc>`, once in assembly for the Z80 and once in ZC for all others.
 
@@ -474,11 +474,11 @@ Nobody knows how long a number is before it is written. So it is written to the 
 
 ```text
 format_u16(position, 6, 42)       4 2 0 . . .     4 bytes are left, so 3 characters are missing
-align_right(position, 4, 5)       . . . 4 2 0     the 3 bytes move, the last one first
+align_str_right(position, 4, 5)   . . . 4 2 0     the 3 bytes move, the last one first
                                   _ _ _ 4 2 0     3 spaces
 ```
 
-`{n,-5}` only needs the spaces behind the number, `align_left(position, 4)`. A number that is too long has been cut off by its own function already, because there were only 6 bytes. A constant and a `char` get their spaces from the compiler.
+`{n,-5}` only needs the spaces behind the number, `align_str_left(position, 4)`. A number that is too long has been cut off by its own function already, because there were only 6 bytes. A constant and a `char` get their spaces from the compiler.
 
 Afterwards the next piece begins exactly 5 characters further, whatever the number is.
 
@@ -486,7 +486,7 @@ Afterwards the next piece begins exactly 5 characters further, whatever the numb
 |---|---|
 | certainly | writes it into the target, as above |
 | certainly not | reports `C0602` |
-| only the running program knows | makes the field in a buffer without a name, then `append_str`; with stars, `append_value` |
+| only the running program knows | makes the field in a buffer without a name, then `append_str`; with stars, `append_str_or_stars` |
 
 ## A callback for a string
 
@@ -494,8 +494,8 @@ Afterwards the next piece begins exactly 5 characters further, whatever the numb
 
 | String | Code | Where |
 |---|---|---|
-| a constant | `CALL produce_constant`, then the characters | in the program, 3 bytes more than the string |
-| one that is always at the same address | `LD HL,name` and `JP produce_str` | in the program, 6 bytes, once for all calls with it |
+| a constant | `CALL get_const_str_ptr`, then the characters | in the program, 3 bytes more than the string |
+| one that is always at the same address | `LD HL,name` and `JP get_str_ptr` | in the program, 6 bytes, once for all calls with it |
 | any other in one piece, also a buffer | the same | on the stack, 6 bytes, written before the call |
 | one with values, in pieces | `LD HL,block` and `JP main.1.pieces` | on the stack, 6 bytes at the beginning of the block |
 | one in pieces that needs no block | the function `main.1.pieces` itself | in the program |
@@ -505,9 +505,9 @@ show("hello")
 
     show            LD A,0                     piece 0
                     CALL .jump_HL              to the address in HL, which is that of string_1
-    string_1        CALL produce_constant      now the address behind it is on the stack ...
+    string_1        CALL get_const_str_ptr     now the address behind it is on the stack ...
                     "hello", 0                 ... and that is the string
-    produce_constant
+    get_const_str_ptr
                     POP HL                     so HL is the string, and the RET below goes to show
                     OR A
                     LD A,1                     true for piece 0
@@ -524,19 +524,19 @@ show(name);
     call show(&callback.1)
 
     callback_1      LD HL,name
-                    JP produce_str
+                    JP get_str_ptr
 ```
 
-If only the running program knows the address, the caller writes them for each call. For the Z80, a routine in the library does it, `store_str_callback`, from the second callback in a program on:
+If only the running program knows the address, the caller writes them for each call. For the Z80, a routine in the library does it, `store_str`, from the second callback in a program on:
 
 ```text
 void greet(const str name) { show(name); }
 
-    callback produce_str(name, ...) at &t1     t1 are the 6 bytes
+    callback get_str_ptr(name, ...) at &t1     t1 are the 6 bytes
     call show(&t1)
 ```
 
-`produce_constant` and `produce_str` are in `<strings.zc>`. The version without assembly only has `produce_str`, so constants need the 6 bytes there, too.
+`get_const_str_ptr` and `get_str_ptr` are in `<strings.zc>`. The version without assembly only has `get_str_ptr`, so constants need the 6 bytes there, too.
 
 **A string with values** has two parts. In the *block*, the caller stores all that is not known when compiling. The *hidden function* is made by the compiler, one for each string. For `show($"{name}: {n}!")` in `print_line(const str name, u16 n)`:
 
@@ -628,7 +628,7 @@ For a function that asks for pieces, compared with the same work with a paramete
 | | T-states | Stack |
 |---|---|---|
 | `take("hello");` with `const char*` | 1832 | 9 bytes |
-| `show("hello");` with `Piece` | 2574 | 19 bytes |
+| `show("hello");` with `str_callback` | 2574 | 19 bytes |
 | `take(name);` | 1832 | 9 bytes |
 | `show(name);` | 2835 | 27 bytes |
 

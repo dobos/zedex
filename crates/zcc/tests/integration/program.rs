@@ -264,16 +264,16 @@ fn verify_all_problems() {
 /// Verify that all samples are complete programs.
 #[test]
 fn verify_samples() {
-    let platform = "z80/spectrum48/original";
+    let platform = "z80/spectrum/basic48";
     let library = [PathBuf::from(PROJECT).join("library")];
     let libraries = list_directories(&library, Some(platform)).unwrap();
     for (main, count) in [
-        ("original/game", 7),
+        ("basic48/game", 7),
         ("line_editor", 4),
-        ("original/curve", 4),
-        ("original/numbers", 6),
+        ("basic48/curve", 4),
+        ("basic48/numbers", 6),
     ] {
-        let path = format!("{PROJECT}/examples/z80/spectrum48/{main}.zc");
+        let path = format!("{PROJECT}/examples/z80/spectrum/{main}.zc");
         let path = Path::new(&path);
         let program =
             Program::read(path, &Definitions::new(), &libraries).unwrap();

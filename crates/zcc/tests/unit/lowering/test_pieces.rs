@@ -5,8 +5,9 @@ use crate::lowering::tests::translate_file;
 
 /// What the statements below can use. Nobody knows how long `NAME` is, so a
 /// string with it always comes in pieces. It needs nothing in the block.
-const NAMES: &str = "function bool Piece(u8 number, out const char* text); \
-    void print(u8 row, Piece p) {} str[8] g; str[2][4] rows; \
+const NAMES: &str = "\
+    function bool str_callback(u8 number, out const char* text); \
+    void print(u8 row, str_callback p) {} str[8] g; str[2][4] rows; \
     const str NAME = \"Ada\"; struct Entry { u8 n; str[9] name; } Entry entry; \
     str[4] format_u8(u8 value) { return \"\"; } \
     str[6] format_u16_D(u16 value, [register(B)] u8 digits) { return \"\"; } \
@@ -14,7 +15,7 @@ const NAMES: &str = "function bool Piece(u8 number, out const char* text); \
     str[12] format_Entry(in Entry value) { return \"\"; } \
     str[6] make(u8 n) { return \"\"; } u8 read(str text) { return 1; } \
     str[7] format_i16(i16 value) { return \"\"; } \
-    bool produce_str(const str a, u8 k, out const char* b) \
+    bool get_str_ptr(const str a, u8 k, out const char* b) \
     { b = a; return k == 0; } ";
 
 /// List the last functions of a program.
@@ -160,7 +161,7 @@ fn verify_missing_block() {
 /// a statement. Each one goes below the one before it.
 #[test]
 fn verify_order_without_block() {
-    let source = "void three(const str a, Piece p, Piece q) {} \
+    let source = "void three(const str a, str_callback p, str_callback q) {} \
         void f(const str a) { three(make(1), $\"{NAME}{g}\", a); }";
     let program = translate_file(&format!("{NAMES}{source}"));
     let functions = program.functions.iter().map(|f| f.as_ref().unwrap());
@@ -208,7 +209,7 @@ fn verify_single_pieces() {
     ] {
         let functions = list_functions(&format!("void f() {{ {body} }}"));
         assert_eq!(functions.len(), count, "{body}");
-        let is_whole = functions[0].contains("callback produce_str(")
+        let is_whole = functions[0].contains("callback get_str_ptr(")
             || functions[0].contains("&callback.1)");
         assert_eq!(is_whole, count == 1, "{body}");
     }
@@ -220,7 +221,10 @@ fn verify_single_pieces() {
 fn verify_stars() {
     let body = "print(5, $\"{NAME}{(w == 1 ? $\"{w:D3}\" : \"ab\"),3}\");";
     for (pragma, step) in [
-        ("#pragma stroverflow(stars)\n", "append_value(t2, 4, t4)"),
+        (
+            "#pragma stroverflow(stars)\n",
+            "append_str_or_stars(t2, 4, t4)",
+        ),
         ("", "append_str(t2, 4, t4)"),
     ] {
         let source = format!("{pragma}void f(u16 w) {{ {body} }}");

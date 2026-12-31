@@ -38,15 +38,17 @@ Watch it in a web browser at `http://localhost:8048/`:
 
     target/release/spectrum48 --rom third_party/spectrum-roms/48.rom --display web
 
+`target/release/spectrum16` is the same with 16K of RAM. Programs for it have to be below `8000`.
+
 Assemble a program ([manual](docs/assembler.md)) and make a tape of it:
 
-    target/release/zasm examples/z80/spectrum48/original/hello.asm --tap target/hello.tap
+    target/release/zasm examples/z80/spectrum/basic48/hello.asm --tap target/hello.tap
 
 Then start it with the debugger command `tape run target/hello.tap`.
 
 ## VS Code extension
 
-*Zedex Studio* in [studio](studio/README.md) shows our files in colours, builds programs and debugs them. It needs Node.js 22.18
+*Zedex Studio* in [studio](studio/README.md) shows our files in colors, builds programs and debugs them. It needs Node.js 22.18
 or newer:
 
     cd studio

@@ -757,7 +757,7 @@ fn verify_declaration_mistakes() {
         ("section a { start = 0 }", 23),
         ("section a { start: 0; }", 18),
         ("[at(0)] section a { }", 9),
-        ("enum Colour { RED }", 6),
+        ("enum Color { RED }", 6),
         ("enum { }", 8),
         ("enum { RED GREEN }", 12),
         ("enum { RED, , }", 13),

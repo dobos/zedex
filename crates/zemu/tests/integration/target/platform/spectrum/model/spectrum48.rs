@@ -26,7 +26,7 @@ const BOOT_TIME: u64 = 10_500_000;
 const P_RAMT: u16 = 0x5CB4;
 /// System variable that counts the frames.
 const FRAMES: u16 = 0x5C78;
-/// White, the colour of the empty screen.
+/// White, the color of the empty screen.
 const WHITE: u8 = 7;
 
 /// Check that the ROM has found all of the RAM, and that no more is there.

@@ -64,7 +64,7 @@ fn verify_frame() {
     assert_eq!(frame.pixels[first + 5..first + 8], [7, 4, 7]);
 }
 
-/// Verify the exchange of colours after 16 frames.
+/// Verify the exchange of colors after 16 frames.
 #[test]
 fn verify_flashing() {
     let mut machine = build_machine(&[0x18, 0xFE]);

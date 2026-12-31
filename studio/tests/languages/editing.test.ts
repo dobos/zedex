@@ -83,9 +83,9 @@ test("blocks are indented", () => {
 });
 
 test("every block of the examples is closed", () => {
-    for (const name of ["demo.asm", "messages.asm", "spectrum48.inc"]) {
+    for (const name of ["demo.asm", "messages.asm", "basic48.inc"]) {
         const path = new URL(
-            `examples/z80/spectrum48/original/${name}`,
+            `examples/z80/spectrum/basic48/${name}`,
             PROJECT_DIRECTORY,
         );
         const lines = readFileSync(path, "utf8").split("\n");

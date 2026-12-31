@@ -321,21 +321,21 @@ A common part with `L` characters that is used `n` times saves about `(n - 1) * 
 **To test (owner, 2026-12-30):** can `print` and `print_at`, written in ZC, be optimized automatically so that they compete with the assembly in `rom.zc`? Both are short and have all that matters: a call through a pointer, two loops, a value that has to survive a call, and a routine of the ROM that keeps some registers.
 
 ```c
-void print(Piece get_piece) {
+void print(str_callback get_piece) {
     const char* text;
 
     for (u8 i = 0; get_piece(i, out text); i++) {
         while (*text != '\x00') {
-            print_character(*text);
+            print_char(*text);
             text++;
         }
     }
 }
 
-void print_at(u8 row, u8 column, Piece get_piece) {
-    print_character('\x16');
-    print_character((char)row);
-    print_character((char)column);
+void print_at(u8 row, u8 column, str_callback get_piece) {
+    print_char('\x16');
+    print_char((char)row);
+    print_char((char)column);
     print(get_piece);
 }
 ```

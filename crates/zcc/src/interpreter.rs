@@ -19,8 +19,8 @@ use std::thread;
 use crate::constants::{calculate_binary, calculate_unary, calculate_value};
 use crate::directives::Definitions;
 use crate::intermediate::{
-    ADDRESS_TYPE, CONSTANT_PRODUCER, Calculation, Call, CallArgument, Called,
-    Comparison, End, Function, NumberType, Parameter, STRING_PRODUCER, Step,
+    ADDRESS_TYPE, CONSTANT_GETTER, Calculation, Call, CallArgument, Called,
+    Comparison, End, Function, NumberType, Parameter, STRING_GETTER, Step,
     StepKind, Value, Variable,
 };
 use crate::lexer::read_tokens;
@@ -340,7 +340,7 @@ impl Machine<'_, '_> {
                 let memory = &self.runner.memory;
                 match memory.find_callback(address).cloned() {
                     Some(Callback { name, value })
-                        if [STRING_PRODUCER, CONSTANT_PRODUCER]
+                        if [STRING_GETTER, CONSTANT_GETTER]
                             .contains(&&*name) =>
                     {
                         return self.ask_callback(call, value, place);

@@ -68,22 +68,18 @@ fn verify_missing() {
 /// least two, and if it has the right types.
 #[test]
 fn verify_callbacks() {
-    let names = "function bool Piece(u8 k, out const char* b); \
-        void show(Piece p) {} bool produce_str(const str a, u8 k, \
+    let names = "function bool str_callback(u8 k, out const char* b); \
+        void show(str_callback p) {} bool get_str_ptr(const str a, u8 k, \
         out const char* b) { b = a; return k == 0; } ";
-    let writer = "extern void store_str_callback([register(HL)] char* a, \
+    let writer = "extern void store_str([register(HL)] char* a, \
         [register(DE)] const str b); ";
-    let direct = "callback produce_str(b, ...) at &t1";
+    let direct = "callback get_str_ptr(b, ...) at &t1";
     for (writer, body, expected) in [
-        (
-            writer,
-            "show(b); show(b);",
-            "call store_str_callback(&t1, b)",
-        ),
+        (writer, "show(b); show(b);", "call store_str(&t1, b)"),
         (writer, "show(b);", direct),
         ("", "show(b); show(b);", direct),
         (
-            "extern void store_str_callback(u16 a, const str b); ",
+            "extern void store_str(u16 a, const str b); ",
             "show(b); show(b);",
             direct,
         ),
@@ -144,10 +140,10 @@ fn verify_strings() {
         [
             "char* append_str(char*, u8, const str, out u8)",
             "char* append_char(char*, u8, char, out u8)",
-            "char* append_value(char*, u8, const str, out u8)",
-            "char* align_right(char*, u8, u8, out u8)",
-            "char* align_left(char*, u8, out u8)",
-            "char* find_end(char*, u8, out u8)",
+            "char* append_str_or_stars(char*, u8, const str, out u8)",
+            "char* align_str_right(char*, u8, u8, out u8)",
+            "char* align_str_left(char*, u8, out u8)",
+            "char* find_str_end(char*, u8, out u8)",
             "bool is_equal_str(const str, const str)",
             "char* reserve_str(u8)",
             "void release_str(char*)",

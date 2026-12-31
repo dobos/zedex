@@ -8,8 +8,8 @@ u8[LINE_SIZE] line;
 const u8 LINE_SIZE = WIDTH * 2;
 const u8 WIDTH = 16;
 
-struct Node {
-    Node* next;                     // the address of another one
+struct node {
+    node* next;                     // the address of another one
     u8 value;
 }
 
@@ -17,8 +17,8 @@ const u8 LARGE = LINE_SIZE * 8;     // C0408: 256 does not fit into u8
 const u8 FIRST = SECOND;            // C0504: they need each other
 const u8 SECOND = FIRST;
 
-struct Box {                        // C0504: contains itself
-    Box inner;
+struct box {                        // C0504: contains itself
+    box inner;
 }
 
 u8 lives;
@@ -27,7 +27,7 @@ const u8 DOUBLE = lives * 2;        // C0406: a variable is no constant
 const u8 EMPTY;                     // C0409: needs a value
 void nothing;                       // C0601: void has no value
 u8[0] no_bytes;                     // C0602: at least 1
-Bal ball;                           // C0501: no such type
+bal ball;                           // C0501: no such type
 lives count;                        // C0503: no type
 
 u8 read_value(out bool is_valid) {
@@ -55,6 +55,6 @@ void main() {
 
     const u8 HALF = LINE_SIZE / 2;  // a constant of this block only
     u8[HALF] copy;
-    copy[0] = sizeof(copy) + sizeof(Node);
+    copy[0] = sizeof(copy) + sizeof(node);
     show(copy);                     // C0501: no such function
 }

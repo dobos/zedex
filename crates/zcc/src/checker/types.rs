@@ -53,8 +53,8 @@ pub(crate) enum KnownKind {
     /// The address of something.
     Pointer(Box<KnownType>),
     /// The address of a function. The name is that of the type,
-    /// `function void Handler(u8 key);`. For `on_key` as a value, it is that of
-    /// the function, which says the same about a call.
+    /// `function void key_callback(u8 key);`. For `on_key` as a value, it is
+    /// that of the function, which says the same about a call.
     Function(String),
     /// `str[20]`, a buffer for a string with a 0 at its end, and how many bytes
     /// it has. Nothing for a parameter `str`, whose size travels with it.

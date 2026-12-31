@@ -1,8 +1,8 @@
 //! Function pointers and their types.
 //!
 //! ```text
-//! function void Handler(u8 key);      the type
-//! Handler handler = on_key;           the address of a function
+//! function void key_callback(u8 key);      the type
+//! key_callback handler = on_key;           the address of a function
 //! handler(5);                         a call through the pointer
 //! ```
 //!
@@ -223,7 +223,7 @@ impl<'a> Checker<'a> {
 /// * `parameter` - How it was declared.
 ///
 /// # Returns
-/// Words such as `[register(HL)] in Ball`, or nothing if its type has a
+/// Words such as `[register(HL)] in ball`, or nothing if its type has a
 /// mistake.
 fn describe_parameter(
     known: &KnownParameter,

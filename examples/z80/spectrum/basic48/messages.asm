@@ -1,7 +1,7 @@
-; Print several texts in different colours, with the original ROM.
+; Print several texts in different colors, with the original ROM.
 ; Shows sections, routines, structures, conditions and assertions.
 
-include "spectrum48.inc"        ; names in the ROM, such as CHAN_OPEN
+include "basic48.inc"           ; names in the ROM, such as CHAN_OPEN
 
 const UPPER_SCREEN = 2
 const SHOW_COUNT = 1            ; 0 leaves out the last line
@@ -13,7 +13,7 @@ section variables
 printed:    space 1             ; how many messages were printed
 
 struct Message
-    colour: byte
+    color: byte
     text:   word                ; address of a text that ends with 0
 end struct
 
@@ -45,11 +45,11 @@ proc main
     RET
 end proc
 
-; Print a message in its colour, and count it.
+; Print a message in its color, and count it.
 proc print_message (IX message) changes AF, HL
     LD A,CONTROL_INK
     RST PRINT_A_1
-    LD A,(IX+Message.colour)
+    LD A,(IX+Message.color)
     RST PRINT_A_1
     LD L,(IX+Message.text)
     LD H,(IX+Message.text+1)

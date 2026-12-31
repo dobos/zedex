@@ -71,7 +71,7 @@ on purpose. A file is read only once, but several files may include it, each in 
 
 **R4. What can be calculated at compile time.** **A for now (D90), taken up again in R10**
 - A: operators, constants and `sizeof`.
-- B*: also calls of `inline` functions that only return an expression: `const u8 PAPER = mix_colours(BLACK, WHITE);`. This
+- B*: also calls of `inline` functions that only return an expression: `const u8 PAPER = mix_colors(BLACK, WHITE);`. This
   replaces macros with parameters.
 - C: any function, run by the compiler. It could fill tables, but the compiler then needs an interpreter for ZC.
 
@@ -413,7 +413,7 @@ puts an own address on the stack and lets `ERR_SP` point to it gets control. Tri
 
 **R38. Second set of registers in declarations.** **`AF_`, `BC_`, `DE_`, `HL_` (D130)**, single ones as `A_`, flags as `CARRY_`. The calculator changes `BC_` and
 `DE_`; `LD_BYTES`, entered behind its start, expects `A_` and flags in `F_`. The usual `BC'` would begin a character such as `'x'`: the lexer reports
-an error, and editors would colour the rest of the line wrongly. `zasm` will accept both forms (D132).
+an error, and editors would color the rest of the line wrongly. `zasm` will accept both forms (D132).
 
 **R30. An empty case** shares the code of the next one, as in C and C#. A case that does nothing is `case 1: {}`. **Settled (D118).** A `switch`
 of C without `default` gets an empty one when it is converted.
@@ -644,8 +644,8 @@ Status: open
 **30. Headers for the original ROM.** Status: open. The owner wants the calculator, printing, streams, perhaps drawing, and little of BASIC. Proposal:
 also numbers to text and back, clearing and scrolling, keys, sound, tape. Not: editor, lines and variables of BASIC, statements.
 - A: written by hand.
-- B*: written by hand once, with types; a test compares registers and addresses with `spectrum48.inc`.
-- C: generated from `spectrum48.inc`, which would need types.
+- B*: written by hand once, with types; a test compares registers and addresses with `basic48.inc`.
+- C: generated from `basic48.inc`, which would need types.
 
 **31. BASIC and ZC.** Status: open
 - A*: `USR` starts `main`, whose `u16` result is what `USR` returns (in `BC`).

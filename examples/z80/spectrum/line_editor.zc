@@ -27,13 +27,13 @@ const u8 CURSOR = WHITE | BLACK << 3;
 [at(0x3D00)]
 extern const u8[96][8] font;
 
-struct Line {
+struct text_line {
     u8 length;
     u8 cursor;                              // 0 to length
     char[LINE_SIZE] text;
 }
 
-Line line;
+text_line line;
 
 // After power-on nothing is set up, not even the stack. So this function must
 // not have any code from the compiler in front.
@@ -48,7 +48,7 @@ void start() {
     }
 }
 
-// 50 times a second. HALT in wait_frame needs it.
+// 50 times a second. HALT in wait_for_frame needs it.
 [naked, at(0x0038)]
 void handle_interrupt() {
     asm {
@@ -57,12 +57,12 @@ void handle_interrupt() {
     }
 }
 
-void clear_line(Line* edited) {
+void clear_line(text_line* edited) {
     edited->length = 0;
     edited->cursor = 0;
 }
 
-void insert_character(Line* edited, char character) {
+void insert_character(text_line* edited, char character) {
     u8 position;
 
     if (edited->length == LINE_SIZE) {
@@ -77,7 +77,7 @@ void insert_character(Line* edited, char character) {
 }
 
 // Remove the character before the cursor.
-void delete_character(Line* edited) {
+void delete_character(text_line* edited) {
     u8 position;
 
     if (edited->cursor == 0) {
@@ -91,7 +91,7 @@ void delete_character(Line* edited) {
 }
 
 // Carry out one key. The result is true when the line is finished.
-bool edit_line(Line* edited, char key) {
+bool edit_line(text_line* edited, char key) {
     switch (key) {
         case KEY_ENTER:
             return true;
@@ -131,7 +131,7 @@ void draw_character(u8 row, u8 column, char character) {
     }
 }
 
-void draw_line(in Line shown) {
+void draw_line(in text_line shown) {
     u8 column;
     char character;
 
@@ -141,9 +141,9 @@ void draw_line(in Line shown) {
             character = shown.text[column];
         }
         draw_character(LINE_ROW, column, character);
-        colours[LINE_ROW][column] = NORMAL;
+        colors[LINE_ROW][column] = NORMAL;
     }
-    colours[LINE_ROW][shown.cursor] = CURSOR;
+    colors[LINE_ROW][shown.cursor] = CURSOR;
 }
 
 void main() {
@@ -153,7 +153,7 @@ void main() {
     clear_line(&line);
     draw_line(line);
     while (true) {
-        wait_frame();
+        wait_for_frame();
         key = read_key();
         if (key != NO_KEY) {
             if (edit_line(&line, key)) {

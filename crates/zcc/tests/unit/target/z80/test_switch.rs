@@ -117,7 +117,7 @@ fn verify_values() {
             "u16" => (0, 65535),
             _ => (-32768, 32767),
         };
-        // All cases, their neighbours, and values with one equal byte.
+        // All cases, their neighbors, and values with one equal byte.
         let near = [0, -1, 1, -256, 256, 128, 32767];
         let mut values = vec![low, high, 0];
         for number in &numbers {

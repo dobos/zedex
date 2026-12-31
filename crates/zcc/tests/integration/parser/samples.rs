@@ -15,10 +15,10 @@ const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 const DIRECTORIES: [&str; 6] = [
     "library/generic",
     "library/z80",
-    "library/z80/spectrum48",
-    "library/z80/spectrum48/original",
-    "examples/z80/spectrum48",
-    "examples/z80/spectrum48/original",
+    "library/z80/spectrum",
+    "library/z80/spectrum/basic48",
+    "examples/z80/spectrum",
+    "examples/z80/spectrum/basic48",
 ];
 
 const CONDITIONS: &str =
@@ -166,7 +166,7 @@ fn verify_messages() {
         "types",
         "statements",
         "z80/attributes",
-        "z80/spectrum48/sections",
+        "z80/spectrum/sections",
         "z80/registers",
         "z80/combinations",
         "z80/function_types",

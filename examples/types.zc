@@ -4,13 +4,13 @@
 //
 //     zcc --show types examples/types.zc
 
-struct Ball {
+struct ball_state {
     u8 x, y;
     i8 step;
 }
 
 // A function with a single return can stand where a constant is needed.
-u8 mix_colours(u8 ink, u8 paper) {
+u8 mix_colors(u8 ink, u8 paper) {
     return paper << 3 | ink;
 }
 
@@ -18,16 +18,16 @@ u16 calculate_factorial(u8 n) {
     return n < 2 ? 1 : n * calculate_factorial(n - 1);
 }
 
-const u8 COLOUR = mix_colours(1, 6);        // 49
+const u8 COLOR = mix_colors(1, 6);          // 49
 const u16 FACTORIAL = calculate_factorial(7);
 
 // Start values are stored with the program, addresses are possible.
 u8[32] line;
 u8* line_end = &line[31];
-Ball[2] balls = { { 10, 20, -1 }, { 30 } }; // the others are 0
+ball_state[2] balls = { { 10, 20, -1 }, { 30 } }; // the others are 0
 u8 copied = line[0];                        // C0406: only known when it runs
 
-bool find_ball(in Ball ball, const char* name, out u8 place) {
+bool find_ball(in ball_state ball, const char* name, out u8 place) {
     ball.x = 0;                             // C0605: in can only be read
     place = ball.x;
     return *name == 'a';

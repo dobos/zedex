@@ -174,15 +174,15 @@ fn verify_concatenations() {
         // The string is there already.
         (
             "line = line + other;",
-            "t1, t2 = find_end(&line, 20) / append_str(t1, t2, &other)",
+            "t1, t2 = find_str_end(&line, 20) / append_str(t1, t2, &other)",
         ),
         (
             "line += other;",
-            "t1, t2 = find_end(&line, 20) / append_str(t1, t2, &other)",
+            "t1, t2 = find_str_end(&line, 20) / append_str(t1, t2, &other)",
         ),
         (
             "b += c;",
-            "t1, t2 = find_end(b, b.size) / append_char(t1, t2, c)",
+            "t1, t2 = find_str_end(b, b.size) / append_char(t1, t2, c)",
         ),
         ("line += \"\";", ""),
         // The next piece goes on where the function has stopped.
@@ -203,7 +203,7 @@ fn verify_concatenations() {
         ),
         (
             "line += make(other);",
-            "t1, t2 = find_end(&line, 20) / call make(t1, t2, &other)",
+            "t1, t2 = find_str_end(&line, 20) / call make(t1, t2, &other)",
         ),
     ]);
     verify_steps(&[(
@@ -217,11 +217,11 @@ fn verify_concatenations() {
 /// needs no step if the library has a function for all of them.
 #[test]
 fn verify_callbacks() {
-    let names = "function bool Piece(u8 number, out const char* text); \
-        void print(u8 row, Piece p) {} const str NAME = \"Ada\"; \
-        bool produce_str(const str a, u8 k, out const char* b) { \
+    let names = "function bool str_callback(u8 number, out const char* text); \
+        void print(u8 row, str_callback p) {} const str NAME = \"Ada\"; \
+        bool get_str_ptr(const str a, u8 k, out const char* b) { \
         b = a; return k == 0; } ";
-    let constant = "bool produce_constant(u8 k, out const char* b) { \
+    let constant = "bool get_const_str_ptr(u8 k, out const char* b) { \
         b = \"\"; return false; } ";
     for (more, body, expected) in [
         (constant, "print(5, \"hello\");", "call print(5, &string.3)"),
@@ -248,14 +248,14 @@ fn verify_callbacks() {
         (
             constant,
             "print(5, NAME);",
-            "t1 = load u16 at &NAME / callback produce_str(t1, ...) at &t2 / \
+            "t1 = load u16 at &NAME / callback get_str_ptr(t1, ...) at &t2 / \
              call print(5, &t2)",
         ),
         // First the string is written, then the callback leads to it.
         (
             constant,
             "print(5, make(line));",
-            "call make(&t1, 9, &line) / callback produce_str(&t1, ...) at &t2 \
+            "call make(&t1, 9, &line) / callback get_str_ptr(&t1, ...) at &t2 \
              / call print(5, &t2)",
         ),
     ] {
@@ -284,7 +284,7 @@ fn verify_stars() {
         (
             "str[3] d = $\"{n}\";",
             "t2 = load u8 at &n / call format_u8(&t1, 4, t2) / \
-             append_value(&d, 3, &t1)",
+             append_str_or_stars(&d, 3, &t1)",
         ),
         (
             "str[7] d = $\"{n}{n}\";",
@@ -294,7 +294,8 @@ fn verify_stars() {
         (
             "str[6] d = $\"{n}{n}\";",
             "t3 = load u8 at &n / t1, t2 = call format_u8(&d, 6, t3) / t5 = \
-             load u8 at &n / call format_u8(&t4, 4, t5) / append_value(t1, \
+             load u8 at &n / call format_u8(&t4, 4, t5) / \
+             append_str_or_stars(t1, \
              t2, &t4)",
         ),
         // A constant can also stand where nobody knows how much is left.
@@ -304,28 +305,30 @@ fn verify_stars() {
         ),
         (
             "line += $\"{12}\";",
-            "t1, t2 = find_end(&line, 20) / append_value(t1, t2, &string.1)",
+            "t1, t2 = find_str_end(&line, 20) / \
+             append_str_or_stars(t1, t2, &string.1)",
         ),
         // One of two strings, with a value in the first or the second.
         (
             "line += is_on ? $\"{n}\" : \"x\";",
-            "t1, t2 = find_end(&line, 20) / t4 = load u8 at &is_on / if t4 \
+            "t1, t2 = find_str_end(&line, 20) / t4 = load u8 at &is_on / if t4 \
              != 0 go to then, else else / then: / t6 = load u8 at &n / call \
              format_u8(&t5, 4, t6) / t3 = &t5 / go to end / else: / t3 = \
-             &string.1 / go to end / end: / append_value(t1, t2, t3)",
+             &string.1 / go to end / end: / append_str_or_stars(t1, t2, t3)",
         ),
         (
             "line += is_on ? \"x\" : $\"{n}\";",
-            "t1, t2 = find_end(&line, 20) / t4 = load u8 at &is_on / if t4 \
+            "t1, t2 = find_str_end(&line, 20) / t4 = load u8 at &is_on / if t4 \
              != 0 go to then, else else / then: / t3 = &string.1 / go to end \
              / else: / t6 = load u8 at &n / call format_u8(&t5, 4, t6) / t3 = \
-             &t5 / go to end / end: / append_value(t1, t2, t3)",
+             &t5 / go to end / end: / append_str_or_stars(t1, t2, t3)",
         ),
         // The value has to know the place that there really is.
         (
             "line += $\"{n}\" + line;",
             "t2, t3 = append_str(&t1, 20, &line) / t5 = load u8 at &n / call \
-             format_u8(&t4, 4, t5) / t6, t7 = append_value(t2, t3, &t4) / -, \
+             format_u8(&t4, 4, t5) / t6, t7 = \
+             append_str_or_stars(t2, t3, &t4) / -, \
              t8 = append_str(t6, t7, &line) / copy string of 20 bytes, t8 \
              left, from &t1 to &line",
         ),
@@ -348,12 +351,12 @@ fn verify_widths() {
             false,
             "line = $\"{n,5}!\";",
             "t3 = load u8 at &n / t1, t2 = call format_u8(&line, 6, t3) / \
-             align_right(t1, t2, 5) / append_char(&line + 5, 15, 33)",
+             align_str_right(t1, t2, 5) / append_char(&line + 5, 15, 33)",
         ),
         (
             false,
             "line = $\"{other,-5}\";",
-            "t1, t2 = append_str(&line, 6, &other) / align_left(t1, t2)",
+            "t1, t2 = append_str(&line, 6, &other) / align_str_left(t1, t2)",
         ),
         // The compiler writes the spaces.
         (
@@ -371,43 +374,43 @@ fn verify_widths() {
             true,
             "line = $\"{n,2}\";",
             "t2 = load u8 at &n / call format_u8(&t1, 4, t2) / t3, t4 = \
-             append_value(&line, 3, &t1) / align_right(t3, t4, 2)",
+             append_str_or_stars(&line, 3, &t1) / align_str_right(t3, t4, 2)",
         ),
         // Nobody knows how much is left.
         (
             false,
             "line += $\"{n,5}\";",
-            "t1, t2 = find_end(&line, 20) / t6 = load u8 at &n / t4, t5 = \
-             call format_u8(&t3, 6, t6) / align_right(t4, t5, 5) / \
+            "t1, t2 = find_str_end(&line, 20) / t6 = load u8 at &n / t4, t5 = \
+             call format_u8(&t3, 6, t6) / align_str_right(t4, t5, 5) / \
              append_str(t1, t2, &t3)",
         ),
         (
             true,
             "line += $\"{n,5}\";",
-            "t1, t2 = find_end(&line, 20) / t6 = load u8 at &n / t4, t5 = \
-             call format_u8(&t3, 6, t6) / align_right(t4, t5, 5) / \
-             append_value(t1, t2, &t3)",
+            "t1, t2 = find_str_end(&line, 20) / t6 = load u8 at &n / t4, t5 = \
+             call format_u8(&t3, 6, t6) / align_str_right(t4, t5, 5) / \
+             append_str_or_stars(t1, t2, &t3)",
         ),
         // A value inside of the string makes stars of all of it.
         (
             true,
             "line += $\"{$\"{n}!\",5}\";",
-            "t1, t2 = find_end(&line, 20) / t6 = load u8 at &n / t4, t5 = \
+            "t1, t2 = find_str_end(&line, 20) / t6 = load u8 at &n / t4, t5 = \
              call format_u8(&t3, 6, t6) / t7, t8 = append_char(t4, t5, 33) / \
-             align_right(t7, t8, 5) / append_value(t1, t2, &t3)",
+             align_str_right(t7, t8, 5) / append_str_or_stars(t1, t2, &t3)",
         ),
         (
             true,
             "line += $\"{$\"a{n}\",5}\";",
-            "t1, t2 = find_end(&line, 20) / store u8 97 at &t3 / t6 = load u8 \
-             at &n / t4, t5 = call format_u8(&t3 + 1, 5, t6) / \
-             align_right(t4, t5, 5) / append_value(t1, t2, &t3)",
+            "t1, t2 = find_str_end(&line, 20) / store u8 97 at &t3 / t6 = load \
+             u8 at &n / t4, t5 = call format_u8(&t3 + 1, 5, t6) / \
+             align_str_right(t4, t5, 5) / append_str_or_stars(t1, t2, &t3)",
         ),
         // A careful function never writes into the string itself.
         (
             false,
             "line = $\"{outside(),-8}\";",
-            "t2, t3 = call outside(&t1, 6) / t4 = t3 + 3 / align_left(t2, \
+            "t2, t3 = call outside(&t1, 6) / t4 = t3 + 3 / align_str_left(t2, \
              t4) / append_str(&line, 20, &t1)",
         ),
     ] {
@@ -430,7 +433,7 @@ fn verify_values() {
         ("line = $\"{one}\";", "call format_P(&line, 20, &one)"),
         (
             "line += $\"{n}\";",
-            "t1, t2 = find_end(&line, 20) / t3 = load u8 at &n / call \
+            "t1, t2 = find_str_end(&line, 20) / t3 = load u8 at &n / call \
              format_u8(t1, t2, t3)",
         ),
         (

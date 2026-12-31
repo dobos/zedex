@@ -23,7 +23,7 @@ pub struct Settings {
     /// Directories from `-L`, in the order in which they are searched.
     pub libraries: Vec<PathBuf>,
     /// For what the libraries have special versions, such as
-    /// `z80/spectrum48/original`.
+    /// `z80/spectrum/basic48`.
     pub platform: Option<String>,
     /// The stage whose result is shown.
     pub shown_stage: Option<Stage>,

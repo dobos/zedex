@@ -57,7 +57,7 @@ assembler and compiler, and the ROM last (D1).
 | Code that changes itself, or moves? | Collected as ideas for the compiler, not built yet |
 | Where do names of the ROM come from? | From the known disassembly, for the assembler and the debugger (D52) |
 
-**VS Code came before the compiler** after all (D66). *Zedex Studio* got colours, a viewer for screens, building and debugging. The emulator speaks the protocol of VS Code itself, so there is no translation through `zdb` (D71).
+**VS Code came before the compiler** after all (D66). *Zedex Studio* got colors, a viewer for screens, building and debugging. The emulator speaks the protocol of VS Code itself, so there is no translation through `zdb` (D71).
 
 ## 3. The compiler (26 December until now)
 
@@ -109,7 +109,7 @@ Four ideas shaped nearly everything:
 | 6e-3 | Function pointers: `function void Handler(u8 key);` | 11,760 random functions against GCC |
 | 7a | Stack frame and calculations as instructions of the Z80 | 10,240 random functions on the emulator against the interpreter |
 | 7b | Comparisons and jumps: `if`, `while`, `for` | 4333 random functions, the same way |
-| 7c | The writer: sections, start values, a tape. The first program runs | 36 random programs on the emulator, and stripes of colours on the Spectrum |
+| 7c | The writer: sections, start values, a tape. The first program runs | 36 random programs on the emulator, and stripes of colors on the Spectrum |
 | 7c+ | The debugger goes through the lines of ZC and shows and changes variables by name, also in VS Code | Steps, places and values in tests, also on the Spectrum |
 | 7d | Random programs as a permanent test; temporary values share places in the frame | 5000 random functions on the emulator, 1200 against GCC |
 | 8 | A table of what each instruction reads and changes, and a verifier that follows the contents of all registers | All 1144 instructions against the emulator; mistakes on purpose |
@@ -130,5 +130,5 @@ There were pauses for order in between: unit tests moved to directories of their
 
 ## Where we are
 
-The compiler understands a program and finds its mistakes. It turns the whole language into simple steps, which a small interpreter can run (D217). Calculations, conditions and loops become instructions of the Z80, and on 28 December the first program ran from a tape: stripes of colours that move over the screen, then `0 OK`. Functions can call each other, and draw triangles by recursion. Then the first text appeared: `Hello from ZC!`. Soon after, a program printed prime numbers. Next: a second look at the generated code. After that come numbers with a
+The compiler understands a program and finds its mistakes. It turns the whole language into simple steps, which a small interpreter can run (D217). Calculations, conditions and loops become instructions of the Z80, and on 28 December the first program ran from a tape: stripes of colors that move over the screen, then `0 OK`. Functions can call each other, and draw triangles by recursion. Then the first text appeared: `Hello from ZC!`. Soon after, a program printed prime numbers. Next: a second look at the generated code. After that come numbers with a
 fraction, the rest of the hardware, and the ROM, which is what all this is for. See the [roadmap](plan/roadmap.md).

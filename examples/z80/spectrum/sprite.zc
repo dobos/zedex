@@ -2,7 +2,7 @@
 
 import <hardware.zc>;
 
-struct Sprite {
+struct sprite_data {
     u8 height;
     const u8* lines;                        // one byte for each line
 }
@@ -10,7 +10,7 @@ struct Sprite {
 // Draw a picture, 8 pixels wide. Drawn again at the same place, it disappears.
 //   x  0 to 247
 // "in" means that the sprite is only read. No copy is made.
-void draw_sprite(in Sprite sprite, u8 x, u8 y) {
+void draw_sprite(in sprite_data sprite, u8 x, u8 y) {
     u8* place;
     const u8* line;
     u16 pixels;

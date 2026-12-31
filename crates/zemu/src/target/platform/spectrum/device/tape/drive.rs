@@ -247,7 +247,7 @@ impl TapeDrive {
     pub fn propose_file(&self, name: &str) -> UserFile {
         let state = self.get_state();
         match &state.last_file {
-            Some(file) => file.get_neighbour(name),
+            Some(file) => file.get_neighbor(name),
             None => state.files.propose(name),
         }
     }

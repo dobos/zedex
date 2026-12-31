@@ -5,6 +5,8 @@
 // x = 5 it calls convert_u16_to_f5. Another library can do the same for
 // another format.
 
+import <rom.zc>;
+
 struct f5 {
     u8[5] bytes;
 }
@@ -12,21 +14,21 @@ struct f5 {
 typedef f5 float;
 
 // Commands of the calculator in the ROM.
-const u8 SUBTRACT = 0x03;
-const u8 MULTIPLY = 0x04;
-const u8 DIVIDE = 0x05;
-const u8 ADD = 0x0F;
-const u8 NEGATE = 0x1B;
-const u8 SINE = 0x1F;
-const u8 COSINE = 0x20;
-const u8 SQUARE_ROOT = 0x28;
-const u8 IS_ZERO = 0x30;                    // the result is 1 or 0
-const u8 IS_NEGATIVE = 0x36;
-const u8 DELETE = 0x02;
-const u8 END = 0x38;
+const u8 F5_SUBTRACT = 0x03;
+const u8 F5_MULTIPLY = 0x04;
+const u8 F5_DIVIDE = 0x05;
+const u8 F5_ADD = 0x0F;
+const u8 F5_NEGATE = 0x1B;
+const u8 F5_SINE = 0x1F;
+const u8 F5_COSINE = 0x20;
+const u8 F5_SQUARE_ROOT = 0x28;
+const u8 F5_IS_ZERO = 0x30;                 // the result is 1 or 0
+const u8 F5_IS_NEGATIVE = 0x36;
+const u8 F5_DELETE = 0x02;
+const u8 F5_END = 0x38;
 
 // The calculator works on a stack of its own. The commands stand in the
-// program right behind the call, and the last one has to be END.
+// program right behind the call, and the last one has to be F5_END.
 [at(0x0028), changes(AF, BC, DE, HL, BC_, DE_)]
 extern void calculate_f5(
     [atreturnaddress]
@@ -34,9 +36,9 @@ extern void calculate_f5(
 );
 
 // The same routine. After the commands, DE is the address behind the last
-// number on the stack. After DELETE, the deleted number is still there.
+// number on the stack. After F5_DELETE, the deleted number is still there.
 [at(0x0028), returns(DE), changes(AF, BC, HL, BC_, DE_)]
-extern const f5* find_f5(
+extern const f5* calculate_f5_address(
     [atreturnaddress]
     u8[] commands
 );
@@ -47,19 +49,13 @@ extern void push_f5(
     in f5 number
 );
 
-[at(0x2D2B), changes(AF, BC, DE, HL, BC_, DE_)]
-extern void push_u16(
-    [register(BC)]
-    u16 number
-);
-
 // Rounded to the next whole number.
 [at(0x2DA2), returns(BC), changes(AF, DE, HL, BC_, DE_)]
 extern u16 pop_u16();
 
 // The next number on the stack will overwrite it, so it is copied.
 f5 pop_f5() {
-    return *find_f5({ DELETE, END });
+    return *calculate_f5_address({ F5_DELETE, F5_END });
 }
 
 f5 convert_u16_to_f5(u16 number) {
@@ -75,65 +71,65 @@ u16 convert_f5_to_u16(in f5 number) {
 f5 add_f5(in f5 left, in f5 right) {
     push_f5(left);
     push_f5(right);
-    calculate_f5({ ADD, END });
+    calculate_f5({ F5_ADD, F5_END });
     return pop_f5();
 }
 
 f5 subtract_f5(in f5 left, in f5 right) {
     push_f5(left);
     push_f5(right);
-    calculate_f5({ SUBTRACT, END });
+    calculate_f5({ F5_SUBTRACT, F5_END });
     return pop_f5();
 }
 
 f5 multiply_f5(in f5 left, in f5 right) {
     push_f5(left);
     push_f5(right);
-    calculate_f5({ MULTIPLY, END });
+    calculate_f5({ F5_MULTIPLY, F5_END });
     return pop_f5();
 }
 
 f5 divide_f5(in f5 left, in f5 right) {
     push_f5(left);
     push_f5(right);
-    calculate_f5({ DIVIDE, END });
+    calculate_f5({ F5_DIVIDE, F5_END });
     return pop_f5();
 }
 
 f5 negate_f5(in f5 number) {
     push_f5(number);
-    calculate_f5({ NEGATE, END });
+    calculate_f5({ F5_NEGATE, F5_END });
     return pop_f5();
 }
 
 bool is_equal_f5(in f5 left, in f5 right) {
     push_f5(left);
     push_f5(right);
-    calculate_f5({ SUBTRACT, IS_ZERO, END });
+    calculate_f5({ F5_SUBTRACT, F5_IS_ZERO, F5_END });
     return pop_u16() != 0;
 }
 
 bool is_less_f5(in f5 left, in f5 right) {
     push_f5(left);
     push_f5(right);
-    calculate_f5({ SUBTRACT, IS_NEGATIVE, END });
+    calculate_f5({ F5_SUBTRACT, F5_IS_NEGATIVE, F5_END });
     return pop_u16() != 0;
 }
 
 f5 sin(in f5 angle) {
     push_f5(angle);
-    calculate_f5({ SINE, END });
+    calculate_f5({ F5_SINE, F5_END });
     return pop_f5();
 }
 
 f5 cos(in f5 angle) {
     push_f5(angle);
-    calculate_f5({ COSINE, END });
+    calculate_f5({ F5_COSINE, F5_END });
     return pop_f5();
 }
 
 f5 sqrt(in f5 number) {
     push_f5(number);
-    calculate_f5({ SQUARE_ROOT, END });
+    calculate_f5({ F5_SQUARE_ROOT, F5_END });
     return pop_f5();
 }

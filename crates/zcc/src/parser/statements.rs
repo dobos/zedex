@@ -10,7 +10,7 @@
 //! Those that decide what runs next, such as `if`, are in `control_flow`.
 //!
 //! Most statements show with their first token what they are. Only two kinds
-//! can begin with a name: a declaration such as `Ball* b;`, and an action
+//! can begin with a name: a declaration such as `ball* b;`, and an action
 //! such as `b->x = 1;`. Which names are types is not known yet, because they
 //! can be declared later or in another file. So `is_declaration` looks ahead,
 //! without taking anything:
@@ -19,7 +19,7 @@
 //! 2. If a name follows, it is a declaration. Two names with nothing but
 //!    these between them cannot be anything else.
 //!
-//! In `Ball* b;` it finds `b`. In `table[i] = 1;` it finds `=`. And `a * b;`
+//! In `ball* b;` it finds `b`. In `table[i] = 1;` it finds `=`. And `a * b;`
 //! is a declaration, too: as a multiplication it would do nothing.
 
 use super::Parser;
@@ -123,7 +123,7 @@ impl Parser<'_> {
     /// Check whether new variables are declared here.
     ///
     /// # Returns
-    /// True for `static u8 x;` and `Ball* b;`, false for an action.
+    /// True for `static u8 x;` and `ball* b;`, false for an action.
     pub(super) fn is_variable_start(&self) -> bool {
         self.has_keyword(Keyword::Static) || self.is_declaration()
     }

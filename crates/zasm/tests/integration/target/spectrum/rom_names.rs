@@ -25,15 +25,14 @@ const EDITED_LINE: u16 = 0x5C59;
 /// The value that the ROM needs in `IY`.
 const VARIABLES: u16 = 0x5C3A;
 /// The names that the book does not have.
-const OWN_NAMES: [&str; 2] = ["BORDER_COLOUR", "DRAW_STEPS"];
+const OWN_NAMES: [&str; 2] = ["BORDER_COLOR", "DRAW_STEPS"];
 
 /// Read the include file.
 ///
 /// # Returns
 /// The program, which has only names.
 fn read_names() -> Program {
-    let path =
-        format!("{PROJECT}/examples/z80/spectrum48/original/spectrum48.inc");
+    let path = format!("{PROJECT}/examples/z80/spectrum/basic48/basic48.inc");
     assemble(Path::new(&path), &|path| fs::read(path)).unwrap()
 }
 
@@ -213,8 +212,8 @@ fn verify_registers() {
         ("CL_LINE", &[("B", 5)]),
         ("CL_ADDR", &[("B", 5)]),
         ("TEMPS", &[]),
-        ("BORDER_COLOUR", &[("A", 3)]),
-        ("BORDER_COLOUR", &[("A", 6)]),
+        ("BORDER_COLOR", &[("A", 3)]),
+        ("BORDER_COLOR", &[("A", 6)]),
         ("PIXEL_ADD", &[("B", 100), ("C", 77)]),
         ("PLOT_SUB", &[("B", 100), ("C", 77)]),
         ("DRAW_STEPS", &[("B", 20), ("C", 50), ("D", 0xFF), ("E", 1)]),

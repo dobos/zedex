@@ -18,7 +18,7 @@ pub const MEMORY_SIZE: usize = 0x4000;
 pub const FRAME_LENGTH: u64 = 69_888;
 /// T-states for which the interrupt is requested.
 const INTERRUPT_LENGTH: u64 = 32;
-/// Frames after which flashing characters swap their colours.
+/// Frames after which flashing characters swap their colors.
 const FLASH_FRAMES: u32 = 16;
 
 /// Bits of the port that set the border.
@@ -94,7 +94,7 @@ impl Ula {
         }
     }
 
-    /// Check whether flashing characters have swapped their colours.
+    /// Check whether flashing characters have swapped their colors.
     ///
     /// # Returns
     /// True in every second period.

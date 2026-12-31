@@ -1,4 +1,4 @@
-// Checks the colours of files that zasm writes.
+// Checks the colors of files that zasm writes.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -34,7 +34,7 @@ const LISTING = `; test.asm
                                14
                                15  ; the end`;
 
-test("every line of a debug file has its colours", async () => {
+test("every line of a debug file has its colors", async () => {
     const lines = await readTokens("zedex-debug", DEBUG_FILE);
     for (const [index, tokens] of lines.entries()) {
         const line = DEBUG_FILE.split("\n")[index];
@@ -49,7 +49,7 @@ test("every line of a debug file has its colours", async () => {
     assert.equal(damaged[0]?.scope, "", "damaged lines stand out");
 });
 
-test("a listing has its columns and the colours of the source", async () => {
+test("a listing has its columns and the colors of the source", async () => {
     const lines = await readTokens("zedex-listing", LISTING);
     const texts = lines.map((tokens) =>
         tokens

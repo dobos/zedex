@@ -10,14 +10,14 @@ pub struct Frame {
     /// Width and height of one pixel in relation to each other. Square
     /// pixels have `(1, 1)`.
     pub pixel_shape: (u32, u32),
-    /// Red, green and blue of up to 256 colours.
+    /// Red, green and blue of up to 256 colors.
     pub palette: Vec<[u8; 3]>,
     /// One palette index per pixel, row by row from the top left.
     pub pixels: Vec<u8>,
 }
 
 impl Frame {
-    /// Pack the pixels into as few bits as the number of colours allows.
+    /// Pack the pixels into as few bits as the number of colors allows.
     ///
     /// # Returns
     /// Bits per pixel, which is 1, 2, 4 or 8, and the packed rows. The first

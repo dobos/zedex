@@ -3,7 +3,7 @@
 Not our code. One directory per item. Files are unmodified unless noted. Used for testing only;
 nothing here goes into our ROM.
 
-| Directory | What | Source | Licence |
+| Directory | What | Source | License |
 |---|---|---|---|
 | `zexall/` | Z80 instruction exercisers: `zexdoc.com` (documented flags), `zexall.com` (all flags), with sources | <https://github.com/agn453/ZEXALL>, branch `main` | GPL v2, see `LICENSE` |
 | `spectrum-roms/` | Original ZX Spectrum 48K ROM, `48.rom` | Debian package `spectrum-roms` 20081224-5 (non-free) | Copyright Amstrad, see `copyright`. Not committed to git |

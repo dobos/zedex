@@ -1,5 +1,5 @@
 // What happens when a library cannot go on. A platform can have a better
-// errors.zc, such as z80/spectrum48/original, which uses the messages of the
+// errors.zc, such as z80/spectrum/basic48, which uses the messages of the
 // ROM. All of these functions never come back.
 
 // There is not enough memory. Without anything better, the machine restarts at

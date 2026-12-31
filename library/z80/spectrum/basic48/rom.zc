@@ -10,7 +10,7 @@
 import <strings.zc>;
 
 [at(0x0010), changes(AF)]
-extern void print_character(
+extern void print_char(
     [register(A)]
     char character
 );
@@ -24,26 +24,26 @@ extern void open_stream(
 
 // Print 0 to 9999.
 [at(0x1A1B), changes(AF, BC)]
-extern void print_number(
+extern void print_small_u16(
     [register(BC)]
     u16 number
 );
 
 // Put a number on the stack of the calculator.
-[at(0x2D2B)]
-extern void push_number(
+[at(0x2D2B), changes(AF, BC, DE, HL, BC_, DE_)]
+extern void push_u16(
     [register(BC)]
     u16 number
 );
 
 // Print the number on top of the stack of the calculator, and remove it.
 [at(0x2DE3)]
-extern void print_pushed_number();
+extern void print_pushed_f5();
 
-// Print 0 to 65535. This is slower than print_number.
-void print_word(u16 number) {
-    push_number(number);
-    print_pushed_number();
+// Print 0 to 65535. This is slower than print_small_u16.
+void print_u16(u16 number) {
+    push_u16(number);
+    print_pushed_f5();
 }
 
 [at(0x0D6B)]
@@ -52,7 +52,7 @@ extern void clear_screen();
 [at(0x229B), changes(AF)]
 extern void set_border(
     [register(A)]
-    u8 colour
+    u8 color
 );
 
 // Here, y = 0 is at the bottom.
@@ -73,14 +73,14 @@ extern void beep(
     u16 cycles
 );
 
-// Read a block from tape. kind: 0 for a header, 0xFF for data. With load =
-// false it only compares. The result is false after an error.
+// Read a block from tape. kind: 0 for a header, 0xFF for data. With
+// is_loading = false it only compares. The result is false after an error.
 [at(0x0556), returns(CARRY), changes(AF, BC, DE, HL, IX)]
 extern bool load_block(
     [register(A)]
     u8 kind,
     [register(CARRY)]
-    bool load,
+    bool is_loading,
     [register(IX)]
     u8* address,
     [register(DE)]
@@ -113,7 +113,7 @@ u16 count_free_basic_memory() {
 
 // Find the line of BASIC that follows. Two results, both in registers.
 [at(0x19B8), returns(DE), changes(AF)]
-extern u8* find_next_line(
+extern u8* find_next_basic_line(
     [register(HL)]
     u8* line,
     [register(BC)]
@@ -123,11 +123,12 @@ extern u8* find_next_line(
 // Print a string of any kind: print("hello"), print(name), print($"{n}!").
 //
 // The compiler makes a function of it that says where its pieces are; see
-// Piece in <strings.zc>. A const char* needs a cast: print((const str)text).
+// str_callback in <strings.zc>. A const char* needs a cast:
+// print((const str)text).
 [naked]
 void print(
     [register(HL)]
-    Piece get_piece
+    str_callback get_piece
 ) {
     asm {
         XOR A               ; the number of the first piece
@@ -142,7 +143,7 @@ void print(
         INC HL
         OR A
         JR Z,.done
-        RST 0x10            ; print_character keeps HL
+        RST 0x10            ; print_char keeps HL
         JR .character
     .done:
         POP AF
@@ -166,7 +167,7 @@ void print_at(
     [register(L)]
     u8 column,
     [register(DE)]
-    Piece get_piece
+    str_callback get_piece
 ) {
     asm {
         PUSH AF

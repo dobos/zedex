@@ -1,4 +1,4 @@
-# Special hardware behaviour
+# Special hardware behavior
 
 Status: draft for discussion.
 
@@ -7,7 +7,7 @@ Things that Z80 machines do outside the CPU, and how the device interface in
 start. "Prepared" means the interface must not rule it out, but nothing is written until a
 device needs it.
 
-| Behaviour | Example | Support |
+| Behavior | Example | Support |
 |---|---|---|
 | Swap a ROM when an instruction is fetched from a certain address | Interface 1; Beta 128 and DivMMC disk interfaces | First session |
 | Different devices for reading and writing the same address | RAM hidden under a ROM; registers placed in memory | First session |

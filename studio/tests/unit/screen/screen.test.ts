@@ -29,7 +29,7 @@ test("bytes are where the Spectrum has them", () => {
     assert.equal(offsets.size, 6144);
 });
 
-test("pixels get their colours", () => {
+test("pixels get their colors", () => {
     const bytes = new Uint8Array(SCREEN_SIZE);
     bytes[0] = 0b1000_0000;
     // FLASH, BRIGHT, PAPER red, INK green.

@@ -106,7 +106,7 @@ async function openPage(context: TestContext, state?: unknown): Promise<Page> {
 }
 
 /**
- * Make a screen with one colour.
+ * Make a screen with one color.
  *
  * @param attribute - Attribute of all characters.
  * @returns The screen.

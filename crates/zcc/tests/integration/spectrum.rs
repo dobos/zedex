@@ -16,8 +16,8 @@ use zemu::target::platform::spectrum::model::spectrum48::SPECTRUM_48;
 
 const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
-/// Where the colours of the screen are.
-const COLOURS: u16 = 0x5800;
+/// Where the colors of the screen are.
+const COLORS: u16 = 0x5800;
 
 /// Run `zcc`.
 ///
@@ -68,7 +68,7 @@ fn run_source(source: &str, name: &str, expected: &str) -> Debugger {
         "-L",
         &format!("{PROJECT}/library"),
         "--platform",
-        "z80/spectrum48/original",
+        "z80/spectrum/basic48",
     ]);
     assert_eq!(status, Some(0), "{text}");
 
@@ -116,7 +116,7 @@ fn list_triangles() -> Vec<[bool; 256]> {
 /// Verify that functions can call each other, themselves and the ROM.
 #[test]
 fn verify_triangles() {
-    let debugger = run_example("z80/spectrum48/original/triangles");
+    let debugger = run_example("z80/spectrum/basic48/triangles");
     let machine = debugger.get_machine();
     let triangles = list_triangles();
     // The two lowest lines of text belong to BASIC.
@@ -149,7 +149,7 @@ fn is_point_set(machine: &Machine, x: u16, y: u16) -> bool {
 /// Verify curves whose functions are called through a table of pointers.
 #[test]
 fn verify_curves() {
-    let debugger = run_example("z80/spectrum48/original/curves");
+    let debugger = run_example("z80/spectrum/basic48/curves");
     for x in 0..256u16 {
         let heights = [
             x / 2,
@@ -167,7 +167,7 @@ fn verify_curves() {
 /// Verify both ways to compile a `switch`.
 #[test]
 fn verify_months() {
-    let debugger = run_example("z80/spectrum48/original/months");
+    let debugger = run_example("z80/spectrum/basic48/months");
     let machine = debugger.get_machine();
     let rom: Vec<u8> = (0..0x4000).map(|at| machine.peek_memory(at)).collect();
     let names = [
@@ -196,7 +196,7 @@ fn verify_months() {
 /// Verify structs that are copied, passed by value, and returned.
 #[test]
 fn verify_scores() {
-    let debugger = run_example("z80/spectrum48/original/scores");
+    let debugger = run_example("z80/spectrum/basic48/scores");
     let machine = debugger.get_machine();
     let rom: Vec<u8> = (0..0x4000).map(|at| machine.peek_memory(at)).collect();
     let before = ["Ada 420", "Grace 1906", "Alan 1912", "Edsger 77", "Z. 1500"];
@@ -213,8 +213,8 @@ fn verify_scores() {
 
 /// Verify that a function can go through a string twice.
 #[test]
-fn verify_centred() {
-    let debugger = run_example("z80/spectrum48/original/centred");
+fn verify_centered() {
+    let debugger = run_example("z80/spectrum/basic48/centered");
     let machine = debugger.get_machine();
     let rom: Vec<u8> = (0..0x4000).map(|at| machine.peek_memory(at)).collect();
     for (row, expected) in [
@@ -253,7 +253,7 @@ fn verify_print() {
             print($\"<{n,6}|{entry}|{'c'}>\");
             print((const str)address);
         }
-        void forward(Piece get_piece) {
+        void forward(str_callback get_piece) {
             print_at(9, 31, get_piece);
             print(get_piece);
         }
@@ -298,7 +298,7 @@ fn verify_print() {
 /// Verify buffers with strings, and addresses of strings.
 #[test]
 fn verify_people() {
-    let debugger = run_example("z80/spectrum48/original/people");
+    let debugger = run_example("z80/spectrum/basic48/people");
     let machine = debugger.get_machine();
     let rom: Vec<u8> = (0..0x4000).map(|at| machine.peek_memory(at)).collect();
     for (row, expected) in [
@@ -376,7 +376,7 @@ fn verify_second_buffers() {
 /// Verify routines of the ROM with values in many registers.
 #[test]
 fn verify_string() {
-    let debugger = run_example("z80/spectrum48/original/text");
+    let debugger = run_example("z80/spectrum/basic48/text");
     let machine = debugger.get_machine();
     let rom: Vec<u8> = (0..0x4000).map(|at| machine.peek_memory(at)).collect();
     let peek_word = |address: u16| {
@@ -409,7 +409,7 @@ fn verify_string() {
 /// Verify calculations with the functions of the library.
 #[test]
 fn verify_numbers() {
-    let debugger = run_example("z80/spectrum48/original/numbers");
+    let debugger = run_example("z80/spectrum/basic48/numbers");
     let machine = debugger.get_machine();
     let rom: Vec<u8> = (0..0x4000).map(|at| machine.peek_memory(at)).collect();
     for row in 1..=7 {
@@ -432,14 +432,14 @@ fn verify_numbers() {
 
 /// Verify that the first program draws its stripes and returns to BASIC.
 #[test]
-fn verify_colours() {
-    let debugger = run_example("z80/spectrum48/colours");
+fn verify_colors() {
+    let debugger = run_example("z80/spectrum/colors");
     let machine = debugger.get_machine();
     for index in 0..22 * 32 {
         let (line, column) = (index / 32, index % 32);
         let expected = ((line + column + 31) % 8) << 3;
-        let colour = machine.peek_memory(COLOURS + index);
-        assert_eq!(u16::from(colour), expected, "line {line}, {column}");
+        let color = machine.peek_memory(COLORS + index);
+        assert_eq!(u16::from(color), expected, "line {line}, {column}");
     }
 }
 
@@ -447,7 +447,7 @@ fn verify_colours() {
 /// its variables, with and without the assembly between them.
 #[test]
 fn verify_debugger() {
-    let source = format!("{PROJECT}/examples/z80/spectrum48/colours.zc");
+    let source = format!("{PROJECT}/examples/z80/spectrum/colors.zc");
     let rom = format!("{PROJECT}/third_party/spectrum-roms/48.rom");
     for with_assembly in [false, true] {
         let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
@@ -487,14 +487,14 @@ fn verify_debugger() {
                 false
             })
             .unwrap();
-        debugger.symbols.add_table("colours", table);
+        debugger.symbols.add_table("colors", table);
 
         let mode = LineMode::Over { entered_macros: 0 };
         let mut lines = Vec::new();
         for _ in 0..8 {
             let place = debugger.symbols.find_place(debugger.get_pc());
             let place = place.unwrap();
-            assert_eq!(place.name, "colours.zc");
+            assert_eq!(place.name, "colors.zc");
             lines.push(place.line);
             debugger.step_line(mode, &mut || false);
         }

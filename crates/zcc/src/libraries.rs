@@ -7,16 +7,16 @@
 //! ```text
 //! library/generic/multiply.zc                  for every processor
 //! library/z80/multiply.zc                      for every Z80
-//! library/z80/spectrum48/hardware.zc           for this machine
-//! library/z80/spectrum48/original/rom.zc       for this ROM
+//! library/z80/spectrum/hardware.zc             for this machine
+//! library/z80/spectrum/basic48/rom.zc          for this ROM
 //! ```
 //!
-//! With `-L library --platform z80/spectrum48/original`, the search begins at
+//! With `-L library --platform z80/spectrum/basic48`, the search begins at
 //! the last one and goes up, and the first hit counts:
 //!
 //! ```text
-//! library/z80/spectrum48/original
-//! library/z80/spectrum48
+//! library/z80/spectrum/basic48
+//! library/z80/spectrum
 //! library/z80
 //! library/generic
 //! library
@@ -41,7 +41,7 @@ const MAXIMUM_DEPTH: usize = 4;
 ///
 /// # Arguments
 /// * `libraries` - The directories of all `-L`.
-/// * `platform` - The value of `--platform`, such as `z80/spectrum48`.
+/// * `platform` - The value of `--platform`, such as `z80/spectrum`.
 ///
 /// # Returns
 /// The directories, in the order of the search.

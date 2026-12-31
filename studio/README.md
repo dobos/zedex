@@ -5,7 +5,7 @@ Work on Z80 programs for the ZX Spectrum with the tools of the
 
 ## What it does
 
-- **Colours** for assembly sources of `zasm` (`.asm`, `.inc`), for its debug
+- **Colors** for assembly sources of `zasm` (`.asm`, `.inc`), for its debug
   files (`.dbg`) and for its listings (`.lst`), and for ZC sources (`.zc`).
 - **Editing** of assembly sources: comments with `Ctrl+/`, and folding and indentation of
   blocks such as `proc` ... `end proc`.
@@ -55,7 +55,7 @@ out comes from the settings:
   "tasks": [
     {
       "type": "zedex",
-      "program": "examples/z80/spectrum48/original/demo.asm",
+      "program": "examples/z80/spectrum/basic48/demo.asm",
       "results": ["tape", "debugFile", "listing"],
       "label": "Build the demo",
       "group": { "kind": "build", "isDefault": true }
@@ -110,7 +110,7 @@ start; `Zedex: Open Display of the Emulator` opens it again.
   `(hl)`, `(ix+5)`.
 - A breakpoint on a line without code moves to the next line with code.
 - Code without source, such as that of the ROM, is passed over by `F10` and
-  `F11`. In the call stack it is grey.
+  `F11`. In the call stack it is gray.
 - If the program needs a tape, it stops, and a window for the file opens. The
   program goes on when you have chosen one. The same happens when it saves. If you
   close the window, `F5` goes on without a tape.
@@ -126,8 +126,8 @@ another one:
 {
   "type": "zedex",
   "request": "launch",
-  "name": "Debug colours.zc",
-  "program": "${workspaceFolder}/examples/z80/spectrum48/colours.zc",
+  "name": "Debug colors.zc",
+  "program": "${workspaceFolder}/examples/z80/spectrum/colors.zc",
   "rom": "${workspaceFolder}/third_party/spectrum-roms/48.rom",
   "stopOnEntry": true
 }
@@ -190,7 +190,7 @@ choose the ROM in the list at the top of the _Run and Debug_ view:
       "type": "zedex",
       "request": "launch",
       "name": "Demo, original ROM",
-      "program": "${workspaceFolder}/examples/z80/spectrum48/original/demo.asm",
+      "program": "${workspaceFolder}/examples/z80/spectrum/basic48/demo.asm",
       "rom": "${workspaceFolder}/third_party/spectrum-roms/48.rom",
       "stopOnEntry": true
     },
@@ -198,7 +198,7 @@ choose the ROM in the list at the top of the _Run and Debug_ view:
       "type": "zedex",
       "request": "launch",
       "name": "Demo, my ROM",
-      "program": "${workspaceFolder}/examples/z80/spectrum48/original/demo.asm",
+      "program": "${workspaceFolder}/examples/z80/spectrum/basic48/demo.asm",
       "rom": "${workspaceFolder}/target/my.rom",
       "stopOnEntry": true
     },
@@ -239,7 +239,7 @@ only disconnects, and the emulator runs on.
 | Flash   | `F`                       | flashing characters flash, or not   |
 
 - The line at the bottom describes the pixel under the mouse: its place, the
-  addresses and values of its two bytes, and its colours.
+  addresses and values of its two bytes, and its colors.
 - The picture follows changes of the file.
 - The debugger of zedex makes such a file with `save title.scr 4000 1B00`. Its
   `dumpscreen` makes a PNG picture instead, which VS Code shows by itself.
@@ -247,7 +247,7 @@ only disconnects, and the emulator runs on.
   counts, also those without a header, as many games have them.
 - The setting `zedex.screen.scale` is the size at the beginning.
 
-## If the colours are missing
+## If the colors are missing
 
 Another extension may use `.asm` or `.inc`, too. The name of the language is at
 the lower right of the window and should be _Zedex Assembly_. This setting

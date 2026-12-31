@@ -176,7 +176,7 @@ there with fewer and fewer directories of their own (`list_source_places` in `sh
   if the user goes on with writing.
 - **Origin** (done, 2026-12-28): `origin` gives the line of the ZC source for each instruction. The table has two layers, and
   `Symbols::level` says which one comes first. Code without an origin falls back to the assembly.
-  - Neighbouring instructions of the same line and routine become one range, so that a breakpoint is set once.
+  - Neighboring instructions of the same line and routine become one range, so that a breakpoint is set once.
   - A `for` has its start, its step and its test at different places. For ZC, a line is therefore only new if its *number*
     changes. For assembly it is new if its *address* does, so that `DJNZ $` still stops each time.
   - `break` takes the first address of a line in each routine. Otherwise it would stop three times at each `for`.

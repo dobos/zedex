@@ -91,10 +91,10 @@ function drawFrame(frame) {
         for (let x = 0; x < frame.width; x++) {
             const byte = frame.pixels[row + Math.floor(x / perByte)];
             const shift = 8 - frame.bits * (x % perByte + 1);
-            const colour = 3 * ((byte >> shift) & mask);
-            image.data[target] = frame.palette[colour];
-            image.data[target + 1] = frame.palette[colour + 1];
-            image.data[target + 2] = frame.palette[colour + 2];
+            const color = 3 * ((byte >> shift) & mask);
+            image.data[target] = frame.palette[color];
+            image.data[target + 1] = frame.palette[color + 1];
+            image.data[target + 2] = frame.palette[color + 2];
             image.data[target + 3] = 255;
             target += 4;
         }

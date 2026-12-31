@@ -103,7 +103,7 @@ void change(str text, const str other) {
     text = (str[11])(other + '=' + text);
 }
 void make(out str text, const str other) { text = other; text += '.'; }
-void gather(str text, Piece get_piece, u8 rest) {
+void gather(str text, str_callback get_piece, u8 rest) {
     const char* piece;
     text = "";
     for (u8 turn = 0; turn < 2; turn++) {
@@ -1332,7 +1332,7 @@ fn verify_shared_buffers() {
 fn verify_callback_routine() {
     let source = "import <strings.zc>;
         section TEST { start = 0x4000; size = 0x8000; default; }
-        void show(Piece get_piece) {}
+        void show(str_callback get_piece) {}
         void main(const str a) { show(a); show(a); }";
     let steps = translate_source("strings_callback.zc", source, Some("z80"));
     let functions = prepare_functions(&steps);
@@ -1360,8 +1360,8 @@ fn verify_callback_routine() {
     cpu.registers.set_bc(0x5678);
     cpu.registers.set_af(0x9AFF);
     let kept = (cpu.registers.ix, cpu.registers.iy);
-    run_function(&mut cpu, &mut memory, names["store_str_callback"]);
-    let [low, high] = names["produce_str"].to_le_bytes();
+    run_function(&mut cpu, &mut memory, names["store_str"]);
+    let [low, high] = names["get_str_ptr"].to_le_bytes();
     let bytes = [0x9000, 0x9001, 0x9002, 0x9003, 0x9004, 0x9005, 0x9006]
         .map(|address| memory.bytes[address]);
     assert_eq!(bytes, [0x21, 0x34, 0x12, 0xC3, low, high, 0]);
@@ -1431,8 +1431,8 @@ fn verify_widths() {
                 let text: Vec<u8> = letters.take(count).collect();
                 let shown = String::from_utf8_lossy(&text).into_owned();
                 for (name, expected) in [
-                    ("align_right", format!("{shown:>width$}")),
-                    ("align_left", format!("{shown:<width$}")),
+                    ("align_str_right", format!("{shown:>width$}")),
+                    ("align_str_left", format!("{shown:<width$}")),
                 ] {
                     let place = 0x2000_u16;
                     memory.load_bytes(place - 1, &[0xEE; 258]);

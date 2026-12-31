@@ -5,8 +5,9 @@ use crate::checker::tests::build_program;
 use crate::target::{POINTER_SIZE, StringNeeds, is_buffer_smaller};
 
 /// What the strings below can use.
-const NAMES: &str = "function bool Piece(u8 number, out const char* text); \
-    void show(Piece p) {} struct Entry { str[8] title; u16 score; } \
+const NAMES: &str = "\
+    function bool str_callback(u8 number, out const char* text); \
+    void show(str_callback p) {} struct Entry { str[8] title; u16 score; } \
     Entry entry; str[9] line; str[2][9] rows; \
     str[200] large; const str NAME = \"Ada\"; \
     str[9] format_Entry(in Entry e) { return \"\"; } \
@@ -16,7 +17,7 @@ const NAMES: &str = "function bool Piece(u8 number, out const char* text); \
     u8 read(str a) { return 1; } Entry make() { return entry; } ";
 
 /// The function of the library.
-const PRODUCER: &str = "bool produce_str(const str a, u8 k, \
+const GETTER: &str = "bool get_str_ptr(const str a, u8 k, \
     out const char* b) { b = a; return k == 0; } ";
 
 /// Check whether a string goes to a buffer.
@@ -77,7 +78,7 @@ fn verify_needs() {
         let limit = (1..200).take_while(is_better).last().unwrap();
         for (count, expected) in [(limit, true), (limit + 1, false)] {
             let string = format!("$\"{piece}{}\"", "x".repeat(count));
-            let found = has_buffer(PRODUCER, &string);
+            let found = has_buffer(GETTER, &string);
             assert_eq!(found, expected, "{piece} and {count} characters");
         }
     }
@@ -88,22 +89,18 @@ fn verify_needs() {
 fn verify_forced_choices() {
     for (is_buffer, producer, string) in [
         // Nobody knows its length, or it is too long.
-        (false, PRODUCER, "$\"{NAME}{n}\""),
-        (
-            false,
-            PRODUCER,
-            "$\"{large}{large}{n}{n}{n}{n}{n}{n}{n}{n}\"",
-        ),
+        (false, GETTER, "$\"{NAME}{n}\""),
+        (false, GETTER, "$\"{large}{large}{n}{n}{n}{n}{n}{n}{n}{n}\""),
         // Without a value, there is no block, which is always better.
-        (false, PRODUCER, "$\"{line}!\""),
-        (false, PRODUCER, "$\"{entry.title}{line}\""),
-        (false, PRODUCER, "$\"{rows[1]}!\""),
-        (true, PRODUCER, "$\"{rows[i]}!\""),
+        (false, GETTER, "$\"{line}!\""),
+        (false, GETTER, "$\"{entry.title}{line}\""),
+        (false, GETTER, "$\"{rows[1]}!\""),
+        (true, GETTER, "$\"{rows[i]}!\""),
         // The library has no function for it, which is no mistake.
         (false, "", "$\"{n}\""),
-        (true, PRODUCER, "$\"{n}\""),
+        (true, GETTER, "$\"{n}\""),
         // A cast is a buffer that the program asks for.
-        (true, PRODUCER, "(str[20])(NAME + line)"),
+        (true, GETTER, "(str[20])(NAME + line)"),
     ] {
         assert_eq!(has_buffer(producer, string), is_buffer, "{string}");
     }

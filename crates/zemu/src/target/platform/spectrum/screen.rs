@@ -6,7 +6,7 @@ use crate::device::video::Frame;
 
 /// Address of the display memory.
 pub const DISPLAY_ADDRESS: u16 = 0x4000;
-/// Size of the pixels and colours together.
+/// Size of the pixels and colors together.
 pub const DISPLAY_SIZE: usize = 6912;
 /// Width of the picture in pixels.
 pub const WIDTH: usize = 256;
@@ -18,10 +18,10 @@ pub const BORDER_WIDTH: usize = 32;
 /// Height of the border at the top and at the bottom.
 pub const BORDER_HEIGHT: usize = 24;
 
-/// Offset of the colours behind the pixels.
-const COLOUR_OFFSET: usize = 6144;
+/// Offset of the colors behind the pixels.
+const COLOR_OFFSET: usize = 6144;
 
-/// Red, green and blue of the 8 normal and the 8 bright colours.
+/// Red, green and blue of the 8 normal and the 8 bright colors.
 const PALETTE: [[u8; 3]; 16] = build_palette();
 
 /// Decode a picture from display memory.
@@ -29,7 +29,7 @@ const PALETTE: [[u8; 3]; 16] = build_palette();
 /// # Arguments
 /// * `memory` - The 6912 bytes of display memory.
 /// * `is_flash_inverted` - True in the half of the flash period in which
-///   flashing characters swap their colours.
+///   flashing characters swap their colors.
 ///
 /// # Returns
 /// The picture without border.
@@ -39,11 +39,11 @@ pub fn decode_screen(memory: &[u8], is_flash_inverted: bool) -> Frame {
     for y in 0..HEIGHT {
         for column in 0..WIDTH / 8 {
             let bits = memory[compute_row_offset(y) + column];
-            let colour = memory[COLOUR_OFFSET + y / 8 * 32 + column];
-            let bright = (colour >> 3) & 8;
-            let mut ink = (colour & 7) | bright;
-            let mut paper = ((colour >> 3) & 7) | bright;
-            if colour & 0x80 != 0 && is_flash_inverted {
+            let color = memory[COLOR_OFFSET + y / 8 * 32 + column];
+            let bright = (color >> 3) & 8;
+            let mut ink = (color & 7) | bright;
+            let mut paper = ((color >> 3) & 7) | bright;
+            if color & 0x80 != 0 && is_flash_inverted {
                 std::mem::swap(&mut ink, &mut paper);
             }
             for bit in (0..8).rev() {
@@ -65,14 +65,14 @@ pub fn decode_screen(memory: &[u8], is_flash_inverted: bool) -> Frame {
 ///
 /// # Arguments
 /// * `screen` - Picture without border.
-/// * `colour` - Colour of the border, 0 to 7.
+/// * `color` - Color of the border, 0 to 7.
 ///
 /// # Returns
 /// The larger picture.
-pub fn add_border(screen: &Frame, colour: u8) -> Frame {
+pub fn add_border(screen: &Frame, color: u8) -> Frame {
     let width = screen.width + 2 * BORDER_WIDTH;
     let height = screen.height + 2 * BORDER_HEIGHT;
-    let mut pixels = vec![colour; width * height];
+    let mut pixels = vec![color; width * height];
     for (y, row) in screen.pixels.chunks(screen.width).enumerate() {
         let start = (y + BORDER_HEIGHT) * width + BORDER_WIDTH;
         pixels[start..start + row.len()].copy_from_slice(row);
@@ -107,7 +107,7 @@ fn compute_row_offset(y: usize) -> usize {
 /// Build the palette.
 ///
 /// # Returns
-/// The colours. Bit 0 of the index is blue, bit 1 red, bit 2 green and
+/// The colors. Bit 0 of the index is blue, bit 1 red, bit 2 green and
 /// bit 3 bright.
 const fn build_palette() -> [[u8; 3]; 16] {
     let mut palette = [[0; 3]; 16];

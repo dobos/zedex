@@ -442,7 +442,7 @@ impl Memory {
         while left > 1 {
             let character = match operation {
                 StringOperation::FindEnd => self.load(kind, position)?,
-                StringOperation::Append | StringOperation::AppendValue => {
+                StringOperation::Append | StringOperation::AppendOrStars => {
                     self.load(kind, other)?
                 }
                 _ => other,
@@ -460,7 +460,7 @@ impl Memory {
             }
             other += 1;
         }
-        if operation == StringOperation::AppendValue
+        if operation == StringOperation::AppendOrStars
             && self.load(kind, other)? != 0
         {
             (position, left) = start;

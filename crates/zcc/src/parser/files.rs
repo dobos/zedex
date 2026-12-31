@@ -7,8 +7,8 @@
 //! | `parse_section` | `section ROM { start = 0; }` |
 //! | `parse_enumeration` | `enum { RED, GREEN = 4 }` |
 //! | `parse_alias` | `typedef f5 float;` |
-//! | `parse_structure` | `struct Ball { u8 x, y; }` |
-//! | `parse_function_type` | `function void Handler(u8 key);` |
+//! | `parse_structure` | `struct ball { u8 x, y; }` |
+//! | `parse_function_type` | `function void key_callback(u8 key);` |
 //!
 //! None of them creates code. An imported file is not opened here: the
 //! parser sees one file only, and just notes which others it needs.

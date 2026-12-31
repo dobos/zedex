@@ -7,7 +7,7 @@
 //! line = "* " + name + '!';      copy 2 bytes from &string.1 to &line
 //!                                t1, t2 = append_str(&line + 2, 18, &name)
 //!                                append_char(t1, t2, 33)
-//! line += name;                  t3, t4 = find_end(&line, 20)
+//! line += name;                  t3, t4 = find_str_end(&line, 20)
 //!                                append_str(t3, t4, &name)
 //! ```
 //!
@@ -69,7 +69,7 @@
 //! ```text
 //! line = $"{name}{n}";           t1, t2 = append_str(&line, 20, &name)
 //!                                call format_u16(&t3, 6, n)
-//!                                append_value(t1, t2, &t3)
+//!                                append_str_or_stars(t1, t2, &t3)
 //! ```
 //!
 //! **A width** (`{n,5}`) gives a value a place of its own in the string, here 6
@@ -79,7 +79,7 @@
 //!
 //! ```text
 //! line = $"{n,5}!";              t1, t2 = call format_u16(&line, 6, n)
-//!                                align_right(t1, t2, 5)
+//!                                align_str_right(t1, t2, 5)
 //!                                append_char(&line + 5, 15, 33)
 //! ```
 //!
@@ -99,7 +99,7 @@ use crate::checker::strings::{get_string_call, list_pieces};
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
-    ADDRESS_TYPE, Calculation, Comparison, End, NumberType, STRING_PRODUCER,
+    ADDRESS_TYPE, Calculation, Comparison, End, NumberType, STRING_GETTER,
     StepKind, StringOperation, Value,
 };
 use crate::target::CALLBACK_SIZE;
@@ -416,7 +416,7 @@ impl Translator<'_> {
             return Ok(self.add_fixed_callback(&name, distance));
         }
         let address = self.add_temporary_item(CALLBACK_SIZE);
-        let name = STRING_PRODUCER.to_string();
+        let name = STRING_GETTER.to_string();
         self.add_step_kind(StepKind::Callback(name, address, string));
         Ok(address)
     }
@@ -900,7 +900,7 @@ impl Translator<'_> {
             }
             StringPiece::String(address) => (StringOperation::Append, *address),
             StringPiece::FormattedValue(address) => {
-                (StringOperation::AppendValue, *address)
+                (StringOperation::AppendOrStars, *address)
             }
             StringPiece::Character(value) => {
                 (StringOperation::AppendCharacter, *value)

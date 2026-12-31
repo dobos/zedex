@@ -30,7 +30,7 @@ test("a tool is chosen by the ending of the main file", () => {
     assert.equal(findTool("a/demo.asm")?.name, "zasm");
     assert.equal(findTool("DEMO.ASM")?.name, "zasm");
     assert.equal(findTool("game.zc")?.name, "zcc");
-    assert.equal(findTool("spectrum48.inc"), undefined);
+    assert.equal(findTool("basic48.inc"), undefined);
 });
 
 /** The sources in which each tool reads its options. */

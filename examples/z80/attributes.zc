@@ -6,13 +6,13 @@ const u16 SCREEN = 0x4000;
 
 // Where something is, and what a routine of the ROM does with the registers.
 [at(SCREEN + 0x1800)]
-extern u8[768] colours;
+extern u8[768] colors;
 
 [at(0x1F1A), returns(BC), changes(AF, DE, HL)]
 extern u16 find_free_memory();
 
 [at(0x0010), changes(AF)]
-extern void print_character(
+extern void print_char(
     [register(A)]
     char character
 );

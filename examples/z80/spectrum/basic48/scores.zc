@@ -1,7 +1,7 @@
 // Whole structs: copied, passed by value, and as a result.
 //
-//     zcc examples/z80/spectrum48/original/scores.zc --tap target/scores.tap \
-//         -L library --platform z80/spectrum48/original
+//     zcc examples/z80/spectrum/basic48/scores.zc --tap target/scores.tap \
+//         -L library --platform z80/spectrum/basic48
 //
 // It prints a table of scores, sorts it, and prints it again. To see the
 // instructions, use --show instructions instead of --tap.
@@ -21,18 +21,18 @@ const u8 COUNT = 5;
 const u8 SCORE_COLUMN = 10;
 
 // 10 bytes. All of them travel together.
-struct Entry {
+struct score_entry {
     str[8] name;
     u16 score;
 }
 
 // 2 bytes, which is a short way for copies.
-struct Place {
+struct screen_place {
     u8 row;
     u8 column;
 }
 
-Entry[COUNT] entries = {
+score_entry[COUNT] entries = {
     { "Ada", 420 },
     { "Grace", 1906 },
     { "Alan", 1912 },
@@ -40,21 +40,21 @@ Entry[COUNT] entries = {
 };
 
 // The caller says where the result goes.
-Entry make_entry(char letter, u16 score) {
+score_entry make_entry(char letter, u16 score) {
     return { $"{letter}.", score };
 }
 
 // Both structs are copies on the stack. The function can change its own one,
 // and the caller does not notice it.
-void print_entry(Place place, Entry entry) {
+void print_entry(screen_place place, score_entry entry) {
     print_at(place.row, place.column, entry.name);
     place.column += SCORE_COLUMN;
     print_at(place.row, place.column, "");
-    print_number(entry.score);
+    print_small_u16(entry.score);
 }
 
 void print_entries(u8 column) {
-    Place place = { 1, column };
+    screen_place place = { 1, column };
 
     for (u8 i = 0; i < COUNT; i++) {
         print_entry(place, entries[i]);
@@ -63,14 +63,14 @@ void print_entries(u8 column) {
 }
 
 // With in, only the address travels, and nothing is copied.
-bool is_better(in Entry left, in Entry right) {
+bool is_better(in score_entry left, in score_entry right) {
     return left.score > right.score;
 }
 
 // Each entry goes up until a better one is above it.
 void sort_entries() {
     for (u8 i = 1; i < COUNT; i++) {
-        Entry moved = entries[i];
+        score_entry moved = entries[i];
         u8 place = i;
 
         while (place > 0 && is_better(moved, entries[place - 1])) {

@@ -80,7 +80,7 @@ Unit tests use the libraries directly and do not need the programs.
 ### The device interface
 
 The interface is a Rust trait. Rust has no base classes, but a trait can supply default
-behaviour, so a device only writes the functions it needs. See
+behavior, so a device only writes the functions it needs. See
 [hardware-tricks](hardware-tricks.md) for the special cases it must allow.
 
 | A device can | Used by, for example |
@@ -146,7 +146,7 @@ The ZX80, ZX81 and Spectrum Next are excluded.
   does the display, so no terminal emulator has to be written at first. Programs that
   expect another terminal type may need translated control codes later.
 - Benefit to the project: CP/M assemblers can run on it as an independent check of ours.
-- To do: verify the licence of CP/M 2.2 before downloading it.
+- To do: verify the license of CP/M 2.2 before downloading it.
 
 ## Spectrum 48K hardware
 
@@ -165,7 +165,7 @@ All devices run on the CPU's T-state counter. The tape player computes the EAR l
 for the current T-state whenever the port is read, so tape loading works at any host
 speed and needs no adjustment.
 
-Tape is modelled as pulses on EAR and MIC, not by intercepting ROM routines. Our ROM
+Tape is modeled as pulses on EAR and MIC, not by intercepting ROM routines. Our ROM
 has its own tape code, and that code is what needs testing. This is not built yet.
 
 Until then, and later as the faster way, a drive does the work of the tape routines of the ROM: see [media](media.md).
@@ -185,7 +185,7 @@ See [debugger](debugger.md).
 - It decodes the video memory as it is at that moment: bitmap, attributes, bright, and
   the current flash phase. Reading it does not change the machine state.
 - Two commands, with and without border; see [display](display.md).
-- Use the `png` library with a colour palette, giving files of a few KB.
+- Use the `png` library with a color palette, giving files of a few KB.
 
 ### Live display
 

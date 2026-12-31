@@ -104,7 +104,7 @@ In another register, `returns` names it. It stands with the attributes of the fu
 A second result is an `out` parameter:
 
     [at(0x19B8), returns(DE), changes(AF)]
-    extern u8* find_next_line(
+    extern u8* find_next_basic_line(
         [register(HL)]
         u8* line,
         [register(BC)]

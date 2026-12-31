@@ -2,7 +2,7 @@
 
 import {
     CELL_SIZE,
-    COLOUR_NAMES,
+    COLOR_NAMES,
     getAttributeOffset,
     getPixelOffset,
     parseAttribute,
@@ -34,8 +34,8 @@ export function describePixel(
         `row ${row}, column ${column}`,
         `pixels ${describeByte(bytes, getPixelOffset(x, y))}`,
         `attribute ${describeByte(bytes, getAttributeOffset(x, y))}`,
-        `INK ${describeColour(attribute.ink)}`,
-        `PAPER ${describeColour(attribute.paper)}`,
+        `INK ${describeColor(attribute.ink)}`,
+        `PAPER ${describeColor(attribute.paper)}`,
         ...flags,
     ];
 }
@@ -54,11 +54,11 @@ function describeByte(bytes: Uint8Array, offset: number): string {
 }
 
 /**
- * Describe a colour.
+ * Describe a color.
  *
- * @param colour - Number of the colour, 0 to 7.
+ * @param color - Number of the color, 0 to 7.
  * @returns A text such as `2 red`.
  */
-function describeColour(colour: number): string {
-    return `${String(colour)} ${COLOUR_NAMES[colour] ?? ""}`;
+function describeColor(color: number): string {
+    return `${String(color)} ${COLOR_NAMES[color] ?? ""}`;
 }

@@ -39,7 +39,7 @@ usage: zcc FILE [OPTIONS]
   -D NAME[=NUMBER]   define a name for all files; without a number it is 1
   -L DIRECTORY       search here for import <file.zc>; several are possible
   --platform PATH    prefer the files of libraries for this platform, such as
-                     z80/spectrum48/original; without it, only those for all
+                     z80/spectrum/basic48; without it, only those for all
                      platforms are found
   --show STAGE       show the result of a stage: tokens, tree, names, types,
                      intermediate, instructions, or contents: what the

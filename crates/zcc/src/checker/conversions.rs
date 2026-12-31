@@ -20,9 +20,9 @@
 //! function for it. The functions have fixed names, `convert_u16_to_f5`. A
 //! number is widened if that helps to find one.
 //!
-//! **Lists** have no type of their own. In `Ball[2] balls = {{1, 2}, {3}}`, the
+//! **Lists** have no type of their own. In `ball[2] balls = {{1, 2}, {3}}`, the
 //! type comes from the left side: the outer list is for the array, each inner
-//! one for a `Ball`, and each number for a field.
+//! one for a `ball`, and each number for a field.
 
 use super::Checker;
 use super::function_types::describe_missing_call;

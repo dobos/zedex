@@ -15,7 +15,7 @@ summaries of web searches on 2026-12-30. "Not found" means "not found in about 2
 | The compiler builds parts of a joined value at their final place | Futhark (2022), for arrays |
 | Each piece returns where the next one goes on | `seprint` in Plan 9 |
 | Longest size from the types of the values | Ada, GCC (warnings for `sprintf`), C++ proposal P1228 |
-| Cutting off as defined behaviour | Ada, COBOL, Siemens S7-SCL |
+| Cutting off as defined behavior | Ada, COBOL, Siemens S7-SCL |
 | A second buffer if the target is also read | Fortran 90, PL/I. Zig leaves it to the programmer |
 | Each value is calculated at its turn | Java and .NET both had to deal with changes of this order |
 

@@ -14,7 +14,7 @@ use crate::target::platform::spectrum::screen::{
 ///
 /// # Arguments
 /// * `machine` - The machine.
-/// * `address` - Address of the pixels; the colours follow them.
+/// * `address` - Address of the pixels; the colors follow them.
 ///
 /// # Returns
 /// The contents of the file.

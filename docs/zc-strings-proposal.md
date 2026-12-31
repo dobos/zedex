@@ -214,7 +214,7 @@ In `{}` can be any expression that has a value of one of these types:
 | `i16` | `-32768` to `32767` | 6 |
 | `char` | the character | 1 |
 | `str`, `const str`, `"..."` | its characters | the size without the 0; unknown for a `const str` |
-| a struct `Point` | what your function `format_Point` makes of it | from its result type |
+| a struct `point` | what your function `format_point` makes of it | from its result type |
 
 `{{` and `}}` are the characters `{` and `}`. A `bool` needs a decision: `{is_done ? "yes" : "no"}`. An address needs a cast: `{(u16)p}` for the number, `{(const str)p}` for the string there.
 
@@ -223,9 +223,9 @@ In `{}` can be any expression that has a value of one of these types:
 The compiler looks for a function whose name fits the type:
 
 ```c
-struct Point { u8 x; u8 y; }
+struct point { u8 x; u8 y; }
 
-str[10] format_Point(in Point value) {
+str[10] format_point(in point value) {
     return $"({value.x},{value.y})";    // at most (255,255)
 }
 
@@ -279,7 +279,7 @@ It cannot be different without a width, because nobody knows how long the number
 The pragma is for the numbers of the library. A function for your own type decides itself what happens, and the pragma does not change it. If it wants stars, it uses a helper of the library **(new)**, which always writes stars if the string does not fit:
 
 ```c
-str[10] format_Point(in Point value) {
+str[10] format_point(in point value) {
     str[10] whole = $"({value.x},{value.y})";       // always fits
 
     return copy_or_stars(whole);                    // the string, or stars
@@ -432,7 +432,7 @@ Therefore several of them can use the same memory **(later)**: three lines with 
 
 | | |
 |---|---|
-| `C0601` | types that do not fit, such as `line + 5`; or a value in `{}` without a function such as `format_Point` |
+| `C0601` | types that do not fit, such as `line + 5`; or a value in `{}` without a function such as `format_point` |
 | `C0602` | a size is missing or impossible: a constant does not fit, or the length is unknown. The message says how to write a cast |
 | `C1010` | a second buffer is made |
 | `C1011` | an address is kept longer than its buffer lives: a function returns the address of its own buffer, or **(new)** a variable gets the address of a buffer without a name |
@@ -510,7 +510,7 @@ Every function that writes a piece has to follow it, also your own `[naked]` one
 | May change | what stands in its `[changes]`: `AF`, `B`, `DE` for `append_str`, `AF` for `append_char`, `AF`, `BC`, `DE` for `format_u16` |
 | Flags | mean nothing to the compiler |
 | If `A` is 1 | a 0 is left at `HL`, and both values come back unchanged |
-| A string without a 0 | `append_str` stops when the buffer is full. `find_end` takes the last byte of the buffer for the 0 |
+| A string without a 0 | `append_str` stops when the buffer is full. `find_str_end` takes the last byte of the buffer for the 0 |
 | Overlapping | the characters are copied from the front to the back, each one is read before it is written. So it is right if the source begins at the position or behind it. If it begins in front, it can overwrite its own 0, and then the buffer is filled up. The compiler avoids this case |
 
 > **Note.** `DJNZ` with `B` = 0 would run 256 times. This cannot happen here, because `A` is at least 1 and becomes the counter. So no function has to test for 0.
@@ -540,7 +540,7 @@ All become *a list of pieces* and *a target*:
 | `return a + b` | what the caller has passed | at its start | `a`, `b` |
 | `show(a + b)` | a buffer without a name | at its start | `a`, `b` |
 
-"Behind the text" needs one more step, which looks for the 0 and returns the same two values: `t1, t2 = find_end(&line, 20)`.
+"Behind the text" needs one more step, which looks for the 0 and returns the same two values: `t1, t2 = find_str_end(&line, 20)`.
 
 ### The algorithm (new)
 
@@ -697,7 +697,7 @@ On the Z80, this is not faster than the stack: the place on the stack is reserve
 
 ## How a value becomes a string
 
-`{n}` with a `u16` is a call of `format_u16`, `{p}` with a `Point` is one of `format_Point`. The compiler takes the name from the type, and from the result type the longest length. A constant such as `{5}` needs no call: the compiler writes the digits itself.
+`{n}` with a `u16` is a call of `format_u16`, `{p}` with a `point` is one of `format_point`. The compiler takes the name from the type, and from the result type the longest length. A constant such as `{5}` needs no call: the compiler writes the digits itself.
 
 `format_u16` finds each digit by subtracting a power of ten as often as possible: 12345 - 10000 works once, so the first digit is 1, and so on. Zeros in front are left out.
 
@@ -754,7 +754,7 @@ missing: 4 - 1 = 3          move 3 bytes by 3 places, the 0 first
 write 3 spaces              ' ' ' ' ' ' '4' '2'  0     the next piece begins at 9005
 ```
 
-This is one function for all types, `align_right`, with 30 bytes. For `{n,5}` with n = 5, it takes about 300 T-states, and 57 if nothing is missing. A number that is too long for its width is cut off, or becomes stars, without any more code: it has got only 6 bytes. With `{n,-5}`, the spaces come behind the number, and nothing is moved.
+This is one function for all types, `align_str_right`, with 30 bytes. For `{n,5}` with n = 5, it takes about 300 T-states, and 57 if nothing is missing. A number that is too long for its width is cut off, or becomes stars, without any more code: it has got only 6 bytes. With `{n,-5}`, the spaces come behind the number, and nothing is moved.
 
 ### Format (later)
 
@@ -805,9 +805,9 @@ Better, without a second buffer: `str[24] line = $"> {name}: {points}";`.
 A text for the screen need not exist as a whole. It is enough if its pieces come one after the other. So a function can ask for them. For this, it gets a *callback*, a function that it calls to get piece 0, piece 1 and so on:
 
 ```c
-function bool Piece(u8 number, out const char* text);
+function bool str_callback(u8 number, out const char* text);
 
-void print(Piece get_piece) {
+void print(str_callback get_piece) {
     const char* text;
 
     for (u8 i = 0; get_piece(i, out text); i++) {
@@ -838,14 +838,14 @@ Only the number has to be written somewhere. It has a place of 6 bytes with the 
 A function pointer is only an address. `print` calls it and knows nothing of `n` and `name`. So the compiler makes a struct among the local variables of the caller, and a function that uses it:
 
 ```c
-struct Hidden {
+struct hidden_values {
     u8[6] code;
     u16 n;                  // the values, calculated before the call
     const char* name;
     str[6] number;          // the place for the number as a string
 }
 
-bool produce(Hidden* hidden, u8 number, out const char* text) {
+bool produce(hidden_values* hidden, u8 number, out const char* text) {
     switch (number) {
         case 0: text = "<"; return true;
         case 1:
@@ -874,12 +874,12 @@ The callback that `print` gets is the address of these 6 bytes. Such a small pie
 `print("hello")` is the most common call, and it should not become expensive. All constant strings share one small function, and each has a `CALL` to it in front:
 
 ```asm
-hello:  CALL produce_constant
+hello:  CALL get_const_str_ptr
         DEFB "hello",0
 
-produce_constant:
+get_const_str_ptr:
         POP HL              ; what stands behind the CALL: the string
-produce_text:               ; HL = string, A = number of the piece
+get_str_ptr:                ; HL = string, A = number of the piece
         OR A
         LD A,1              ; true
         RET Z               ; piece 0 is the string
@@ -889,7 +889,7 @@ produce_text:               ; HL = string, A = number of the piece
 
 The callback follows the usual convention: the number of the piece arrives in `A`, the result `true` or `false` returns in `A`, and the address of the string in `HL`.
 
-A `CALL` puts the address behind itself on the stack. Here, no code follows but the characters, so the return address *is* the address of the string. `POP HL` takes it away. So the `RET` at the end does not return to `hello`, but to the function that has called the callback. The price is 3 bytes for each string and 7 bytes for the function. A string in a variable uses the same function from `produce_text` on: `LD HL,name` and `JP produce_text`.
+A `CALL` puts the address behind itself on the stack. Here, no code follows but the characters, so the return address *is* the address of the string. `POP HL` takes it away. So the `RET` at the end does not return to `hello`, but to the function that has called the callback. The price is 3 bytes for each string and 7 bytes for the function. A string in a variable uses the same function from `get_str_ptr` on: `LD HL,name` and `JP get_str_ptr`.
 
 ### What it costs
 

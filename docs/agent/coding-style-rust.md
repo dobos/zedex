@@ -12,6 +12,7 @@ Applies to the emulator, assembler and cross compiler.
   `into_...`, and methods required by standard traits. Any other exception needs the
   owner's agreement first.
 - Functions and variables use `snake_case`, types `PascalCase`, constants `UPPER_CASE`.
+- American spelling, also in comments and messages: `color`, not `colour` (D314).
 - Avoid abbreviations: `address`, not `addr`. Hardware names count as words: `cpu`, `ula`,
   `rom`, `ram`, `pc`, `hl`. The style checker keeps the list.
 

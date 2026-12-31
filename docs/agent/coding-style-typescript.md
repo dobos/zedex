@@ -5,6 +5,7 @@
 
 ## Naming
 
+- American spelling, also in comments and messages: `color`, not `colour` (D314).
 - Functions and variables use `camelCase`, types `PascalCase`, fixed values of a file `UPPER_CASE`.
 - Functions start with a verb: `readTokens`. Questions start with `is`, `has` or `can`. The list of verbs and that of
   abbreviations are those of `scripts/check_style.py`.
@@ -45,7 +46,7 @@ Each file starts with one line that says what it is for.
 |---|---|
 | `tests/unit` | one module that does not need VS Code. Same directories as in `src`: `src/building/job.ts` has `tests/unit/building/job.test.ts` |
 | `tests/extension` | the whole extension in an imitation of VS Code, one file for each topic. Modules that import `vscode` are tested here |
-| `tests/languages` | colours, snippets and indenting, which have no code in `src` |
+| `tests/languages` | colors, snippets and indenting, which have no code in `src` |
 | `tests/support` | helpers without tests of their own |
 
 - Test files end with `.test.ts`, as usual in TypeScript. The runner only finds these.
@@ -53,7 +54,7 @@ Each file starts with one line that says what it is for.
 
 ## Example
 
-    /** A token is a part of a line with one colour. */
+    /** A token is a part of a line with one color. */
     interface Token {
         /** The part of the line. */
         text: string;
@@ -62,12 +63,12 @@ Each file starts with one line that says what it is for.
     }
 
     /**
-     * Find the first token with a colour.
+     * Find the first token with a color.
      *
      * @param tokens - The tokens of one line.
-     * @returns The token, or nothing if the line has no colours.
+     * @returns The token, or nothing if the line has no colors.
      */
-    function findColoured(tokens: Token[]): Token | undefined {
+    function findColored(tokens: Token[]): Token | undefined {
         return tokens.find((token) => token.scope !== "");
     }
 

@@ -110,14 +110,14 @@ fn check_exerciser(name: &str) {
     });
 }
 
-/// Verify the documented behaviour of all instructions.
+/// Verify the documented behavior of all instructions.
 #[test]
 #[ignore = "slow; run with --release -- --ignored"]
 fn verify_zexdoc() {
     check_exerciser("zexdoc.com");
 }
 
-/// Verify all behaviour, including the undocumented flags.
+/// Verify all behavior, including the undocumented flags.
 #[test]
 #[ignore = "slow; run with --release -- --ignored"]
 fn verify_zexall() {

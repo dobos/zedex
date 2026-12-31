@@ -1,7 +1,7 @@
 // Calculations with *, / and %:
 //
-//     zcc examples/z80/spectrum48/original/numbers.zc --tap target/numbers.tap \
-//         -L library --platform z80/spectrum48/original
+//     zcc examples/z80/spectrum/basic48/numbers.zc --tap target/numbers.tap \
+//         -L library --platform z80/spectrum/basic48
 //
 // It prints a table of products, the prime numbers below 100, and a number
 // that it takes apart into its digits itself. Then it returns to BASIC.
@@ -28,12 +28,12 @@ void print_table() {
             u8 product = row * column;
 
             if (product < 10) {
-                print_character(' ');
+                print_char(' ');
             }
-            print_number(product);
-            print_character(' ');
+            print_small_u16(product);
+            print_char(' ');
         }
-        print_character(NEW_LINE);
+        print_char(NEW_LINE);
     }
 }
 
@@ -51,13 +51,13 @@ bool is_prime(u8 number) {
 // so the function calls itself for them first.
 void print_digits(i16 number) {
     if (number < 0) {
-        print_character('-');
+        print_char('-');
         number = -number;
     }
     if (number >= 10) {
         print_digits(number / 10);
     }
-    print_character((char)('0' + (u8)(number % 10)));
+    print_char((char)('0' + (u8)(number % 10)));
 }
 
 void main() {
@@ -66,11 +66,11 @@ void main() {
     clear_screen();
     open_stream(SCREEN);
     print_table();
-    print_character(NEW_LINE);
+    print_char(NEW_LINE);
     for (u8 candidate = 0; candidate < 100; candidate++) {
         if (is_prime(candidate)) {
-            print_number(candidate);
-            print_character(' ');
+            print_small_u16(candidate);
+            print_char(' ');
         }
     }
     print("\n\n");

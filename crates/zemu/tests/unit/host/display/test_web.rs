@@ -6,7 +6,7 @@ use crate::device::keyboard::Key;
 /// Build a frame with one pixel.
 ///
 /// # Arguments
-/// * `red` - Its colour.
+/// * `red` - Its color.
 ///
 /// # Returns
 /// The frame.

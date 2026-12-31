@@ -1,4 +1,4 @@
-// Checks the colours of ZC sources.
+// Checks the colors of ZC sources.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -9,12 +9,12 @@ import { PROJECT_DIRECTORY, readTokens } from "../support/tokenizer.ts";
 const EXAMPLES = [
     "library/generic/",
     "library/z80/",
-    "library/z80/spectrum48/",
-    "library/z80/spectrum48/original/",
+    "library/z80/spectrum/",
+    "library/z80/spectrum/basic48/",
     "examples/",
     "examples/z80/",
-    "examples/z80/spectrum48/",
-    "examples/z80/spectrum48/original/",
+    "examples/z80/spectrum/",
+    "examples/z80/spectrum/basic48/",
     "examples/circle/",
     "examples/circle/library/",
 ];
@@ -74,7 +74,7 @@ async function checkCases(cases: [string, string][]): Promise<void> {
     }
 }
 
-test("every keyword of zcc has a colour", async () => {
+test("every keyword of zcc has a color", async () => {
     const source = readFileSync(WORDS, "utf8");
     const words = [...source.matchAll(/^ {4}\("(\w+)", Keyword::/gm)];
     const count = /KEYWORDS: \[.*; (\d+)\]/.exec(source)?.[1];
@@ -106,21 +106,21 @@ test("every sign of zcc is one token", async () => {
 
 test("types are found by their place", async () => {
     await checkCases([
-        ["Ball ball;", "Ball=type ball=name"],
-        ["Ball* moving = x;", "Ball=type moving=name x=name"],
+        ["ball_state ball;", "ball_state=type ball=name"],
+        ["ball_state* moving = x;", "ball_state=type moving=name x=name"],
         ["f5[N][2] table;", "f5=type N=constant 2=number table=name"],
         ["const f5* const p;", "const=modifier f5=type const=modifier p=name"],
         [
             "typedef f5 float;",
             "typedef=storage.type.typedef f5=type float=type",
         ],
-        ["struct Ball {", "struct=storage.type.struct Ball=type"],
+        ["struct ball_state {", "struct=storage.type.struct ball_state=type"],
         [
-            "function void Handler(u8 key);",
-            "function=storage.type.function void=type Handler=type " +
+            "function void key_callback(u8 key);",
+            "function=storage.type.function void=type key_callback=type " +
                 "u8=type key=name",
         ],
-        ["Handler h = on_key;", "Handler=type h=name on_key=name"],
+        ["key_callback h = on_key;", "key_callback=type h=name on_key=name"],
         ["x = a * b;", "x=name a=name b=name"],
         ["x = a*b;", "x=name a=name b=name"],
         [
@@ -149,7 +149,7 @@ test("casts are found by the rule of zcc", async () => {
         ["y = (f5)(-x);", "y=name f5=type x=name"],
         ["y = (f5)-x;", "y=name f5=name x=name"],
         ["y = (f5)*x;", "y=name f5=name x=name"],
-        ["y = (Ball*)x;", "y=name Ball=type x=name"],
+        ["y = (ball_state*)x;", "y=name ball_state=type x=name"],
         ["return (f5)1.5;", "return=control f5=type 1.5=number"],
         ["if (done) stop();", "if=control done=name stop=function"],
         ["while (done) x++;", "while=control done=name x=name"],
@@ -272,7 +272,7 @@ test("numbers and texts are those of zcc", async () => {
                 "<rom/text.zc>=string.quoted.other.path",
         ],
     ]);
-    // Values in a text are expressions, with their own colours.
+    // Values in a text are expressions, with their own colors.
     const text = "string.quoted.double";
     const open = "{=punctuation.section.interpolation.begin";
     const close = "}=punctuation.section.interpolation.end";
@@ -332,7 +332,7 @@ test("numbers and texts are those of zcc", async () => {
     assert.equal(second[0]?.scope, "storage.type.built-in");
 });
 
-test("asm blocks have the colours of assembly", async () => {
+test("asm blocks have the colors of assembly", async () => {
     const instruction = "keyword.other.instruction";
     const flow = "keyword.control.flow";
     const start = "asm=keyword.control.assembly";
@@ -360,7 +360,7 @@ test("asm blocks have the colours of assembly", async () => {
     ]);
 });
 
-test("everything in the examples has a colour", async () => {
+test("everything in the examples has a color", async () => {
     const names = EXAMPLES.flatMap((directory) =>
         readdirSync(new URL(directory, PROJECT_DIRECTORY))
             .filter((name) => name.endsWith(".zc"))
@@ -376,7 +376,7 @@ test("everything in the examples has a colour", async () => {
                 ),
             ].map((match) => match[1] ?? match[2] ?? match[3]),
         );
-        for (const type of ["f5", "float", "Sprite", "Piece"]) {
+        for (const type of ["f5", "float", "sprite_data", "str_callback"]) {
             types.add(type);
         }
         const lines = await readTokens("zedex-zc", text);
@@ -392,7 +392,7 @@ test("everything in the examples has a colour", async () => {
                 }
             }
         }
-        // A block that does not end would colour the last line wrongly.
+        // A block that does not end would color the last line wrongly.
         const last = lines.findLast((tokens) => tokens.length > 0);
         assert.match(last?.at(-1)?.scope ?? "", /^punctuation/, name);
     }

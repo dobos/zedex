@@ -218,14 +218,14 @@ fn verify_strings() {
 /// not those of strings that are always there.
 #[test]
 fn verify_callbacks() {
-    let source = "function bool Piece(u8 number, out const char* text); \
-        bool produce_str(const str a, u8 k, out const char* b) { \
+    let source = "function bool str_callback(u8 number, out const char* text); \
+        bool get_str_ptr(const str a, u8 k, out const char* b) { \
         b = a; return false; } \
-        bool produce_constant(u8 k, out const char* b) { \
+        bool get_const_str_ptr(u8 k, out const char* b) { \
         b = \"\"; return false; } \
-        str[4] line = \"xyz\"; Piece kept; \
+        str[4] line = \"xyz\"; str_callback kept; \
         char get_own(u8 k) { str[4] own = \"uvw\"; return get(own, k); } \
-        char get(Piece p, u8 k) { const char* text; kept = p; \
+        char get(str_callback p, u8 k) { const char* text; kept = p; \
         return p(k, out text) ? text[1] : '-'; } \
         char get_line(u8 k) { return get(line, k); } \
         char get_constant(u8 k) { return get(\"abc\", k); } \
@@ -249,10 +249,10 @@ fn verify_callbacks() {
 /// and gets the values from before the call.
 #[test]
 fn verify_split_callbacks() {
-    let source = "function bool Piece(u8 number, out const char* text); \
+    let source = "function bool str_callback(u8 number, out const char* text); \
         str[4] format_u8(u8 value) { return \"\" + (char)(value + '0'); } \
         u8 n; str[4] line = \"xyz\"; \
-        u16 get(Piece p, u8 k) { const char* text; n = 5; \
+        u16 get(str_callback p, u8 k) { const char* text; n = 5; \
         return p(k, out text) ? (u8)text[0] : 0; } \
         u16 f(u8 k) { n = 3; return get($\"a{n}{line}{n++}\", k); }";
     let calls = ["f(0)", "f(1)", "f(2)", "f(3)", "f(4)", "f(255)"];

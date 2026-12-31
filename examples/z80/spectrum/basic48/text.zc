@@ -1,7 +1,7 @@
 // Text, numbers, a line and a sound with the routines of the original ROM:
 //
-//     zcc examples/z80/spectrum48/original/text.zc --tap target/text.tap \
-//         -L library --platform z80/spectrum48/original
+//     zcc examples/z80/spectrum/basic48/text.zc --tap target/text.tap \
+//         -L library --platform z80/spectrum/basic48
 //
 // rom.zc says in which registers the routines want their values and
 // where their results are. This program calls them like all other functions.
@@ -33,19 +33,19 @@ void main() {
 
     // One result in BC.
     print_at(4, 0, "Free for BASIC: ");
-    print_word(count_free_basic_memory());
+    print_u16(count_free_basic_memory());
 
     // Two results, in DE and BC.
-    find_next_line(basic_program, out size);
+    find_next_basic_line(basic_program, out size);
     print_at(5, 0, "First line of BASIC: ");
-    print_word(size);
+    print_u16(size);
     print(" bytes");
 
     print_at(7, 0, "Powers of 2:");
-    print_character(NEW_LINE);
+    print_char(NEW_LINE);
     for (u16 power = 1; power < 1000; power <<= 1) {
-        print_number(power);
-        print_character(' ');
+        print_small_u16(power);
+        print_char(' ');
     }
 
     for (u8 x = 32; x < 144; x++) {

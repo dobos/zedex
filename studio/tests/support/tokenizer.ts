@@ -1,4 +1,4 @@
-// Colours texts as VS Code does, but without VS Code.
+// Colors texts as VS Code does, but without VS Code.
 
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -10,7 +10,7 @@ export const EXTENSION_DIRECTORY = new URL("../../", import.meta.url);
 /** Directory of the whole project. */
 export const PROJECT_DIRECTORY = new URL("../../../", import.meta.url);
 
-/** A token is a part of a line with one colour. */
+/** A token is a part of a line with one color. */
 export interface Token {
     /** The part of the line. */
     text: string;
@@ -74,12 +74,12 @@ function createRegistry(): textmate.Registry {
 const registry = createRegistry();
 
 /**
- * Split a text into its coloured parts.
+ * Split a text into its colored parts.
  *
  * @param language - Identifier of the language, such as `zedex-asm`.
  * @param text - The text, with one or more lines.
  * @returns The tokens of each line. Spaces are left out, and so are parts
- * without a colour of their own, which have an empty scope.
+ * without a color of their own, which have an empty scope.
  */
 export async function readTokens(
     language: string,

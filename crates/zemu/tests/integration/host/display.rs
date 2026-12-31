@@ -11,7 +11,7 @@ const ROM_FILE: &str = concat!(
     "/../../third_party/spectrum-roms/48.rom"
 );
 
-/// Size of a frame: head, 16 colours and 320 x 240 pixels of 4 bits.
+/// Size of a frame: head, 16 colors and 320 x 240 pixels of 4 bits.
 const FRAME_SIZE: usize = 10 + 16 * 3 + 160 * 240;
 /// Offset of the pixels in a frame.
 const PIXEL_START: usize = 10 + 16 * 3;

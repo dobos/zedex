@@ -17,7 +17,7 @@
 //! names of their functions already.
 //!
 //! The code of a callback for a string can be written by the target, but a call
-//! of `store_str_callback` can be shorter. So this one is used if it exists and
+//! of `store_str` can be shorter. So this one is used if it exists and
 //! if the target says so.
 //!
 //! This happens after lowering and before the generator. So the interpreter
@@ -31,8 +31,8 @@ use crate::checker::Checker;
 use crate::checker::types::{KnownKind, KnownType};
 use crate::intermediate::{
     ADDRESS_TYPE, CALLBACK_WRITER, Calculation, Call, CallArgument, Called,
-    Convention, Function, NumberType, STRING_PRODUCER, StepKind,
-    StringOperation, Value,
+    Convention, Function, NumberType, STRING_GETTER, StepKind, StringOperation,
+    Value,
 };
 use crate::lowering::Translation;
 use crate::messages::{MessageKind, Problem};
@@ -213,7 +213,7 @@ impl Operators {
                 }
                 if let StepKind::Callback(name, address, string) = &step.kind
                     && has_many_callbacks
-                    && name == STRING_PRODUCER
+                    && name == STRING_GETTER
                     && let Some(call) =
                         self.build_callback_call(*address, *string)
                 {
@@ -278,7 +278,7 @@ pub fn prepare_functions(
     let steps = blocks.flat_map(|block| &block.steps);
     let callbacks = steps.filter(|step| {
         matches!(&step.kind, StepKind::Callback(name, ..)
-            if name == STRING_PRODUCER)
+            if name == STRING_GETTER)
     });
     let has_many = is_callback_function_shorter(callbacks.count());
     let functions = program.functions.iter().map(|function| match function {
@@ -346,7 +346,7 @@ fn list_string_types(
         (Direction::Copy, KnownKind::U8),
     ];
     match operation {
-        StringOperation::Append | StringOperation::AppendValue => {
+        StringOperation::Append | StringOperation::AppendOrStars => {
             parameters.push(text);
         }
         StringOperation::AppendCharacter => {

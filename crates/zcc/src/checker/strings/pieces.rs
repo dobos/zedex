@@ -1,9 +1,9 @@
 //! A string for a function that asks for its pieces.
 //!
 //! ```text
-//! function bool Piece(u8 number, out const char* text);
+//! function bool str_callback(u8 number, out const char* text);
 //!
-//! void print(Piece get_piece);
+//! void print(str_callback get_piece);
 //!
 //! print("hello");                    a string instead of a function
 //! ```
@@ -20,11 +20,11 @@
 //! looks like this:
 //!
 //! ```text
-//! a constant            CALL produce_constant     in the program, and the
+//! a constant            CALL get_const_str_ptr    in the program, and the
 //!                       "hello", 0                characters are behind it
 //!
 //! any other string      LD HL,name                6 bytes in the frame
-//!                       JP produce_str
+//!                       JP get_str_ptr
 //! ```
 //!
 //! `CALL` leaves the address behind itself on the stack, which is that of the
@@ -66,7 +66,7 @@ use crate::checker::strings::concatenation::find_length;
 use crate::checker::strings::{MAXIMUM_STRING, get_string_source, is_string};
 use crate::checker::typed::{CallForm, Typed, TypedKind};
 use crate::checker::types::{KnownKind, KnownType};
-use crate::intermediate::{CONSTANT_PRODUCER, STRING_PRODUCER};
+use crate::intermediate::{CONSTANT_GETTER, STRING_GETTER};
 use crate::messages::MessageKind;
 use crate::tree::Direction;
 
@@ -82,8 +82,9 @@ impl Checker<'_> {
     /// * `kind` - The type of a parameter.
     ///
     /// # Returns
-    /// True for `function bool Piece(u8 number, out const char* text);`, with
-    /// any names.
+    /// True for
+    /// `function bool str_callback(u8 number, out const char* text);`, with any
+    /// names.
     pub(in crate::checker) fn is_piece_type(
         &mut self,
         kind: &KnownKind,
@@ -287,7 +288,7 @@ impl Checker<'_> {
         let address = KnownType::new(KnownKind::StringAddress);
         let string = self.convert(value, &address)?;
         if !self.has_string_producer() {
-            let index = self.find_symbol(STRING_PRODUCER);
+            let index = self.find_symbol(STRING_GETTER);
             let source = match index {
                 Some(_) => ", but the function with this name has other types",
                 None => {
@@ -295,7 +296,7 @@ impl Checker<'_> {
                 }
             };
             let text = format!(
-                "a string for {} needs the function bool {STRING_PRODUCER}\
+                "a string for {} needs the function bool {STRING_GETTER}\
                  (const str text, u8 number, out const char* piece){source}",
                 wanted.kind
             );
@@ -356,7 +357,7 @@ impl Checker<'_> {
     /// # Returns
     /// False also for a function with this name and other types.
     fn has_string_producer(&mut self) -> bool {
-        let index = self.find_symbol(STRING_PRODUCER).map(|(index, _)| index);
+        let index = self.find_symbol(STRING_GETTER).map(|(index, _)| index);
         let signature = index.and_then(|index| self.find_signature(index));
         signature.is_some_and(|found| has_types(&found, true))
     }
@@ -366,7 +367,7 @@ impl Checker<'_> {
     /// # Returns
     /// False for a library that knows no processor.
     pub(crate) fn has_constant_producer(&self) -> bool {
-        self.get_signature(CONSTANT_PRODUCER)
+        self.get_signature(CONSTANT_GETTER)
             .is_some_and(|signature| has_types(signature, false))
     }
 }

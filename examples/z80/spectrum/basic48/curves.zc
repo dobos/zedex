@@ -1,7 +1,7 @@
 // Calls through function pointers:
 //
-//     zcc examples/z80/spectrum48/original/curves.zc --tap target/curves.tap \
-//         -L library --platform z80/spectrum48/original
+//     zcc examples/z80/spectrum/basic48/curves.zc --tap target/curves.tap \
+//         -L library --platform z80/spectrum/basic48
 //
 // It draws four curves. The function that draws does not know them, it only
 // gets the address of one. Then it returns to BASIC.
@@ -18,7 +18,7 @@ section PROGRAM {
 }
 
 // The height of a curve at x. 0 is at the bottom.
-function u8 Curve(u8 x);
+function u8 curve_callback(u8 x);
 
 u8 get_line(u8 x) {
     return x >> 1;
@@ -42,9 +42,11 @@ u8 get_stairs(u8 x) {
 }
 
 const u8 COUNT = 4;
-const Curve[COUNT] CURVES = { get_line, get_wave, get_parabola, get_stairs };
+const curve_callback[COUNT] CURVES = {
+    get_line, get_wave, get_parabola, get_stairs
+};
 
-void draw_curve(Curve curve) {
+void draw_curve(curve_callback curve) {
     u8 x = 0;
 
     do {

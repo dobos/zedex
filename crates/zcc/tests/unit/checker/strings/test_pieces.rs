@@ -4,14 +4,15 @@ use crate::checker::Checker;
 use crate::checker::tests::{build_program, list_mistakes};
 
 /// What the statements below can use. It is one line.
-const NAMES: &str = "function bool Piece(u8 number, out const char* text); \
+const NAMES: &str = "\
+    function bool str_callback(u8 number, out const char* text); \
     function bool Other(u8 a, out const char* b); \
     function void Handler(u8 key); \
     function bool Wrong(u8 number, out char* text); \
     function bool Longer(u8 number, out const char* text, u8 rest); \
     function u8 Number(u8 number, out const char* text); \
     [changes(AF)] function bool Fast(u8 number, out const char* text); \
-    void show(Piece p) {} void other(u8 row, Other p) {} \
+    void show(str_callback p) {} void other(u8 row, Other p) {} \
     void handle(Handler p) {} void wrong(Wrong p) {} \
     void longer(Longer p) {} void count(Number p) {} void fast(Fast p) {} \
     str[10] wrap(const str a) { return \"\"; } \
@@ -19,7 +20,7 @@ const NAMES: &str = "function bool Piece(u8 number, out const char* text); \
     const str NAME = \"Ada\"; str[9] line; char c; char* q; u8 n; ";
 
 /// The function of the library.
-const PRODUCER: &str = "bool produce_str(const str a, u8 k, \
+const GETTER: &str = "bool get_str_ptr(const str a, u8 k, \
     out const char* b) { b = a; return k == 0; } ";
 
 /// List the mistakes in statements.
@@ -55,9 +56,9 @@ fn verify_arguments() {
         "other(1, \"hello\");",
         // A function is still possible.
         "show(give);",
-        "Piece p = give; show(p); other(1, p);",
+        "str_callback p = give; show(p); other(1, p);",
     ] {
-        assert_eq!(list_problems(PRODUCER, body), [], "{body}");
+        assert_eq!(list_problems(GETTER, body), [], "{body}");
     }
     // Without a string, nothing is needed from the library.
     assert_eq!(list_problems("", "show(give);"), []);
@@ -66,7 +67,7 @@ fn verify_arguments() {
 /// Verify the messages for what is not possible.
 #[test]
 fn verify_mistakes() {
-    let only = "a string only becomes Piece as the argument of a call, \
+    let only = "a string only becomes str_callback as the argument of a call, \
                 because it ends with the call";
     let other = |name: &str| {
         format!(
@@ -75,9 +76,9 @@ fn verify_mistakes() {
         )
     };
     for (body, number, expected) in [
-        ("Piece p = \"a\";", 601, only.to_string()),
-        ("Piece p = line;", 601, only.to_string()),
-        ("Piece p; p = NAME;", 601, only.to_string()),
+        ("str_callback p = \"a\";", 601, only.to_string()),
+        ("str_callback p = line;", 601, only.to_string()),
+        ("str_callback p; p = NAME;", 601, only.to_string()),
         ("handle(\"a\");", 601, other("Handler")),
         ("wrong(line);", 601, other("Wrong")),
         ("longer(line);", 601, other("Longer")),
@@ -104,25 +105,26 @@ fn verify_mistakes() {
                 .to_string(),
         ),
     ] {
-        let found = list_problems(PRODUCER, body);
+        let found = list_problems(GETTER, body);
         assert_eq!(found, [(number, expected)], "{body}");
     }
-    let source = format!("{NAMES}{PRODUCER} Piece f() {{ return line; }}");
+    let source = format!("{NAMES}{GETTER} str_callback f() {{ return line; }}");
     assert_eq!(list_mistakes(&source).len(), 1);
 }
 
 /// Verify the message for a program without the library.
 #[test]
 fn verify_missing_function() {
-    let start = "a string for Piece needs the function bool produce_str(const \
-                 str text, u8 number, out const char* piece)";
+    let start = "a string for \
+                 str_callback needs the function bool get_str_ptr(const str \
+                 text, u8 number, out const char* piece)";
     for (producer, end) in [
         (
             "",
             "; import <strings.zc>; has it, with the option -L library",
         ),
         (
-            "bool produce_str(const str a, u8 k) { return true; }",
+            "bool get_str_ptr(const str a, u8 k) { return true; }",
             ", but the function with this name has other types",
         ),
     ] {
@@ -145,9 +147,10 @@ fn verify_split_strings() {
         Entry { str[8] title; u16 score; u8[4] list; } \
         str[9] format_Entry(in Entry e) { return \"\"; } \
         Entry entry; Entry* way; u16 w; char* write; u16 read() { return 1; } \
-        void fill(str target, Piece p) {} void two(Piece p, u16 k) {} \
-        void store(char* target, Piece p) {} \
-        void look(const char* text, Piece p) {} ";
+        void fill(str target, str_callback p) {} \
+        void two(str_callback p, u16 k) {} \
+        void store(char* target, str_callback p) {} \
+        void look(const char* text, str_callback p) {} ";
     for (is_kept, arguments) in [
         (true, "show($\"{name}!\")"),
         (true, "show(name + ' ' + line + \"!\")"),
@@ -195,7 +198,7 @@ fn verify_split_strings() {
         (true, "two($\"{NAME}: {n}\", read())"),
     ] {
         let source = format!(
-            "{NAMES}{PRODUCER}{names}\nvoid f(str name) {{ {arguments}; }}"
+            "{NAMES}{GETTER}{names}\nvoid f(str name) {{ {arguments}; }}"
         );
         let program = build_program(&[&source]);
         let problems = Checker::check(&program).collect_problems(0);
@@ -234,7 +237,7 @@ fn verify_copies() {
     let names = "struct Entry { str[8] title; u8 score; } Entry entry; \
         str[9] format_Entry(in Entry e) { return \"\"; } u8 read(str a) \
         { return 1; } str[4] format_u8(u8 value) { return \"\"; } \
-        void fill(str target, Piece p) {} ";
+        void fill(str target, str_callback p) {} ";
     for (count, arguments) in [
         (0, "show($\"{line}{entry}{n}\")"),
         (1, "show($\"{line}{read(line)}\")"),
@@ -255,7 +258,7 @@ fn verify_copies() {
     ] {
         let arguments = arguments.replacen("$\"", "$\"{NAME}", 1);
         let source =
-            format!("{NAMES}{PRODUCER}{names}\nvoid f() {{ {arguments}; }}");
+            format!("{NAMES}{GETTER}{names}\nvoid f() {{ {arguments}; }}");
         let program = build_program(&[&source]);
         let checker = Checker::check(&program);
         assert!(checker.collect_problems(0).is_empty(), "{arguments}");

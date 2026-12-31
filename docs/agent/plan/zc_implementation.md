@@ -47,7 +47,7 @@ no instruction and no address.
 - Not more than 64 levels inside each other, so that no source can use up the stack of the compiler.
 - The rules are in [zc-grammar](../../zc-grammar.md). A test builds random expressions from that text, and the parser has to accept them. Not generated from it (question of the
   owner): messages are better by hand, and casts need a look ahead.
-- **Declaration or action?** `Ball* b;` and `b->x = 1;` both begin with a name, and types are not known yet. The parser looks ahead over `*`, `const` and
+- **Declaration or action?** `ball* b;` and `b->x = 1;` both begin with a name, and types are not known yet. The parser looks ahead over `*`, `const` and
   `[...]`; if a second name follows, it is a declaration. C compilers need a list of all types for this, because `a * b;` is a valid statement there.
 - **`else`** belongs to the nearest `if`, because the inner `if` is read first and takes it. A chain of `else if` is one node with several branches, read in a loop, so it
   can be longer than 64.
@@ -302,7 +302,7 @@ that travels as a `u16`.
 
 `checker/function_types.rs`, `lowering/calls.rs`. Textbook knowledge; no source was read.
 
-- **The type** `function u8 Operation(u8, u8);` is kept like a function without code. A variable of this type is an address with 2 bytes. The name of a function is a constant address, so a `const` table of functions is data: `constant OPERATIONS, 6 bytes: &add, &subtract, ...`.
+- **The type** `function u8 operation_callback(u8, u8);` is kept like a function without code. A variable of this type is an address with 2 bytes. The name of a function is a constant address, so a `const` table of functions is data: `constant OPERATIONS, 6 bytes: &add, &subtract, ...`.
 - **Does a function fit?** The content is compared, not the name: result, number of parameters, and for each its type, `in` or `out`, and its place. Two types with the same content fit each other.
 - **As in C** (D231), `&on_key` is the same as `on_key`, and `*handler` the same as `handler`, but only a value. The checker drops both, so lowering never sees them.
 - **Promises** can only get stronger. `[changes(AF, BC)]` in the type: the function may change less, not more. A function without `[changes]` does not fit, since nobody promised anything. The same with `[noreturn]`: a type that has it needs a function that has it.
@@ -362,7 +362,7 @@ that travels as a `u16`.
 - **Routines of the ROM** without special attributes, such as `clear_screen()`, are called the same way.
 - **The verifier** forgets what the called function changes. The generator says it in a claim before each `CALL`.
 - **Tested** (2026-12-28): the random programs have six more functions that call each other, with up to 7 arguments and 2 further results. Five runs with 60 programs each on the emulator and two against GCC: no difference. Breaks on purpose: a wrong order on the stack was found as a difference, arguments that stay on the stack and a result that is lost by the verifier. The random calls pass no pointers, so addresses in the wrong registers were only found by a unit test.
-- **The program** `examples/z80/spectrum48/original/triangles.zc` draws triangles in triangles by recursion. `crates/zcc/tests/integration/spectrum.rs` compares its points with another rule for the same picture.
+- **The program** `examples/z80/spectrum/basic48/triangles.zc` draws triangles in triangles by recursion. `crates/zcc/tests/integration/spectrum.rs` compares its points with another rule for the same picture.
 
 ### Registers from the source (9b)
 
@@ -398,7 +398,7 @@ that travels as a `u16`.
 
 - **`[changes]`** only matters for `IX` and `IY` now. With step 11, it also says which variables can stay in their registers.
 - **`IY` and interrupts:** the interrupt routine of the ROM expects its own `IY`. A routine that gets another one needs `DI` in the program.
-- **Tested** (2026-12-28): half of the called functions in the random programs have registers at random. Three runs with 60 programs each on the emulator and one against GCC: no difference. Routines written by hand in assembly check that the values are really in these registers, and `examples/z80/spectrum48/original/text.zc` uses the ROM. Six breaks on purpose: five are found, two of them only with new tests. The sixth, the lower byte of an address in the upper half of a pair, is in code that lowering never needs at present.
+- **Tested** (2026-12-28): half of the called functions in the random programs have registers at random. Three runs with 60 programs each on the emulator and one against GCC: no difference. Routines written by hand in assembly check that the values are really in these registers, and `examples/z80/spectrum/basic48/text.zc` uses the ROM. Six breaks on purpose: five are found, two of them only with new tests. The sixth, the lower byte of an address in the upper half of a pair, is in code that lowering never needs at present.
 
 ### Calls through function pointers (9c-2)
 
@@ -465,7 +465,7 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 |---|---|
 | `line = name;` | `append_str(&line, 20, name)` |
 | `line = "* " + name + '!';` | `copy 2 bytes from &string.1 to &line`, `t1, t2 = append_str(&line + 2, 18, name)`, `append_char(t1, t2, 33)` |
-| `line += name;` | `t1, t2 = find_end(&line, 20)`, `append_str(t1, t2, name)` |
+| `line += name;` | `t1, t2 = find_str_end(&line, 20)`, `append_str(t1, t2, name)` |
 | `line == name` | `t1 = is_equal_str(&line, name)` |
 
 - **Each step returns where the 0 is and how many bytes are left from there.** The next one begins there, so nothing is searched twice. On the Z80, these are `HL` and `A` before and behind each call.
@@ -479,7 +479,7 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **Corrected from 9c-5:** `a += b` with structs copied `b` to `a`, without a message. Lowering forgot the operator. Now the checker makes the call `add_P(a, b)` of it. In `l[i++] += b`, the place would be calculated twice, so this is an error.
 - **Tested** (2026-12-29): `crates/zcc/tests/integration/strings.rs` writes random programs and calculates each text in Rust at the same time. The interpreter and the emulator, with both versions of the library, give the same texts: about 7000 programs. They found two flaws: `"a" == "a"` compared addresses, and S9 in [zc_strings](zc_strings.md). Eight breaks on purpose in the compiler and in both libraries: the random programs find all of them.
 - **Afterwards (2026-12-29):** the smaller size travels (D271), `find_passed_size` in `lowering/strings.rs`. From a hidden place, a joined text is copied only up to its 0, with a step of its own: the last piece says how many bytes are left, so `LDIR` gets `size - left + 1`. For 10 characters in a `str[255]`, the statement `mine = "* " + name + '!'` needs 1472 T instead of 6483 T. The `verifier` cannot know this number, so the generator claims the largest one. The text of a function is still copied with its whole place, because it does not say where it ends. It will with S7. Seven more breaks, all found; 3500 more random programs without a difference.
-- **Speed of the two libraries**, for each character: `append_str` 50 T in assembly, 525 T in ZC (865 T with `text[i]`, before it used a pointer); `find_end` 33 and 300; `is_equal_str` 49 and 498. The compiler keeps all variables in the frame. With registers, the loop in ZC would need about 71 T, counted by hand. A good measure for the optimizer.
+- **Speed of the two libraries**, for each character: `append_str` 50 T in assembly, 525 T in ZC (865 T with `text[i]`, before it used a pointer); `find_str_end` 33 and 300; `is_equal_str` 49 and 498. The compiler keeps all variables in the frame. With registers, the loop in ZC would need about 71 T, counted by hand. A good measure for the optimizer.
 
 **Values in texts, `$"n = {n}!"`** (first part of step 4, 2026-12-29). Lexer, `parser/expressions.rs`, `checker/strings/interpolation.rs`, `lowering/strings.rs`. The syntax is that of C#; no source was read.
 
@@ -489,7 +489,7 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **Each piece at its turn (D288, 2026-12-30).** `write_string` in `lowering/strings.rs` calculates a piece and writes it before it looks at the next one. So a function that changes something needs no special care. `checker/strings/buffers.rs` compares the *names* in the source: if the target is named, other than as the first piece of a `=`, the whole text goes to a second buffer (C1010). It replaces `checker/direct.rs`, which looked for functions that could run late, and the search for texts in `checker/results.rs`. What a line does not show, such as a function that reads the global target, is up to the programmer.
 - **Short functions** never write more than their type allows, such as `format_u16`. They get all the space that is left. Others get at most the size of their type (D271), and the difference is added afterwards: `t3 = t2 + 10`. If only the running program knows the space, a comparison finds the smaller size. One trap: a short function can itself get more than its type says, so it must not take its own type for the limit. The first try limited the size inside of each function, but this made `join` in `people.zc` larger by 68 bytes.
 - **Without a `return`** (`#pragma unreturned on`), such a function now gives back an empty text. The caller goes on at the end, so there has to be one.
-- **Stars** (`#pragma stroverflow(stars)`, D277): a hidden place, `call format_u16(&t1, 6, n)`, `append_value(&line + 4, 16, &t1)`. `append_value` goes on as `append_str` does, but if the 0 has not been reached at the end of the place, it begins again and writes stars. Where a value always fits, this is not needed, and the direct way is taken.
+- **Stars** (`#pragma stroverflow(stars)`, D277): a hidden place, `call format_u16(&t1, 6, n)`, `append_str_or_stars(&line + 4, 16, &t1)`. `append_str_or_stars` goes on as `append_str` does, but if the 0 has not been reached at the end of the place, it begins again and writes stars. Where a value always fits, this is not needed, and the direct way is taken.
 - **`C1012`** compares the largest length of all pieces with the size of the place. If this is not known, it warns, too, so it is off by default.
 - **Found by the random programs:** `line += $"{n}"` with a hidden place wrote the number into a place as large as all of `line`, and the copy cut it off afterwards: `10` for 100. Now the pieces get the size that is really left.
 - **Speed** of `mine = $"n = {n}!"`: 1005 T with n = 5, 1487 T with 12345, 2081 T with 59999, of these 551, 1033 and 1627 T in `format_u16`. Through a hidden place, it was 1257, 1939 and 2533 T. With the library in ZC, 5868, 18,038 and 37,904 T. A program with only `line = $"n = {n}!"` has 185 bytes instead of 232.
@@ -508,20 +508,20 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 **Width, `{n,5}` and `{n,-5}`** (D292, D294, D295, 2026-12-30).
 
 - **Checker:** `apply_width` in `checker/strings/interpolation.rs` puts an `AlignedString` around the value, with the type `str[width + 1]`. A constant and a `char` get their spaces here. `find_least_length` in `concatenation.rs` adds up what is certain, for the error of D294; a `char` counts there now, too, so `"abc" + c` in a `str[4]` is an error.
-- **Lowering:** `write_aligned` in `lowering/strings.rs` writes the value into a field of width + 1 bytes and moves it, and the next piece begins at a known distance. Where the field may not fit, `add_aligned` makes it in a buffer without a name first, and `append_str` or `append_value` (stars) copies it.
-- **Two new steps,** `align_right(position, size, width)` and `align_left(position, size)`. What the value left says how many spaces are missing, so no length is calculated. The Z80 moves the characters with `LDDR`.
+- **Lowering:** `write_aligned` in `lowering/strings.rs` writes the value into a field of width + 1 bytes and moves it, and the next piece begins at a known distance. Where the field may not fit, `add_aligned` makes it in a buffer without a name first, and `append_str` or `append_str_or_stars` (stars) copies it.
+- **Two new steps,** `align_str_right(position, size, width)` and `align_str_left(position, size)`. What the value left says how many spaces are missing, so no length is calculated. The Z80 moves the characters with `LDDR`.
 - **Speed** of `mine = $"{n,5}"` with n = 42: 1376 T, `{n,-5}` 1227 T, `{n,8:X4}` 1367 T; without a width 961 T. In ZC 13,449, 11,483, 12,244 and 10,274 T.
 - **Tested:** all lengths and widths with both libraries, 4000 random programs, eight breaks on purpose, all found. Tapes of existing programs are the same, byte for byte.
 - **Values further inside,** as in `{$"{n}!",5}` and `{is_on ? $"{n}" : "x"}`: `find_overflow` and `find_cut_value` look for them, so stars and `C1012` see them, too. Such a piece becomes stars as a whole. A `[careful]` function gets a place of its own with a width, too.
 - **Not covered:** `C1012` says nothing about a constant number that is cut off, `{name}{12345}`, because it is an ordinary piece of the string by then.
 - **Idea for step 11:** `{n:X4}` always has 4 characters, so `{n,8:X4}` could have constant spaces.
 
-**Strings in pieces, part 1** (D266 to D270, 2026-12-30): `show("hello")` and `show(name)` for a parameter `Piece`.
+**Strings in pieces, part 1** (D266 to D270, 2026-12-30): `show("hello")` and `show(name)` for a parameter `str_callback`.
 
 - **Checker:** `checker/strings/pieces.rs`. `is_piece_type` looks at the types of the parameter's function; attributes such as `[register]` are not possible there. A string argument becomes `StringPieces` around a `const str`. So everything that can be a `const str` works, also `$"..."` through its buffer. Only arguments, as the callback ends with the statement.
-- **Lowering:** a constant is data with `DataPart::Callback` in front, 3 bytes, if the library has `produce_constant`. Everything else is a new step, `callback produce_str(&name, ...) at &t1`, which writes 6 bytes into a place without a name.
+- **Lowering:** a constant is data with `DataPart::Callback` in front, 3 bytes, if the library has `get_const_str_ptr`. Everything else is a new step, `callback get_str_ptr(&name, ...) at &t1`, which writes 6 bytes into a place without a name.
 - **Interpreter:** it notes which address is a callback and for which string, and forgets it when the function ends.
-- **Generator:** `write_callback`. The library has `produce_str` in both versions, and `produce_constant` only for the Z80.
+- **Generator:** `write_callback`. The library has `get_str_ptr` in both versions, and `get_const_str_ptr` only for the Z80.
 - **Costs** with the string `hello`: 742 T more than a parameter `const char*` for a constant, 1003 T for a variable. Most of it is the function that asks: it calls through the pointer twice, for piece 0 and for the end.
 - **Tested:** strings of all kinds in 4000 random programs, with both libraries and in the interpreter; eight breaks on purpose, all found. Tapes of existing programs are the same, byte for byte, with the same library.
 - **Ideas for step 11:** for a global `str`, the 6 bytes could be in the program, too, and the code that writes them would be gone. The address of `&t1` is calculated twice.
@@ -532,7 +532,7 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **What must not change:** only the address of a string variable is stored. A call, or an assignment that can store a character, behind it in the string or in a later argument, leads to a buffer; so does a parameter that can write to it. The search for this is that of D288, `is_named`. A `const str` is left out on purpose: its length is unknown, so the only other choice would be an error.
 - **Not found**, as with D288: a function that asks for pieces and changes a global variable in the string before that.
 - **Lowering:** `lowering/pieces.rs` fills the block and builds the hidden function directly in intermediate code, `print_line.1.pieces`. `translate_function` returns it with the function. It goes where the constants of the function go.
-- **Interpreter:** a callback has the name of a function and its first value. Only `produce_str` and `produce_constant` are carried out by the interpreter itself.
+- **Interpreter:** a callback has the name of a function and its first value. Only `get_str_ptr` and `get_const_str_ptr` are carried out by the interpreter itself.
 - **Generator:** nothing new. The hidden function is one like any other.
 - **Costs:** 500 to 700 T more for each piece than with a buffer. Most of it is the frame of the hidden function, the `switch` with one comparison after the other, and values that go through the frame.
 - **Tested:** `gather` in the random programs, with functions that change a string at the wrong moment; twelve breaks on purpose, all found. Tapes of programs without such strings are the same, byte for byte.
@@ -551,24 +551,24 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 
 - **The rule:** a buffer if the length is known, at most 255 bytes, and `size - values - longest written piece <= 35 + 45 * values + 25 * written pieces`, but pieces if there is neither a value nor a written piece. On the left is the stack that pieces save, on the right the program that they cost. The numbers come from about 30 measured strings, and were measured again after the callbacks became shorter; the 35 was 20 before.
 - **In the checker,** because a buffer needs no copies of what can change. `verify_string_pieces` makes the pieces with their copies first, compares, and takes the original string for the buffer.
-- **Without `produce_str`** in the library, it stays pieces, so the rule causes no new error.
+- **Without `get_str_ptr`** in the library, it stays pieces, so the rule causes no new error.
 - **Measured** before and after, with `print` of the ROM: `$"Score {n}"` 20640 and 19343 T, 64 and 68 bytes of stack, 814 and 711 bytes of program.
 - **Tested:** the limit of 16 kinds of pieces to the character; the stack against what lowering makes; random programs, more than half of the strings with a piece of unknown length, so that pieces are still tested; ten breaks on purpose. One was only found after another test: an address with a changing index that counted as fixed.
 - **An idea:** a table for each string and one function in the library that goes through it, instead of a hidden function for each string.
 
-**Strings in pieces, part 4** (2026-12-30): `print` and `print_at` in `library/z80/spectrum48/original/rom.zc` take a `Piece` (D267).
+**Strings in pieces, part 4** (2026-12-30): `print` and `print_at` in `library/z80/spectrum/basic48/rom.zc` take a `str_callback` (D267).
 
-- **In assembly,** 26 and 12 bytes. In ZC, a `print` with pieces would need about 150. `rom.zc` imports `<strings.zc>` now, so `Piece` and the other names there are taken in each program that prints.
-- **Examples:** `print_centred` passes its `get_piece` on to `print_at`. In `scores.zc`, `name` was a `char[8]` and is a `str[8]`, as a `char*` is no string without a cast.
-- **Size of the examples,** before and after: `centred` 1054 and 908 bytes, `game` 3910 and 3843, `months` 568 and 537, `numbers` 920 and 880, `scores` 1148 and 1096, `text` 595 and 534. Only `people` is larger, 1917 and 2233: it prints ten strings from memory, and each one needs 31 bytes more. The next step improves this.
-- **Tested** on the Spectrum: `verify_print` with all kinds of strings, a function of the program as a `Piece`, and one that passes its `Piece` on; `verify_centred`; six breaks on purpose, all found.
+- **In assembly,** 26 and 12 bytes. In ZC, a `print` with pieces would need about 150. `rom.zc` imports `<strings.zc>` now, so `str_callback` and the other names there are taken in each program that prints.
+- **Examples:** `print_centered` passes its `get_piece` on to `print_at`. In `scores.zc`, `name` was a `char[8]` and is a `str[8]`, as a `char*` is no string without a cast.
+- **Size of the examples,** before and after: `centered` 1054 and 908 bytes, `game` 3910 and 3843, `months` 568 and 537, `numbers` 920 and 880, `scores` 1148 and 1096, `text` 595 and 534. Only `people` is larger, 1917 and 2233: it prints ten strings from memory, and each one needs 31 bytes more. The next step improves this.
+- **Tested** on the Spectrum: `verify_print` with all kinds of strings, a function of the program as a `str_callback`, and one that passes its `str_callback` on; `verify_centered`; six breaks on purpose, all found.
 
 **Shorter callbacks** (2026-12-30), agreed with the owner after part 4.
 
 - **A string that is always at the same address** has its callback in the program: `add_fixed_callback` in `lowering/addresses.rs`, a new `DataPart::Jump`. Two calls with the same string share it, unless their constants go to different sections. `print(name)` twice: 551 and 497 bytes, 42 and 36 bytes of stack.
-- **A string in pieces with nothing in its block** needs no block. The hidden function gets only the number, so it is an ordinary `Piece`, and its address is passed directly. `$"{name}!"` with a `name` outside of functions: 560 and 541 bytes, 58 and 36 bytes of stack.
-- **All others:** `store_str_callback` in `library/z80/strings.zc` writes the 6 bytes. `operators` makes a call of the step if the program has the function and at least two such steps. Ten bytes less for each one, 17 once. `print(l)` three times: 602 and 589 bytes. The interpreter still sees the step.
-- **Size of the examples:** `people` 2233 and 2126 bytes, `centred` 908 and 873; the others are the same.
+- **A string in pieces with nothing in its block** needs no block. The hidden function gets only the number, so it is an ordinary `str_callback`, and its address is passed directly. `$"{name}!"` with a `name` outside of functions: 560 and 541 bytes, 58 and 36 bytes of stack.
+- **All others:** `store_str` in `library/z80/strings.zc` writes the 6 bytes. `operators` makes a call of the step if the program has the function and at least two such steps. Ten bytes less for each one, 17 once. `print(l)` three times: 602 and 589 bytes. The interpreter still sees the step.
+- **Size of the examples:** `people` 2233 and 2126 bytes, `centered` 908 and 873; the others are the same.
 - **Tested:** 4000 random programs; the routine with all registers; ten breaks on purpose. Three were only found after more tests, and one is harmless.
 
 **`#pragma strbuffer(library)`** (D281, D289, 2026-12-30). Only second buffers, not those without a name.
@@ -617,7 +617,7 @@ Only the last one is slower and 34 bytes longer: a byte for the number would be 
 | | Few bytes | More |
 |---|---|---|
 | Copy, `HL` to `DE` | up to 5: `LDI` for each, 16 T | `LD BC,n`, `LDIR`: 5 T, and 21 T for each |
-| Clear | up to 9: `LD (HL),A`, `INC HL`, 13 T for each | store one 0, and `LDIR` copies it to its neighbour, that one to the next |
+| Clear | up to 9: `LD (HL),A`, `INC HL`, 13 T for each | store one 0, and `LDIR` copies it to its neighbor, that one to the next |
 | To the stack | up to 8: `LD D,(HL)`, `DEC HL`, `LD E,(HL)`, `DEC HL`, `PUSH DE`, 37 T for 2 bytes | move `SP` down, `LDIR` |
 
 The first way is faster but grows with each byte. As with `switch`, it is used while it is at most about twice as large.
@@ -658,10 +658,10 @@ The first way is faster but grows with each byte. As with `switch`, it is used w
 |---|---|
 | `library/generic` | every processor |
 | `library/z80` | every Z80 |
-| `library/z80/spectrum48` | the machine, with any ROM |
-| `library/z80/spectrum48/original` | the original ROM |
+| `library/z80/spectrum` | the machine, with any ROM |
+| `library/z80/spectrum/basic48` | the original ROM |
 
-`--platform z80/spectrum48/original` begins at the last one and goes up to `generic`; the first hit counts. The `-L` directory itself is searched last. With several `-L`, all this is done for one after the other. Without `--platform`, only `generic` and the directory itself are searched. A platform that no library has is a mistake on the command line.
+`--platform z80/spectrum/basic48` begins at the last one and goes up to `generic`; the first hit counts. The `-L` directory itself is searched last. With several `-L`, all this is done for one after the other. Without `--platform`, only `generic` and the directory itself are searched. A platform that no library has is a mistake on the command line.
 
 - **Short name,** `<multiply.zc>`: the version for the platform. **Full path,** `<generic/multiply.zc>`: always this one.
 - **The file is what a platform replaces,** never a single function. So libraries consist of small files: `arithmetic.zc` only imports `multiply.zc` and `divide.zc`, and a platform can have only one of them.
@@ -783,7 +783,7 @@ all registers take part.
 
 | Idea | Source |
 |---|---|
-| Registers as colours of a graph, values that meet get different ones | Chaitin and others, 1981 |
+| Registers as colors of a graph, values that meet get different ones | Chaitin and others, 1981 |
 | Order by gain, divided by the length | Chow and Hennessy, *The priority-based coloring approach to register allocation*, 1990 |
 | Simpler alternative: go through the function once from start to end | Poletto and Sarkar, *Linear scan register allocation*, 1999. Built for fast compiling, which we do not need |
 | Best possible result for few, irregular registers such as those of the Z80 | Krause, *Optimal register allocation in polynomial time*, 2013, used in SDCC. A later alternative for 5 |
@@ -891,7 +891,7 @@ One list has all rules. After each stage, one loop runs those that read its resu
 - A pragma holds for places, so a rule may have to run even if it is off in one file.
 - Rules change nothing. Leaving one out never changes the program.
 - *Errors* stay in the stages: with a wrong type or an unknown name, the stage itself cannot go on.
-- A stage that knows something, such as a register hint it could not fulfil, only records it as a fact. The rule makes the warning.
+- A stage that knows something, such as a register hint it could not fulfill, only records it as a fact. The rule makes the warning.
 
 | First rules | Reads |
 |---|---|
@@ -914,9 +914,9 @@ This is how checkers such as Clippy for Rust are built: many small rules, each w
 - **Variables:** with `--debug-file`, `debug_type` and `debug_variable` tell the debugger types and places, see "Local variables of ZC" in [debugger](debugger.md).
 - **Mistakes** that only matter now: no section (D192) and an `extern` without an address (D208), both `C0813`, and a tape without `main`, `C0814`. All are reported at once, also gaps. If `zasm` rejects the text, `--assembly` still writes it. A full section is found by `zasm`, too.
 - **Missing:** `[at]` without `extern`, and anything in a `noload` section (10).
-- **Tested** (2026-12-28): 36 random programs with 28,800 calls, with start values of all kinds, went through writer and assembler to the emulator. No difference to the interpreter; a wrong start value on purpose was found. `crates/zcc/tests/integration/spectrum.rs` loads `colours.zc` from a tape
-  in the emulated Spectrum, compares the colours and waits for the `0 OK` of BASIC.
-- **Measured:** `colours.zc` has 236 bytes and needs 415,000 T-states to draw the 768 places once, so 540 T for each.
+- **Tested** (2026-12-28): 36 random programs with 28,800 calls, with start values of all kinds, went through writer and assembler to the emulator. No difference to the interpreter; a wrong start value on purpose was found. `crates/zcc/tests/integration/spectrum.rs` loads `colors.zc` from a tape
+  in the emulated Spectrum, compares the colors and waits for the `0 OK` of BASIC.
+- **Measured:** `colors.zc` has 236 bytes and needs 415,000 T-states to draw the 768 places once, so 540 T for each.
 
 ## Placement
 
@@ -929,64 +929,64 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 |---|---|---|
 | 1 | Lexer, for the complete language | `--show tokens`, unit tests |
 | 2 | Parser for expressions: order of operators | `zcc --expression "a + b * c"` |
-| 2a | Colours for `.zc` in the VS Code extension (order set by the owner). Done, see [vscode](vscode.md) | a sample in the editor |
+| 2a | Colors for `.zc` in the VS Code extension (order set by the owner). Done, see [vscode](vscode.md) | a sample in the editor |
 | 3a | Simple statements: assignments, `x++`, calls, variables, `return`, blocks. Done | `zcc --statement "x += 2;"` |
 | 3b | `if`, loops, `switch`, `asm`. Done | `zcc --statement` with the loop of `game.zc` |
-| 3c | Functions, parameters, attributes, `extern`, global variables. Done | `zcc --show tree library/z80/spectrum48/original/rom.zc -L library` |
+| 3c | Functions, parameters, attributes, `extern`, global variables. Done | `zcc --show tree library/z80/spectrum/basic48/rom.zc -L library` |
 | 3d | `struct`, `enum`, `typedef`, `section`, `import`, `use section`. Done | `zcc --show tree`, the samples as trees |
 | 3e | Going on after a mistake. Done | `zcc examples/messages.zc` |
 | 4a | Calculating constants. Done | `zcc -D SIZE=4 --value "SIZE * 2 + 1"` |
 | 4b | `#define`, `#pragma warning`. Done | `zcc --show tree examples/conditions.zc` |
 | 4c | `#if`, `#elif`, `#ifdef`, `#else`, `#endif`. Done | the same with `-D LIVES=9 -D DEBUG` |
 | 4d | `import`. Done | `zcc --show tree -L examples/circle/library examples/circle/ping.zc` |
-| 4e | `#` lines in the grammar and its test, colours. Done | [zc-grammar](../../zc-grammar.md), `cargo test -p zcc grammar:: -- --nocapture` |
-| 5a | Names of the whole program; `char` and the reserved words. Done | `zcc --show names examples/z80/spectrum48/original/game.zc` |
+| 4e | `#` lines in the grammar and its test, colors. Done | [zc-grammar](../../zc-grammar.md), `cargo test -p zcc grammar:: -- --nocapture` |
+| 5a | Names of the whole program; `char` and the reserved words. Done | `zcc --show names examples/z80/spectrum/basic48/game.zc` |
 | 5b | Types, sizes, constants. Done | the same, and `examples/names.zc` |
 | 5c | Local names. Done | the same |
 | 5d | Types of expressions, conversions, warnings, `#pragma wide`, constant functions; also conditions, arguments and values of `return`. Done | `zcc --show types examples/types.zc` |
 | 5e | Statements: `switch`, places of jumps, code that is never reached, missing `return`, variables without a value; three pragmas. Done | `zcc examples/statements.zc` |
 | 5f-1 | A list of all attributes. Done | `zcc examples/z80/attributes.zc` |
-| 5f-2 | Sections, `[noreturn]`, general rules of `[interrupt]`. Done | `zcc --show names examples/z80/spectrum48/sections.zc` |
+| 5f-2 | Sections, `[noreturn]`, general rules of `[interrupt]`. Done | `zcc --show names examples/z80/spectrum/sections.zc` |
 | 5f-3 | Registers of the target. Done | `zcc examples/z80/registers.zc` |
 | 5f-4 | Rules between attributes. Done | `zcc examples/z80/combinations.zc` |
-| 6a | The checker keeps the statements with their typed expressions. Done | `zcc --show types examples/z80/spectrum48/original/game.zc` |
+| 6a | The checker keeps the statements with their typed expressions. Done | `zcc --show types examples/z80/spectrum/basic48/game.zc` |
 | 6b | Lowering of assignments, calculations, `return`; the interpreter. Done | `zcc --show intermediate examples/steps.zc`, `--run "mix(1, 6)"` |
 | 6c | Conditions, loops, `switch`. Done | the same, `--run "count_bits(5)"` |
 | 6d-1 | Addresses: global and `static` variables, pointers, arrays, start values. Done | `zcc --show intermediate examples/memory.zc`, `--run "find_largest()"` |
 | 6d-2 | Structs, copying them, start values of arrays and structs in functions. Done | `zcc --show intermediate examples/structures.zc`, `--run "move_all(3)"` |
 | 6e-1 | Calls: arguments, results, structs. Done | `zcc --show intermediate examples/calls.zc`, `--run "add_digits(1234)"` |
 | 6e-2 | Operators of structs, `[atreturnaddress]`, `asm`, `[careful]`. Done | `zcc --show intermediate examples/z80/foreign.zc`, `--run "is_in_front()"` |
-| 6e-3 | Function pointers. Done | `zcc --show intermediate examples/z80/spectrum48/original/pointers.zc`, `--run "calculate(1, 9, 5)"`; `zcc examples/z80/function_types.zc` |
-| 7a | Z80 generator: stack frame, parameters, calculations, memory. Done | `zcc --show instructions examples/z80/spectrum48/instructions.zc` |
+| 6e-3 | Function pointers. Done | `zcc --show intermediate examples/z80/spectrum/basic48/pointers.zc`, `--run "calculate(1, 9, 5)"`; `zcc examples/z80/function_types.zc` |
+| 7a | Z80 generator: stack frame, parameters, calculations, memory. Done | `zcc --show instructions examples/z80/spectrum/instructions.zc` |
 | 7b | Comparisons and jumps. Done | the same: `count_bits`, `is_between` |
-| 7c | The writer: text for `zasm`, sections, a tape file. Done | `zcc examples/z80/spectrum48/colours.zc --tap FILE`, then `tape run FILE` in the debugger |
+| 7c | The writer: text for `zasm`, sections, a tape file. Done | `zcc examples/z80/spectrum/colors.zc --tap FILE`, then `tape run FILE` in the debugger |
 | 7c+ | Debugging in `zdb`: lines of the source, `variables`, `print`. Done | [debugger](../../debugger.md#zc-programs) |
-| 4j | The same in VS Code: building, breakpoints, variables. Written | `F5` on `colours.zc`, see [vscode](vscode.md) |
-| 7d | Random programs as a test; values share places in the frame. Done | `cargo test -p zcc random::`; `combine` in `zcc --show instructions examples/z80/spectrum48/instructions.zc` |
+| 4j | The same in VS Code: building, breakpoints, variables. Written | `F5` on `colors.zc`, see [vscode](vscode.md) |
+| 7d | Random programs as a test; values share places in the frame. Done | `cargo test -p zcc random::`; `combine` in `zcc --show instructions examples/z80/spectrum/instructions.zc` |
 | 8a | Table of effects, compared with the emulator. Done | `cargo test -p zasm effects::` |
-| 8b | The verifier. Done | `zcc --show contents examples/z80/spectrum48/instructions.zc` |
-| 9a | Calls between functions: arguments, several results, recursion. Done | `zcc examples/z80/spectrum48/original/triangles.zc --tap FILE`; `draw_triangle` with `--show instructions` |
-| 9b | `[register]`, `[returns]`, `[stack]`, `[changes]`: routines of the ROM. Done | `zcc examples/z80/spectrum48/original/text.zc -L library --platform z80/spectrum48/original --tap FILE`: text on the screen |
-| 9c-1 | `*`, `/`, `%`, with `import <arithmetic.zc>`; `[naked]` functions. Done | `zcc examples/z80/spectrum48/original/numbers.zc -L library --platform z80/spectrum48/original --tap FILE` |
-| 9c-2 | Calls through function pointers. Done | `zcc examples/z80/spectrum48/original/curves.zc -L library --platform z80/spectrum48/original --tap FILE` |
-| 9c-3 | Libraries for platforms. Done | `zcc examples/z80/spectrum48/original/numbers.zc -L library --sizes`, then the same with `--platform z80/spectrum48/original` |
-| 9c-4 | `switch`: comparisons or a table (D216). Done | `zcc examples/z80/spectrum48/original/months.zc -L library --platform z80/spectrum48/original --show instructions`; the same with `--tap FILE`; `game.zc` can be played |
-| 9c-5 | Structs and lists: copying, by value, as results. Done | `zcc examples/z80/spectrum48/original/scores.zc -L library --platform z80/spectrum48/original --show instructions`; the same with `--tap FILE` |
-| 9c-6 | Texts: `str`, in five steps (see [zc_strings](zc_strings.md)). Steps 1 to 3, the types, the hidden sizes, and copying, joining and comparing, step 4, values in strings and `print` in pieces, and step 5, strings in the debugger. Done | `zcc examples/z80/spectrum48/original/people.zc -L library --platform z80/spectrum48/original --tap FILE` |
+| 8b | The verifier. Done | `zcc --show contents examples/z80/spectrum/instructions.zc` |
+| 9a | Calls between functions: arguments, several results, recursion. Done | `zcc examples/z80/spectrum/basic48/triangles.zc --tap FILE`; `draw_triangle` with `--show instructions` |
+| 9b | `[register]`, `[returns]`, `[stack]`, `[changes]`: routines of the ROM. Done | `zcc examples/z80/spectrum/basic48/text.zc -L library --platform z80/spectrum/basic48 --tap FILE`: text on the screen |
+| 9c-1 | `*`, `/`, `%`, with `import <arithmetic.zc>`; `[naked]` functions. Done | `zcc examples/z80/spectrum/basic48/numbers.zc -L library --platform z80/spectrum/basic48 --tap FILE` |
+| 9c-2 | Calls through function pointers. Done | `zcc examples/z80/spectrum/basic48/curves.zc -L library --platform z80/spectrum/basic48 --tap FILE` |
+| 9c-3 | Libraries for platforms. Done | `zcc examples/z80/spectrum/basic48/numbers.zc -L library --sizes`, then the same with `--platform z80/spectrum/basic48` |
+| 9c-4 | `switch`: comparisons or a table (D216). Done | `zcc examples/z80/spectrum/basic48/months.zc -L library --platform z80/spectrum/basic48 --show instructions`; the same with `--tap FILE`; `game.zc` can be played |
+| 9c-5 | Structs and lists: copying, by value, as results. Done | `zcc examples/z80/spectrum/basic48/scores.zc -L library --platform z80/spectrum/basic48 --show instructions`; the same with `--tap FILE` |
+| 9c-6 | Texts: `str`, in five steps (see [zc_strings](zc_strings.md)). Steps 1 to 3, the types, the hidden sizes, and copying, joining and comparing, step 4, values in strings and `print` in pieces, and step 5, strings in the debugger. Done | `zcc examples/z80/spectrum/basic48/people.zc -L library --platform z80/spectrum/basic48 --tap FILE` |
 | 9d | The table of places for variables, `pinned`, `register` (D239, D242), one after the other | the same programs with `--locals` |
 | 9e | `asm` in other functions; `[atreturnaddress]`; `[interrupt]`; the second set of registers. The order is open | `calls.zc`, `pointers.zc` |
 | 10 | `inline`, the rest of sections (`noload`, `[at]` without `extern`) | the samples run |
 | 11 | Optimizations one by one, registers first | code before and after |
 
-`game.zc` and other programs in `examples/z80/spectrum48` also need `-L library --platform z80/spectrum48/original`.
+`game.zc` and other programs in `examples/z80/spectrum` also need `-L library --platform z80/spectrum/basic48`.
 
 **Before step 11: three places for local variables (D239).** `--locals stack|pinned|register`; see [optimizations](optimizations.md#variables-at-fixed-addresses). The default is the stack (D240).
 
 **To do: names in the library (owner, 2026-12-30).** Go through all names in `library/` and free those that programs typically want for themselves.
 
-- *Global names* are taken as soon as the file is imported. Candidates: `display`, `colours`, `keys`, `plot`, `beep`, `BRIGHT`, `FLASH`; `ADD`, `MULTIPLY`, `DELETE`, `END` and others in `float.zc`.
+- *Global names* are taken as soon as the file is imported. Candidates: `display`, `colors`, `plot`, `beep`, `BRIGHT`, `FLASH`.
 - *Parameters and local variables* are in the way, too: a program with a global `value`, `position`, `row` or (generic library) `count` gets `C0502` in a file of the library. Renaming them one by one does not end, as every library has such names.
-- *`Piece`* (`<strings.zc>`) shall get another name (owner); proposed are `StringSource`, `StringPieces` and `StringProducer`. The compiler does not know the name. When: after `print($"...")` is finished, as that changes the same files. First a list of old and new names, on which the owner decides.
+- **Done (2026-12-31, D311 to D313):** the first list of new names, such as `str_callback`, `find_str_end`, `key_rows` and `F5_ADD`. Still taken by the library: `display`, `colors`, `plot`, `beep`, `BRIGHT` and `FLASH`.
 Proposed, not decided: a local name only collides with global names of its own file and of the files that this one imports.
 
 **Done: names in the Rust code for `str` (owner, 2026-12-30).** "Text" can also be the text of a message or of a source file, so everything about `str` is called *string* now, also in the messages, in `--show`, and in the grammar (`STRING`, `interpolated_string`). The files are `checker/strings.rs` with `concatenation`, `interpolation` and `buffers` below it, and `lowering/strings.rs`; the unit tests follow. "Text" stays for messages, source files and assembly. The programs that the compiler makes are the same, byte for byte. The library still says `text` in its comments and parameters; that belongs to the names in the library, above.
@@ -1015,7 +1015,7 @@ Still there, each one a question for the owner:
 | What | Where | On another processor |
 |---|---|---|
 | A `str` has at most 255 bytes, and its size is a `u8` | `checker/strings.rs`, the steps for strings | known, D283 |
-| `\n` is 13, as on the Spectrum | `TEXT_LINE_END` in `target.rs`, from `zedex/src/platform/spectrum/rom.rs` | belongs to the ROM (owner), not to the processor: the last part of `--platform z80/spectrum48/original` |
+| `\n` is 13, as on the Spectrum | `TEXT_LINE_END` in `target.rs`, from `zedex/src/platform/spectrum/rom.rs` | belongs to the ROM (owner), not to the processor: the last part of `--platform z80/spectrum/basic48` |
 | Fields of a struct have no gaps | `checker/types.rs` | wrong where 2 bytes have to be at an even address, as on the 68000 |
 | Distances in arrays of at most 256 bytes are calculated with 8 bits (D220) | `lowering/addresses.rs`, `SMALL_SIZE` | right everywhere, but only better with 8 bits |
 | An address has 16 bits: `[at(...)]`, a pointer in a register, the values of an `enum` | `checker/sections.rs`, `attributes.rs`, `registers.rs`, `values.rs` | wrong with larger addresses |

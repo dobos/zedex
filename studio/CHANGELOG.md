@@ -6,9 +6,9 @@
 
 ## 0.7.1
 
-- ZC: in texts with values, `$"Score {n}"`, the values have the colours of expressions.
-- ZC: a format in a text, such as `{n:X4}`, has a colour of its own.
-- ZC: colours for `#pragma stroverflow(stars)` and `#pragma strbuffer(library)`.
+- ZC: in texts with values, `$"Score {n}"`, the values have the colors of expressions.
+- ZC: a format in a text, such as `{n:X4}`, has a color of its own.
+- ZC: colors for `#pragma stroverflow(stars)` and `#pragma strbuffer(library)`.
 
 ## 0.7.0
 
@@ -21,12 +21,12 @@
 
 ## 0.6.7
 
-- Assembly: `debug_type` and `debug_variable`, which the ZC compiler writes, have the colour of a statement.
-- Debug files: colours for the lines `type` and `variable`.
+- Assembly: `debug_type` and `debug_variable`, which the ZC compiler writes, have the color of a statement.
+- Debug files: colors for the lines `type` and `variable`.
 
 ## 0.6.6
 
-- ZC: colours for the types of function pointers, `function void Handler(u8 key);`.
+- ZC: colors for the types of function pointers, `function void Handler(u8 key);`.
 
 ## 0.6.5
 
@@ -34,24 +34,24 @@
 
 ## 0.6.4
 
-- ZC: colours for `#pragma fallthrough on`, `unreturned on` and `unassigned on`.
+- ZC: colors for `#pragma fallthrough on`, `unreturned on` and `unassigned on`.
 
 ## 0.6.3
 
-- ZC: colours for `#pragma wide on`.
+- ZC: colors for `#pragma wide on`.
 
 ## 0.6.2
 
-- ZC: `char` has the colour of a type, and so have the reserved words `u32`, `i32` and `f4`.
+- ZC: `char` has the color of a type, and so have the reserved words `u32`, `i32` and `f4`.
 
 ## 0.6.1
 
-- ZC: lines with `#` have their colours inside of `enum` and `section`, too.
+- ZC: lines with `#` have their colors inside of `enum` and `section`, too.
 - ZC: in `#define A B`, `A` is no longer shown as a type.
 
 ## 0.6.0
 
-- Colours for ZC sources (`.zc`). `asm` blocks have those of assembly.
+- Colors for ZC sources (`.zc`). `asm` blocks have those of assembly.
 - Comments with `Ctrl+/` and pairs of brackets in ZC sources.
 
 ## 0.5.1
@@ -97,7 +97,7 @@
 
 ## 0.1.0
 
-- Colours for assembly sources (`.asm`, `.inc`), debug files (`.dbg`) and
+- Colors for assembly sources (`.asm`, `.inc`), debug files (`.dbg`) and
   listings (`.lst`).
 - Comments with `Ctrl+/`, folding and indentation of blocks.
 - The command `Zedex: Show Version`.

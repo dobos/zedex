@@ -1,6 +1,6 @@
 // Functions for a look at the instructions of the Z80:
 //
-//     zcc --show instructions examples/z80/spectrum48/instructions.zc
+//     zcc --show instructions examples/z80/spectrum/instructions.zc
 //
 // Calls are in original/triangles.zc, *, / and % in original/numbers.zc, and
 // function pointers in original/curves.zc.
@@ -50,8 +50,8 @@ u16 add_all(u16 first, u16 second, u16 third, u16 fourth) {
 [at(0x5800)]
 extern u8 corner;
 
-void paint(u8 colour) {
-    corner = colour;
+void paint(u8 color) {
+    corner = color;
 }
 
 void swap(u8* first, u8* second) {
@@ -91,11 +91,11 @@ u8 find_root(u16 square) {
     return root;
 }
 
-// Fill all colours of the screen, 768 bytes. The first program will do this.
-void fill_colours(u8 colour) {
+// Fill all colors of the screen, 768 bytes. The first program will do this.
+void fill_colors(u8 color) {
     u8* place = 0x5800;
 
     for (u16 i = 0; i < 768; i++) {
-        *place++ = colour;
+        *place++ = color;
     }
 }

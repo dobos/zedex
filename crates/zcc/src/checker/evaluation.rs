@@ -5,10 +5,10 @@
 //!
 //! ```text
 //! u8 mix(u8 ink, u8 paper) { return paper << 3 | ink; }
-//! const u8 COLOUR = mix(1, 6);
+//! const u8 COLOR = mix(1, 6);
 //! ```
 //!
-//! The value is only needed for `COLOUR`, so it is calculated there. This goes
+//! The value is only needed for `COLOR`, so it is calculated there. This goes
 //! through the tree of the `return` with `ink` = 1 and `paper` = 6. Each step
 //! has the type that it has in the running program and loses the same bits, so
 //! a function gives the same result now and then.

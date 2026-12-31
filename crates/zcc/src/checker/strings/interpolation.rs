@@ -7,7 +7,7 @@
 //! | Value | Function |
 //! |---|---|
 //! | `u16` | `str[6] format_u16(u16 value)` |
-//! | `struct Point` | `str[14] format_Point(in Point value)` |
+//! | `struct point` | `str[14] format_point(in point value)` |
 //!
 //! The type of the result says how long the string can be. So the size of the
 //! whole is known, as in `str line = $"n = {n}!";`:

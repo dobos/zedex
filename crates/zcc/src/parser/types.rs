@@ -46,7 +46,7 @@ impl Parser<'_> {
             || RESERVED_WORDS.contains(word)
     }
 
-    /// Check whether a type and a new name follow, as in `Ball* ball`.
+    /// Check whether a type and a new name follow, as in `ball* moving`.
     ///
     /// # Returns
     /// True for a declaration, false for an expression such as `ball.x`.
@@ -65,7 +65,7 @@ impl Parser<'_> {
     /// * `sign` - The sign that has to follow.
     ///
     /// # Returns
-    /// True for `u8[5]`, `Ball*` and `Ball*[3]`. A name alone, or `name[5]`,
+    /// True for `u8[5]`, `ball*` and `ball*[3]`. A name alone, or `name[5]`,
     /// could also be a value.
     pub(super) fn is_type_before(&self, sign: Sign) -> bool {
         self.is_type_word(0)
@@ -80,7 +80,7 @@ impl Parser<'_> {
     /// * `start` - The offset of its first token.
     ///
     /// # Returns
-    /// The offset of the token behind `Ball`, `Ball*` or `Ball[2]*`, and
+    /// The offset of the token behind `ball`, `ball*` or `ball[2]*`, and
     /// whether it has a part that no value can have at its end: a `*`, `const`
     /// or `[]`. Nothing if there is neither a name nor a word such as `u8`.
     pub(super) fn find_type_end(&self, start: usize) -> Option<(usize, bool)> {

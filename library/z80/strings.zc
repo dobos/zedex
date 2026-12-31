@@ -5,17 +5,17 @@
 // left, as DJNZ is the fastest way to count.
 
 // See ../generic/strings.zc.
-function bool Piece(u8 number, out const char* text);
+function bool str_callback(u8 number, out const char* text);
 
 // A string that exists already is one piece. For print(name), the compiler
 // passes the address of 6 bytes, in the program or on the stack:
 //
 //     LD HL,name
-//     JP produce_str
+//     JP get_str_ptr
 //
 // A is the number of the piece.
 [naked, changes(AF)]
-bool produce_str(
+bool get_str_ptr(
     [register(HL)]
     const str text,
     [register(A)]
@@ -35,7 +35,7 @@ bool produce_str(
 // Write these 6 bytes. The compiler calls it for a string whose address only
 // the running program knows. For all others, the 6 bytes are in the program.
 [naked, changes(DE, HL)]
-void store_str_callback(
+void store_str(
     [register(HL)]
     char* place,
     [register(DE)]
@@ -48,8 +48,8 @@ void store_str_callback(
         INC HL
         LD (HL),D
         INC HL
-        LD (HL),0xC3        ; JP produce_str
-        LD DE,produce_str
+        LD (HL),0xC3        ; JP get_str_ptr
+        LD DE,get_str_ptr
         INC HL
         LD (HL),E
         INC HL
@@ -60,11 +60,11 @@ void store_str_callback(
 
 // The same for a constant. In front of its characters, there is
 //
-//     CALL produce_constant
+//     CALL get_const_str_ptr
 //
 // so their address is on the stack. RET goes back to who has asked.
 [naked, changes(AF)]
-bool produce_constant(
+bool get_const_str_ptr(
     [register(A)]
     u8 number,
     [register(HL)]
@@ -113,7 +113,7 @@ char* append_str(
 
 // 50 T-states for each character, like append_str.
 [naked, changes(AF, BC, DE)]
-char* append_value(
+char* append_str_or_stars(
     [register(HL)]
     char* position,
     [register(A)]
@@ -182,7 +182,7 @@ char* append_char(
 // where its 0 is, and A - 1 characters are missing. 21 T-states for each
 // character of the text, and 29 for each space.
 [naked, changes(AF, BC, DE)]
-char* align_right(
+char* align_str_right(
     [register(HL)]
     char* position,
     [register(A)]
@@ -225,7 +225,7 @@ char* align_right(
 
 // Write spaces behind a text, for a width as in {n,-5}. 29 T-states for each.
 [naked, changes(AF, B)]
-char* align_left(
+char* align_str_left(
     [register(HL)]
     char* position,
     [register(A)]
@@ -249,7 +249,7 @@ char* align_left(
 
 // 33 T-states for each character.
 [naked, changes(AF, B)]
-char* find_end(
+char* find_str_end(
     [register(HL)]
     char* position,
     [register(A)]

@@ -1,6 +1,6 @@
 # VS Code extension
 
-Phase 4. The main decisions and the layout are agreed (D69 to D71). 4a is done; 4b and 4c, too; 4d is written and committed; 4e is written and waits for the test of the owner. One extension for everything in this project: colours for our files, a viewer for
+Phase 4. The main decisions and the layout are agreed (D69 to D71). 4a is done; 4b and 4c, too; 4d is written and committed; 4e is written and waits for the test of the owner. One extension for everything in this project: colors for our files, a viewer for
 screens, building, and the debugger. ZC joins in phase 5.
 
 ## Wishes of the owner
@@ -26,7 +26,7 @@ The name was free in the VS Code Marketplace and in Open VSX on 2026-12-26, and 
 
 ### Why one repository
 Assembler, debug file, debugger protocol and extension change together. In one repository, one commit has a consistent
-state of all of them, and a test can compare the coloured words with those that `zasm` knows. The extension is built from
+state of all of them, and a test can compare the colored words with those that `zasm` knows. The extension is built from
 its own directory and has its own version. It can become a repository of its own later, with its history, if others
 want to use it without the rest.
 
@@ -39,7 +39,7 @@ text of the replies; every change of a text could break it.
 
     PC of the owner                    Server
     VS Code window    <--- SSH --->    extension (Node.js in the VS Code server)
-      colours, screen view               zasm, emulator, sources, files
+      colors, screen view                zasm, emulator, sources, files
 
 - `extensionKind` is `workspace`: the extension runs where the files are. Locally, both sides are the same computer.
 - The extension reads files only through `vscode.workspace.fs`, and connects only to ports of its own computer.
@@ -64,7 +64,7 @@ Like the usual scaffolding of the generator of Microsoft (`yo code`), without it
       icon.png                     drawn by us
       rules/                       our own rules for eslint: names and documentation
       languages/                   comments, brackets, folding for each language
-      syntaxes/                    colours for each language (TextMate grammars)
+      syntaxes/                    colors for each language (TextMate grammars)
       snippets/                    texts to insert, such as proc ... end proc
       src/extension.ts             start of the extension
       src/screen/                  4b: viewer; page/ is the part that runs in the window
@@ -84,13 +84,13 @@ so `launch.json` and `tasks.json` for developing the extension belong to the `.v
 - Node.js 26 and npm 11 from `/opt/miniconda3/envs/node/bin`. Packages go to `studio/node_modules/`, and the cache of npm to
   `studio/.npm-cache/` through `studio/.npmrc`. Both are ignored by git; `package-lock.json` is committed.
 - Packages for development only: `typescript`, `esbuild` (one file from all sources), `@types/vscode`, `@types/node`, `@vscode/vsce`
-  (packs the extension), `eslint`, `prettier`, `vscode-textmate` and `vscode-oniguruma` (test the colours without VS Code), `jsdom`
+  (packs the extension), `eslint`, `prettier`, `vscode-textmate` and `vscode-oniguruma` (test the colors without VS Code), `jsdom`
   (tests the page of the viewer without a browser).
   The finished extension contains none of them.
 - Tests run with the test runner of Node.js. What needs a window is kept thin and tested by the owner.
 - `npm run package` checks, tests, builds and writes `studio/build/zedex.vsix`.
 
-- `npm test` checks the colours of every word that `zasm` knows, of the examples, and of debug files and listings; also folding,
+- `npm test` checks the colors of every word that `zasm` knows, of the examples, and of debug files and listings; also folding,
   the snippets, the list of files in the package, and that the extension starts with a replacement for VS Code.
 - With a new version: change it in `package.json`, run `npm install --package-lock-only`, and describe it in `CHANGELOG.md`.
 - A new word in `zasm` also needs a place in `syntaxes/assembly.tmLanguage.json`; the tests tell.
@@ -111,9 +111,9 @@ Each step below gets a new version number, which the Extensions panel shows.
   and a publisher, here `dobos`. The repository is not checked and can be private.
 - With a public repository, links and pictures in `README.md` can come from it. A repository on GitHub can also publish by itself.
 - Rules for the package: icon as PNG, no SVG pictures in `README.md`, pictures only through `https`, at most 30 keywords,
-  a new version number each time. MIT is fine; the licence is in `LICENSE`.
+  a new version number each time. MIT is fine; the license is in `LICENSE`.
 - The package must not contain ROM, games or the disassembly. A test checks the list of its files.
-- Users also need `zasm` and the emulator for all but colours and screens. How they get them is open.
+- Users also need `zasm` and the emulator for all but colors and screens. How they get them is open.
 
 ## Settings and launch configurations
 
@@ -134,7 +134,7 @@ choice clear.
         "type": "zedex",
         "request": "launch",
         "name": "Debug the demo",
-        "program": "${workspaceFolder}/examples/z80/spectrum48/original/demo.asm",
+        "program": "${workspaceFolder}/examples/z80/spectrum/basic48/demo.asm",
         "rom": "${workspaceFolder}/third_party/spectrum-roms/48.rom",
         "machine": "spectrum48",
         "stopOnEntry": true,
@@ -149,15 +149,15 @@ choice clear.
 
 Each step ends with a version that the owner installs and tests.
 
-### 4a. Extension, colours, installing
+### 4a. Extension, colors, installing
 - Directory, build, tests, `.vsix`. A command `Zedex: Show Version` tells whether an update has arrived.
-- Colours for `.asm` and `.inc`: instructions, registers, statements, numbers, texts, comments, labels, macros. Then
+- Colors for `.asm` and `.inc`: instructions, registers, statements, numbers, texts, comments, labels, macros. Then
   `.dbg` files and listings.
 - Comments with `Ctrl+/`, brackets, folding and indentation of blocks such as `proc` ... `end proc`.
 - A test takes the words from the sources of `zasm`, so that no instruction or statement is forgotten.
-- Version 0.1.0 has the colours. 0.1.1 adds snippets and is there to practise an update.
-- **Done 2026-12-26:** the owner has seen the colours over SSH.
-- **Exit:** the owner has installed it over SSH, sees `demo.asm` in colours, and has installed one update.
+- Version 0.1.0 has the colors. 0.1.1 adds snippets and is there to practice an update.
+- **Done 2026-12-26:** the owner has seen the colors over SSH.
+- **Exit:** the owner has installed it over SSH, sees `demo.asm` in colors, and has installed one update.
 
 ### 4b. Screen viewer
 - Opens `.scr` files as a picture with 256 x 192 points: zoom, FLASH, grid of the character cells, attributes under
@@ -190,7 +190,7 @@ The owner may want a full editor for screens later. The code has room for it:
   The matchers already accept messages with columns and numbers with other letters, so `zcc` should write
   `FILE:LINE:COLUMN: error NUMBER: TEXT`.
 - `zasm` has no columns in its messages, so that the whole line is marked. Columns could come with 4h.
-- In workspaces that are not trusted, colours and screens work, but not building.
+- In workspaces that are not trusted, colors and screens work, but not building.
 - Settings, a task that runs `zasm`, and its errors and warnings at their lines and in the Problems panel.
 - **Exit:** `Ctrl+Shift+B` assembles the demo, and an error can be clicked.
 
@@ -264,12 +264,12 @@ Wish of the owner, 2026-12-26; no date yet. It needs no other step and can come 
   - Each line: number (2 bytes, high byte first), length (2 bytes, low byte first), contents, `0D`.
   - `A5` to `FF` are keywords, `80` to `8F` block graphics, `90` to `A4` user-defined graphics; `60` is the pound sign.
   - `0E` and 5 bytes behind each number are its value. `LIST` hides them. The value counts, not the digits.
-  - `10` to `15` with one byte are colours (INK, PAPER, FLASH, BRIGHT, INVERSE, OVER), `16` (AT) and `17` (TAB) have two bytes.
+  - `10` to `15` with one byte are colors (INK, PAPER, FLASH, BRIGHT, INVERSE, OVER), `16` (AT) and `17` (TAB) have two bytes.
     `06` to `0D` move the cursor.
   - The header tells where the program ends and the variables begin.
-- Proposal: codes that are no characters appear as marks such as `{INK 2}`, in another colour, and can be hidden. A number whose value
+- Proposal: codes that are no characters appear as marks such as `{INK 2}`, in another color, and can be hidden. A number whose value
   differs from its digits gets a mark, too. Machine code in a `REM` is shown in hexadecimal. Protected programs use all of this to
-  hide something, for example with INK and PAPER of the same colour; then the listing shows more than `LIST` on the Spectrum.
+  hide something, for example with INK and PAPER of the same color; then the listing shows more than `LIST` on the Spectrum.
 - To decide: the notation for these marks, if programs shall be written as text one day and turned into a tape.
 - The viewer for screens (4b) reads tapes already (`src/screen/screenFile.ts`). The reading of blocks moves out of it and is shared.
 - To decide: is this the page that opens with a click on a `.tap` file; a button that starts the tape in the emulator;
@@ -281,12 +281,12 @@ Wish of the owner, 2026-12-28: `.zc` files take breakpoints, and `launch.json` c
 **Written 2026-12-28** as 0.7.0. Tested with the real compiler and emulator, but not in a window of VS Code.
 Manual: `studio/README.md`. The adapter already used the same lines as `zdb`, so most was needed in the extension.
 
-    F5 --> launch.json: "program": ".../colours.zc"
+    F5 --> launch.json: "program": ".../colors.zc"
        --> tools.ts finds zcc by the ending .zc
-       --> zcc colours.zc --tap build/colours.tap --debug-file build/colours.dbg
+       --> zcc colors.zc --tap build/colors.tap --debug-file build/colors.dbg
            mistakes go to the Problems panel, and the start is given up
        --> emulator starts; the adapter loads the tape, and the debug file next to it
-       --> breakpoints in colours.zc become addresses
+       --> breakpoints in colors.zc become addresses
 
 - **Building:** `tools.ts` has an entry for `zcc`. A result that a tool does not know is left out, so that one setting serves both.
   The assembly becomes `game.zc.asm`, because `game.asm` could be a source of the user (D236).
@@ -301,19 +301,19 @@ Manual: `studio/README.md`. The adapter already used the same lines as `zdb`, so
 - **Source or assembly:** a button enters `level switch`. The adapter then reports a stop, because VS Code opens the other file
   only then.
 - Not done: changing values in *Watch*; other than that, everything can be changed in *Variables* or with `set`.
-- **Exit:** the owner stops in the loop of `colours.zc`, looks at a variable under the mouse and changes one.
+- **Exit:** the owner stops in the loop of `colors.zc`, looks at a variable under the mouse and changes one.
 
 ## Highlighting for ZC
 
-Wish of the owner, 2026-12-27: colours for `.zc` files, as soon as the syntax is settled. Like the words of `zasm`, the
-keywords should come from the compiler (`words.rs`), so that both never differ. `asm` blocks use the colours for assembly.
+Wish of the owner, 2026-12-27: colors for `.zc` files, as soon as the syntax is settled. Like the words of `zasm`, the
+keywords should come from the compiler (`words.rs`), so that both never differ. `asm` blocks use the colors for assembly.
 
 **Done** in version 0.6.0: `syntaxes/zc.tmLanguage.json`, `languages/zc.json`, `tests/languages/zc.test.ts`.
 
-- The tests take the keywords and signs from `words.rs`, so a new keyword without a colour makes them fail. In the samples,
-  every word must have a colour, and all types must be found.
-- Colours come from patterns for parts of a line, not from the parser. A type of our own is found by its place: in front of
-  another name (`Ball ball`), or in a cast by the rule of D131. The `*` must touch the type: `Ball* ball` is a declaration,
+- The tests take the keywords and signs from `words.rs`, so a new keyword without a color makes them fail. In the samples,
+  every word must have a color, and all types must be found.
+- Colors come from patterns for parts of a line, not from the parser. A type of our own is found by its place: in front of
+  another name (`ball_state ball`), or in a cast by the rule of D131. The `*` must touch the type: `ball_state* ball` is a declaration,
   `a * b` a multiplication. Names in capitals count as constants.
-- `sizeof(Ball)` and `Ball *ball` therefore stay without the colour of a type. Only a language server could know better.
+- `sizeof(ball_state)` and `ball_state *ball` therefore stay without the color of a type. Only a language server could know better.
 - Not included: snippets.

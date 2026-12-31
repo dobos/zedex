@@ -4,22 +4,22 @@
 //     zcc --show intermediate examples/z80/foreign.zc
 //     zcc --run "is_in_front()" examples/z80/foreign.zc
 
-struct Point {
+struct point {
     u8 x;
     u8 y;
 }
 
 const u8 END = 0x38;
 
-Point first = { 1, 2 };
-Point second = { 3, 4 };
+point first = { 1, 2 };
+point second = { 3, 4 };
 
 // An operator between structs is a call of the function with this name.
-Point add_Point(in Point left, in Point right) {
+point add_point(in point left, in point right) {
     return { left.x + right.x, left.y + right.y };
 }
 
-bool is_less_Point(in Point left, in Point right) {
+bool is_less_point(in point left, in point right) {
     return left.x < right.x;
 }
 
@@ -28,7 +28,7 @@ u8 add_points() {
     return first.x * 10 + first.y;
 }
 
-// a > b calls is_less_Point(b, a), but the left side is still calculated
+// a > b calls is_less_point(b, a), but the left side is still calculated
 // first. It is the old value of first.
 bool is_in_front() {
     return first > (first = second);
@@ -37,10 +37,10 @@ bool is_in_front() {
 // The result can go to the place of the argument. Only who wrote the function
 // knows whether it reads all before it writes.
 [at(0x8000)]
-extern Point turn(in Point place);
+extern point turn(in point place);
 
 void turn_points() {
-    Point other = turn(first);                 // no warning, other is new
+    point other = turn(first);                 // no warning, other is new
 
     first = turn(second);                      // no warning, two variables
     first = turn(first);                       // C1009: the same place
@@ -49,7 +49,7 @@ void turn_points() {
 
 // With [careful], the result goes to another place first and is copied.
 [careful, at(0x8010)]
-extern Point mirror(in Point place);
+extern point mirror(in point place);
 
 void mirror_point() {
     first = mirror(first);
@@ -59,7 +59,7 @@ void mirror_point() {
 // where it is declared. Then it is off for all calls.
 #pragma warning(C1009, off)
 [at(0x8020)]
-extern Point swap(in Point place);
+extern point swap(in point place);
 #pragma warning(C1009, on)
 
 void swap_point() {

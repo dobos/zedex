@@ -479,16 +479,16 @@ pub enum StepKind {
 
 /// The function of the library that gives a string as one piece. It gets the
 /// string and the number of the piece.
-pub const STRING_PRODUCER: &str = "produce_str";
+pub const STRING_GETTER: &str = "get_str_ptr";
 
 /// The same for all constant strings. It finds the characters behind the code
 /// that has called it, so it only gets the number.
-pub const CONSTANT_PRODUCER: &str = "produce_constant";
+pub const CONSTANT_GETTER: &str = "get_const_str_ptr";
 
 /// The function of the library that writes the code of a callback for a string:
 /// it gets the place and the string. Without it, the target writes the code
 /// itself, which needs more bytes for each string.
-pub const CALLBACK_WRITER: &str = "store_str_callback";
+pub const CALLBACK_WRITER: &str = "store_str";
 
 /// A string operation is what a step can do with strings.
 ///
@@ -505,7 +505,7 @@ pub enum StringOperation {
     /// Write a character.
     AppendCharacter,
     /// Write a value as a string. If it does not fit, stars fill the place.
-    AppendValue,
+    AppendOrStars,
     /// Move a string to the right end of its place, and write spaces in front
     /// of it. It gets the end of the string, not the beginning, and how many
     /// characters there are in the end.
@@ -528,7 +528,7 @@ impl StringOperation {
     pub const ALL: [Self; 9] = [
         Self::Append,
         Self::AppendCharacter,
-        Self::AppendValue,
+        Self::AppendOrStars,
         Self::AlignRight,
         Self::AlignLeft,
         Self::FindEnd,
@@ -545,10 +545,10 @@ impl StringOperation {
         match self {
             Self::Append => "append_str",
             Self::AppendCharacter => "append_char",
-            Self::AppendValue => "append_value",
-            Self::AlignRight => "align_right",
-            Self::AlignLeft => "align_left",
-            Self::FindEnd => "find_end",
+            Self::AppendOrStars => "append_str_or_stars",
+            Self::AlignRight => "align_str_right",
+            Self::AlignLeft => "align_str_left",
+            Self::FindEnd => "find_str_end",
             Self::Compare => "is_equal_str",
             Self::Reserve => "reserve_str",
             Self::Release => "release_str",
@@ -561,7 +561,7 @@ impl StringOperation {
     /// The types.
     pub const fn list_value_types(self) -> &'static [NumberType] {
         match self {
-            Self::Append | Self::AppendValue => {
+            Self::Append | Self::AppendOrStars => {
                 &[ADDRESS_TYPE, NumberType::U8, ADDRESS_TYPE]
             }
             Self::AppendCharacter | Self::AlignRight => {

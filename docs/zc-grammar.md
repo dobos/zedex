@@ -145,7 +145,7 @@ attribute      = ( NAME | "section" ) [ "(" expression { "," expression } ")" ] 
 - No `;` stands behind the `}` of `struct`, `enum` and `section`.
 - Attributes are words, not keywords: `[at(0x1601), register(HL)]`. Which ones exist, and where, is checked later.
 - An `extern` function has no block, because it exists already. No other function can be declared without one: the order of declarations does not matter.
-- A `function_type` is the type of a function pointer: `function void Handler(u8 key);`, then `Handler handler = on_key;` and `handler(5);`. Its parameters need no names (D227).
+- A `function_type` is the type of a function pointer: `function void key_callback(u8 key);`, then `key_callback handler = on_key;` and `handler(5);`. Its parameters need no names (D227).
 - Without parameters, the brackets are empty: `void f()`. `(void)`, as in C, is an error, also in a `function_type`.
 - `[naked] [at(0)]` and `[naked, at(0)]` mean the same. The same attribute twice is an error, which is checked later.
 - The type belongs to all names behind it: in `u8* a, b;`, both are pointers, as in C#. In C, `b` would be a `u8`.

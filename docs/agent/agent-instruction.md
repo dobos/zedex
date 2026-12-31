@@ -16,7 +16,7 @@ cross compiler for a simplified C (ZC).
 - Save all important documentation, plans and notes in `docs/agent`. `.claude` is for
   your internal needs.
 - Downloading files from the internet into `third_party/` is allowed. Keep it tidy: one
-  directory per item, with source and licence listed in `third_party/README.md`.
+  directory per item, with source and license listed in `third_party/README.md`.
 - Use Rust and Python from the conda environment, never the system Python. Activate it in
   each shell: `source /opt/miniconda3/bin/activate rust`. Standard command line tools are
   allowed too. Ask the owner if you need anything else installed or set up.

@@ -1,7 +1,7 @@
 // Both ways to compile a switch:
 //
-//     zcc examples/z80/spectrum48/original/months.zc --tap target/months.tap \
-//         -L library --platform z80/spectrum48/original
+//     zcc examples/z80/spectrum/basic48/months.zc --tap target/months.tap \
+//         -L library --platform z80/spectrum/basic48
 //
 // It prints all months with their days. To see the instructions, use
 // --show instructions instead of --tap.
@@ -84,6 +84,6 @@ void main() {
         print_at(month, 0, "");
         print_month(month);
         print_at(month, DAYS_COLUMN, "");
-        print_number(count_days(month));
+        print_small_u16(count_days(month));
     }
 }

@@ -60,7 +60,7 @@ shifted when a block is put around them, and a wrong depth can be a valid progra
 
 - The compiler splits the text into "print text, print value, print text". Nothing has to be parsed when it runs.
 - `{{` is a brace.
-- **Open:** colours inside of texts. BASIC shows them as colours in the listing, but with 64 columns two letters share the colours of one
+- **Open:** colors inside of texts. BASIC shows them as colors in the listing, but with 64 columns two letters share the colors of one
   cell. Idea: `\i2` and `\p6` in the source, one byte each in memory.
 
 ### Easy to compile
@@ -144,7 +144,7 @@ Size in the original 48K ROM, measured from its disassembly, without functions f
 
 | Part | Bytes |
 |---|---|
-| Add, multiply, divide, normalise | 810 |
+| Add, multiply, divide, normalize | 810 |
 | Print a number | 440 |
 | Calculator, constants, series | 421 |
 | Read a number, convert from and to integers | 328 |

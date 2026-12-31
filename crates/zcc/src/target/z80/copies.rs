@@ -27,7 +27,7 @@
 //! ```
 //!
 //! **Clearing** stores the 0 of `A` in each byte, or stores only the first one
-//! and copies it to its neighbour, that one to the next, and so on:
+//! and copies it to its neighbor, that one to the next, and so on:
 //!
 //! ```text
 //! LD HL,a          2 bytes          LD HL,a          30 bytes

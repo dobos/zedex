@@ -3,12 +3,12 @@
 //     zcc --show intermediate examples/calls.zc
 //     zcc --run "add_digits(1234)" examples/calls.zc
 
-struct Point {
+struct point {
     u8 x;
     u8 y;
 }
 
-Point cursor = { 3, 5 };
+point cursor = { 3, 5 };
 
 // A further result is a value that comes back, not an address.
 u16 divide_by_ten(u16 value, out u8 rest) {
@@ -43,19 +43,19 @@ u16 count_ways(u8 stairs) {
 }
 
 // With in, only the address travels. The function cannot change the struct.
-u8 measure(in Point place) {
+u8 measure(in point place) {
     return place.x + place.y;
 }
 
 // Without it, the function gets a copy that it can change.
-u8 measure_next(Point place) {
+u8 measure_next(point place) {
     place.x++;
     return measure(place);
 }
 
 // The caller passes the address for the result. All is read before the first
 // byte is written, so it can be the address of the argument.
-Point turn(in Point place) {
+point turn(in point place) {
     return { place.y, place.x };
 }
 

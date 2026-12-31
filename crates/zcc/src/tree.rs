@@ -275,10 +275,11 @@ pub enum DeclarationKind {
     Function(Function),
     /// `u8 a = 1, b;`
     Variables(Variables),
-    /// `function void Handler(u8 key);`, the type of a function pointer. It is
-    /// written like an `extern` function, but a parameter can have no name.
+    /// `function void key_callback(u8 key);`, the type of a function pointer.
+    /// It is written like an `extern` function, but a parameter can have no
+    /// name.
     FunctionType(Function),
-    /// `struct Ball { u8 x, y; }`
+    /// `struct ball { u8 x, y; }`
     Structure(Structure),
     /// `enum { RED, GREEN = 4 }`. It has no name, only its constants have.
     Enumeration(Vec<NamedValue>),
@@ -712,7 +713,7 @@ pub enum TypeKind {
     I16,
     /// `str`, a string. The size of `str[20]` is that of an array around it.
     String,
-    /// `Ball`, a struct or a name from `typedef`.
+    /// `ball`, a struct or a name from `typedef`.
     Named(String),
     /// `u8*`
     Pointer(Box<Type>),

@@ -178,12 +178,13 @@ fn verify_data() {
 /// Verify a constant that is a callback: a `CALL` stands in front of it.
 #[test]
 fn verify_callback_data() {
-    const SOURCE: &str = "function bool Piece(u8 a, out const char* b);\n\
-         bool produce_str(const str a, u8 k, out const char* b) {\n\
+    const SOURCE: &str = "\
+         function bool str_callback(u8 a, out const char* b);\n\
+         bool get_str_ptr(const str a, u8 k, out const char* b) {\n\
          b = a; return k == 0; }\n\
-         bool produce_constant(u8 k, out const char* b) {\n\
+         bool get_const_str_ptr(u8 k, out const char* b) {\n\
          b = \"\"; return false; }\n\
-         void show(Piece p) {}\n\
+         void show(str_callback p) {}\n\
          void main() { show(\"Ada\"); }\n";
     let text = write_source(SOURCE);
     let program = assemble_text(&text);
@@ -195,7 +196,7 @@ fn verify_callback_data() {
     let get_address = |name: &str| program.names[name].value as u16;
     let start = usize::from(get_address("string_2") - 0x8000);
     let bytes = &program.image.as_ref().unwrap().bytes[start..start + 7];
-    let [low, high] = get_address("produce_constant").to_le_bytes();
+    let [low, high] = get_address("get_const_str_ptr").to_le_bytes();
     assert_eq!(bytes, [0xCD, low, high, b'A', b'd', b'a', 0]);
 }
 
@@ -204,16 +205,16 @@ fn verify_callback_data() {
 #[test]
 fn verify_fixed_callbacks() {
     let text = write_source(
-        "function bool Piece(u8 a, out const char* b);\n\
-         bool produce_str(const str a, u8 k, out const char* b) {\n\
+        "function bool str_callback(u8 a, out const char* b);\n\
+         bool get_str_ptr(const str a, u8 k, out const char* b) {\n\
          b = a; return k == 0; }\n\
          str[3][5] rows; [at(0x5C00)] extern str[8] far;\n\
-         void show(Piece p) {}\n\
+         void show(str_callback p) {}\n\
          void main() { show(rows[2]); show(far); show(rows[2]); }\n",
     );
     let program = assemble_text(&text);
     let get_address = |name: &str| program.names[name].value as u16;
-    let [low, high] = get_address("produce_str").to_le_bytes();
+    let [low, high] = get_address("get_str_ptr").to_le_bytes();
     let bytes = &program.image.as_ref().unwrap().bytes;
     for (name, address) in [
         ("callback_1", get_address("rows") + 10),
@@ -233,18 +234,18 @@ fn verify_fixed_callbacks() {
 fn verify_callback_sections() {
     let source = format!(
         "{SECTION}section OTHER {{ start = 0x9000; size = 0x100; }}\n\
-         function bool Piece(u8 a, out const char* b);\n\
-         bool produce_str(const str a, u8 k, out const char* b) {{\n\
+         function bool str_callback(u8 a, out const char* b);\n\
+         bool get_str_ptr(const str a, u8 k, out const char* b) {{\n\
          b = a; return k == 0; }}\n\
-         str[5] line; void show(Piece p) {{}}\n\
+         str[5] line; void show(str_callback p) {{}}\n\
          void f() {{ show(line); }}\n\
          [section(OTHER)] void g() {{ show(line); }}\n\
          void h() {{ show(line); }}\n"
     );
     let text = write_program(&translate_file(&source), true).unwrap();
     let (first, other) = text.split_once("section OTHER").unwrap();
-    assert_eq!(first.matches("jp produce_str").count(), 1, "{text}");
-    assert_eq!(other.matches("jp produce_str").count(), 1, "{text}");
+    assert_eq!(first.matches("jp get_str_ptr").count(), 1, "{text}");
+    assert_eq!(other.matches("jp get_str_ptr").count(), 1, "{text}");
 }
 
 /// Verify that all characters come out of the assembler as they went in.

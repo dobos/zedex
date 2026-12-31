@@ -226,7 +226,7 @@ fn find_target(statement: &CheckedStatement) -> Option<usize> {
 #[test]
 fn verify_complete_programs() {
     let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let platform = "z80/spectrum48/original";
+    let platform = "z80/spectrum/basic48";
     let libraries = [project.join("library")];
     let libraries = list_directories(&libraries, Some(platform)).unwrap();
     let directory = project.join("examples").join(platform);

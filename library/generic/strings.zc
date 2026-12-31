@@ -3,13 +3,13 @@
 //
 //     line = name;                append_str
 //     line = name + '!';          append_str, append_char
-//     line += name;               find_end, append_str
+//     line += name;               find_str_end, append_str
 //     line == name                is_equal_str
 //     line = $"n = {n}";          format_u16 for an u16
 //     line = $"n = {n:X4}";       format_u16_X, with 4 for digits
-//     line = $"n = {n,5}";        format_u16, align_right
+//     line = $"n = {n,5}";        format_u16, align_str_right
 //
-// With #pragma stroverflow(stars), it also uses append_value.
+// With #pragma stroverflow(stars), it also uses append_str_or_stars.
 //
 // Those that write work hand in hand. Each one writes at a position, leaves a 0
 // behind the text, and returns where this 0 is and how many bytes are left
@@ -27,7 +27,7 @@
 // can ask for one piece after the other, from number 0 on, until the answer is
 // false:
 //
-//     void print(Piece get_piece) {
+//     void print(str_callback get_piece) {
 //         const char* text;
 //
 //         for (u8 i = 0; get_piece(i, out text); i++) { ... }
@@ -35,10 +35,10 @@
 //
 // print("hello") and print(name) are possible then: the compiler makes the
 // function. It is only valid until print ends, and so is each text.
-function bool Piece(u8 number, out const char* text);
+function bool str_callback(u8 number, out const char* text);
 
 // A string that exists already is one piece. The compiler adds text.
-bool produce_str(const str text, u8 number, out const char* piece) {
+bool get_str_ptr(const str text, u8 number, out const char* piece) {
     piece = text;
     return number == 0;
 }
@@ -61,7 +61,12 @@ char* append_str(char* position, u8 size, const str text, out u8 left) {
 // Write the text of a value, such as a number. If it does not fit, stars fill
 // the place. Only used with #pragma stroverflow(stars): a number without
 // its last digits would look right and be wrong.
-char* append_value(char* position, u8 size, const str text, out u8 left) {
+char* append_str_or_stars(
+    char* position,
+    u8 size,
+    const str text,
+    out u8 left
+) {
     char* start = position;
     u8 size_of_all = size;
     const char* next = text;
@@ -104,7 +109,7 @@ char* append_char(char* position, u8 size, char character, out u8 left) {
 //     to the right                . . . 4 2 0     first the 0, then 2, then 4
 //                                 _ _ _ 4 2 0
 
-char* align_right(char* position, u8 size, u8 width, out u8 left) {
+char* align_str_right(char* position, u8 size, u8 width, out u8 left) {
     char* end = position + (u8)(size - 1);
     char* target = end;
 
@@ -125,7 +130,7 @@ char* align_right(char* position, u8 size, u8 width, out u8 left) {
     return end;
 }
 
-char* align_left(char* position, u8 size, out u8 left) {
+char* align_str_left(char* position, u8 size, out u8 left) {
     while (size > 1) {
         *position = ' ';
         position++;
@@ -137,7 +142,7 @@ char* align_left(char* position, u8 size, out u8 left) {
 }
 
 // Find the 0 of a text. If there is none, the last byte counts as one.
-char* find_end(char* position, u8 size, out u8 left) {
+char* find_str_end(char* position, u8 size, out u8 left) {
     while (size > 1 && *position != '\x00') {
         position++;
         size--;
@@ -164,7 +169,7 @@ bool is_equal_str(const str left, const str right) {
 // Numbers as texts, for the values in $"...". The type of the result is as
 // long as the longest number. Own types can have such a function, too:
 //
-//     str[14] format_Point(in Point value) {
+//     str[14] format_point(in point value) {
 //         return $"({value.x},{value.y})";
 //     }
 

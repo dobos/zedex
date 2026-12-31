@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use zcc::checker::Checker;
 use zcc::directives::Definitions;
-use zcc::intermediate::{CALLBACK_WRITER, CONSTANT_PRODUCER};
+use zcc::intermediate::{CALLBACK_WRITER, CONSTANT_GETTER};
 use zcc::lexer::read_tokens;
 use zcc::libraries::list_directories;
 use zcc::parser::parse_file;
@@ -76,7 +76,7 @@ fn verify_versions() {
         let functions = file.declarations.iter();
         let functions = functions.filter_map(|found| match &found.kind {
             DeclarationKind::Function(function)
-                if ![CONSTANT_PRODUCER, CALLBACK_WRITER]
+                if ![CONSTANT_GETTER, CALLBACK_WRITER]
                     .contains(&&*function.name) =>
             {
                 Some(describe_function(function))

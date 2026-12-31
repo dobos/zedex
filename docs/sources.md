@@ -18,7 +18,7 @@ Read for this project:
 | READMEs of [DivTIESUS](https://github.com/mcleod-ideafix/divtiesus), [ZXTeensyIF1](https://github.com/MoSPDude/ZXTeensyIF1), [ZX PicoIF2Lite](https://github.com/TomDDG/ZXPicoIF2Lite) and [zx-spectrum-pico-rom](https://github.com/aldolo69/zx-spectrum-pico-rom) | Running our ROM on a real Spectrum |
 | [128K ZX Spectrum reference](https://worldofspectrum.org/faq/reference/128kreference.htm), [+3 oddities](https://www.cs.ox.ac.uk/people/ian.collier/Spectrum/+3_oddities.txt) and the [character set](https://en.wikipedia.org/wiki/ZX_Spectrum_character_set), read as search results | What the Spectrum models have in common, in [structure](structure.md) |
 | [Installation notes of sjasmplus](https://github.com/z00m128/sjasmplus/blob/master/INSTALL.md) | How to build it; not used in the end |
-| Ian Logan and Frank O'Hara, *The Complete Spectrum ROM Disassembly*, Melbourne House 1983, in the [version by Richard Dymond](https://github.com/skoolkid/rom), © 1982 Amstrad, © 1983 Logan and O'Hara, © 2013-2026 Dymond; parts | Names, addresses and registers of ROM routines and system variables in [spectrum48.inc](../examples/z80/spectrum48/original/spectrum48.inc); names of the ROM in the debugger |
+| Ian Logan and Frank O'Hara, *The Complete Spectrum ROM Disassembly*, Melbourne House 1983, in the [version by Richard Dymond](https://github.com/skoolkid/rom), © 1982 Amstrad, © 1983 Logan and O'Hara, © 2013-2026 Dymond; parts | Names, addresses and registers of ROM routines and system variables in [basic48.inc](../examples/z80/spectrum/basic48/basic48.inc); names of the ROM in the debugger |
 | [z88dk](https://github.com/z88dk/z88dk): [spectrum.h](https://github.com/z88dk/z88dk/blob/master/include/arch/zx/spectrum.h), `zxinterface1.h`, parts of `zx_input.h`, `esxdos.h`, `currah.h`, parts of the library for the Spectrum in assembly, parts of its [floating-point library for the ROM](https://github.com/z88dk/z88dk/tree/master/libsrc/math/float/zxmath) by Stefano Bodrato, and the wiki page [CallingConventions](https://github.com/z88dk/z88dk/wiki/CallingConventions) | Comparison with ZC in [zc_discussion](agent/plan/zc_discussion.md); no code was taken |
 | Amir Shaikhha, Andrew Fitzgibbon, Simon Peyton Jones and Dimitrios Vytiniotis, [Destination-passing style for efficient memory management](https://simon.peytonjones.org/assets/pdfs/destination-passing-style.pdf) (PDF), FHPC 2017, [doi:10.1145/3122948.3122949](https://doi.org/10.1145/3122948.3122949) | Comparison for [strings in ZC](zc-strings.md): the caller provides the memory for a result, and its size is known before the call |
 
@@ -31,7 +31,7 @@ Known only from the summary of a web search:
 | Munksgaard, Henriksen and others, [Memory optimizations in an array language](https://www.futhark-lang.org/publications/sc22-mem.pdf), SC 2022, and the [article about it](https://futhark-lang.org/blog/2022-11-03-short-circuiting.html) | The same: the parts of a joined array are built directly at their final place |
 | Character assignment in [g77](https://gcc.gnu.org/onlinedocs/g77/News.html), [discussion about PL/I](https://groups.google.com/g/comp.lang.pl1/c/mkwtUQ8ft4s), [discussion about Zig](https://ziggit.dev/t/what-output-do-you-think-this-has-and-what-do-you-think-it-should-have-wish-it-had/6877), [array temporaries](https://gcc.gnu.org/pipermail/fortran/2008-January/023269.html) of gfortran, [bug 109945](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=109945) of GCC | The same: a target that is also read |
 | [Bounded strings](https://www.adaic.org/resources/add_content/standards/05aarm/html/AA-A-4-4.html) of Ada, [string parameters in S7-SCL](https://support.industry.siemens.com/cs/attachments/22506480/S7_SCL_String_Parameterzuweisung_e.pdf) of Siemens, [C++ proposal P1228](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2019/p1228r1.html), [`-Wformat-truncation`](https://gnu.googlesource.com/gcc/+/refs/heads/releases/gcc-9/gcc/gimple-ssa-sprintf.c) of GCC | The same: strings with a longest size, and what happens to the rest |
-| [Trampolines](https://gcc.gnu.org/onlinedocs/gccint/Trampolines.html) in GCC | Code that is written to the stack and passes a hidden value to a function, for `show(name)` with a parameter `Piece`. Only the idea |
+| [Trampolines](https://gcc.gnu.org/onlinedocs/gccint/Trampolines.html) in GCC | Code that is written to the stack and passes a hidden value to a function, for `show(name)` with a parameter `str_callback`. Only the idea |
 | [JDK-8273914](https://bugs.openjdk.org/browse/JDK-8273914) of Java, [changed order in `StringBuilder.Append`](https://learn.microsoft.com/dotnet/core/compatibility/core-libraries/6.0/stringbuilder-append-evaluation-order) of .NET 6 | The same: when each value of a string is calculated |
 | Bagrel and Spiwack, [Destination calculus](https://arxiv.org/abs/2503.07489), OOPSLA 2025; Dybvig, Hieb and Butler, *Destination-driven code generation*, Indiana University, 1990 | The same: theory of destinations |
 | Cooper and Kennedy, [Interprocedural side-effect analysis in linear time](https://doi.org/10.1145/53990.53996), PLDI 1988; [`ipa-modref`](https://gnu.googlesource.com/gcc/+/refs/heads/trunk/gcc/ipa-modref.cc) of GCC | The same: which variables a function reads and changes |
@@ -58,7 +58,7 @@ registers of ROM routines by calling them in the emulator. Timing of contention 
 
 ## Test data
 
-Details, versions, licences and checksums are in [third_party/README.md](../third_party/README.md).
+Details, versions, licenses and checksums are in [third_party/README.md](../third_party/README.md).
 
 | What | From | Used for |
 |---|---|---|
@@ -71,7 +71,7 @@ Details, versions, licences and checksums are in [third_party/README.md](../thir
 
 Rust libraries. `Cargo.lock` has all versions, including the libraries that these use themselves.
 
-| Library | Version | Licence | Used for |
+| Library | Version | License | Used for |
 |---|---|---|---|
 | [png](https://github.com/image-rs/image-png) | 0.18.1 | MIT or Apache 2.0 | Screenshots |
 | [rustyline](https://github.com/kkawakam/rustyline) | 19.0.0 | MIT | Line editing and history in the debugger |
@@ -90,7 +90,7 @@ The [Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol)
 | Node.js 26 with npm, from conda | Building and testing the VS Code extension |
 | [TypeScript](https://www.typescriptlang.org), [esbuild](https://esbuild.github.io), [ESLint](https://eslint.org) with typescript-eslint, [Prettier](https://prettier.io) | Types, one file from all sources, rules and layout of the extension |
 | [vsce](https://github.com/microsoft/vscode-vsce) | Packs the extension |
-| [vscode-textmate](https://github.com/microsoft/vscode-textmate), [vscode-oniguruma](https://github.com/microsoft/vscode-oniguruma) | Test the colours without VS Code |
+| [vscode-textmate](https://github.com/microsoft/vscode-textmate), [vscode-oniguruma](https://github.com/microsoft/vscode-oniguruma) | Test the colors without VS Code |
 | [jsdom](https://github.com/jsdom/jsdom) | Tests the page of the screen viewer without a browser |
 | Git | Versions |
 | VS Code with rust-analyzer and CodeLLDB | Editor of the owner |

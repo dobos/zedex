@@ -24,9 +24,9 @@ const char[8][5] KEY_CHARACTERS = {
 };
 
 // A 1 for each pressed key.
-u8[8] keys;
+u8[8] key_rows;
 
-// What find_key found last.
+// What find_pressed_key found last.
 char last_key;
 
 // Call this once at the start: the variables have no start values, so that
@@ -40,20 +40,20 @@ void scan_keys() {
     u8 select = 0xFE;                       // the row with the 0 answers
 
     for (row = 0; row < 8; row++) {
-        keys[row] = ~read_port((u16)select << 8 | ULA_PORT) & 0x1F;
+        key_rows[row] = ~read_port((u16)select << 8 | ULA_PORT) & 0x1F;
         select = select << 1 | 1;
     }
 }
 
 // The character of the first pressed key, or NO_KEY.
-char find_key() {
+char find_pressed_key() {
     u8 row;
     u8 column;
     u8 pressed;
     char key;
 
     for (row = 0; row < 8; row++) {
-        pressed = keys[row];
+        pressed = key_rows[row];
         for (column = 0; column < 5; column++) {
             key = KEY_CHARACTERS[row][column];
             if ((pressed & 1) != 0 && key != NO_KEY) {
@@ -66,7 +66,7 @@ char find_key() {
 }
 
 // What a key means together with CAPS SHIFT.
-char shift_key(char key) {
+char apply_shift(char key) {
     switch (key) {
         case '5':
             return KEY_LEFT;
@@ -87,13 +87,13 @@ char read_key() {
     char key;
 
     scan_keys();
-    key = find_key();
+    key = find_pressed_key();
     if (key == last_key) {
         return NO_KEY;
     }
     last_key = key;
-    if ((keys[0] & 1) != 0) {
-        return shift_key(key);
+    if ((key_rows[0] & 1) != 0) {
+        return apply_shift(key);
     }
     return key;
 }

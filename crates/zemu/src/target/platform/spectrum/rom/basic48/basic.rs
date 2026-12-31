@@ -12,7 +12,7 @@ use crate::target::platform::spectrum::rom::basic48::keywords::{
 
 /// Start of the loop in which the ROM waits for a key.
 const WAIT_ADDRESS: u16 = 0x15DE;
-/// The instructions of this loop, to recognise the original ROM.
+/// The instructions of this loop, to recognize the original ROM.
 const WAIT_CODE: [u8; 6] = [0xCD, 0xE6, 0x15, 0xD8, 0x28, 0xFA];
 /// Address in the loop that is reached when no key is left to process.
 const IDLE_ADDRESS: u16 = 0x15E2;

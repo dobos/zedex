@@ -1,7 +1,7 @@
 // Sections: which memory there is, and what goes where. To see the place of
 // everything:
 //
-//     zcc --show names examples/z80/spectrum48/sections.zc
+//     zcc --show names examples/z80/spectrum/sections.zc
 //
 // Behind each mistake is its number.
 

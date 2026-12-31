@@ -226,9 +226,8 @@ fn verify_impossible_calls() {
 /// Verify the example for function pointers.
 #[test]
 fn verify_pointer_example() {
-    let source = include_str!(
-        "../../../../examples/z80/spectrum48/original/pointers.zc"
-    );
+    let source =
+        include_str!("../../../../examples/z80/spectrum/basic48/pointers.zc");
     for (call, expected) in [
         ("calculate(0, 9, 5)", "14"),
         ("calculate(1, 9, 5)", "4"),

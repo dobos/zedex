@@ -49,10 +49,10 @@ extern CL_ALL      = 0x0DAF () changes AF, BC, DE, HL   ; whole, selects the upp
 extern CL_SC_ALL   = 0x0DFE () changes AF, BC, DE, HL   ; scroll everything
 extern CL_LINE     = 0x0E44 (B rows) changes AF, BC, DE, HL     ; the lowest rows
 extern CL_ADDR     = 0x0E9B (B line) returns HL address changes AF, D
-extern TEMPS       = 0x0D4D () changes AF, HL           ; use the permanent colours
+extern TEMPS       = 0x0D4D () changes AF, HL           ; use the permanent colors
 extern BORDER      = 0x2294                     ; BASIC: number on the calculator stack
 ; Our own name for a place in BORDER, behind the part for BASIC.
-extern BORDER_COLOUR = BORDER + 7 (A colour) changes AF
+extern BORDER_COLOR = BORDER + 7 (A color) changes AF
 
 ; ---- Graphics ----------------------------------------------------------
 
@@ -129,7 +129,7 @@ extern LAST_K      = 0x5C08                     ; the last key
 extern REPDEL      = 0x5C09                     ; frames until a key repeats
 extern REPPER      = 0x5C0A                     ; frames between repeats
 extern DEFADD      = 0x5C0B                     ; word: argument of DEF FN
-extern K_DATA      = 0x5C0D                     ; second byte of a colour control
+extern K_DATA      = 0x5C0D                     ; second byte of a color control
 extern TVDATA      = 0x5C0E                     ; word: control codes for the screen
 extern STRMS       = 0x5C10                     ; 38 bytes: channels of the streams
 extern CHARS       = 0x5C36                     ; word: font - 256
@@ -145,7 +145,7 @@ extern NEWPPC      = 0x5C42                     ; word: line to jump to
 extern NSPPC       = 0x5C44                     ; statement to jump to
 extern PPC         = 0x5C45                     ; word: current line
 extern SUBPPC      = 0x5C47                     ; current statement
-extern BORDCR      = 0x5C48                     ; colours of the lower screen
+extern BORDCR      = 0x5C48                     ; colors of the lower screen
 extern E_PPC       = 0x5C49                     ; word: line with the cursor
 extern VARS        = 0x5C4B                     ; word: start of the variables
 extern DEST        = 0x5C4D                     ; word: variable to assign
@@ -183,9 +183,9 @@ extern DF_CCL      = 0x5C86                     ; word: where to print, lower sc
 extern S_POSN      = 0x5C88                     ; 33 - column and 24 - row, upper
 extern S_POSNL     = 0x5C8A                     ; the same, lower screen
 extern SCR_CT      = 0x5C8C                     ; rows until "scroll?", plus 1
-extern ATTR_P      = 0x5C8D                     ; permanent colours
+extern ATTR_P      = 0x5C8D                     ; permanent colors
 extern MASK_P      = 0x5C8E                     ; permanent transparent bits
-extern ATTR_T      = 0x5C8F                     ; temporary colours
+extern ATTR_T      = 0x5C8F                     ; temporary colors
 extern MASK_T      = 0x5C90                     ; temporary transparent bits
 extern P_FLAG      = 0x5C91                     ; OVER, INVERSE, INK 9, PAPER 9
 extern MEMBOT      = 0x5C92                     ; 30 bytes: calculator memory
@@ -197,11 +197,11 @@ extern CHINFO      = 0x5CB6                     ; channels; not fixed with extra
 ; ---- Memory and ports --------------------------------------------------
 
 const DISPLAY    = 0x4000       ; 6144 bytes: pixels
-const ATTRIBUTES = 0x5800       ; 768 bytes: colours
+const ATTRIBUTES = 0x5800       ; 768 bytes: colors
 const ULA_PORT   = 0xFE         ; border, sound, keyboard and tape
 
 ; ---- Control characters for PRINT_A_1 ----------------------------------
-; The values follow as characters: a colour, 0 or 1, or a position.
+; The values follow as characters: a color, 0 or 1, or a position.
 
 const CONTROL_COMMA   = 6
 const CONTROL_LEFT    = 8

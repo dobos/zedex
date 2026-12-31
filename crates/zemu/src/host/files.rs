@@ -90,7 +90,7 @@ impl UserFile {
     ///
     /// # Returns
     /// The file. It may not exist.
-    pub fn get_neighbour(&self, name: &str) -> Self {
+    pub fn get_neighbor(&self, name: &str) -> Self {
         Self {
             place: self.place,
             path: self.path.with_file_name(name),

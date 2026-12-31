@@ -1,5 +1,5 @@
 ; Print a text with the original ROM.
-include "spectrum48.inc"    ; names in the ROM, such as CHAN_OPEN
+include "basic48.inc"       ; names in the ROM, such as CHAN_OPEN
 
 org 0x8000
 

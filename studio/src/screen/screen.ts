@@ -14,8 +14,8 @@ export const SCREEN_ADDRESS = 0x4000;
 const COLUMNS = WIDTH / CELL_SIZE;
 const ATTRIBUTE_OFFSET = 6144;
 
-/** The colours in the order of their numbers. */
-export const COLOUR_NAMES = [
+/** The colors in the order of their numbers. */
+export const COLOR_NAMES = [
     "black",
     "blue",
     "red",
@@ -26,11 +26,11 @@ export const COLOUR_NAMES = [
     "white",
 ] as const;
 
-/** An attribute holds the colours of one character cell. */
+/** An attribute holds the colors of one character cell. */
 export interface Attribute {
-    /** Colour of the pixels that are set, 0 to 7. */
+    /** Color of the pixels that are set, 0 to 7. */
     ink: number;
-    /** Colour of the other pixels, 0 to 7. */
+    /** Color of the other pixels, 0 to 7. */
     paper: number;
     isBright: boolean;
     isFlashing: boolean;
@@ -69,7 +69,7 @@ export function getAttributeOffset(x: number, y: number): number {
  * Split an attribute into its parts.
  *
  * @param value - The byte.
- * @returns Its colours.
+ * @returns Its colors.
  */
 export function parseAttribute(value: number): Attribute {
     return {
@@ -97,7 +97,7 @@ export function hasFlashing(bytes: Uint8Array): boolean {
  *
  * @param bytes - The screen.
  * @param isInverted - True in the half of the flash period in which flashing
- * characters swap their colours.
+ * characters swap their colors.
  * @returns Red, green, blue and opacity of each pixel, row by row.
  */
 export function decodeScreen(
@@ -112,9 +112,9 @@ export function decodeScreen(
             );
             const isSwapped = isInverted && attribute.isFlashing;
             const isSet = isPixelSet(bytes, x, y) !== isSwapped;
-            const colour = isSet ? attribute.ink : attribute.paper;
+            const color = isSet ? attribute.ink : attribute.paper;
             picture.set(
-                getColour(colour, attribute.isBright),
+                getColor(color, attribute.isBright),
                 (y * WIDTH + x) * 4,
             );
         }
@@ -128,7 +128,7 @@ export function decodeScreen(
  * @param bytes - The screen.
  * @param x - Pixel, 0 at the left.
  * @param y - Pixel, 0 at the top.
- * @returns True if it has the colour of the ink.
+ * @returns True if it has the color of the ink.
  */
 function isPixelSet(bytes: Uint8Array, x: number, y: number): boolean {
     const value = bytes[getPixelOffset(x, y)] ?? 0;
@@ -136,18 +136,18 @@ function isPixelSet(bytes: Uint8Array, x: number, y: number): boolean {
 }
 
 /**
- * Get a colour as the emulator shows it.
+ * Get a color as the emulator shows it.
  *
- * @param colour - Number of the colour, 0 to 7.
+ * @param color - Number of the color, 0 to 7.
  * @param isBright - True for the bright one.
  * @returns Red, green, blue and opacity.
  */
-function getColour(colour: number, isBright: boolean): number[] {
+function getColor(color: number, isBright: boolean): number[] {
     const level = isBright ? 0xff : 0xd7;
     return [
-        (colour & 2) !== 0 ? level : 0,
-        (colour & 4) !== 0 ? level : 0,
-        (colour & 1) !== 0 ? level : 0,
+        (color & 2) !== 0 ? level : 0,
+        (color & 4) !== 0 ? level : 0,
+        (color & 1) !== 0 ? level : 0,
         0xff,
     ];
 }

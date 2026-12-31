@@ -53,8 +53,8 @@ use crate::checker::scopes::Local;
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
-    ADDRESS_TYPE, CONSTANT_PRODUCER, Calculation, Data, DataKind, DataPart,
-    Item, NumberType, STRING_PRODUCER, StepKind, Value,
+    ADDRESS_TYPE, CONSTANT_GETTER, Calculation, Data, DataKind, DataPart, Item,
+    NumberType, STRING_GETTER, StepKind, Value,
 };
 use crate::target::{CALLBACK_HEAD_SIZE, CALLBACK_SIZE};
 use crate::tree::{BinaryOperation, UnaryOperation};
@@ -871,7 +871,7 @@ impl Translator<'_> {
     /// # Returns
     /// The address of the code in front of the characters.
     pub(super) fn add_string_callback(&mut self, characters: &[u8]) -> Value {
-        let head = DataPart::Callback(CONSTANT_PRODUCER.to_string());
+        let head = DataPart::Callback(CONSTANT_GETTER.to_string());
         self.add_string_behind(characters, Some(head))
     }
 
@@ -889,7 +889,7 @@ impl Translator<'_> {
         name: &str,
         distance: i64,
     ) -> Value {
-        let function = STRING_PRODUCER.to_string();
+        let function = STRING_GETTER.to_string();
         let part = DataPart::Jump(function, name.to_string(), distance);
         let parts = Some(vec![part]);
         let location = self.locate_constant();

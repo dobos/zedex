@@ -5,14 +5,14 @@ use super::*;
 /// Verify pictures with all pixel sizes and rows that end within a byte.
 #[test]
 fn verify_encoding() {
-    for colours in [2, 4, 16, 256] {
+    for colors in [2, 4, 16, 256] {
         let pixels: Vec<u8> =
-            (0..15).map(|index| (index * 7 % colours) as u8).collect();
+            (0..15).map(|index| (index * 7 % colors) as u8).collect();
         let frame = Frame {
             width: 5,
             height: 3,
             pixel_shape: (1, 2),
-            palette: (0..colours).map(|red| [red as u8, 1, 2]).collect(),
+            palette: (0..colors).map(|red| [red as u8, 1, 2]).collect(),
             pixels: pixels.clone(),
         };
         let file = encode_frame(&frame).unwrap();

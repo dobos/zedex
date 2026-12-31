@@ -29,8 +29,8 @@ use crate::target::{
 };
 use crate::tree::{Attribute, Direction, Expression, ExpressionKind, Function};
 
-/// A traveller is a value on its way into a function or out of it.
-struct Traveller<'a> {
+/// A traveler is a value on its way into a function or out of it.
+struct Traveler<'a> {
     name: &'a str,
     register: &'static Register,
 }
@@ -49,7 +49,7 @@ impl Checker<'_> {
         let mut inputs = Vec::new();
         let mut outputs = Vec::new();
         let result = self.find_result_register(function, is_foreign);
-        outputs.extend(result.map(|register| Traveller {
+        outputs.extend(result.map(|register| Traveler {
             name: "the result",
             register,
         }));
@@ -78,7 +78,7 @@ impl Checker<'_> {
                 &mut inputs
             };
             self.verify_free(register, others, value.place);
-            others.push(Traveller {
+            others.push(Traveler {
                 name: &parameter.name,
                 register,
             });
@@ -234,7 +234,7 @@ impl Checker<'_> {
     fn verify_free(
         &mut self,
         register: &Register,
-        others: &[Traveller],
+        others: &[Traveler],
         place: Place,
     ) {
         let mut others = others.iter();

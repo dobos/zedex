@@ -11,7 +11,7 @@ Status: steps 1 to 4 are done. Step 5 waits for the owner's go-ahead.
 | Serial terminal (CP/M machine) | bytes from a UART | the user's own terminal program over TCP |
 
 No terminal emulator is written. A browser terminal is optional: a page that loads `xterm.js`
-from a CDN. It needs no npm, but an internet connection. Its licence is to be checked then.
+from a CDN. It needs no npm, but an internet connection. Its license is to be checked then.
 
 ### Characters or pixels
 
@@ -33,11 +33,11 @@ They name no machine.
 
 | Interface | Contents |
 |---|---|
-| Frame, from any video device | width, height, shape of a pixel, palette of up to 256 colours, one palette index per pixel |
+| Frame, from any video device | width, height, shape of a pixel, palette of up to 256 colors, one palette index per pixel |
 | Key event, to any keyboard device | key of a modern keyboard, or the character it enters, pressed or released |
 | Bytes, both ways | Designed together with the UART, not before |
 
-- The device chooses size, colours and frame rate, and may change them while running.
+- The device chooses size, colors and frame rate, and may change them while running.
 - Each keyboard device translates modern keys to its own, such as Shift to CAPS SHIFT.
 - **A video device owns the memory it displays.** On the 48K Spectrum the ULA has the RAM at
   `4000-7FFF`, as in the real circuit. It then sees each access with its time. That is what
@@ -159,7 +159,7 @@ this is a problem at all is not known yet. The owner thinks about it; to be sett
 
 ## Limits at first
 
-- The picture is drawn once per frame. Effects that change colours or the border while the
+- The picture is drawn once per frame. Effects that change colors or the border while the
   picture is drawn come with contention.
 - Over a network the picture is not perfectly smooth, and keys have a small delay.
 
@@ -169,7 +169,7 @@ Each step ends with something the owner can try.
 
 1. **Frames and the ULA. Done.** Frame interface; ULA with its RAM, frame interrupt and border;
    `--ula off`; `screenshot` from the frame, `dumpscreen` from memory.
-   *Test:* the ROM counts frames in `5C78`; a border colour set by a program appears in
+   *Test:* the ROM counts frames in `5C78`; a border color set by a program appears in
    `screenshot` but not in `dumpscreen`; with `--ula off` the ROM still boots.
 2. **Keyboard. Done.** Key events, the keyboard port, and the debugger commands `press KEY...` and
    `type TEXT`, for every machine with a keyboard. They run the machine for as long as the keys take.

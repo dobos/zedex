@@ -49,7 +49,7 @@ First guesses, to be replaced by measurements. K = 1024 bytes.
 | Line editor | 1.0 |
 | Tape | 1.0 |
 | Graphics and sound | 1.0 |
-| Tokeniser and bytecode compiler | 3.0 |
+| Tokenizer and bytecode compiler | 3.0 |
 | Bytecode interpreter | 2.5 |
 | Integer arithmetic, number input and output | 1.5 |
 | Strings and memory management | 1.0 |
@@ -84,7 +84,7 @@ To give the discussion something concrete:
 - Typed letter by letter, not by keyword keys as in Sinclair BASIC.
 - Line-oriented syntax that reads well in 32 columns.
 - Immediate mode: a statement typed at the prompt runs at once.
-- The program is stored as tokenised source. `RUN` compiles it to bytecode for a small
+- The program is stored as tokenized source. `RUN` compiles it to bytecode for a small
   stack machine. Compared with interpreting tokens directly, this is faster and finds
   syntax errors before running, but uses RAM for both forms.
 - 16-bit integers, strings and arrays at first.
