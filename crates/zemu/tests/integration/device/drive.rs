@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use zemu::debug::{Debugger, Goal, HistoryEvent, StopReason};
 use zemu::device::drive::{Drive, DriveAction, DriveAnswer, Request};
-use zemu::device::memory::MemoryBlock;
 use zemu::machine::{Machine, StepResult};
+use zemu::memory::Memory;
 use zemu::runner::Runner;
 
 /// Address of the routine that the test drive serves.
@@ -46,7 +46,9 @@ impl Drive for TestDrive {
 fn build_machine() -> (Machine, Arc<AtomicBool>) {
     let has_medium = Arc::new(AtomicBool::new(false));
     let mut machine = Machine::new(1_000_000);
-    machine.add_device(MemoryBlock::create_ram("ram", 0, 0x10000).unwrap());
+    machine
+        .add_memory_at(0, Memory::create_ram("ram", 0x10000))
+        .unwrap();
     machine.add_drive(TestDrive {
         has_medium: Arc::clone(&has_medium),
     });

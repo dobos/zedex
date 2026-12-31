@@ -1,8 +1,8 @@
 //! Tests of the module `ula`.
 
 use super::*;
-use crate::device::memory::MemoryBlock;
 use crate::machine::Machine;
+use crate::memory::Memory;
 
 /// Build a machine with a ULA.
 ///
@@ -17,8 +17,12 @@ fn build_machine(program: &[u8]) -> Machine {
     // INC HL; EI; RET
     rom[0x38..0x3B].copy_from_slice(&[0x23, 0xFB, 0xC9]);
     let mut machine = Machine::new(3_500_000);
-    machine.add_device(MemoryBlock::create_rom("rom", 0, rom).unwrap());
-    machine.add_device(Ula::default());
+    machine
+        .add_memory_at(0, Memory::create_rom("rom", rom))
+        .unwrap();
+    let screen = Memory::create_ram("low", 0x4000).set_contended(true);
+    let screen = machine.add_memory_at(0x4000, screen).unwrap();
+    machine.add_device(Ula::new(screen, true));
     machine
 }
 
@@ -62,6 +66,27 @@ fn verify_frame() {
     assert_eq!(frame.pixels[0], 2);
     let first = 24 * 320 + 32;
     assert_eq!(frame.pixels[first + 5..first + 8], [7, 4, 7]);
+}
+
+/// Verify that the ULA draws from its memory, not from what the CPU sees.
+#[test]
+fn verify_hidden_screen() {
+    let mut machine = Machine::new(3_500_000);
+    let mut display = vec![0; 0x4000];
+    display[0x1800] = 0x38 | 4;
+    display[0] = 2;
+    let hidden = Memory::create_rom("hidden", display);
+    let hidden = machine.add_memory(hidden).unwrap();
+    let visible = Memory::create_ram("visible", 0x4000);
+    machine.add_memory_at(0x4000, visible).unwrap();
+    machine.add_device(Ula::new(hidden, true));
+    let first = 24 * 320 + 32;
+    let expected = [7, 4, 7];
+    let picture = machine.draw_picture().unwrap();
+    assert_eq!(picture.pixels[first + 5..first + 8], expected);
+    machine.run_cycles(FRAME_LENGTH + 10);
+    let frame = machine.get_frame().unwrap();
+    assert_eq!(frame.pixels[first + 5..first + 8], expected);
 }
 
 /// Verify the exchange of colors after 16 frames.

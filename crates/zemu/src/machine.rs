@@ -5,13 +5,11 @@ use crate::device::drive::{Drive, DriveAnswer, Request};
 use crate::device::keyboard::Key;
 use crate::device::video::Frame;
 use crate::device::{Device, Effect};
+use crate::memory::{Memory, MemoryHandle, MemoryMap, MemorySizeError};
 use crate::target::{Bus, Cpu, StepOutcome};
 
 /// Number of 256-byte pages the CPU can address.
 const PAGE_COUNT: usize = 256;
-
-/// A page table names the device that answers each 256-byte page.
-type PageTable = [Option<usize>; PAGE_COUNT];
 
 /// A frame observer is called whenever a frame is complete.
 pub type FrameObserver = Box<dyn FnMut(&mut Machine) + Send>;
@@ -27,7 +25,7 @@ pub enum StepResult {
     Waiting,
 }
 
-/// A machine is a CPU connected to a list of devices.
+/// A machine is a CPU connected to memories and a list of devices.
 pub struct Machine {
     /// The processor.
     pub cpu: Cpu,
@@ -49,7 +47,7 @@ pub struct Machine {
 }
 
 impl Machine {
-    /// Create a machine without any devices.
+    /// Create a machine without any memory and devices.
     ///
     /// # Arguments
     /// * `clock_rate` - T-states per second of the real machine.
@@ -88,10 +86,59 @@ impl Machine {
         self.line_end = code;
     }
 
+    /// Add a memory that is hidden until a device makes it visible.
+    ///
+    /// # Arguments
+    /// * `memory` - The memory.
+    ///
+    /// # Returns
+    /// Its handle, for the device.
+    ///
+    /// # Errors
+    /// Fails if it is empty or its size is not a multiple of 256.
+    pub fn add_memory(
+        &mut self,
+        memory: Memory,
+    ) -> Result<MemoryHandle, MemorySizeError> {
+        self.bus.memory.add_memory(memory)
+    }
+
+    /// Add a memory with a fixed place.
+    ///
+    /// # Arguments
+    /// * `first` - Address of its first byte.
+    /// * `memory` - The memory. A ROM covers what the CPU reads from earlier
+    ///   memories, a RAM covers them completely.
+    ///
+    /// # Returns
+    /// Its handle.
+    ///
+    /// # Errors
+    /// Fails if the size does not suit the address.
+    pub fn add_memory_at(
+        &mut self,
+        first: u16,
+        memory: Memory,
+    ) -> Result<MemoryHandle, MemorySizeError> {
+        let handle = self.add_memory(memory)?;
+        self.bus.memory.place_memory(first, handle)?;
+        self.bus.refresh_connections();
+        Ok(handle)
+    }
+
+    /// Get all memories and what the CPU sees of them.
+    ///
+    /// # Returns
+    /// The memory map.
+    pub fn get_memory_map(&self) -> &MemoryMap {
+        &self.bus.memory
+    }
+
     /// Plug in a device.
     ///
     /// # Arguments
-    /// * `device` - The device. It covers the memory of earlier devices.
+    /// * `device` - The device. What it makes visible covers the mappings of
+    ///   earlier devices.
     pub fn add_device(&mut self, device: impl Device + 'static) {
         if let Some(table) = device.build_delay_table() {
             self.bus.delay_table = Some(table);
@@ -271,25 +318,49 @@ impl Machine {
     /// # Returns
     /// The byte the CPU would read.
     pub fn peek_memory(&self, address: u16) -> u8 {
-        match self.bus.readers[get_page(address)] {
-            Some(index) => self.bus.devices[index].peek_memory(address),
-            None => 0xFF,
-        }
+        self.bus
+            .find_register_device(address)
+            .and_then(|index| self.bus.devices[index].peek_memory(address))
+            .unwrap_or_else(|| self.bus.memory.read_byte(address))
     }
 
     /// Change memory from outside, even ROM, without using time.
+    ///
+    /// A register of a device receives the byte as from the CPU.
     ///
     /// # Arguments
     /// * `address` - Address to change.
     /// * `value` - New value.
     ///
     /// # Returns
-    /// True if a device holds memory at this address.
+    /// True if there is memory or a register at this address.
     pub fn poke_memory(&mut self, address: u16, value: u8) -> bool {
-        match self.bus.readers[get_page(address)] {
-            Some(index) => self.bus.devices[index].poke_memory(address, value),
-            None => false,
-        }
+        self.bus.write_register(address, value)
+            || self.bus.memory.poke_byte(address, value)
+    }
+
+    /// Read a port from outside, without using time.
+    ///
+    /// # Arguments
+    /// * `port` - All 16 bits of the port address.
+    ///
+    /// # Returns
+    /// The byte the CPU would get.
+    ///
+    /// # Details
+    /// The devices do not know who asks. If one changes when it is read, it
+    /// does so here, too.
+    pub fn read_port(&mut self, port: u16) -> u8 {
+        self.bus.ask_port(port)
+    }
+
+    /// Write to a port from outside, without using time.
+    ///
+    /// # Arguments
+    /// * `port` - All 16 bits of the port address.
+    /// * `value` - The byte.
+    pub fn write_port(&mut self, port: u16, value: u8) {
+        self.bus.send_to_port(port, value);
     }
 
     /// Check whether the CPU can write to an address.
@@ -298,9 +369,9 @@ impl Machine {
     /// * `address` - Address to check.
     ///
     /// # Returns
-    /// True for RAM, false for ROM and where nothing is.
+    /// True for RAM, false for ROM, registers of devices and where nothing is.
     pub fn is_writable(&self, address: u16) -> bool {
-        self.bus.writers[get_page(address)].is_some()
+        self.bus.memory.is_writable(address)
     }
 
     /// Change a register of a device.
@@ -348,7 +419,7 @@ impl Machine {
         self.bus
             .devices
             .iter()
-            .find_map(|device| device.draw_picture())
+            .find_map(|device| device.draw_picture(&self.bus.memory))
     }
 
     /// Choose a function to call whenever a frame is complete.
@@ -446,16 +517,13 @@ impl Machine {
     }
 }
 
-/// A device bus passes the accesses of the CPU to the devices.
+/// A device bus connects the CPU with the memories and the devices.
 struct DeviceBus {
+    memory: MemoryMap,
     devices: Vec<Box<dyn Device>>,
+    /// The device that has registers in each page, if there is one.
+    register_devices: [Option<usize>; PAGE_COUNT],
     clock: u64,
-    /// Device that answers reads in each page.
-    readers: PageTable,
-    /// Device that answers writes in each page.
-    writers: PageTable,
-    /// True for each page that the CPU shares with a device.
-    contended_pages: [bool; PAGE_COUNT],
     /// How long the CPU waits for shared memory. Without it, never.
     delay_table: Option<DelayTable>,
     /// Devices that watch instruction fetches.
@@ -467,17 +535,16 @@ struct DeviceBus {
 }
 
 impl DeviceBus {
-    /// Create a bus without devices.
+    /// Create a bus without memories and devices.
     ///
     /// # Returns
     /// The new bus.
     fn new() -> Self {
         Self {
+            memory: MemoryMap::new(),
             devices: Vec::new(),
+            register_devices: [None; PAGE_COUNT],
             clock: 0,
-            readers: [None; PAGE_COUNT],
-            writers: [None; PAGE_COUNT],
-            contended_pages: [false; PAGE_COUNT],
             delay_table: None,
             fetch_watchers: Vec::new(),
             next_event: u64::MAX,
@@ -488,26 +555,22 @@ impl DeviceBus {
 
     /// Ask all devices again how they are connected.
     fn refresh_connections(&mut self) {
-        self.readers = [None; PAGE_COUNT];
-        self.writers = [None; PAGE_COUNT];
-        self.contended_pages = [false; PAGE_COUNT];
         self.fetch_watchers.clear();
+        self.register_devices = [None; PAGE_COUNT];
         for (index, device) in self.devices.iter().enumerate() {
             if device.is_watching_fetches() {
                 self.fetch_watchers.push(index);
             }
-            for range in device.list_memory_ranges() {
-                for page in get_page(range.first)..=get_page(range.last) {
-                    if range.is_readable {
-                        self.readers[page] = Some(index);
-                    }
-                    if range.is_writable {
-                        self.writers[page] = Some(index);
-                    }
-                    self.contended_pages[page] |= range.is_contended;
+            for range in device.list_register_addresses() {
+                let pages = range.first >> 8..=range.last >> 8;
+                for page in pages {
+                    self.register_devices[usize::from(page)] = Some(index);
                 }
             }
         }
+        let devices = self.devices.iter();
+        self.memory
+            .refresh(devices.flat_map(|device| device.list_mappings()));
         self.refresh_requests();
     }
 
@@ -540,7 +603,11 @@ impl DeviceBus {
             let is_due = device
                 .get_next_event()
                 .is_some_and(|event| event <= self.clock);
-            if is_due && device.handle_event(self.clock) == Effect::Changed {
+            if !is_due {
+                continue;
+            }
+            if device.handle_event(self.clock, &self.memory) == Effect::Changed
+            {
                 total = Effect::Changed;
             }
         }
@@ -557,7 +624,7 @@ impl DeviceBus {
     /// This is called for each access, so it has to be fast.
     #[inline(always)]
     fn wait_for_memory(&mut self, address: u16) {
-        if self.contended_pages[get_page(address)] {
+        if self.memory.is_contended(address) {
             self.wait_for_device();
         }
     }
@@ -566,6 +633,102 @@ impl DeviceBus {
     fn wait_for_device(&mut self) {
         if let Some(table) = &self.delay_table {
             self.clock += table.get_delay(self.clock);
+        }
+    }
+
+    /// Find the device that may have a register at an address.
+    ///
+    /// # Arguments
+    /// * `address` - Address on the bus.
+    ///
+    /// # Returns
+    /// Its position, or nothing if there is only memory.
+    #[inline(always)]
+    fn find_register_device(&self, address: u16) -> Option<usize> {
+        self.register_devices[usize::from(address >> 8)]
+    }
+
+    /// Read a byte from a register or from memory.
+    ///
+    /// # Arguments
+    /// * `address` - Address on the bus.
+    ///
+    /// # Returns
+    /// The byte.
+    #[inline(always)]
+    fn read_byte(&mut self, address: u16) -> u8 {
+        if let Some(index) = self.find_register_device(address)
+            && let Some(value) = self.read_register(index, address)
+        {
+            return value;
+        }
+        self.memory.read_byte(address)
+    }
+
+    /// Read a register in memory.
+    ///
+    /// # Arguments
+    /// * `index` - Position of the device.
+    /// * `address` - Address on the bus.
+    ///
+    /// # Returns
+    /// The byte, or nothing if no register is there.
+    #[cold]
+    fn read_register(&mut self, index: usize, address: u16) -> Option<u8> {
+        let value = self.devices[index].read_memory(address, self.clock)?;
+        self.refresh_requests();
+        Some(value)
+    }
+
+    /// Write to a register in memory.
+    ///
+    /// # Arguments
+    /// * `address` - Address on the bus.
+    /// * `value` - The byte.
+    ///
+    /// # Returns
+    /// True if there is a register, false if the byte is for the memory.
+    #[inline(always)]
+    fn write_register(&mut self, address: u16, value: u8) -> bool {
+        let Some(index) = self.find_register_device(address) else {
+            return false;
+        };
+        let device = &mut self.devices[index];
+        let effect = device.write_memory(address, value, self.clock);
+        let Some(effect) = effect else {
+            return false;
+        };
+        self.apply_effect(effect);
+        true
+    }
+
+    /// Ask all devices for the byte at a port.
+    ///
+    /// # Arguments
+    /// * `port` - All 16 bits of the port address.
+    ///
+    /// # Returns
+    /// The byte, or `FF` if no device answers.
+    fn ask_port(&mut self, port: u16) -> u8 {
+        let mut value = 0xFF;
+        for device in &mut self.devices {
+            // Several devices may answer; a 0 bit wins over a 1 bit.
+            value &= device.read_port(port, self.clock).unwrap_or(0xFF);
+        }
+        self.refresh_requests();
+        value
+    }
+
+    /// Send a byte to all devices at a port.
+    ///
+    /// # Arguments
+    /// * `port` - All 16 bits of the port address.
+    /// * `value` - The byte.
+    fn send_to_port(&mut self, port: u16, value: u8) {
+        for index in 0..self.devices.len() {
+            let effect =
+                self.devices[index].write_port(port, value, self.clock);
+            self.apply_effect(effect);
         }
     }
 
@@ -583,20 +746,6 @@ impl DeviceBus {
                 self.wait_for_device();
             }
             self.clock += 1;
-        }
-    }
-
-    /// Read a byte from the device that answers an address.
-    ///
-    /// # Arguments
-    /// * `address` - Address to read.
-    ///
-    /// # Returns
-    /// The byte, or `FF` if no device answers.
-    fn read_byte(&mut self, address: u16) -> u8 {
-        match self.readers[get_page(address)] {
-            Some(index) => self.devices[index].read_memory(address, self.clock),
-            None => 0xFF,
         }
     }
 }
@@ -628,36 +777,25 @@ impl Bus for DeviceBus {
 
     fn write_memory(&mut self, address: u16, value: u8) {
         self.wait_for_memory(address);
-        if let Some(index) = self.writers[get_page(address)] {
-            let effect =
-                self.devices[index].write_memory(address, value, self.clock);
-            self.apply_effect(effect);
+        if !self.write_register(address, value) {
+            self.memory.write_byte(address, value);
         }
         self.clock += 3;
     }
 
     fn read_port(&mut self, port: u16) -> u8 {
-        let mut value = 0xFF;
-        for device in &mut self.devices {
-            // Several devices may answer; a 0 bit wins over a 1 bit.
-            value &= device.read_port(port, self.clock).unwrap_or(0xFF);
-        }
-        self.refresh_requests();
+        let value = self.ask_port(port);
         self.wait_for_port(port);
         value
     }
 
     fn write_port(&mut self, port: u16, value: u8) {
-        for index in 0..self.devices.len() {
-            let effect =
-                self.devices[index].write_port(port, value, self.clock);
-            self.apply_effect(effect);
-        }
+        self.send_to_port(port, value);
         self.wait_for_port(port);
     }
 
     fn wait(&mut self, address: u16, cycles: u32) {
-        if self.contended_pages[get_page(address)] {
+        if self.memory.is_contended(address) {
             for _ in 0..cycles {
                 self.wait_for_device();
                 self.clock += 1;
@@ -685,15 +823,4 @@ impl Bus for DeviceBus {
     fn take_nonmaskable_interrupt(&mut self) -> bool {
         std::mem::take(&mut self.is_nonmaskable_pending)
     }
-}
-
-/// Get the number of the 256-byte page that holds an address.
-///
-/// # Arguments
-/// * `address` - The address.
-///
-/// # Returns
-/// The page number.
-fn get_page(address: u16) -> usize {
-    usize::from(address >> 8)
 }

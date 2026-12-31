@@ -146,9 +146,9 @@ The CPU reaches `15E2` only if the line has been drawn and no key is left to pro
 Each device can offer the debugger:
 
 - **Registers**: name, size and value; some can be changed. Example: `ula.border`.
-- **Memory areas**: name, size and contents, also when not visible to the CPU. Example:
-  `interface1.rom`.
 - **Events** to stop on, later. Example: a ROM swap or the start of a frame.
+
+The memories belong to the machine. The debugger shows them also when the CPU does not see them: `dump rom0@0556`.
 
 A device only describes these; the debugger does the display. New hardware therefore needs
 no new debugger code. The functions exist from the first session, so that no device has to
@@ -292,6 +292,8 @@ their time separately. Code or data in `4000-7FFF` takes a different time at eac
 - Calculations in `print`.
 - VS Code integration (phase 4): breakpoints in the editor, stepping by source line.
 - Execution profile and coverage by function.
+- **Programs that copy their code** (owner): afterwards, the names and source lines of the debug file no longer fit the addresses. With
+  [memory banks](memory_banks.md), this becomes common: a loader at `8000` copies parts into other banks.
 
 What this asks of the assembler and compiler: a debug file that maps addresses to source
 lines and names, with the type and location of each variable.

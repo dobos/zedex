@@ -1,6 +1,6 @@
 # Memory banks and the ROMs of the interfaces
 
-Status: plan, not built. Wanted by the owner on 2026-12-31 (D309, D315). Without sound, Microdrives and disk drives; programs come from TAP files.
+Status: step 1 is built, the rest is planned. Wanted by the owner on 2026-12-31 (D309, D315). Without sound, Microdrives and disk drives; programs come from TAP files.
 The directories are agreed, see [structure](../../structure.md#larger-models-and-interfaces). Related: [contention](contention.md),
 [hardware tricks](hardware-tricks.md).
 
@@ -45,9 +45,9 @@ A quick version outside of the project, with the original ROMs:
 
 ## How it is built
 
-**Banks** (D33). `device/paging.rs` is one device with all banks, the ROMs and the ports `7FFD` and `1FFD`. The picture, the keyboard and the interrupt stay in
-`device/ula.rs`, but this part no longer owns the memory: it gets the bytes of the screen that is shown. The 48K uses it with one bank. The machine already renews
-its page lists when a device says that something changed, so the CPU needs nothing new. Slow banks are marked for [contention](contention.md).
+**Banks** (D319). The machine owns all ROMs and banks, in `memory.rs`; each has a name, such as `rom1` or `3`, and a mark if it is slow. `device/paging.rs` has only the ports `7FFD` and
+`1FFD`, and says which memory is visible where. The ULA has no memory: it gets the handle of the one it draws from, no matter where the CPU sees it. The machine builds its
+table again when a device says that something changed. A slow bank is slow wherever it is visible, see [contention](contention.md).
 
 **Models.** `model/spectrum128.rs` and `model/spectrum_plus3.rs`; the programs are `spectrum128`, `spectrum_plus2` and `spectrum_plus3`. 128 and +2 have the same board and
 differ only in the ROM. The clock is 3.5469 MHz.
@@ -59,9 +59,9 @@ The original ROMs come in this form. So an option may have several values; one t
 first. To check before the 128 gets it: what it does while ROM 0 is visible. The interfaces do not fit the +2A and +3, as far as known: these lack the signal that switches the
 ROM off (not looked up).
 
-**Debugger.** What the CPU sees at an address gets a name, such as `rom0`, `rom1`, `bank4` or `interface1`:
+**Debugger.** What the CPU sees at an address gets a name, such as `rom0`, `rom1`, `4` or `if1`:
 
-- Breakpoints: see [below](#breakpoints-and-names-proposal).
+- Breakpoints: see [below](#addresses-and-breakpoints).
 - A debug file belongs to one memory. `48.dbg` is used for ROM 1 of the 128 and ROM 3 of the +3, except in the part that is different. The other ROMs show plain addresses,
   because we have no names for them.
 - The registers of the paging device show both ports and what is in each window. Memory that is not visible can already be shown as a memory area of a device.
@@ -69,35 +69,67 @@ ROM off (not looked up).
 **Tape.** The drive accepts a tape if *any* ROM of the machine has the routines. `tape run` presses ENTER at the menu, where the 48K gets `LOAD ""`. `basic LINE` works in 48 BASIC
 only, and says so elsewhere: 128 BASIC takes letters instead of keywords.
 
-## Breakpoints and names: proposal
+## Addresses and breakpoints
 
-Not decided yet. The problem: with banks, an address no longer says which code is meant. `C123` can be in 8 banks, and `0556` in 2 to 4 ROMs.
+The problem: with banks, an address no longer says which code is meant. `C123` can be in 8 banks, and `0556` in 2 to 4 ROMs. It is virtual memory with a small
+page table: four entries, set by an `OUT`. So there are two kinds of address, and the debugger knows both (D318):
 
-1. **A name or a source line means its own memory.** `break LD_BYTES` and `break game.zc:57` know where they belong, because the debug file belongs to one memory. They never
-   stop in another bank. This is the usual way, also in VS Code, and needs no new notation.
-2. **A plain address means every memory:** `break 0556` stops in each ROM. The other choice, only the memory that is visible now, looks practical but fails without notice: who types
-   `break 0556` in the menu of the 128 (ROM 0) wants the tape routine of ROM 1, and would wait forever. One stop too many is seen at once, a missing one is not.
-3. **A certain memory is written behind the address:** `break 0556 in rom1`, `break C123 in bank4`. Not `rom1:0556`, because `demo.asm:84` already means a file and a line. The same
-   words work for `dump`, `disassemble`, `until` and `symbols FILE in rom1`.
+| Written | Meaning | As a breakpoint |
+|---|---|---|
+| `C123` | CPU address, in whatever is visible | stops in every bank |
+| `3:C123` | the same CPU address, with bank 3 there | stops only if bank 3 is there |
+| `3@0123` | address in the bank: byte `0123` of bank 3 | stops wherever this byte is executed |
 
-Every stop names the memory if there is more than one possibility: `0556 in rom1`.
+So `:` is always followed by a CPU address, `@` by an address in the bank, `0000` to `3FFF`.
 
-- **A breakpoint is an address of the CPU plus a memory,** not a place in a bank. Bank 2 is always at `8000` and can be at `C000`, too; a program made for `8000` runs only there.
+- **ROMs** are `rom0` to `rom3`: `rom1:0556`, `rom1@0556`. The 48K has only `rom0`. Interface 1 is `if1`, a cartridge `cart`.
+- **Hidden banks:** `dump 3:C123` and `dump 3@0123` show the same bytes, even if bank 3 is not visible. A breakpoint there can only stop
+  while the bank is visible.
+- **`:` and `@` differ** as breakpoints only if a bank can appear in two places: `5:C123` stops only at `C123`, `5@0123` also at `4123`.
+- **Impossible addresses are refused:** `0:4123` on a 128, `3@4000`, `8:C000`.
+- **Source lines:** `demo.asm:84` stays. If a digit from 0 to 7 or a name such as `rom1` is in front of the colon, it is a bank. A source file with such a name has to be written with its
+  directory, `./3:84`.
+- **Registers:** `3:$hl` is bank 3 at the address in `HL`.
+- **Conditions** (wanted by the owner, for step 3): `break 8100 if 3:C000` stops only while bank 3 is at `C000`, for code outside of the bank that works on its data.
+  `break 8100 if 3@0123 == 05` compares a byte, even in a hidden bank (this form is proposed by the agent). They are checked only when the CPU reaches the address.
+- **A name or a source line means its own memory:** `break LD_BYTES` never stops in another ROM, because a debug file belongs to one memory. `symbols FILE rom1` says to which.
+- **On a 48K**, nothing changes. On larger models, every stop shows the memory: `3:C123`.
 - **Speed:** the memory is only looked up when the address fits, so a run without breakpoints is as fast as now.
 - **`next` and `finish`** count calls, not addresses, so they keep working when a called routine switches banks. The list of calls and the history have to note the memory of each address,
   because it can be hidden when they are shown.
 - **Step by line** has to compare the memory, too: after an `OUT` that switches the bank, the same address is other code.
 - **Not solved by this:** in which bank a ZC program above `C000` is. As long as ZC has no banks, it counts as the bank that is visible when the tape is loaded.
 
+The machine already has the table from CPU address to memory. New are the name of the memory behind each entry, and the way back from a bank to the CPU addresses where
+it is visible now: none, one or several.
+
+### In VS Code
+
+Read in [its source](https://github.com/microsoft/vscode/tree/main/src/vs/workbench/contrib/debug) and the [protocol](https://microsoft.github.io/debug-adapter-protocol/specification), not tried yet:
+
+- **Debug Console and function breakpoints** (`+` in the Breakpoints panel) send text, so all three forms work. We do not support function breakpoints yet.
+- **Memory view:** the start is a text, too, but the view counts from 0 at this start. So it has to begin at `3@0000` for a bank or `0000` for the CPU; then the numbers are right.
+  It needs the extension Hex Editor, which VS Code offers to install.
+- **Disassembly view:** each line needs a number, by which VS Code finds breakpoints; lines with text are left out. So the bank goes in front of the CPU address: `0x3C123` for `3:C123`,
+  `0x110556` for `rom1:0556`, `0x200008` for `if1:0008`. A breakpoint there always means one bank, and the view ends at the edge of a bank.
+- **Visible banks:** a group in the Variables panel, `0000: rom1`, `4000: 5`, `8000: 2`, `C000: 3`.
+
 ## Steps
 
-1. **The debugger knows which memory is visible**, and Interface 1 with it as the smallest example; `--cartridge`.
-   *Exit:* `CAT 1` answers as above; a breakpoint in the ROM of the interface does not stop in the ROM of the 48K; no wrong names; a ZC program loads and runs.
-2. **The ULA without its own memory**, for 16K and 48K. *Exit:* nothing changes, all tests pass.
-3. **128 and +2:** port `7FFD`, screen in bank 7, lock, several `--rom`, contention with their numbers.
+The 128 comes before the debugger. Only the 128 has hidden RAM and a bank that can be seen twice, so only there the new addresses can be tested.
+
+1. **Preparation:** the ULA without its own memory, and each device can say which memory is behind an address and which memories exist.
+   *Exit:* on 16K and 48K nothing changes, all tests pass. **Built.** The memories of the 48K are `rom0`, `low` (slow, with the screen) and `high`.
+2. **128 and +2:** port `7FFD`, screen in bank 7, lock, several files after `--rom`, contention with their numbers, tapes from the menu.
    *Exit:* a program writes a different byte into each of the 8 banks and reads all back; both menus appear; a ZC program loads from the menu; the lock holds until a reset.
-4. **+2A and +3:** port `1FFD`, four ROMs, the four layouts without ROM, their contention. *Exit:* the same, for each layout.
-5. **Studio and documents:** list of machines, tapes started from the menu.
+3. **Addresses in the debugger:** `:` and `@` in all commands that take an address, breakpoints, debug files that belong to one memory, call list, history and step by line.
+   *Exit:* `break 3:C123` does not stop in bank 4; `break 5@0123` stops at both addresses; `dump 3@0123` shows a hidden bank; no names of the 48K in ROM 0; `next` works when
+   an interrupt switches banks.
+4. **VS Code:** 128 and +2 in the list of machines, function breakpoints, the group with the visible banks.
+   *Exit:* a program for the 128 started with `F5`; all three kinds of address in the Breakpoints panel.
+5. **Interface 1 and `--cartridge`**, for 16K and 48K. *Exit:* `CAT 1` answers as above; `break if1:0008` does not stop in the ROM of the 48K; a ZC program loads and runs.
+6. **+2A and +3:** port `1FFD`, four ROMs, the four layouts without ROM, their contention. *Exit:* as in step 2, for each layout.
+7. **Memory view and disassembly view** in VS Code.
 
 Each step ends with a test by the owner. Contention for the 48K is done, see [contention](contention.md).
 

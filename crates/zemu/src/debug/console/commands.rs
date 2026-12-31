@@ -13,10 +13,13 @@ use crate::debug::text::{
     format_address, format_all_registers, format_dump, format_instruction,
     format_machine_registers, format_named_instruction, format_source,
     format_source_lines, format_source_places, parse_address, parse_byte,
-    parse_number, parse_places, parse_source_line, parse_value,
+    parse_memory_address, parse_number, parse_places, parse_source_line,
+    parse_value,
 };
 use crate::debug::{Goal, HistoryEvent, LineMode, StopReason, ToolError};
+use crate::device::PortRange;
 use crate::host::pictures::encode_screenshot;
+use crate::memory::{MemoryHandle, MemoryMap};
 use crate::target::REGISTERS;
 
 /// Entries shown by commands such as `history` if no number is given.
@@ -123,12 +126,16 @@ pub const COMMANDS: &[Command] = &[
         select_level),
     build_command("disassemble", "d", "[ADDRESS] [COUNT] [--raw]",
         "show instructions", show_instructions),
-    build_command("dump", "m", "ADDRESS|DEVICE.AREA [SIZE]",
-        "show memory, or memory inside a device", dump_memory),
+    build_command("dump", "m", "ADDRESS|MEMORY@ADDRESS [SIZE]",
+        "show what the CPU sees, or a memory that can be hidden", dump_memory),
     build_command("peek", "", "ADDRESS",
         "show one byte", peek_memory),
     build_command("poke", "", "ADDRESS BYTE...",
         "change memory, even ROM", poke_memory),
+    build_command("in", "", "PORT",
+        "read a port, as the CPU does; devices lists the ports", read_port),
+    build_command("out", "", "PORT BYTE",
+        "write to a port, as the CPU does", write_port),
     build_command("fill", "", "ADDRESS SIZE BYTE",
         "fill memory with one value", fill_memory),
     build_command("load", "", "FILE ADDRESS",
@@ -151,7 +158,7 @@ pub const COMMANDS: &[Command] = &[
     build_command("history", "h", "[COUNT] [--raw]",
         "show the last instructions executed", show_history),
     build_command("devices", "", "",
-        "show the devices and their registers", show_devices),
+        "show the memories, the devices and their registers", show_devices),
     build_command("type", "", "TEXT",
         "type a text on the keyboard of the machine; \\n is Enter", type_text),
     build_command("press", "", "KEY...",
@@ -775,7 +782,7 @@ fn show_instructions(
 ///
 /// # Arguments
 /// * `session` - The session.
-/// * `arguments` - Address, or device and area, and the size.
+/// * `arguments` - Address, or memory and address in it, and the size.
 ///
 /// # Returns
 /// Text to show.
@@ -787,15 +794,10 @@ fn dump_memory(session: &mut Session, arguments: &[&str]) -> CommandResult {
     let size = parse_optional(session, arguments.get(1), DEFAULT_DUMP_SIZE)?;
     let size = size.min(0x10000) as usize;
     let machine = session.debugger.get_machine();
-    if let Some((device_name, area_name)) = arguments[0].split_once('.') {
-        let area = machine
-            .get_devices()
-            .iter()
-            .filter(|device| device.get_name() == device_name)
-            .flat_map(|device| device.list_memory_areas())
-            .find(|area| area.name == area_name)
-            .ok_or_else(|| format!("no memory {}", arguments[0]))?;
-        return Ok(format_dump(0, &area.bytes[..size.min(area.bytes.len())]));
+    let place = parse_memory_address(session.debugger, arguments[0])?;
+    if let Some((memory, start)) = place {
+        let bytes = &machine.get_memory_map().get_bytes(memory)[start..];
+        return Ok(format_dump(start, &bytes[..size.min(bytes.len())]));
     }
     let address = parse_address(session.debugger, arguments[0])?;
     let start = usize::from(address);
@@ -878,6 +880,43 @@ fn poke_memory(session: &mut Session, arguments: &[&str]) -> CommandResult {
         .map(|text| parse_byte(session.debugger, text))
         .collect();
     change_memory(session, address, &bytes?)
+}
+
+/// Carry out `in`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - The port.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if the arguments are wrong.
+fn read_port(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 1, 1)?;
+    let port = parse_address(session.debugger, arguments[0])?;
+    let value = session.debugger.get_machine_mut().read_port(port);
+    Ok(format!("port {port:04X}: {value:02X} (#{value})\n"))
+}
+
+/// Carry out `out`.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `arguments` - The port and the byte.
+///
+/// # Returns
+/// Text to show.
+///
+/// # Errors
+/// Fails if the arguments are wrong.
+fn write_port(session: &mut Session, arguments: &[&str]) -> CommandResult {
+    check_count(arguments, 2, 2)?;
+    let port = parse_address(session.debugger, arguments[0])?;
+    let value = parse_byte(session.debugger, arguments[1])?;
+    session.debugger.get_machine_mut().write_port(port, value);
+    Ok(format!("{value:02X} written to port {port:04X}\n"))
 }
 
 /// Carry out `fill`.
@@ -1078,24 +1117,23 @@ fn show_history(session: &mut Session, arguments: &[&str]) -> CommandResult {
 /// Fails if there are arguments.
 fn show_devices(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 0, 0)?;
-    let mut text = String::new();
-    for device in session.debugger.get_machine().get_devices() {
+    let machine = session.debugger.get_machine();
+    let map = machine.get_memory_map();
+    let mut text = "memory\n".to_string();
+    for memory in map.list_memories() {
+        text += &describe_memory(map, memory);
+    }
+    for device in machine.get_devices() {
         let name = device.get_name();
         text += &format!("{name}\n");
-        for range in device.list_memory_ranges() {
-            let access = match (range.is_readable, range.is_writable) {
-                (true, true) => "read and write",
-                (true, false) => "read only",
-                _ => "write only",
-            };
+        for range in device.list_register_addresses() {
             text += &format!(
-                "  visible at {:04X}-{:04X}, {access}\n",
+                "  registers in memory: {:04X}-{:04X}\n",
                 range.first, range.last
             );
         }
-        for area in device.list_memory_areas() {
-            let size = area.bytes.len();
-            text += &format!("  memory {name}.{}: {size:X} bytes\n", area.name);
+        for range in device.list_ports() {
+            text += &describe_ports(&range);
         }
         for register in device.list_registers() {
             let width = usize::from(register.bits.div_ceil(4));
@@ -1106,6 +1144,75 @@ fn show_devices(session: &mut Session, arguments: &[&str]) -> CommandResult {
         }
     }
     Ok(text)
+}
+
+/// Describe the ports of a device.
+///
+/// # Arguments
+/// * `range` - The ports.
+///
+/// # Returns
+/// One line, for example `port 00FE (every xxxxxxxx xxxxxxx0): ...`. An `x`
+/// is an address line that the device does not look at.
+fn describe_ports(range: &PortRange) -> String {
+    let mut text = format!("  port {:04X}", range.usual_port);
+    if range.mask != u16::MAX {
+        text += " (every ";
+        for line in (0..u16::BITS).rev() {
+            let bit = 1 << line;
+            text.push(match (range.mask & bit != 0, range.value & bit != 0) {
+                (false, _) => 'x',
+                (true, false) => '0',
+                (true, true) => '1',
+            });
+            if line == 8 {
+                text.push(' ');
+            }
+        }
+        text.push(')');
+    }
+    text.push(':');
+    let mut separator = "";
+    for (direction, purpose) in [("in", range.input), ("out", range.output)] {
+        if !purpose.is_empty() {
+            text += &format!("{separator} {direction}: {purpose}");
+            separator = ";";
+        }
+    }
+    text + "\n"
+}
+
+/// Describe a memory and where the CPU sees it.
+///
+/// # Arguments
+/// * `map` - All memories.
+/// * `memory` - The memory.
+///
+/// # Returns
+/// One line.
+fn describe_memory(map: &MemoryMap, memory: MemoryHandle) -> String {
+    let view = map.get_view(memory);
+    let access = if view.is_writable {
+        "read and write"
+    } else {
+        "read only"
+    };
+    let speed = if view.is_contended { ", contended" } else { "" };
+    let mappings = map.list_mappings(memory);
+    let places: Vec<String> = mappings
+        .iter()
+        .map(|mapping| format!("{:04X}-{:04X}", mapping.first, mapping.last))
+        .collect();
+    let visibility = if places.is_empty() {
+        "hidden".to_string()
+    } else {
+        format!("visible at {}", places.join(" and "))
+    };
+    let size = view.bytes.len();
+    format!(
+        "  {}: {size:X} bytes, {access}{speed}, {visibility}\n",
+        view.name
+    )
 }
 
 /// Carry out `source`.

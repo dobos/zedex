@@ -1,7 +1,7 @@
 //! Tests of the module `key_player`.
 
 use super::*;
-use crate::device::{Device, MemoryRange};
+use crate::device::{Device, DeviceRegister};
 
 /// A test keyboard shows its keys in memory: 1 for `a`, 2 for
 /// Enter, 4 for Tab. The character `[` needs Tab and then `a`.
@@ -50,19 +50,24 @@ impl Device for TestKeyboard {
         self.keys &= !get_bit(key);
     }
 
-    fn peek_memory(&self, _address: u16) -> u8 {
-        self.keys
-    }
-
-    fn list_memory_ranges(&self) -> Vec<MemoryRange> {
-        vec![MemoryRange {
-            first: 0,
-            last: 0xFF,
-            is_readable: true,
-            is_writable: false,
-            is_contended: false,
+    fn list_registers(&self) -> Vec<DeviceRegister> {
+        vec![DeviceRegister {
+            name: "keys",
+            bits: 8,
+            value: u32::from(self.keys),
         }]
     }
+}
+
+/// Get the keys that are pressed.
+///
+/// # Arguments
+/// * `machine` - A machine with a test keyboard.
+///
+/// # Returns
+/// The bits of the keys.
+fn get_keys(machine: &Machine) -> u8 {
+    machine.get_devices()[0].list_registers()[0].value as u8
 }
 
 /// Play events and record the keys after each frame.
@@ -80,7 +85,7 @@ fn play_events(events: Vec<KeyEvent>) -> Vec<u8> {
     (0..8)
         .map(|_| {
             player.play_frame(&mut machine);
-            machine.peek_memory(0)
+            get_keys(&machine)
         })
         .collect()
 }
@@ -122,5 +127,5 @@ fn verify_paused_machine() {
         KeyEvent::Press(Key::Tab),
     ]);
     player.play_all(&mut machine);
-    assert_eq!(machine.peek_memory(0), 4);
+    assert_eq!(get_keys(&machine), 4);
 }

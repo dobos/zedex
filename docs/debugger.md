@@ -27,6 +27,7 @@ The addresses belong to the original 48K ROM.
 | `finish` | runs until that routine returns |
 | `history 20` | shows the last 32 instructions |
 | `dump 1539 20` | shows the copyright text in the ROM |
+| `dump rom0@1539 20` | the same, read from the ROM itself, no matter what the CPU sees; `devices` lists all memories |
 | `delete all`, `run`, wait, `Ctrl+C` | runs freely, then pauses |
 | `screenshot boot.png` | saves the screen with its border |
 | `quit` | ends the emulator |
@@ -89,6 +90,22 @@ After the ROM has booted (`cycles #10500000`), enter BASIC as a listing shows it
 | `backspace` | DELETE |
 | `escape` | BREAK |
 | `tab` | CAPS SHIFT and SYMBOL SHIFT (extended mode) |
+
+## Ports
+
+`devices` lists the ports of each device. `x` is an address line that the device does not look at, so the ULA answers every even port:
+
+    port 00FE (every xxxxxxxx xxxxxxx0): in: keyboard and tape; out: border, speaker and tape
+
+| Command | What it does |
+|---|---|
+| `in BFFE` | reads a port; bit 0 is 0 if `ENTER` is pressed |
+| `out FE 2` | writes to a port: red border |
+
+The devices cannot tell this from the instructions `IN` and `OUT`, but no emulated time passes. A device that changes when it is read does so here, too.
+The ULA does not. `press` releases its keys at the end; use a breakpoint to see them in `in`.
+
+`poke` works in the same way if a device has registers in memory. `peek` and `dump` never change anything.
 
 ## Two kinds of pictures
 

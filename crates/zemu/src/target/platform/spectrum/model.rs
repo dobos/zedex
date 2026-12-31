@@ -2,8 +2,8 @@
 
 pub mod spectrum48;
 
-use crate::device::memory::MemorySizeError;
 use crate::machine::Machine;
+use crate::memory::MemorySizeError;
 
 /// A setup tells which parts of the hardware work.
 ///

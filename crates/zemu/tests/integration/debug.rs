@@ -7,9 +7,9 @@ mod registers;
 mod symbols;
 
 use zemu::debug::{Debugger, Goal, StopReason};
-use zemu::device::memory::MemoryBlock;
 use zemu::device::{Device, Effect};
 use zemu::machine::Machine;
+use zemu::memory::{Memory, MemoryMap};
 
 /// A pulse requests one interrupt at a given time until it is accepted.
 struct Pulse {
@@ -26,7 +26,7 @@ impl Device for Pulse {
         self.time
     }
 
-    fn handle_event(&mut self, _clock: u64) -> Effect {
+    fn handle_event(&mut self, _clock: u64, _memory: &MemoryMap) -> Effect {
         self.time = None;
         self.is_active = true;
         Effect::None
@@ -51,7 +51,9 @@ impl Device for Pulse {
 /// The debugger.
 fn build_debugger(code: &[(u16, &[u8])]) -> Debugger {
     let mut machine = Machine::new(1_000_000);
-    machine.add_device(MemoryBlock::create_ram("ram", 0, 0x10000).unwrap());
+    machine
+        .add_memory_at(0, Memory::create_ram("ram", 0x10000))
+        .unwrap();
     machine.cpu.registers.sp = 0;
     for (address, bytes) in code {
         for (offset, &byte) in bytes.iter().enumerate() {

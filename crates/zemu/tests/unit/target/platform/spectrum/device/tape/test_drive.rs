@@ -1,7 +1,7 @@
 //! Tests of the module `drive`.
 
 use super::*;
-use crate::device::memory::MemoryBlock;
+use crate::memory::Memory;
 use crate::target::platform::spectrum::model::spectrum48::SPECTRUM_48;
 use crate::target::platform::spectrum::rom::ROM_SIZE;
 
@@ -72,7 +72,9 @@ fn verify_loading_into_rom() {
 #[test]
 fn verify_loading_into_low_ram() {
     let mut machine = Machine::new(1);
-    machine.add_device(MemoryBlock::create_ram("ram", 0, 0x4000).unwrap());
+    machine
+        .add_memory_at(0, Memory::create_ram("ram", 0x4000))
+        .unwrap();
     let registers = &mut machine.cpu.registers;
     [registers.a, registers.f, registers.e] = [0xFF, CARRY_BIT, 2];
     registers.d = 0;

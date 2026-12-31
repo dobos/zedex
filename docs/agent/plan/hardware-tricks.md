@@ -10,11 +10,12 @@ device needs it.
 | Behavior | Example | Support |
 |---|---|---|
 | Swap a ROM when an instruction is fetched from a certain address | Interface 1; Beta 128 and DivMMC disk interfaces | First session |
-| Different devices for reading and writing the same address | RAM hidden under a ROM; registers placed in memory | First session |
+| Different memories for reading and writing the same address | RAM hidden under a ROM | First session |
+| Registers of a device placed in memory | Keyboard of the TRS-80; not on the Spectrum | Built (D320), tested with an invented device |
 | Several devices on one port, incomplete address decoding | ULA answers every even port | First session |
 | Data byte supplied during an interrupt | IM 2 hardware | First session |
 | Memory paging by port write, with a lock until reset | Spectrum 128K | Prepared |
-| Display taken from another memory page | Spectrum 128K second screen | Prepared |
+| Display taken from another memory page | Spectrum 128K second screen | Built into the ULA; needs paging |
 | Signals between devices that bypass the CPU | Tape to the ULA's EAR input; 128K paging to the ULA | Prepared; needed with tape |
 | CPU slowed down or held during an access | ULA contention; Interface 1 waiting for a Microdrive | Prepared; needed with contention |
 | Non-maskable interrupt from a button, with its own ROM and RAM | Multiface | Prepared |
@@ -27,8 +28,9 @@ device needs it.
 
 ## Consequences for the design
 
-- **Memory pages belong to a device.** The RAM device owns all its pages and decides which
-  one is visible at an address. The CPU never knows about paging.
+- **Memory belongs to the machine** (D319). A device only decides which memory is visible at an address.
+  The CPU never knows about paging. Registers in memory are not memory: the device answers each access itself, because
+  reading can change it, too.
 - **Swapping has exact timing.** A device can act before the byte is fetched (the new ROM
   supplies this instruction) or after it (the next one). Interface 1 needs both.
 - **DMA goes through the bus.** A device asks for the bus, the CPU pauses, and the device

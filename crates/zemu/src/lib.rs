@@ -8,5 +8,6 @@ pub mod debug;
 pub mod device;
 pub mod host;
 pub mod machine;
+pub mod memory;
 pub mod runner;
 pub mod target;

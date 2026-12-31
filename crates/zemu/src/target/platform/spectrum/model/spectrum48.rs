@@ -3,14 +3,14 @@
 use zedex::platform::spectrum::rom::LINE_END;
 
 use super::{Model, Setup};
-use crate::device::memory::{MemoryBlock, MemorySizeError};
 use crate::machine::Machine;
-use crate::target::platform::spectrum::device::ula::{
-    MEMORY_ADDRESS, MEMORY_SIZE, Ula,
-};
+use crate::memory::{Memory, MemorySizeError};
+use crate::target::platform::spectrum::device::ula::Ula;
 
 /// Clock rate in T-states per second.
 const CLOCK_RATE: u32 = 3_500_000;
+/// Size of the lower RAM, which begins with the screen.
+const LOWER_SIZE: usize = 0x4000;
 
 /// The Spectrum with 16K of RAM.
 ///
@@ -21,7 +21,7 @@ pub const SPECTRUM_16: Model = Model {
     program: "spectrum16",
     title: "16K Spectrum",
     clock_rate: CLOCK_RATE,
-    builder: |rom, setup| build_machine(rom, 0x4000, setup),
+    builder: |rom, setup| build_machine(rom, 0, setup),
 };
 
 /// The Spectrum with 48K of RAM.
@@ -29,14 +29,14 @@ pub const SPECTRUM_48: Model = Model {
     program: "spectrum48",
     title: "48K Spectrum",
     clock_rate: CLOCK_RATE,
-    builder: |rom, setup| build_machine(rom, 0xC000, setup),
+    builder: |rom, setup| build_machine(rom, 0x8000, setup),
 };
 
 /// Build a machine with this board.
 ///
 /// # Arguments
 /// * `rom` - Contents of the ROM.
-/// * `ram_size` - Size of the RAM in bytes, at least that behind the ULA.
+/// * `upper_size` - Size of the RAM from `8000` in bytes, 0 for none.
 /// * `setup` - The parts of the hardware.
 ///
 /// # Returns
@@ -44,22 +44,28 @@ pub const SPECTRUM_48: Model = Model {
 ///
 /// # Errors
 /// Fails if the ROM has an unsuitable size.
+///
+/// # Details
+/// The RAM is made of two sets of chips. The ULA uses only the lower one, so
+/// the CPU never waits for the upper one.
 fn build_machine(
     rom: Vec<u8>,
-    ram_size: usize,
+    upper_size: usize,
     setup: Setup,
 ) -> Result<Machine, MemorySizeError> {
     let mut machine = Machine::new(CLOCK_RATE);
     machine.set_line_end(LINE_END);
-    machine.add_device(MemoryBlock::create_rom("rom", 0x0000, rom)?);
-    let (mut address, mut size) = (MEMORY_ADDRESS, ram_size);
-    if setup.has_ula {
-        machine.add_device(Ula::new(setup.has_contention));
-        address += MEMORY_SIZE as u16;
-        size -= MEMORY_SIZE;
+    machine.add_memory_at(0x0000, Memory::create_rom("rom0", rom))?;
+    let has_contention = setup.has_ula && setup.has_contention;
+    let lower =
+        Memory::create_ram("low", LOWER_SIZE).set_contended(has_contention);
+    let screen = machine.add_memory_at(0x4000, lower)?;
+    if upper_size > 0 {
+        let upper = Memory::create_ram("high", upper_size);
+        machine.add_memory_at(0x8000, upper)?;
     }
-    if size > 0 {
-        machine.add_device(MemoryBlock::create_ram("ram", address, size)?);
+    if setup.has_ula {
+        machine.add_device(Ula::new(screen, has_contention));
     }
     Ok(machine)
 }

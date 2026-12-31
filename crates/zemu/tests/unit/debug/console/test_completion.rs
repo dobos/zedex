@@ -3,8 +3,8 @@
 use super::*;
 use crate::debug::ToolError;
 use crate::debug::symbols::SymbolTable;
-use crate::device::memory::MemoryBlock;
 use crate::machine::Machine;
+use crate::memory::Memory;
 
 /// A command with subcommands whose files can have spaces in their names.
 struct TestTool;
@@ -49,8 +49,8 @@ impl Tool for TestTool {
 /// Start and words, and whether files are possible.
 fn complete(line: &str) -> (usize, String, bool) {
     let mut machine = Machine::new(1_000_000);
-    let memory = MemoryBlock::create_ram("ram", 0, 0x10000).unwrap();
-    machine.add_device(memory);
+    let memory = Memory::create_ram("ram", 0x10000);
+    machine.add_memory_at(0, memory).unwrap();
     let mut debugger = Debugger::new(machine);
     let names = "zasm-debug 1\nlabel 8000 main\nlabel 8003 main.next\n\
                  label 8010 make\nexternal 0D6B CLS\nconstant 7 WHITE\n\
@@ -85,7 +85,7 @@ fn verify_words() {
         ("delete a", 7, "all"),
         ("set h", 4, "h hl hl'"),
         ("set hl WH", 7, "WHITE"),
-        ("dump r", 5, "ram.contents"),
+        ("dump r", 5, "ram@"),
         ("dump $h", 5, "$h $hl $hl'"),
         ("step $i", 5, "$i $iff1 $iff2 $im $ix $iy"),
         ("calls ", 6, "--raw"),

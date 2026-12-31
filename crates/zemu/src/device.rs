@@ -3,37 +3,20 @@
 pub mod contention;
 pub mod drive;
 pub mod keyboard;
-pub mod memory;
 pub mod video;
 
 use contention::DelayTable;
 use keyboard::Key;
 use video::Frame;
 
-/// A memory range tells which addresses a device answers.
-///
-/// Ranges start and end on 256-byte boundaries.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MemoryRange {
-    /// First address.
-    pub first: u16,
-    /// Last address, included.
-    pub last: u16,
-    /// True if the device answers reads.
-    pub is_readable: bool,
-    /// True if the device answers writes.
-    pub is_writable: bool,
-    /// True if the CPU may have to wait, because a device uses this memory,
-    /// too. How long, is in the delay table of that device.
-    pub is_contended: bool,
-}
+use crate::memory::{Mapping, MemoryMap};
 
 /// An effect tells the machine whether a device changed its connections.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Effect {
     /// Nothing that concerns the machine.
     None,
-    /// Memory ranges, interrupt requests or the next event may differ.
+    /// Mappings, interrupt requests or the next event may differ.
     Changed,
 }
 
@@ -48,13 +31,31 @@ pub struct DeviceRegister {
     pub value: u32,
 }
 
-/// A memory area is named memory inside a device, shown by the debugger.
+/// An address range tells where a device has registers in memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MemoryArea<'a> {
-    /// Name, unique within the device.
-    pub name: &'a str,
-    /// Current contents.
-    pub bytes: &'a [u8],
+pub struct AddressRange {
+    /// First address.
+    pub first: u16,
+    /// Last address, included.
+    pub last: u16,
+}
+
+/// A port range describes the ports that a device answers.
+///
+/// Most devices look only at some address lines, so that they answer many
+/// ports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PortRange {
+    /// 1 for each address line that the device looks at.
+    pub mask: u16,
+    /// What these lines have to be. The other bits are 0.
+    pub value: u16,
+    /// The port that programs use.
+    pub usual_port: u16,
+    /// What reading gives, or an empty text if the device does not answer.
+    pub input: &'static str,
+    /// What writing does, or an empty text if nothing.
+    pub output: &'static str,
 }
 
 /// A device is a piece of hardware connected to the bus of a machine.
@@ -71,12 +72,72 @@ pub trait Device: Send {
     /// Return to the state after switching on.
     fn reset(&mut self) {}
 
-    /// List the addresses the device answers at present.
+    /// List the memories the device makes visible at present.
     ///
     /// # Returns
-    /// The ranges. A device added later covers those added before it.
-    fn list_memory_ranges(&self) -> Vec<MemoryRange> {
+    /// The mappings. They cover the memories with a fixed place and those of
+    /// the devices added before it.
+    fn list_mappings(&self) -> Vec<Mapping> {
         Vec::new()
+    }
+
+    /// List the addresses at which the device itself answers.
+    ///
+    /// # Returns
+    /// The ranges. Empty for a device that uses only ports.
+    ///
+    /// # Details
+    /// This is for registers that are placed in memory. The device is asked
+    /// for all addresses in the 256-byte pages of these ranges, before the
+    /// memory. A later device covers an earlier one.
+    fn list_register_addresses(&self) -> Vec<AddressRange> {
+        Vec::new()
+    }
+
+    /// Answer a memory read with a register.
+    ///
+    /// # Arguments
+    /// * `address` - Address on the bus.
+    /// * `clock` - Current time.
+    ///
+    /// # Returns
+    /// The byte, or nothing if no register is there. The CPU gets the byte of
+    /// the memory then.
+    fn read_memory(&mut self, address: u16, clock: u64) -> Option<u8> {
+        let _ = clock;
+        self.peek_memory(address)
+    }
+
+    /// Look at a register in memory without changing anything.
+    ///
+    /// # Arguments
+    /// * `address` - Address on the bus.
+    ///
+    /// # Returns
+    /// The byte the CPU would read, or nothing if no register is there.
+    fn peek_memory(&self, address: u16) -> Option<u8> {
+        let _ = address;
+        None
+    }
+
+    /// Receive a memory write in a register.
+    ///
+    /// # Arguments
+    /// * `address` - Address on the bus.
+    /// * `value` - Byte sent by the CPU.
+    /// * `clock` - Current time.
+    ///
+    /// # Returns
+    /// Whether the connections changed, or nothing if no register is there.
+    /// The byte goes to the memory then.
+    fn write_memory(
+        &mut self,
+        address: u16,
+        value: u8,
+        clock: u64,
+    ) -> Option<Effect> {
+        let _ = (address, value, clock);
+        None
     }
 
     /// Build the table with the delays of the CPU.
@@ -88,56 +149,12 @@ pub trait Device: Send {
         None
     }
 
-    /// Read a byte for the CPU.
-    ///
-    /// # Arguments
-    /// * `address` - Address within a readable range.
-    /// * `clock` - Current time.
+    /// List the ports for the debugger.
     ///
     /// # Returns
-    /// The byte.
-    fn read_memory(&mut self, address: u16, clock: u64) -> u8 {
-        let _ = clock;
-        self.peek_memory(address)
-    }
-
-    /// Look at a byte without changing anything.
-    ///
-    /// # Arguments
-    /// * `address` - Address within a readable range.
-    ///
-    /// # Returns
-    /// The byte the CPU would read.
-    fn peek_memory(&self, address: u16) -> u8 {
-        let _ = address;
-        0xFF
-    }
-
-    /// Change a byte from the debugger, even in ROM.
-    ///
-    /// # Arguments
-    /// * `address` - Address within a readable range.
-    /// * `value` - New value.
-    ///
-    /// # Returns
-    /// True if the byte was changed.
-    fn poke_memory(&mut self, address: u16, value: u8) -> bool {
-        let _ = (address, value);
-        false
-    }
-
-    /// Store a byte for the CPU.
-    ///
-    /// # Arguments
-    /// * `address` - Address within a writable range.
-    /// * `value` - Byte to store.
-    /// * `clock` - Current time.
-    ///
-    /// # Returns
-    /// Whether the connections of the device changed.
-    fn write_memory(&mut self, address: u16, value: u8, clock: u64) -> Effect {
-        let _ = (address, value, clock);
-        Effect::None
+    /// The ports that the device answers.
+    fn list_ports(&self) -> Vec<PortRange> {
+        Vec::new()
     }
 
     /// Answer a port read.
@@ -212,12 +229,14 @@ pub trait Device: Send {
     ///
     /// # Arguments
     /// * `clock` - Current time, at or shortly after the requested time.
+    /// * `memory` - All memories of the machine. A video device reads its
+    ///   picture from there.
     ///
     /// # Returns
-    /// Whether memory ranges changed. Interrupts and the next event are
+    /// Whether mappings changed. Interrupts and the next event are
     /// always checked afterwards.
-    fn handle_event(&mut self, clock: u64) -> Effect {
-        let _ = clock;
+    fn handle_event(&mut self, clock: u64, memory: &MemoryMap) -> Effect {
+        let _ = (clock, memory);
         Effect::None
     }
 
@@ -255,9 +274,13 @@ pub trait Device: Send {
 
     /// Draw the picture as it is now, in the middle of a frame.
     ///
+    /// # Arguments
+    /// * `memory` - All memories of the machine.
+    ///
     /// # Returns
     /// The picture, or nothing if the device has no video output.
-    fn draw_picture(&self) -> Option<Frame> {
+    fn draw_picture(&self, memory: &MemoryMap) -> Option<Frame> {
+        let _ = memory;
         self.get_frame()
     }
 
@@ -336,13 +359,5 @@ pub trait Device: Send {
     fn set_register(&mut self, name: &str, value: u32) -> bool {
         let _ = (name, value);
         false
-    }
-
-    /// List the internal memory for the debugger.
-    ///
-    /// # Returns
-    /// All memory of the device, also if the CPU cannot see it now.
-    fn list_memory_areas(&self) -> Vec<MemoryArea<'_>> {
-        Vec::new()
     }
 }

@@ -2,9 +2,9 @@
 
 mod drive;
 
-use zemu::device::memory::MemoryBlock;
-use zemu::device::{Device, Effect, MemoryRange};
+use zemu::device::{AddressRange, Device, Effect};
 use zemu::machine::Machine;
+use zemu::memory::{Mapping, Memory, MemoryHandle, MemoryMap};
 
 /// A timer requests an interrupt at regular times, like the ULA.
 struct Timer {
@@ -26,7 +26,7 @@ impl Device for Timer {
         Some(self.next_event)
     }
 
-    fn handle_event(&mut self, _clock: u64) -> Effect {
+    fn handle_event(&mut self, _clock: u64, _memory: &MemoryMap) -> Effect {
         self.is_active = !self.is_active;
         self.next_event += if self.is_active {
             self.duration
@@ -48,8 +48,9 @@ impl Device for Timer {
 /// A shadow ROM replaces the start of memory, like the Interface 1.
 ///
 /// It appears with the fetch from `0008` and vanishes after the fetch from
-/// `0700`. All its bytes are `INC A`, except a `RET` at `0700`.
+/// `0700`.
 struct ShadowRom {
+    memory: MemoryHandle,
     is_visible: bool,
 }
 
@@ -58,21 +59,16 @@ impl Device for ShadowRom {
         "shadow"
     }
 
-    fn list_memory_ranges(&self) -> Vec<MemoryRange> {
+    fn list_mappings(&self) -> Vec<Mapping> {
         if !self.is_visible {
             return Vec::new();
         }
-        vec![MemoryRange {
+        vec![Mapping {
             first: 0x0000,
             last: 0x1FFF,
-            is_readable: true,
-            is_writable: false,
-            is_contended: false,
+            memory: self.memory,
+            offset: 0,
         }]
-    }
-
-    fn peek_memory(&self, address: u16) -> u8 {
-        if address == 0x0700 { 0xC9 } else { 0x3C }
     }
 
     fn is_watching_fetches(&self) -> bool {
@@ -125,6 +121,83 @@ impl Device for Switch {
     }
 }
 
+/// A bank switch shows one of its banks at `C000`, like the 128K Spectrum.
+struct BankSwitch {
+    banks: Vec<MemoryHandle>,
+    selected: usize,
+}
+
+impl Device for BankSwitch {
+    fn get_name(&self) -> &str {
+        "banks"
+    }
+
+    fn list_mappings(&self) -> Vec<Mapping> {
+        vec![Mapping {
+            first: 0xC000,
+            last: 0xFFFF,
+            memory: self.banks[self.selected],
+            offset: 0,
+        }]
+    }
+
+    fn write_port(&mut self, _port: u16, value: u8, _clock: u64) -> Effect {
+        self.selected = usize::from(value);
+        Effect::Changed
+    }
+}
+
+/// A counter has two registers in memory, at `8010` and `8011`.
+///
+/// Reading the first one gives the count and adds 1. Writing the second one
+/// sets the count and requests an interrupt until the next read.
+struct Counter {
+    count: u8,
+    is_requesting: bool,
+}
+
+impl Device for Counter {
+    fn get_name(&self) -> &str {
+        "counter"
+    }
+
+    fn list_register_addresses(&self) -> Vec<AddressRange> {
+        vec![AddressRange {
+            first: 0x8010,
+            last: 0x8011,
+        }]
+    }
+
+    fn peek_memory(&self, address: u16) -> Option<u8> {
+        (address == 0x8010).then_some(self.count)
+    }
+
+    fn read_memory(&mut self, address: u16, _clock: u64) -> Option<u8> {
+        let value = self.peek_memory(address)?;
+        self.count += 1;
+        self.is_requesting = false;
+        Some(value)
+    }
+
+    fn write_memory(
+        &mut self,
+        address: u16,
+        value: u8,
+        _clock: u64,
+    ) -> Option<Effect> {
+        if address != 0x8011 {
+            return None;
+        }
+        self.count = value;
+        self.is_requesting = true;
+        Some(Effect::Changed)
+    }
+
+    fn is_requesting_interrupt(&self) -> bool {
+        self.is_requesting
+    }
+}
+
 /// Build a machine with ROM at 0 and RAM at `8000`.
 ///
 /// # Arguments
@@ -138,8 +211,12 @@ fn build_machine(code: &[(usize, &[u8])]) -> Machine {
         rom[*address..address + bytes.len()].copy_from_slice(bytes);
     }
     let mut machine = Machine::new(3_500_000);
-    machine.add_device(MemoryBlock::create_rom("rom", 0, rom).unwrap());
-    machine.add_device(MemoryBlock::create_ram("ram", 0x8000, 0x4000).unwrap());
+    machine
+        .add_memory_at(0, Memory::create_rom("rom", rom))
+        .unwrap();
+    machine
+        .add_memory_at(0x8000, Memory::create_ram("ram", 0x4000))
+        .unwrap();
     machine.cpu.registers.sp = 0xC000;
     machine
 }
@@ -234,7 +311,14 @@ fn verify_delay_after_enabling() {
 fn verify_shadow_rom() {
     // XOR A; RST 08; HALT. The main ROM has HALT at 0008.
     let mut machine = build_machine(&[(0, &[0xAF, 0xCF, 0x76]), (8, &[0x76])]);
-    machine.add_device(ShadowRom { is_visible: false });
+    // INC A everywhere, and RET.
+    let mut shadow = vec![0x3C; 0x2000];
+    shadow[0x0700] = 0xC9;
+    let memory = machine.add_memory(Memory::create_rom("shadow", shadow));
+    machine.add_device(ShadowRom {
+        memory: memory.unwrap(),
+        is_visible: false,
+    });
     while !machine.cpu.is_halted {
         machine.step();
     }
@@ -242,6 +326,86 @@ fn verify_shadow_rom() {
     // INC A ran from 0008 to 06FF.
     assert_eq!(machine.cpu.registers.a, (0x0700_u16 - 0x0008) as u8);
     assert_eq!(machine.peek_memory(0x0008), 0x76);
+}
+
+/// Verify that a program can switch banks, and that hidden ones can be seen.
+#[test]
+fn verify_bank_switch() {
+    // LD A,1; OUT (FE),A; LD (C123),A; XOR A; OUT (FE),A; LD A,(C123); HALT
+    let code = [
+        0x3E, 0x01, 0xD3, 0xFE, 0x32, 0x23, 0xC1, 0xAF, 0xD3, 0xFE, 0x3A, 0x23,
+        0xC1, 0x76,
+    ];
+    let mut machine = build_machine(&[(0, &code)]);
+    let banks: Vec<MemoryHandle> = ["0", "1"]
+        .iter()
+        .map(|name| {
+            let bank = Memory::create_ram(name, 0x4000);
+            machine.add_memory(bank).unwrap()
+        })
+        .collect();
+    machine.add_device(BankSwitch {
+        banks: banks.clone(),
+        selected: 0,
+    });
+    machine.poke_memory(0xC123, 0x55);
+    while !machine.cpu.is_halted {
+        machine.step();
+    }
+    assert_eq!(machine.cpu.registers.a, 0x55, "bank 0 again");
+    let map = machine.get_memory_map();
+    assert_eq!(map.get_bytes(banks[1])[0x0123], 1, "bank 1 is hidden");
+    assert_eq!(map.list_mappings(banks[1]), []);
+    assert_eq!(map.locate_address(0xC123), Some((banks[0], 0x0123)));
+}
+
+/// Verify registers in memory, with RAM at all other addresses.
+#[test]
+fn verify_registers_in_memory() {
+    // LD HL,8010; LD A,(HL); LD B,(HL); LD (HL),A; INC HL; LD (HL),40;
+    // LD C,(HL); INC HL; LD (HL),A; DEC HL; DEC HL; LD D,(HL); HALT
+    let code = [
+        0x21, 0x10, 0x80, 0x7E, 0x46, 0x77, 0x23, 0x36, 0x40, 0x4E, 0x23, 0x77,
+        0x2B, 0x2B, 0x56, 0x76,
+    ];
+    let mut machine = build_machine(&[(0, &code)]);
+    machine.add_device(Counter {
+        count: 7,
+        is_requesting: false,
+    });
+    assert_eq!(machine.peek_memory(0x8010), 7);
+    assert_eq!(machine.peek_memory(0x8010), 7, "looking changes nothing");
+    while !machine.cpu.is_halted {
+        machine.step();
+    }
+    let registers = &machine.cpu.registers;
+    assert_eq!([registers.a, registers.b], [7, 8]);
+    assert_eq!(registers.d, 0x40, "set through the second register");
+    assert_eq!(registers.c, 0, "it cannot be read, so the RAM answers");
+    assert_eq!(machine.peek_memory(0x8012), 7, "RAM in the same page");
+    assert_eq!(machine.peek_memory(0x8010), 0x41);
+    let map = machine.get_memory_map();
+    assert_eq!(map.read_byte(0x8010), 7, "the RAM below got this write");
+    assert!(machine.poke_memory(0x8011, 0x20));
+    assert_eq!(machine.peek_memory(0x8010), 0x20);
+}
+
+/// Verify that reading and writing registers can end and request interrupts.
+#[test]
+fn verify_interrupt_by_register() {
+    // IM 1; EI; LD (8011),A; NOP. At 0038: LD A,(8010); HALT
+    let code = [0xED, 0x56, 0xFB, 0x32, 0x11, 0x80, 0x00];
+    let mut machine =
+        build_machine(&[(0, &code), (0x38, &[0x3A, 0x10, 0x80, 0xFB, 0x76])]);
+    machine.cpu.registers.a = 0x30;
+    machine.add_device(Counter {
+        count: 0,
+        is_requesting: false,
+    });
+    machine.run_cycles(200);
+    assert!(machine.cpu.is_halted, "only one interrupt");
+    assert_eq!(machine.cpu.registers.pc, 0x003D);
+    assert_eq!(machine.cpu.registers.a, 0x30);
 }
 
 /// Verify shared ports and the non-maskable interrupt.

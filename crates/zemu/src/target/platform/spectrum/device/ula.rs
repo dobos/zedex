@@ -1,13 +1,14 @@
 //! The ULA of the 16K and 48K Spectrum: picture, frame interrupt and keyboard.
 //!
-//! It reads the screen from the memory chips that the CPU uses, too, and stops
-//! the CPU meanwhile. The numbers for this are from the FAQ of
-//! comp.sys.sinclair, see `docs/agent/plan/contention.md`.
+//! It has no memory. It reads the screen from the memory chips that the CPU
+//! uses, too, and stops the CPU meanwhile. The numbers for this are from the
+//! FAQ of comp.sys.sinclair, see `docs/agent/plan/contention.md`.
 
 use crate::device::contention::DelayTable;
 use crate::device::keyboard::Key;
 use crate::device::video::Frame;
-use crate::device::{Device, DeviceRegister, Effect, MemoryArea, MemoryRange};
+use crate::device::{Device, DeviceRegister, Effect, PortRange};
+use crate::memory::{MemoryHandle, MemoryMap};
 use crate::target::platform::spectrum::keyboard::{
     Keyboard, has_equivalent, list_strokes,
 };
@@ -15,10 +16,6 @@ use crate::target::platform::spectrum::screen::{
     DISPLAY_SIZE, HEIGHT, add_border, decode_screen,
 };
 
-/// First address of the memory behind the ULA.
-pub const MEMORY_ADDRESS: u16 = 0x4000;
-/// Size of the memory behind the ULA.
-pub const MEMORY_SIZE: usize = 0x4000;
 /// T-states from one frame to the next.
 pub const FRAME_LENGTH: u64 = 69_888;
 /// Delays while the ULA draws a line. They repeat every 8 T-states.
@@ -64,12 +61,13 @@ struct Snapshot {
     is_flash_inverted: bool,
 }
 
-/// A ULA draws the picture from its own 16K of memory.
+/// A ULA draws the picture from a memory of the machine.
 ///
-/// The memory is that of the last moment of a frame. Changes made while the
+/// It shows the memory of the last moment of a frame. Changes made while the
 /// picture is drawn are not shown separately yet.
 pub struct Ula {
-    memory: Vec<u8>,
+    /// The memory that begins with the screen.
+    screen: MemoryHandle,
     keyboard: Keyboard,
     /// Last value written to the port.
     output: u8,
@@ -82,24 +80,20 @@ pub struct Ula {
     has_contention: bool,
 }
 
-impl Default for Ula {
-    fn default() -> Self {
-        Self::new(true)
-    }
-}
-
 impl Ula {
-    /// Create a ULA at the start of a frame, with its memory cleared.
+    /// Create a ULA at the start of a frame.
     ///
     /// # Arguments
+    /// * `screen` - The memory that begins with the screen. It does not matter
+    ///   where the CPU sees it.
     /// * `has_contention` - True if the CPU has to wait while the picture is
     ///   drawn, as on the real machine.
     ///
     /// # Returns
     /// The new ULA.
-    pub fn new(has_contention: bool) -> Self {
+    pub fn new(screen: MemoryHandle, has_contention: bool) -> Self {
         Self {
-            memory: vec![0; MEMORY_SIZE],
+            screen,
             keyboard: Keyboard::default(),
             output: 0,
             frame_count: 0,
@@ -116,11 +110,14 @@ impl Ula {
 
     /// Record what the television shows of the current memory.
     ///
+    /// # Arguments
+    /// * `memory` - All memories of the machine.
+    ///
     /// # Returns
     /// The picture, not drawn yet.
-    fn take_snapshot(&self) -> Snapshot {
+    fn take_snapshot(&self, memory: &MemoryMap) -> Snapshot {
         Snapshot {
-            display: self.memory[..DISPLAY_SIZE].to_vec(),
+            display: memory.get_bytes(self.screen)[..DISPLAY_SIZE].to_vec(),
             border: self.output & BORDER_BITS,
             is_flash_inverted: self.is_flash_inverted(),
         }
@@ -135,8 +132,11 @@ impl Ula {
     }
 
     /// Record the picture at the end of a frame.
-    fn finish_frame(&mut self) {
-        let display = &self.memory[..DISPLAY_SIZE];
+    ///
+    /// # Arguments
+    /// * `memory` - All memories of the machine.
+    fn finish_frame(&mut self, memory: &MemoryMap) {
+        let display = &memory.get_bytes(self.screen)[..DISPLAY_SIZE];
         self.snapshot.display.copy_from_slice(display);
         self.snapshot.border = self.output & BORDER_BITS;
         self.snapshot.is_flash_inverted = self.is_flash_inverted();
@@ -160,32 +160,18 @@ impl Device for Ula {
         "ula"
     }
 
-    fn list_memory_ranges(&self) -> Vec<MemoryRange> {
-        vec![MemoryRange {
-            first: MEMORY_ADDRESS,
-            last: MEMORY_ADDRESS + (MEMORY_SIZE - 1) as u16,
-            is_readable: true,
-            is_writable: true,
-            is_contended: self.has_contention,
-        }]
-    }
-
     fn build_delay_table(&self) -> Option<DelayTable> {
         self.has_contention.then(|| build_delay_table(&TIMING))
     }
 
-    fn peek_memory(&self, address: u16) -> u8 {
-        self.memory[usize::from(address - MEMORY_ADDRESS)]
-    }
-
-    fn poke_memory(&mut self, address: u16, value: u8) -> bool {
-        self.memory[usize::from(address - MEMORY_ADDRESS)] = value;
-        true
-    }
-
-    fn write_memory(&mut self, address: u16, value: u8, _clock: u64) -> Effect {
-        self.poke_memory(address, value);
-        Effect::None
+    fn list_ports(&self) -> Vec<PortRange> {
+        vec![PortRange {
+            mask: 0x0001,
+            value: 0x0000,
+            usual_port: 0x00FE,
+            input: "keyboard and tape",
+            output: "border, speaker and tape",
+        }]
     }
 
     fn read_port(&mut self, port: u16, _clock: u64) -> Option<u8> {
@@ -210,10 +196,10 @@ impl Device for Ula {
         Some(self.next_event)
     }
 
-    fn handle_event(&mut self, _clock: u64) -> Effect {
+    fn handle_event(&mut self, _clock: u64, memory: &MemoryMap) -> Effect {
         self.is_interrupt_active = !self.is_interrupt_active;
         if self.is_interrupt_active {
-            self.finish_frame();
+            self.finish_frame(memory);
             self.next_event += INTERRUPT_LENGTH;
         } else {
             self.next_event += FRAME_LENGTH - INTERRUPT_LENGTH;
@@ -229,8 +215,8 @@ impl Device for Ula {
         Some(self.snapshot.draw())
     }
 
-    fn draw_picture(&self) -> Option<Frame> {
-        Some(self.take_snapshot().draw())
+    fn draw_picture(&self, memory: &MemoryMap) -> Option<Frame> {
+        Some(self.take_snapshot(memory).draw())
     }
 
     fn get_frame_count(&self) -> u64 {
@@ -289,13 +275,6 @@ impl Device for Ula {
         }
         self.output = self.output & !BORDER_BITS | value as u8;
         true
-    }
-
-    fn list_memory_areas(&self) -> Vec<MemoryArea<'_>> {
-        vec![MemoryArea {
-            name: "contents",
-            bytes: &self.memory,
-        }]
     }
 }
 

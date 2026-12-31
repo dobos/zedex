@@ -34,9 +34,9 @@ There are two sides: the **target** is the computer that is emulated, the **host
 
     ./zemu/src/bin/spectrum16.rs, spectrum48.rs  the programs: they only name their model
     ./zemu/src/machine.rs, runner.rs
+    ./zemu/src/memory.rs                         all ROMs and RAMs, and which of them the CPU sees
 
     ./zemu/src/device.rs                         what every device can do
-    ./zemu/src/device/memory.rs                  memory blocks and flat memory
     ./zemu/src/device/drive.rs                   generic for tape, microdrive, floppy disk
     ./zemu/src/device/video.rs, keyboard.rs
     ./zemu/src/device/contention.rs              how long a device makes the CPU wait
@@ -61,7 +61,7 @@ There are two sides: the **target** is the computer that is emulated, the **host
         program.rs                               options, tape and pictures, for the programs of all models
         keyboard.rs, screen.rs, screenshot.rs
         device/ula.rs                            picture, keyboard, border, and when the CPU has to wait
-        device/paging.rs                         later: the banks and the ports that switch them (D33)
+        device/paging.rs                         later: the ports that switch the banks (D319)
         device/sound.rs                          later: the AY chip
         device/tape.rs, tape/drive.rs, tool.rs
         device/tape/profile.rs                   what the drive asks any ROM
@@ -101,7 +101,7 @@ files for them; this section says where things go, and [memory banks](agent/plan
 
 **Waits for the memory banks:**
 
-- One device has all banks and shows the picture from bank 5 or 7 (D33). Today the ULA has the memory from `4000` to `7FFF`.
+- The machine has all banks, `device/paging.rs` switches them, and the ULA draws from bank 5 or 7 (D319). The machine and the ULA are ready for this.
 - Breakpoints, names and the tape drive have to know which ROM is visible. Today an address is enough.
 - `--rom` takes one file with 32K or 64K.
 - The tape routines and the loop that waits for a key are at the same addresses in the last ROM of the larger models (checked).
@@ -190,7 +190,7 @@ Almost everything. A 16K Spectrum is a 48K one with less memory.
 - **Shared as they are:** the format of tapes, `keyboard.rs`, `screen.rs`, and the tape drive, which looks whether it knows the ROM before it does anything.
 - **Shared with other numbers:** the ULA, which gets the time of a frame and of a line from the model.
 - **Shared with an addition:** the keywords. How they are typed is different: the command `basic` presses keys in 48K mode, and would have to spell the words in the 128 editor.
-- **New for the 128K:** paging, the second screen, the AY chip. `ula.rs` holds the memory of the screen today, so this is where most of the work is (D33).
+- **New for the 128K:** paging, the second screen, the AY chip. Since D319, the ULA has no memory of its own.
 
 ### 2. What do the compiler and the assembler share?
 

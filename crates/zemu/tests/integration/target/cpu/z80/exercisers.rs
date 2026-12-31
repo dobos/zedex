@@ -5,7 +5,7 @@
 
 use std::{fs, thread};
 
-use zemu::device::memory::FlatMemory;
+use zemu::memory::FlatMemory;
 use zemu::target::Cpu;
 
 const DIRECTORY: &str =

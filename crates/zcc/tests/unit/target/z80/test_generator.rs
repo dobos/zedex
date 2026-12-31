@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use zasm::assembler::assemble;
-use zemu::device::memory::FlatMemory;
+use zemu::memory::FlatMemory;
 use zemu::target::Cpu;
 
 use super::*;

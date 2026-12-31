@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::debug::symbols::SymbolTable;
-use crate::device::memory::MemoryBlock;
 use crate::machine::Machine;
+use crate::memory::Memory;
 
 /// Variables of a routine at 8000, whose frame is at 9000.
 ///
@@ -64,7 +64,9 @@ variable 0000 10000 15 address A00F names
 fn build_debugger() -> Debugger {
     let mut machine = Machine::new(1_000_000);
     machine.set_line_end(b'\r');
-    machine.add_device(MemoryBlock::create_ram("ram", 0, 0x10000).unwrap());
+    machine
+        .add_memory_at(0, Memory::create_ram("ram", 0x10000))
+        .unwrap();
     machine.cpu.registers.pc = 0x8002;
     machine.cpu.registers.ix = 0x9000;
     let mut poke = |address: u16, bytes: &[u8]| {

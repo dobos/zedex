@@ -6,6 +6,7 @@ use crate::debug::registers::{
 use crate::debug::symbols::{SourcePlace, Symbols};
 use crate::debug::{Debugger, RunTime, StopReason};
 use crate::machine::Machine;
+use crate::memory::MemoryHandle;
 use crate::target::{
     Disassembly, REGISTER_LINES, REGISTERS, Registers, TIME_UNIT,
     describe_interrupts,
@@ -80,6 +81,36 @@ pub fn parse_value(debugger: &Debugger, text: &str) -> Result<u64, String> {
 pub fn parse_address(debugger: &Debugger, text: &str) -> Result<u16, String> {
     let number = parse_value(debugger, text)?;
     u16::try_from(number).map_err(|_| format!("{text} is above FFFF"))
+}
+
+/// Parse an address in a memory, which the CPU does not have to see.
+///
+/// # Arguments
+/// * `debugger` - Debugger that knows the machine.
+/// * `text` - Name of the memory and a number, such as `rom0@0556`.
+///
+/// # Returns
+/// The memory and the place in it, or nothing if there is no `@`.
+///
+/// # Errors
+/// Fails if there is no such memory or it is not that large.
+pub fn parse_memory_address(
+    debugger: &Debugger,
+    text: &str,
+) -> Result<Option<(MemoryHandle, usize)>, String> {
+    let Some((name, offset)) = text.split_once('@') else {
+        return Ok(None);
+    };
+    let map = debugger.get_machine().get_memory_map();
+    let memory = map
+        .find_memory(name)
+        .ok_or_else(|| format!("there is no memory {name}, see devices"))?;
+    let offset = parse_number(debugger, offset)?;
+    let size = map.get_bytes(memory).len();
+    match usize::try_from(offset) {
+        Ok(offset) if offset < size => Ok(Some((memory, offset))),
+        _ => Err(format!("{name} ends at {:04X}", size - 1)),
+    }
 }
 
 /// Parse the place of a command such as `break`.

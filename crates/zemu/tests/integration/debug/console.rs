@@ -164,7 +164,13 @@ fn verify_script() {
     assert!(output.contains("0002  11 FF FF     LD DE,0xFFFF\n"));
     assert!(output.contains("breakpoint reached\n"));
     assert!(output.contains("\n1295  "));
-    assert!(output.contains("memory rom.contents: 4000 bytes\n"));
+    assert!(output.contains(
+        "memory\n  rom0: 4000 bytes, read only, visible at 0000-3FFF\n  \
+         low: 4000 bytes, read and write, contended, visible at 4000-7FFF\n  \
+         high: 8000 bytes, read and write, visible at 8000-FFFF\nula\n  \
+         port 00FE (every xxxxxxxx xxxxxxx0): in: keyboard and tape; \
+         out: border, speaker and tape\n  register ula.border: "
+    ));
     assert!(output.contains("! unknown command foo"));
     assert!(output.ends_with("> quit\n"), "nothing after quit");
     let bytes = fs::read(picture).unwrap();
@@ -181,7 +187,8 @@ fn verify_memory_commands() {
     let output = run_script(&format!(
         "load {program} 8000\npoke 8002 56\nset pc 8000\nstep 2\n\
          save {copy} 8000 4\nfill 9000 20 41\ndump 9000 10\n\
-         poke 0 AA\npeek 0\ndump rom.contents 2\npoke 8000 100\n\
+         poke 0 AA\npeek 0\ndump rom0@0 2\ndump high@$pc 10\ndump high@2 1\n\
+         dump rom0@4000\ndump rom9@0\npoke 8000 100\n\
          load {program} FFFE\nhistory 1\n"
     ));
     assert!(output.contains("HL 5634"));
@@ -190,9 +197,33 @@ fn verify_memory_commands() {
     assert!(output.contains("41 41  AAAAAAAAAAAAAAAA\n"));
     assert!(output.contains("0000: AA (#170)\n"));
     assert!(output.contains("0000  AA AF "));
+    assert!(output.contains("! high ends at 7FFF\n"), "PC is 8003");
+    assert!(output.contains("0002  56"));
+    assert!(output.contains("! rom0 ends at 3FFF\n"));
+    assert!(output.contains("! there is no memory rom9, see devices\n"));
     assert!(output.contains("! 100 is above FF\n"));
     assert!(output.contains("! the bytes do not fit below 10000\n"));
     assert!(output.contains("8003  76           HALT\n"));
+}
+
+/// Verify that ports can be read and written without the CPU.
+#[test]
+fn verify_port_commands() {
+    let output = run_script(
+        "break 11DC\npress enter\nin BFFE\nin 7FFE\nin FF\nout FE 12\nin FE\n\
+         devices\nout FE\nout FE 100\nregisters\nquit\n",
+    );
+    assert!(
+        output.contains("port BFFE: BE (#190)\n"),
+        "ENTER is pressed"
+    );
+    assert!(output.contains("port 7FFE: BF (#191)\n"));
+    assert!(output.contains("port 00FF: FF (#255)\n"), "nobody answers");
+    assert!(output.contains("12 written to port 00FE\n"));
+    assert!(output.contains("register ula.border: 2\n"));
+    assert!(output.contains("register ula.speaker: 1\n"));
+    assert!(output.contains("! an argument is missing, see help\n"));
+    assert!(output.contains("! 100 is above FF\n"));
 }
 
 /// Verify that a script file runs before the commands that follow.
@@ -586,7 +617,7 @@ fn verify_completion() {
     for (line, expected) in [
         ("tape r", "5 nofiles rec record run"),
         ("tape run my ga", "9 files "),
-        ("dump ro", "5 nofiles rom.contents"),
+        ("dump ro", "5 nofiles rom0@"),
         ("press esc", "6 nofiles escape"),
         ("press f12", "6 nofiles "),
     ] {

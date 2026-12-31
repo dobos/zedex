@@ -50,9 +50,10 @@ the address that is on the bus. `crates/zemu/tests/integration/target/cpu/z80/in
 
 ## Machines and devices
 
-A machine is a CPU, a clock rate, and a list of devices on a shared bus. All hardware uses
-the same device interface: ROM, RAM, ULA and tape as well as plug-in hardware added later.
-A 48K Spectrum is only a particular list of devices.
+A machine is a CPU, a clock rate, its memories, and a list of devices on a shared bus. ROM and RAM are not
+devices: the machine owns them, so that the CPU, the ULA and the debugger can all read them (D319). All other hardware uses
+the same device interface, ULA and tape as well as plug-in hardware added later.
+A 48K Spectrum is only a particular list of memories and devices.
 
 ### Choosing the hardware
 
@@ -85,8 +86,9 @@ behavior, so a device only writes the functions it needs. See
 
 | A device can | Used by, for example |
 |---|---|
-| Answer memory reads and writes in an address range | ROM, RAM |
-| Cover part of another device's range, and switch this on and off while running | Plug-in ROMs |
+| Make a memory visible at some addresses, and switch this on and off while running | Memory banks, plug-in ROMs |
+| Read a memory without the CPU | ULA, for the picture |
+| Answer single memory addresses itself, as registers | None on the Spectrum |
 | Answer port reads and writes, deciding from the full 16-bit address | ULA, joystick |
 | See each instruction fetch, before and after it happens | Interface 1 |
 | Request a maskable interrupt, hold it for a time, and supply a data byte | ULA frame interrupt |
@@ -95,13 +97,13 @@ behavior, so a device only writes the functions it needs. See
 | Delay the CPU during an access | ULA [contention](contention.md); built for 16K and 48K |
 | Name the T-state at which it next needs attention | ULA, tape |
 | Reset | All |
-| Show its registers and memory to the debugger, without side effects | All |
+| Show its registers to the debugger, without side effects | All |
 
 ### Bus rules
 
-- **Memory:** if several devices cover an address, the one with the highest priority
-  answers. Built-in ROM and RAM have the lowest. A lookup table keeps this fast; it is
-  rebuilt only when a device switches its memory on or off.
+- **Memory:** a memory has a fixed place, or a device makes it visible. A later device covers
+  an earlier one, and all devices cover the fixed places. A lookup table with one entry for each 256 bytes
+  keeps this fast (`memory.rs`); it is rebuilt only when a device switches something.
 - **Ports:** several devices may answer one port, because Spectrum hardware decodes only
   some address bits. All writes reach every device that matches. Reads are combined with
   AND; an unanswered read gives `FF`. This is a simplification of real bus conflicts.
@@ -109,7 +111,8 @@ behavior, so a device only writes the functions it needs. See
   at the end of an instruction, as the real one does.
 - **Time:** the machine runs the CPU up to the nearest T-state named by any device, then
   calls that device. Devices are not called on every T-state.
-- **Screen:** a video device owns the memory it displays, so reading it costs no CPU time.
+- **Screen:** a video device has the handle of the memory it displays. It reads it directly, no matter what
+  the CPU sees, and this costs no CPU time.
 
 ### Check of the design: Interface 1 (Microdrive)
 

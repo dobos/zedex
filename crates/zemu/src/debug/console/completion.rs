@@ -264,13 +264,13 @@ fn list_values(
             };
             collect_words(Key::list_names().into_iter().filter(has_key))
         }
-        "DEVICE.AREA" => {
-            let devices = machine.get_devices().iter();
-            let names = devices.flat_map(|device| {
-                let areas = device.list_memory_areas().into_iter();
-                areas.map(|area| format!("{}.{}", device.get_name(), area.name))
-            });
-            collect_words(names)
+        "MEMORY@ADDRESS" => {
+            let map = machine.get_memory_map();
+            let memories = map.list_memories().into_iter();
+            collect_words(
+                memories
+                    .map(|memory| format!("{}@", map.get_view(memory).name)),
+            )
         }
         _ => Vec::new(),
     }

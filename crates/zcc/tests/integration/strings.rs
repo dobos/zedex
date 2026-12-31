@@ -31,7 +31,7 @@ use zcc::lowering::{Translation, translate_program};
 use zcc::operators::prepare_functions;
 use zcc::program::Program;
 use zcc::target::write_program;
-use zemu::device::memory::FlatMemory;
+use zemu::memory::FlatMemory;
 use zemu::target::Cpu;
 
 use crate::random::numbers::RandomSource;
