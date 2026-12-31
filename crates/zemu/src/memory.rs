@@ -1,7 +1,11 @@
 //! The memory of a machine: ROMs and RAMs, and where the CPU sees them.
 
+mod layout;
+
 use std::error::Error;
 use std::fmt;
+
+pub use layout::{LayoutHandle, Location, MemoryLayout};
 
 use crate::target::Bus;
 
@@ -95,7 +99,7 @@ impl Memory {
 /// A memory handle names one memory of a machine.
 ///
 /// A device that switches or reads a memory gets its handle.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct MemoryHandle(usize);
 
 /// A mapping makes a part of a memory visible to the CPU.
@@ -156,6 +160,15 @@ pub struct MemoryMap {
     contended_pages: [bool; PAGE_COUNT],
     /// The memory that a device has chosen for the picture.
     displayed: Option<MemoryHandle>,
+    /// All layouts so far, each with the mappings from which it was made.
+    /// There are few, because a machine has few memories.
+    layouts: Vec<(Vec<Mapping>, MemoryLayout)>,
+    /// The layout that the CPU sees now.
+    layout: LayoutHandle,
+    /// Everything that devices can ever make visible.
+    possible_mappings: Vec<Mapping>,
+    /// What programs find if they switch nothing, if this was chosen.
+    program_mappings: Vec<Mapping>,
 }
 
 impl MemoryMap {
@@ -174,6 +187,10 @@ impl MemoryMap {
             write_starts: [LOST_PAGE; PAGE_COUNT],
             contended_pages: [false; PAGE_COUNT],
             displayed: None,
+            layouts: vec![(Vec::new(), MemoryLayout::new(&[]))],
+            layout: LayoutHandle(0),
+            possible_mappings: Vec::new(),
+            program_mappings: Vec::new(),
         }
     }
 
@@ -252,7 +269,8 @@ impl MemoryMap {
         self.write_starts = [LOST_PAGE; PAGE_COUNT];
         self.contended_pages = [false; PAGE_COUNT];
         let fixed_mappings = self.fixed_mappings.iter().copied();
-        for mapping in fixed_mappings.chain(mappings) {
+        let mappings: Vec<Mapping> = fixed_mappings.chain(mappings).collect();
+        for mapping in &mappings {
             let entry = &self.entries[mapping.memory.0];
             let part = &self.bytes[entry.start..entry.start + entry.size];
             debug_assert!(
@@ -270,6 +288,95 @@ impl MemoryMap {
                 self.contended_pages[page] = entry.is_contended;
             }
         }
+        let mut layouts = self.layouts.iter();
+        let number = layouts.position(|(other, _)| *other == mappings);
+        let number = number.unwrap_or_else(|| {
+            let layout = MemoryLayout::new(&mappings);
+            self.layouts.push((mappings, layout));
+            self.layouts.len() - 1
+        });
+        self.layout = LayoutHandle(number as u16);
+    }
+
+    /// Set what devices can ever make visible.
+    ///
+    /// # Arguments
+    /// * `mappings` - The mappings of all devices.
+    pub(crate) fn set_possible_mappings(
+        &mut self,
+        mappings: impl IntoIterator<Item = Mapping>,
+    ) {
+        self.possible_mappings = mappings.into_iter().collect();
+    }
+
+    /// Set what programs find if they switch nothing.
+    ///
+    /// # Arguments
+    /// * `mappings` - The mappings, in addition to the fixed ones.
+    pub(crate) fn set_program_mappings(&mut self, mappings: Vec<Mapping>) {
+        self.program_mappings = mappings;
+    }
+
+    /// Check whether the machine can switch memories.
+    ///
+    /// # Returns
+    /// False if each memory has a fixed place. An address alone tells which
+    /// one is meant then.
+    pub fn has_banks(&self) -> bool {
+        !self.possible_mappings.is_empty()
+    }
+
+    /// Get the layout that the CPU sees now.
+    ///
+    /// # Returns
+    /// The layout.
+    pub fn get_layout(&self) -> &MemoryLayout {
+        self.get_earlier_layout(self.layout)
+    }
+
+    /// Get the handle of the layout that the CPU sees now.
+    ///
+    /// # Returns
+    /// The handle. It stays valid when a device switches something.
+    pub fn get_layout_handle(&self) -> LayoutHandle {
+        self.layout
+    }
+
+    /// Get a layout that the CPU sees or has seen.
+    ///
+    /// # Arguments
+    /// * `handle` - The handle that it had.
+    ///
+    /// # Returns
+    /// The layout.
+    pub fn get_earlier_layout(&self, handle: LayoutHandle) -> &MemoryLayout {
+        &self.layouts[usize::from(handle.0)].1
+    }
+
+    /// Build the layout that programs find if they switch nothing.
+    ///
+    /// # Returns
+    /// The layout.
+    pub fn build_program_layout(&self) -> MemoryLayout {
+        let mut layout = self.get_layout().clone();
+        for mapping in &self.program_mappings {
+            layout.insert(mapping);
+        }
+        layout
+    }
+
+    /// List where a memory can be, whether it is there now or not.
+    ///
+    /// # Arguments
+    /// * `memory` - The memory.
+    ///
+    /// # Returns
+    /// The parts.
+    pub fn list_possible_mappings(&self, memory: MemoryHandle) -> Vec<Mapping> {
+        let fixed_mappings = self.fixed_mappings.iter();
+        let mappings = fixed_mappings.chain(&self.possible_mappings);
+        let mappings = mappings.filter(|mapping| mapping.memory == memory);
+        mappings.copied().collect()
     }
 
     /// Choose the memory for the picture.
@@ -330,6 +437,22 @@ impl MemoryMap {
         }
         self.bytes[start | get_offset(address)] = value;
         true
+    }
+
+    /// Change a byte of a memory, no matter whether the CPU sees it.
+    ///
+    /// # Arguments
+    /// * `memory` - The memory. It can be a ROM.
+    /// * `offset` - Place in the memory.
+    /// * `value` - New value.
+    pub(crate) fn change_byte(
+        &mut self,
+        memory: MemoryHandle,
+        offset: usize,
+        value: u8,
+    ) {
+        let entry = &self.entries[memory.0];
+        self.bytes[entry.start..entry.start + entry.size][offset] = value;
     }
 
     /// Check whether the CPU can write to an address.
@@ -415,13 +538,7 @@ impl MemoryMap {
         &self,
         address: u16,
     ) -> Option<(MemoryHandle, usize)> {
-        let start = self.read_starts[get_page(address)];
-        // The empty page comes before all entries.
-        let index = self.entries.iter().position(|entry| {
-            (entry.start..entry.start + entry.size).contains(&start)
-        })?;
-        let offset = start - self.entries[index].start + get_offset(address);
-        Some((MemoryHandle(index), offset))
+        self.get_layout().find_byte(address)
     }
 
     /// List where the CPU can read a memory at present.

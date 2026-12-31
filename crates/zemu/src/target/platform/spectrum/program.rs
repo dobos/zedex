@@ -130,12 +130,12 @@ fn run_spectrum(
     // On larger models, the last ROM is the BASIC that programs call.
     let mut programs = vec![last_rom_path.as_path()];
     if let Some(path) = &tape_path {
-        drive.check_rom(&machine)?;
+        drive.find_rom(&machine)?;
         drive.insert_tape(&UserFile::new(path))?;
         programs.push(path);
     }
     if let Some(path) = record_path {
-        drive.check_rom(&machine)?;
+        drive.find_rom(&machine)?;
         let file = UserFile::new(Path::new(&path));
         drive.start_recording(&file, RecordMode::New, true)?;
     }

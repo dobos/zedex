@@ -13,6 +13,8 @@ use crate::target::platform::spectrum::rom::ROM_SIZE;
 
 /// Clock rate in T-states per second.
 const CLOCK_RATE: u32 = 3_546_900;
+/// Number of the ROM with the BASIC of the 48K.
+const BASIC_ROM: usize = 1;
 /// Size of a bank of RAM in bytes.
 const BANK_SIZE: usize = 0x4000;
 
@@ -69,10 +71,13 @@ fn build_machine(
         banks.push(machine.add_memory(bank)?);
     }
     let screen = banks[SCREEN_BANK];
-    machine.add_device(Paging::new(
+    let paging = Paging::new(
         to_array::<ROM_COUNT>(&roms),
         to_array::<BANK_COUNT>(&banks),
-    ));
+    );
+    // BASIC starts programs with its own ROM and bank 0.
+    machine.set_program_mappings(paging.build_mappings(BASIC_ROM, 0));
+    machine.add_device(paging);
     if setup.has_ula {
         machine.add_device(Ula::new(screen, TIMING_128, has_contention));
     }

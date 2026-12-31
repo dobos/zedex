@@ -105,7 +105,7 @@ fn build_program() -> Debugger {
     registers.iff1 = true;
     let mut table = SymbolTable::from_text(DEBUG_FILE).unwrap();
     table.set_source_text("src/my test.asm", "the text");
-    debugger.symbols.add_table("test", table);
+    debugger.symbols.add_table("test", table, None);
     debugger
 }
 
@@ -249,7 +249,7 @@ fn verify_line_with_block() {
     let text = "zasm-debug 1\nfile 1 a\ncode 0100 2 1 1\ncode 0102 1 1 2";
     let mut table = SymbolTable::from_text(text).unwrap();
     table.set_source_text("a", "LDIR\nNOP");
-    debugger.symbols.add_table("test", table);
+    debugger.symbols.add_table("test", table, None);
     debugger.add_breakpoint(0x0100);
     let reason = debugger.step_line(LineMode::Into, &mut || false);
     assert_eq!(reason, Some(StopReason::Goal));
@@ -280,7 +280,7 @@ fn verify_compiled_lines() {
     let mut table = SymbolTable::from_text(text).unwrap();
     table.set_source_text("a.asm", "the text");
     table.set_source_text("a.zc", "the text");
-    debugger.symbols.add_table("test", table);
+    debugger.symbols.add_table("test", table, None);
     debugger.get_machine_mut().cpu.registers.pc = 0x0100;
     let mode = LineMode::Over { entered_macros: 0 };
     // The first jump goes from line 1 to line 1.

@@ -79,6 +79,7 @@ All paths are below `crates/`.
 | Where | What |
 |---|---|
 | `zemu/src/debug.rs`, `debug/` | Core: running, breakpoints, calls, history, registers |
+| `zemu/src/debug/places.rs` | Addresses with a memory bank, and conditions, see [memory banks](memory_banks.md#how-it-works) |
 | `zemu/src/debug/registers.rs` | What the debugger can know about a register: name, kind, flags, how to read and write it |
 | `zemu/src/target/cpu/z80/register_list.rs` | The list of the Z80 registers, their groups and lines. Console and VS Code show what it says |
 | `zemu/src/target/cpu/z80/disassembler.rs` | Disassembler; uses the instruction decoder of the CPU |

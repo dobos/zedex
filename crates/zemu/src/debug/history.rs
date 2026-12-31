@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 
+use crate::memory::LayoutHandle;
 use crate::target::Disassembly;
 
 /// Number of steps remembered.
@@ -25,6 +26,8 @@ pub struct HistoryEntry {
     pub clock: u64,
     /// PC at the beginning of the step.
     pub address: u16,
+    /// What the CPU saw at the beginning of the step.
+    pub layout: LayoutHandle,
     /// What happened.
     pub event: HistoryEvent,
 }
@@ -66,11 +69,13 @@ impl History {
     /// # Arguments
     /// * `clock` - Time at which the step began.
     /// * `address` - PC at the beginning of the step.
+    /// * `layout` - What the CPU saw then.
     /// * `event` - What happened.
     pub(super) fn record(
         &mut self,
         clock: u64,
         address: u16,
+        layout: LayoutHandle,
         event: HistoryEvent,
     ) {
         if self.entries.len() == CAPACITY {
@@ -79,6 +84,7 @@ impl History {
         self.entries.push_back(HistoryEntry {
             clock,
             address,
+            layout,
             event,
         });
     }

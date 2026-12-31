@@ -5,7 +5,7 @@ use zedex::shell::completion::complete_line;
 use zedex::vscode::debug::{Ending as TextEnding, Event, Reply, Variable};
 
 use super::views::Target;
-use super::{Adapter, Run};
+use super::{Adapter, Run, list_breakpoints};
 use crate::debug::StopReason;
 use crate::debug::console::Console;
 use crate::debug::console::completion::complete_command;
@@ -48,7 +48,7 @@ impl Adapter<'_> {
         let frame = frame.and_then(|frame| self.get_views().find_owner(frame));
         let start_time = self.debugger.get_run_time();
         let old_level = self.debugger.symbols.level;
-        let old_breakpoints = self.debugger.get_breakpoints().clone();
+        let old_breakpoints = list_breakpoints(self.debugger);
         let mut console = Console::open_editor(&self.link, text);
         let mut session = Session::new(
             self.debugger,
@@ -106,8 +106,7 @@ impl Adapter<'_> {
         } else if has_run {
             self.start_time = start_time;
             self.run = None;
-            let pc = self.debugger.get_pc();
-            let is_breakpoint = self.debugger.get_breakpoints().contains(&pc);
+            let is_breakpoint = self.debugger.is_at_breakpoint();
             Some(self.describe_stop(if is_breakpoint {
                 StopReason::Breakpoint
             } else {

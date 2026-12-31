@@ -487,7 +487,7 @@ fn verify_debugger() {
                 false
             })
             .unwrap();
-        debugger.symbols.add_table("colors", table);
+        debugger.symbols.add_table("colors", table, None);
 
         let mode = LineMode::Over { entered_macros: 0 };
         let mut lines = Vec::new();

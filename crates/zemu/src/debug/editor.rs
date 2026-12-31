@@ -9,7 +9,6 @@ mod views;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -19,8 +18,10 @@ use zedex::vscode::debug::{
 
 use super::console::SharedLink;
 use super::console::session::{Ending, describe_consequence};
-use crate::debug::symbols::{LineCode, SourcePlace};
-use crate::debug::{Debugger, Goal, LineMode, RunTime, StopReason, Tool};
+use crate::debug::symbols::{LineCode, MacroCode, SourcePlace};
+use crate::debug::{
+    Debugger, Goal, LineMode, Place, RunTime, StopReason, Tool,
+};
 use crate::device::drive::{DriveAction, Request};
 use crate::host::display::LiveDisplay;
 use crate::host::files::FileAccess;
@@ -43,7 +44,7 @@ enum Run {
         /// Code of the line where it began.
         line: Option<LineCode>,
         /// Code of the macro that is passed over, if there is one.
-        macro_code: Option<Range<u32>>,
+        macro_code: Option<MacroCode>,
     },
     /// It returns from a routine.
     StepOut {
@@ -59,8 +60,8 @@ struct FileBreakpoint {
     wanted_line: usize,
     /// What has become of it, for the editor.
     state: Breakpoint,
-    /// Addresses of its code.
-    addresses: Vec<u16>,
+    /// Places of its code.
+    places: Vec<Place>,
 }
 
 /// An adapter carries out the requests of an editor until it leaves.
@@ -94,7 +95,7 @@ pub struct Adapter<'a> {
     /// Number of the last breakpoint.
     breakpoint_number: usize,
     /// Breakpoints that somebody else has set.
-    foreign_breakpoints: BTreeSet<u16>,
+    foreign_breakpoints: BTreeSet<Place>,
     ending: Option<Ending>,
 }
 
@@ -118,7 +119,7 @@ impl<'a> Adapter<'a> {
         link: ProtocolLink,
     ) -> Self {
         Self {
-            foreign_breakpoints: debugger.get_breakpoints().clone(),
+            foreign_breakpoints: list_breakpoints(debugger),
             start_time: debugger.get_run_time(),
             debugger,
             tools,
@@ -285,9 +286,12 @@ impl<'a> Adapter<'a> {
                 macro_code,
             } => {
                 let has_sources = debugger.symbols.has_sources();
-                let is_passed = |pc: u16| {
+                let is_passed = |debugger: &Debugger| {
+                    let location = debugger.locate(debugger.get_pc());
                     let code = macro_code.as_ref();
-                    code.is_some_and(|code| code.contains(&pc.into()))
+                    code.is_some_and(|code| {
+                        debugger.symbols.is_in_macro(location, code)
+                    })
                 };
                 let mode = LineMode::Over {
                     entered_macros: self.entered_macros,
@@ -298,12 +302,14 @@ impl<'a> Adapter<'a> {
                     let goal = Goal::FramesBelow(depth + 1);
                     let reason = debugger.run(goal, is_pausing);
                     let pc = debugger.get_pc();
-                    let code = debugger.symbols.find_line_code(pc);
+                    let location = debugger.locate(pc);
+                    let code = debugger.symbols.find_line_code(location);
                     let is_new_line = code.as_ref().is_some_and(|code| {
                         let line = line.as_ref();
                         line.is_none_or(|line| line.is_left_for(code, pc))
                     });
-                    let is_done = !has_sources || is_new_line && !is_passed(pc);
+                    let is_done =
+                        !has_sources || is_new_line && !is_passed(debugger);
                     if reason != StopReason::Goal || is_done {
                         return reason;
                     }
@@ -313,7 +319,7 @@ impl<'a> Adapter<'a> {
                         .step_line(mode, is_pausing)
                         .unwrap_or_else(|| debugger.step_over(is_pausing));
                     // This matters only after an interruption in a macro.
-                    let is_inside = is_passed(debugger.get_pc());
+                    let is_inside = is_passed(debugger);
                     if reason != StopReason::Goal || !is_inside {
                         return reason;
                     }
@@ -411,7 +417,7 @@ impl<'a> Adapter<'a> {
             Action::Complete { text } => Reply::Endings(self.complete(&text)),
             Action::Continue => self.start_run(Run::Endless)?,
             Action::StepIn => {
-                let pc = self.debugger.get_pc();
+                let pc = self.debugger.locate(self.debugger.get_pc());
                 let macros = self.debugger.symbols.count_macro_starts(pc);
                 if self.run.is_none() && self.entered_macros < macros {
                     // Nothing runs: the user only looks into the macro.
@@ -425,7 +431,7 @@ impl<'a> Adapter<'a> {
                 self.start_run(Run::StepIn)?
             }
             Action::StepOver => {
-                let pc = self.debugger.get_pc();
+                let pc = self.debugger.locate(self.debugger.get_pc());
                 let symbols = &self.debugger.symbols;
                 self.start_run(Run::StepOver {
                     depth: self.debugger.get_calls().len(),
@@ -493,7 +499,7 @@ impl<'a> Adapter<'a> {
     /// # Returns
     /// An event if the machine stays paused.
     fn begin(&mut self) -> Option<Event> {
-        let pc = self.debugger.get_pc();
+        let pc = self.debugger.locate(self.debugger.get_pc());
         self.start_time = self.debugger.get_run_time();
         // An earlier user may have seen the request, but this one has not.
         self.debugger.take_new_request();
@@ -507,7 +513,7 @@ impl<'a> Adapter<'a> {
             // The variables of a compiled program are known from its first
             // statement on.
             let symbols = &self.debugger.symbols;
-            let has_breakpoint = self.debugger.get_breakpoints().contains(&pc);
+            let has_breakpoint = self.debugger.is_at_breakpoint();
             if self.is_launched
                 && !has_breakpoint
                 && symbols.is_compiled(pc)
@@ -517,7 +523,7 @@ impl<'a> Adapter<'a> {
                 return None;
             }
             StopCause::Entry
-        } else if self.debugger.get_breakpoints().contains(&pc) {
+        } else if self.debugger.is_at_breakpoint() {
             return Some(self.describe_stop(StopReason::Breakpoint));
         } else {
             self.run = Some(Run::Endless);
@@ -580,7 +586,9 @@ impl<'a> Adapter<'a> {
         if reason != StopReason::Breakpoint {
             return 0;
         }
-        let pc = self.debugger.get_pc();
+        let address = self.debugger.get_pc();
+        let pc = self.debugger.locate(address);
+        let map = self.debugger.get_machine().get_memory_map();
         let symbols = &self.debugger.symbols;
         let macros = symbols.count_macro_starts(pc);
         let has_breakpoint = |place: &SourcePlace| {
@@ -588,7 +596,8 @@ impl<'a> Adapter<'a> {
             let breakpoints = location
                 .and_then(|path| self.breakpoints.get(&resolve_links(path)));
             breakpoints.into_iter().flatten().any(|breakpoint| {
-                breakpoint.addresses.contains(&pc)
+                let mut places = breakpoint.places.iter();
+                places.any(|place| place.is_reached(map, address))
                     && breakpoint.state.line == Ok(place.line)
             })
         };
@@ -642,12 +651,15 @@ impl<'a> Adapter<'a> {
         line: usize,
         number: usize,
     ) -> FileBreakpoint {
-        let (state, addresses) = match self.find_code(path, line) {
-            Ok((line, addresses)) => (Ok(line), addresses),
+        let (state, places) = match self.find_code(path, line) {
+            Ok((line, places)) => (Ok(line), places),
             Err(reason) => (Err(reason), Vec::new()),
         };
-        for address in &addresses {
-            self.debugger.add_breakpoint(*address);
+        for place in &places {
+            // One of the user can be there already, with a condition.
+            if !self.debugger.get_breakpoints().contains_key(place) {
+                self.debugger.add_breakpoint(*place);
+            }
         }
         FileBreakpoint {
             wanted_line: line,
@@ -655,32 +667,32 @@ impl<'a> Adapter<'a> {
                 number,
                 line: state,
             },
-            addresses,
+            places,
         }
     }
 
     /// Bring the breakpoints up to date after a command.
     ///
     /// # Arguments
-    /// * `old` - Addresses of all breakpoints before the command.
+    /// * `old` - Places of all breakpoints before the command.
     ///
     /// # Details
     /// The command may have changed breakpoints itself; they belong to
     /// nobody else then. It may also have loaded another program, in which
     /// the lines are at other addresses.
-    fn update_breakpoints(&mut self, old: &BTreeSet<u16>) {
-        let new = self.debugger.get_breakpoints();
+    fn update_breakpoints(&mut self, old: &BTreeSet<Place>) {
+        let new = list_breakpoints(self.debugger);
         self.foreign_breakpoints.extend(new.difference(old));
-        for address in old.difference(new) {
-            self.foreign_breakpoints.remove(address);
+        for place in old.difference(&new) {
+            self.foreign_breakpoints.remove(place);
         }
         for path in self.breakpoints.keys().cloned().collect::<Vec<_>>() {
             let breakpoints = &self.breakpoints[&path];
             let is_moved = breakpoints.iter().any(|breakpoint| {
                 let found = self.find_code(&path, breakpoint.wanted_line);
                 found.map_or_else(
-                    |_| !breakpoint.addresses.is_empty(),
-                    |(_, addresses)| addresses != breakpoint.addresses,
+                    |_| !breakpoint.places.is_empty(),
+                    |(_, places)| places != breakpoint.places,
                 )
             });
             if !is_moved {
@@ -710,7 +722,7 @@ impl<'a> Adapter<'a> {
     /// * `line` - The line, counted from 1.
     ///
     /// # Returns
-    /// The line that has code, which can be a later one, and its addresses.
+    /// The line that has code, which can be a later one, and its places.
     ///
     /// # Errors
     /// Fails if no program that is loaded has code there.
@@ -718,7 +730,7 @@ impl<'a> Adapter<'a> {
         &self,
         path: &Path,
         line: usize,
-    ) -> Result<(usize, Vec<u16>), String> {
+    ) -> Result<(usize, Vec<Place>), String> {
         let symbols = &self.debugger.symbols;
         let file = symbols
             .get_files()
@@ -727,10 +739,11 @@ impl<'a> Adapter<'a> {
                 location.is_some_and(|other| resolve_links(other) == path)
             })
             .ok_or("this file has no code in the program")?;
-        let (place, addresses) = symbols
+        let (place, locations) = symbols
             .find_code(&file.path, line)
             .map_err(|_| "there is no code at or behind this line")?;
-        Ok((place.line, addresses))
+        let places = locations.into_iter().map(Place::from);
+        Ok((place.line, places.collect()))
     }
 
     /// Remove the breakpoints of a source file.
@@ -740,24 +753,35 @@ impl<'a> Adapter<'a> {
     ///
     /// # Details
     /// Those that somebody else has set, or that another file has at the same
-    /// address, stay.
+    /// place, stay.
     fn remove_breakpoints(&mut self, path: &Path) {
         let removed = self.breakpoints.remove(path).unwrap_or_default();
-        let others: BTreeSet<u16> = self
+        let others: BTreeSet<Place> = self
             .breakpoints
             .values()
             .flatten()
-            .flat_map(|breakpoint| breakpoint.addresses.iter().copied())
+            .flat_map(|breakpoint| breakpoint.places.iter().copied())
             .chain(self.foreign_breakpoints.iter().copied())
             .collect();
         for breakpoint in removed {
-            for address in breakpoint.addresses {
-                if !others.contains(&address) {
-                    self.debugger.remove_breakpoint(address);
+            for place in breakpoint.places {
+                if !others.contains(&place) {
+                    self.debugger.remove_breakpoint(place);
                 }
             }
         }
     }
+}
+
+/// List the places of all breakpoints.
+///
+/// # Arguments
+/// * `debugger` - The debugger.
+///
+/// # Returns
+/// The places.
+fn list_breakpoints(debugger: &Debugger) -> BTreeSet<Place> {
+    debugger.get_breakpoints().keys().copied().collect()
 }
 
 /// Find the real place of a file, to compare it with others.

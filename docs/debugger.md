@@ -130,10 +130,56 @@ Programs choose with port `7FFD`. You can do the same:
 | `set paging.screen 7` | shows the second screen, at the start of bank 7 |
 | `dump 3@0123` | bytes from address `0123` of bank 3, even if the CPU does not see it |
 
-- **Breakpoints do not know banks yet.** `break C123` stops there in every bank, and `break 0556` in both ROMs.
 - `tape run FILE` works as on the 48K. It chooses the first line of the menu, which loads from tape.
 - `basic LINE` needs `48 BASIC` from the menu, because `128 BASIC` takes letters instead of keywords. `type` works in both.
 - There is no sound chip yet: what programs write to its ports has no effect.
+
+### Which bank is meant
+
+`C123` can be in 8 banks. So there are three ways to write an address:
+
+| Written | Meaning | `break` stops |
+|---|---|---|
+| `C123` | whatever the CPU sees there | in every bank |
+| `3:C123` | the same address, with bank 3 there | only if bank 3 is there |
+| `3@0123` | byte `0123` of bank 3 | wherever this byte is executed |
+
+Behind `:` is always an address of the CPU, behind `@` always one inside of the bank, `0000` to `3FFF`. ROMs work in the same way: `rom1:0556`.
+
+- **Every command that takes an address takes all three:** `dump`, `poke`, `fill`, `disassemble`, `load`, `save`, `until` and the others.
+  They also reach memory that is hidden.
+- `:` and `@` differ only for a bank that can be in two places. Bank 5 is always at `4000`, and can be at `C000`, too: `break 5:C123` stops only at `C123`,
+  `break 5@0123` also at `4123`.
+- The debugger always shows the memory: `rom1:0556`, `3:C123`. `calls` and `history` show the one that was there at that time.
+- Impossible addresses are refused: `0 is never at 4123, only at C000-FFFF`.
+- A source file that is called like a memory needs its directory: `break ./3:84` is line 84 of the file `3`.
+
+**Conditions.** A routine outside of the banks can work on the data of any of them. To stop only for one:
+
+    break 8100 if 3:C000
+    break 8200 if 3@0123 == 05
+
+The first stops at `8100` only while bank 3 is at `C000`. The second stops at `8200` only if byte `0123` of bank 3 is `05`, even while that bank is hidden.
+`==` works on every machine, for example `break 9000 if 9001 == 05` on a 48K. `break` without an address also lists the conditions. A new `break` at the same
+address replaces the old one.
+
+### Names in banks
+
+A name or a source line means the memory of its program. `break draw` does not stop at the same address in another bank.
+
+| How the names came | Where they belong |
+|---|---|
+| `tape run`, `tape play`, `symbols FILE` | `rom1`, bank 5, bank 2 and, from `C000` on, bank 0: what a program finds if it switches nothing |
+| `symbols FILE 3` | bank 3; the same for `rom0` and the others |
+| `load FILE 3:C000` | bank 3, into which the file was loaded |
+| `load FILE C000` | the bank that is visible at this moment |
+
+The names of the 48K ROM also fit ROM 1 of the 128 and the +2:
+
+    symbols third_party/spectrum-roms/48.dbg
+    break LD_BYTES
+
+This stops at `rom1:0556`, and the menu in `rom0` shows no wrong names. **Do not trust names between `386E` and `3CFF`:** that part of the ROM is different.
 
 ## Two kinds of pictures
 
@@ -301,7 +347,7 @@ name with the ending `.dbg`. To set breakpoints before the program starts:
     run
 
 `--stop` loads the program and stops at its first instruction, the label `main`. `run` then lets it go on.
-A debug file with another name is loaded with `symbols FILE`.
+A debug file with another name is loaded with `symbols FILE`. With memory banks, see [names in banks](#names-in-banks).
 
 **The ROM can have names too.** The emulator looks for them next to the ROM file, in the same way:
 `48.dbg` for `48.rom`. Then `calls` and `disassemble` also show names inside of the ROM, such as
@@ -567,3 +613,4 @@ A line that begins with `!` is a command of the shell, as in gdb. So you can ass
 - Sound and the tape signal are missing.
 - Tape requests appear only in the debugger. The web page and VS Code will get dialogs later.
 - `calls` knows only calls made since the emulator started or was reset.
+- Names of a program on tape from `C000` on always mean bank 0, even if the program copies itself into another bank.

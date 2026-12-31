@@ -9,6 +9,7 @@ mod editor;
 mod history;
 mod lines;
 mod mode;
+mod places;
 pub mod registers;
 mod stack;
 pub mod symbols;
@@ -20,13 +21,15 @@ pub use calls::{CallFrame, StackFrame};
 pub use console::{hold_keys, load_matching_symbols};
 pub use history::{HistoryEntry, HistoryEvent};
 pub use mode::{DebugMode, debug_machine};
-pub use text::parse_address;
+pub use places::{AddressView, Condition, Place};
+pub use text::{format_address, parse_address};
 pub use tool::{Suggestion, Tool, ToolError};
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 
 use crate::device::drive::Request;
 use crate::machine::{Machine, StepResult};
+use crate::memory::{LayoutHandle, Location, MemoryLayout};
 use crate::target::{Disassembly, RETURN_SIZE, StepOutcome, is_repeated_block};
 use calls::CallStack;
 use history::History;
@@ -42,8 +45,8 @@ pub enum Goal {
     Endless,
     /// For a number of steps.
     Steps(u64),
-    /// Until the next instruction is at an address.
-    Address(u16),
+    /// Until the next instruction is at a place.
+    Place(Place),
     /// Until a number of T-states has passed.
     Cycles(u64),
     /// Until fewer call frames are left than this.
@@ -104,9 +107,11 @@ impl RunTime {
 /// A debugger owns a machine and records what it does.
 pub struct Debugger {
     machine: Machine,
-    /// One entry for each address, true if it has a breakpoint.
-    has_breakpoint: Vec<bool>,
-    breakpoints: BTreeSet<u16>,
+    /// One entry for each address, true if a breakpoint can be there. This
+    /// makes all others fast.
+    has_candidate: Vec<bool>,
+    /// The breakpoints. Some stop only under a condition.
+    breakpoints: BTreeMap<Place, Option<Condition>>,
     calls: CallStack,
     history: History,
     /// T-states that interrupts have taken.
@@ -128,8 +133,8 @@ impl Debugger {
     pub fn new(machine: Machine) -> Self {
         Self {
             machine,
-            has_breakpoint: vec![false; 0x10000],
-            breakpoints: BTreeSet::new(),
+            has_candidate: vec![false; 0x10000],
+            breakpoints: BTreeMap::new(),
             calls: CallStack::default(),
             history: History::default(),
             interrupt_time: 0,
@@ -186,33 +191,126 @@ impl Debugger {
         self.history = History::default();
     }
 
+    /// Set a breakpoint that always stops.
+    ///
+    /// # Arguments
+    /// * `place` - Place of an instruction. A breakpoint that is there loses
+    ///   its condition.
+    pub fn add_breakpoint(&mut self, place: impl Into<Place>) {
+        self.set_breakpoint(place.into(), None);
+    }
+
     /// Set a breakpoint.
     ///
     /// # Arguments
-    /// * `address` - Address of an instruction.
-    pub fn add_breakpoint(&mut self, address: u16) {
-        self.breakpoints.insert(address);
-        self.has_breakpoint[usize::from(address)] = true;
+    /// * `place` - Place of an instruction. It replaces a breakpoint that is
+    ///   there.
+    /// * `condition` - When to stop, or nothing to stop always.
+    pub fn set_breakpoint(
+        &mut self,
+        place: Place,
+        condition: Option<Condition>,
+    ) {
+        self.breakpoints.insert(place, condition);
+        self.refresh_candidates();
     }
 
     /// Remove a breakpoint.
     ///
     /// # Arguments
-    /// * `address` - Address of the breakpoint.
+    /// * `place` - Place of the breakpoint.
     ///
     /// # Returns
     /// True if there was one.
-    pub fn remove_breakpoint(&mut self, address: u16) -> bool {
-        self.has_breakpoint[usize::from(address)] = false;
-        self.breakpoints.remove(&address)
+    pub fn remove_breakpoint(&mut self, place: impl Into<Place>) -> bool {
+        let is_removed = self.breakpoints.remove(&place.into()).is_some();
+        self.refresh_candidates();
+        is_removed
+    }
+
+    /// Find the addresses at which breakpoints can be.
+    fn refresh_candidates(&mut self) {
+        self.has_candidate.fill(false);
+        let map = self.machine.get_memory_map();
+        for place in self.breakpoints.keys() {
+            for address in place.list_addresses(map) {
+                self.has_candidate[usize::from(address)] = true;
+            }
+        }
     }
 
     /// Get all breakpoints.
     ///
     /// # Returns
-    /// Their addresses in ascending order.
-    pub fn get_breakpoints(&self) -> &BTreeSet<u16> {
+    /// Their places with their conditions.
+    pub fn get_breakpoints(&self) -> &BTreeMap<Place, Option<Condition>> {
         &self.breakpoints
+    }
+
+    /// Check whether a breakpoint stops the machine where it is now.
+    ///
+    /// # Returns
+    /// True if the next instruction has one and its condition is met.
+    pub fn is_at_breakpoint(&self) -> bool {
+        let pc = self.get_pc();
+        if !self.has_candidate[usize::from(pc)] {
+            return false;
+        }
+        let map = self.machine.get_memory_map();
+        self.breakpoints.iter().any(|(place, condition)| {
+            place.is_reached(map, pc)
+                && condition
+                    .is_none_or(|condition| condition.is_met(&self.machine))
+        })
+    }
+
+    /// Add the memory that the CPU sees to an address.
+    ///
+    /// # Arguments
+    /// * `address` - Address of the CPU.
+    ///
+    /// # Returns
+    /// The location.
+    pub fn locate(&self, address: u16) -> Location {
+        self.machine.get_memory_map().get_layout().locate(address)
+    }
+
+    /// Get names and memories as the CPU sees them now.
+    ///
+    /// # Returns
+    /// The view.
+    pub fn get_view(&self) -> AddressView<'_> {
+        self.build_view(self.machine.get_memory_map().get_layout())
+    }
+
+    /// Get names and memories as the CPU saw them earlier.
+    ///
+    /// # Arguments
+    /// * `layout` - The layout at that time.
+    ///
+    /// # Returns
+    /// The view.
+    pub fn get_earlier_view(&self, layout: LayoutHandle) -> AddressView<'_> {
+        let map = self.machine.get_memory_map();
+        self.build_view(map.get_earlier_layout(layout))
+    }
+
+    /// Connect the names with a layout.
+    ///
+    /// # Arguments
+    /// * `layout` - The layout.
+    ///
+    /// # Returns
+    /// The view.
+    pub fn build_view<'a>(
+        &'a self,
+        layout: &'a MemoryLayout,
+    ) -> AddressView<'a> {
+        AddressView {
+            symbols: &self.symbols,
+            map: self.machine.get_memory_map(),
+            layout,
+        }
     }
 
     /// Get the calls that have not returned yet.
@@ -231,6 +329,7 @@ impl Debugger {
     pub fn list_frames(&self) -> Vec<StackFrame> {
         let mut address = self.get_pc();
         let mut registers = &self.machine.cpu.registers;
+        let mut layout = self.machine.get_memory_map().get_layout_handle();
         let mut stack_start = registers.sp;
         let mut frames = Vec::new();
         for call in self.calls.get_frames().iter().rev() {
@@ -238,16 +337,19 @@ impl Debugger {
                 address,
                 stack_start,
                 registers: registers.clone(),
+                layout,
                 entry: Some(call.clone()),
             });
             address = call.origin;
             registers = &call.registers;
+            layout = call.layout;
             stack_start = call.stack_address.wrapping_add(RETURN_SIZE);
         }
         frames.push(StackFrame {
             address,
             stack_start,
             registers: registers.clone(),
+            layout,
             entry: None,
         });
         frames
@@ -280,6 +382,31 @@ impl Debugger {
         let is_new = std::mem::take(&mut self.is_request_new);
         let request = self.machine.get_request().filter(|_| is_new);
         request.cloned()
+    }
+
+    /// Disassemble one instruction that the CPU may not see now.
+    ///
+    /// # Arguments
+    /// * `layout` - What is visible for this purpose.
+    /// * `address` - Address of the instruction.
+    ///
+    /// # Returns
+    /// The instruction.
+    pub fn disassemble_with(
+        &self,
+        layout: &MemoryLayout,
+        address: u16,
+    ) -> Disassembly {
+        let map = self.machine.get_memory_map();
+        let read = |address| match layout.find_byte(address) {
+            // The machine also knows registers in memory.
+            byte if byte == map.locate_address(address) => {
+                self.machine.peek_memory(address)
+            }
+            Some((memory, offset)) => map.get_bytes(memory)[offset],
+            None => u8::MAX,
+        };
+        Disassembly::decode(&read, address)
     }
 
     /// Disassemble one instruction in memory.
@@ -324,7 +451,9 @@ impl Debugger {
             let is_reached = match goal {
                 Goal::Endless => false,
                 Goal::Steps(count) => steps >= count,
-                Goal::Address(address) => pc == address,
+                Goal::Place(place) => {
+                    place.is_reached(self.machine.get_memory_map(), pc)
+                }
                 Goal::Cycles(cycles) => {
                     self.machine.get_clock() - start_clock >= cycles
                 }
@@ -335,7 +464,7 @@ impl Debugger {
             if is_reached {
                 return StopReason::Goal;
             }
-            if self.has_breakpoint[usize::from(pc)] {
+            if self.is_at_breakpoint() {
                 return StopReason::Breakpoint;
             }
             countdown -= 1;
@@ -422,10 +551,11 @@ impl Debugger {
         self.machine.go_on();
         let start = self.get_pc();
         let is_block = self.is_repeated_block(start);
-        let start_line = self.symbols.find_line_code(start);
+        let start_line = self.symbols.find_line_code(self.locate(start));
         let start_macro = match mode {
             LineMode::Into => None,
             LineMode::Over { entered_macros } => {
+                let start = self.locate(start);
                 let code = self.symbols.find_macro_code(start, entered_macros);
                 code.filter(|_| start_line.is_some())
             }
@@ -452,16 +582,18 @@ impl Debugger {
             // An interrupt can come before the first instruction.
             is_started |= !is_interrupt;
             let pc = self.get_pc();
-            let line = self.symbols.find_line_code(pc);
+            let location = self.locate(pc);
+            let line = self.symbols.find_line_code(location);
             has_source = line.is_some();
             let is_waiting = self.machine.cpu.is_halted
                 || !is_started
                 || is_block && pc == start;
             if !is_waiting {
-                let position = u32::from(pc);
                 let is_new_line = match (&start_macro, line) {
                     (_, None) => false,
-                    (Some(code), _) => !code.contains(&position),
+                    (Some(code), _) => {
+                        !self.symbols.is_in_macro(location, code)
+                    }
                     (None, Some(line)) => {
                         let start = start_line.as_ref();
                         start.is_none_or(|start| start.is_left_for(&line, pc))
@@ -470,7 +602,7 @@ impl Debugger {
                 if is_new_line {
                     return Some(StopReason::Goal);
                 }
-                if self.has_breakpoint[usize::from(pc)] {
+                if self.is_at_breakpoint() {
                     return Some(StopReason::Breakpoint);
                 }
             }
@@ -514,7 +646,7 @@ impl Debugger {
         depth: usize,
         is_pausing: &mut dyn FnMut() -> bool,
     ) -> StopReason {
-        if self.has_breakpoint[usize::from(self.get_pc())] {
+        if self.is_at_breakpoint() {
             return StopReason::Breakpoint;
         }
         self.run(Goal::FramesBelow(depth + 1), is_pausing)
@@ -530,6 +662,8 @@ impl Debugger {
         let before = self.machine.cpu.registers.clone();
         let pc = before.pc;
         let is_halted = self.machine.cpu.is_halted;
+        // The instruction can change it.
+        let layout = self.machine.get_memory_map().get_layout_handle();
         let bytes: [u8; 4] = std::array::from_fn(|offset| {
             self.machine.peek_memory(pc.wrapping_add(offset as u16))
         });
@@ -542,7 +676,7 @@ impl Debugger {
         let outcome = match result {
             StepResult::Executed(outcome) => outcome,
             StepResult::Served => {
-                self.history.record(clock, pc, HistoryEvent::Served);
+                self.history.record(clock, pc, layout, HistoryEvent::Served);
                 return result;
             }
             StepResult::Waiting => {
@@ -552,15 +686,16 @@ impl Debugger {
         };
         match outcome {
             StepOutcome::Interrupt => {
-                self.history.record(clock, pc, HistoryEvent::Interrupt);
+                self.history
+                    .record(clock, pc, layout, HistoryEvent::Interrupt);
             }
             _ if is_halted => {}
             _ => {
                 let event = HistoryEvent::Instruction(bytes);
-                self.history.record(clock, pc, event);
+                self.history.record(clock, pc, layout, event);
             }
         }
-        self.calls.update(&self.machine, outcome, before);
+        self.calls.update(&self.machine, outcome, before, layout);
         result
     }
 

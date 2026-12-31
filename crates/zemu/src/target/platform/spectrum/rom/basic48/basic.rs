@@ -2,7 +2,9 @@
 
 use zedex::platform::spectrum::rom::LINE_END;
 
-use crate::debug::{Debugger, Goal, StopReason, Tool, ToolError, hold_keys};
+use crate::debug::{
+    Debugger, Goal, Place, StopReason, Tool, ToolError, hold_keys,
+};
 use crate::device::keyboard::Key;
 use crate::machine::Machine;
 use crate::target::platform::spectrum::rom::basic48::keywords::{
@@ -354,32 +356,32 @@ fn run_until_idle(
     debugger: &mut Debugger,
     is_pausing: &mut dyn FnMut() -> bool,
 ) -> Result<bool, ToolError> {
-    run_until_address(debugger, IDLE_ADDRESS, IDLE_CHECKS, is_pausing)
+    run_until_place(debugger, IDLE_ADDRESS.into(), IDLE_CHECKS, is_pausing)
 }
 
-/// Run until an address is reached, but only for a certain time.
+/// Run until a place is reached, but only for a certain time.
 ///
 /// # Arguments
 /// * `debugger` - Debugger with the machine.
-/// * `address` - The address.
+/// * `place` - The place.
 /// * `limit` - The time, in checks of the debugger for a pause. Each is some
 ///   10 milliseconds of emulated time.
 /// * `is_pausing` - Function that is asked regularly whether to pause.
 ///
 /// # Returns
-/// False if the address was not reached in this time.
+/// False if the place was not reached in this time.
 ///
 /// # Errors
 /// Fails if the machine stops at a breakpoint or the user pauses it.
-pub(in crate::target::platform::spectrum) fn run_until_address(
+pub(in crate::target::platform::spectrum) fn run_until_place(
     debugger: &mut Debugger,
-    address: u16,
+    place: Place,
     limit: u32,
     is_pausing: &mut dyn FnMut() -> bool,
 ) -> Result<bool, ToolError> {
     let mut checks = 0;
     let mut is_paused = false;
-    let reason = debugger.run(Goal::Address(address), &mut || {
+    let reason = debugger.run(Goal::Place(place), &mut || {
         checks += 1;
         is_paused = is_pausing();
         is_paused || checks > limit

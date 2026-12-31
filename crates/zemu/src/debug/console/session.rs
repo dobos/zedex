@@ -15,6 +15,7 @@ use crate::debug::{
 use crate::device::drive::{DriveAction, Request};
 use crate::host::display::LiveDisplay;
 use crate::host::files::FileAccess;
+use crate::memory::MemoryLayout;
 use crate::target::PROCESSOR_NAME;
 
 /// An ending tells how a session came to its end.
@@ -149,14 +150,17 @@ impl<'a> Session<'a> {
         )
     }
 
-    /// Get the address at which the selected frame stands.
+    /// Get the place at which the selected frame stands.
     ///
     /// # Returns
-    /// PC, or in an outer frame the address of the call.
-    pub(in crate::debug) fn get_frame_address(&self) -> u16 {
+    /// PC, or in an outer frame the address of the call, and what the CPU sees
+    /// or saw there.
+    pub(in crate::debug) fn get_frame_place(&self) -> (u16, MemoryLayout) {
         let frames = self.debugger.list_frames();
-        let frame = frames.get(self.frame);
-        frame.map_or(self.debugger.get_pc(), |frame| frame.address)
+        // The current routine always has a frame.
+        let frame = &frames[self.frame.min(frames.len() - 1)];
+        let view = self.debugger.get_earlier_view(frame.layout);
+        (frame.address, view.layout.clone())
     }
 
     /// Tell the user what the program needs and how to serve it.
@@ -242,15 +246,16 @@ impl<'a> Session<'a> {
                     let reason = self.debugger.run(Goal::Endless, is_pausing);
                     let state = tool.describe_state();
                     let pc = self.debugger.get_pc();
-                    let symbols = &self.debugger.symbols;
-                    let place = format_address(symbols, pc);
+                    let view = self.debugger.get_view();
+                    let place = format_address(&view, pc);
                     let reason = match describe_reason(reason).trim_end() {
                         "" => "stopped",
                         reason => reason,
                     };
                     text += &format!("{reason} at {place}\n{state}");
                     text += &self.describe_time();
-                    text += &format_source_lines(symbols, pc);
+                    let location = view.locate(pc);
+                    text += &format_source_lines(view.symbols, location);
                 }
                 Ok(text)
             }
@@ -295,9 +300,9 @@ impl<'a> Session<'a> {
     pub(in crate::debug) fn describe_state(&self) -> String {
         let machine = self.debugger.get_machine();
         let pc = self.debugger.get_pc();
-        let symbols = &self.debugger.symbols;
+        let view = self.debugger.get_view();
         let instruction = self.debugger.disassemble(pc);
-        let place = match symbols.describe_address(pc) {
+        let place = match view.describe_address(pc) {
             Some(name) => format!("{name}:\n"),
             None => String::new(),
         };
@@ -309,8 +314,8 @@ impl<'a> Session<'a> {
         format!(
             "{}{halted}{place}{}{}",
             format_main_registers(&machine.cpu.registers),
-            format_source_lines(symbols, pc),
-            format_instruction(symbols, &instruction)
+            format_source_lines(view.symbols, view.locate(pc)),
+            format_instruction(&view, &instruction)
         )
     }
 }

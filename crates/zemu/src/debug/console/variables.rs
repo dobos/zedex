@@ -203,7 +203,9 @@ impl<'a> ObjectReader<'a> {
         // The current routine always has a frame.
         let number = number.min(frames.len() - 1);
         let frame = frames.swap_remove(number);
-        let tables = debugger.symbols.list_variable_tables(frame.address);
+        let view = debugger.get_earlier_view(frame.layout);
+        let location = view.locate(frame.address);
+        let tables = debugger.symbols.list_variable_tables(location);
         Self {
             debugger,
             frame,
@@ -216,7 +218,8 @@ impl<'a> ObjectReader<'a> {
     /// # Returns
     /// True if the user sees its source and not the assembly.
     pub fn is_compiled(&self) -> bool {
-        self.debugger.symbols.is_compiled(self.frame.address)
+        let view = self.debugger.get_earlier_view(self.frame.layout);
+        view.symbols.is_compiled(view.locate(self.frame.address))
     }
 
     /// Check whether an expression is about a variable and not a register.
@@ -948,7 +951,7 @@ impl<'a> ObjectReader<'a> {
     /// The number, with the name of what is there if it is known.
     fn format_address(&self, address: u16) -> String {
         let value = self.read_word(address);
-        match self.debugger.symbols.describe_address(value) {
+        match self.debugger.get_view().describe_address(value) {
             Some(name) if value != 0 => format!("0x{value:04X} {name}"),
             _ => format!("0x{value:04X}"),
         }

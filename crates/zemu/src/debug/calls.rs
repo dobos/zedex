@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 
 use crate::machine::Machine;
+use crate::memory::LayoutHandle;
 use crate::target::{RETURN_SIZE, Registers, StepOutcome};
 
 /// Most frames kept. Endless recursion drops the oldest ones.
@@ -23,6 +24,8 @@ pub struct CallFrame {
     pub is_interrupt: bool,
     /// All registers just before the call or interrupt.
     pub registers: Registers,
+    /// What the CPU saw then. All three addresses mean this memory.
+    pub layout: LayoutHandle,
 }
 
 /// A stack frame is a routine that has not ended, with its part of the stack.
@@ -37,6 +40,8 @@ pub struct StackFrame {
     /// The registers now, or in an outer frame those just before the call.
     /// The called routines may have changed them since.
     pub registers: Registers,
+    /// What the CPU sees now, or in an outer frame what it saw at the call.
+    pub layout: LayoutHandle,
     /// The call that has begun the routine, or nothing if it was not
     /// recorded.
     pub entry: Option<CallFrame>,
@@ -73,6 +78,7 @@ impl CallStack {
     /// * `machine` - The machine after the step.
     /// * `outcome` - What the CPU did.
     /// * `before` - The registers before the step.
+    /// * `layout` - What the CPU saw before the step.
     ///
     /// # Details
     /// A frame ends when SP moves above its return address, no matter how.
@@ -81,6 +87,7 @@ impl CallStack {
         machine: &Machine,
         outcome: StepOutcome,
         before: Registers,
+        layout: LayoutHandle,
     ) {
         let registers = &machine.cpu.registers;
         let sp = registers.sp;
@@ -111,6 +118,7 @@ impl CallStack {
             stack_address: sp,
             is_interrupt,
             registers: before,
+            layout,
         });
     }
 }

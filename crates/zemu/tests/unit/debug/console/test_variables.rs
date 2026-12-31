@@ -86,7 +86,7 @@ fn build_debugger() -> Debugger {
     poke(0xA02F, &[0x00, 0x80, 0x0F, 0xA0]);
     let mut debugger = Debugger::new(machine);
     let table = SymbolTable::from_text(DEBUG_FILE).unwrap();
-    debugger.symbols.add_table("test", table);
+    debugger.symbols.add_table("test", table, None);
     debugger
 }
 

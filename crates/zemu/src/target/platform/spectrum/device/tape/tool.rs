@@ -4,14 +4,14 @@ use std::path::Path;
 
 use super::drive::{DRIVE_NAME, RecordMode, TapeDrive};
 use crate::debug::{
-    Debugger, Goal, StopReason, Suggestion, Tool, ToolError,
-    load_matching_symbols,
+    Debugger, Goal, Place, StopReason, Suggestion, Tool, ToolError,
+    format_address, load_matching_symbols,
 };
 use crate::device::drive::{DriveAction, Request};
 use crate::device::keyboard::Key;
 use crate::host::files::{FileAccess, UserFile};
 use crate::target::platform::spectrum::rom::basic48::basic::{
-    IDLE_CHECKS, prepare_line, run_until_address,
+    IDLE_CHECKS, prepare_line, run_until_place,
 };
 
 /// Option of `tape run` that stops at the first instruction of the program.
@@ -22,9 +22,6 @@ const START_NAME: &str = "main";
 const REPLACE_OPTION: &str = "--replace";
 /// Ending of the names of tape files.
 const FILE_ENDING: &str = "tap";
-/// How often another ROM may come past the address of the load routine before
-/// the tool gives up.
-const LARGEST_DETOUR: u32 = 100;
 /// Name for a file without a usable name.
 const UNKNOWN_NAME: &str = "unnamed";
 
@@ -137,13 +134,14 @@ impl Tool for TapeTool {
         if !ending.is_some_and(|text| text.eq_ignore_ascii_case(FILE_ENDING)) {
             return Ok(None);
         }
-        self.drive.check_rom(debugger.get_machine())?;
+        self.drive.find_rom(debugger.get_machine())?;
         let text = self.insert_program(debugger, path)?;
         let start = self.find_start(debugger).ok();
         self.load_program(debugger, is_pausing)?;
         if let Some(start) = start {
             let state = self.run_to_start(debugger, start, is_pausing);
-            if debugger.get_pc() != start {
+            let map = debugger.get_machine().get_memory_map();
+            if !start.is_reached(map, debugger.get_pc()) {
                 let error = format!("{START_NAME} was not reached: {state}");
                 return Err(error.into());
             }
@@ -159,7 +157,7 @@ impl Tool for TapeTool {
     ) -> Result<String, ToolError> {
         let (word, rest) = split_word(arguments.first().copied().unwrap_or(""));
         if !["", "help", "eject", "on", "off"].contains(&word) {
-            self.drive.check_rom(debugger.get_machine())?;
+            self.drive.find_rom(debugger.get_machine())?;
         }
         if ["", "help", "eject", "on", "off"].contains(&word)
             && !rest.is_empty()
@@ -417,7 +415,7 @@ impl TapeTool {
         if !self.debug_files.contains(&debug_file) {
             self.debug_files.push(debug_file);
         }
-        load_matching_symbols(debugger, &self.files, tape, None)
+        load_matching_symbols(debugger, &self.files, tape)
     }
 
     /// Find the first instruction of the program on the tape.
@@ -426,16 +424,16 @@ impl TapeTool {
     /// * `debugger` - The debugger with the names of the program.
     ///
     /// # Returns
-    /// Its address.
+    /// Its place.
     ///
     /// # Errors
     /// Fails if there is no debug file with the label `main`.
-    fn find_start(&self, debugger: &Debugger) -> Result<u16, String> {
+    fn find_start(&self, debugger: &Debugger) -> Result<Place, String> {
         let file = self.debug_files.last().map_or("", String::as_str);
         debugger
             .symbols
-            .find_value_in(file, START_NAME)
-            .and_then(|address| u16::try_from(address).ok())
+            .locate_name_in(file, START_NAME)
+            .map(Place::from)
             .ok_or_else(|| {
                 format!("{STOP_OPTION} needs the label {START_NAME} in {file}")
             })
@@ -488,25 +486,20 @@ impl TapeTool {
         debugger: &mut Debugger,
         is_pausing: &mut dyn FnMut() -> bool,
     ) -> Result<bool, ToolError> {
-        let address = self.drive.get_load_address();
-        for _ in 0..LARGEST_DETOUR {
-            if !run_until_address(debugger, address, IDLE_CHECKS, is_pausing)? {
-                return Ok(false);
-            }
-            if self.drive.is_rom_visible(debugger.get_machine()) {
-                return Ok(true);
-            }
-            // Another ROM has other code at this address.
-            debugger.run(Goal::Steps(1), is_pausing);
-        }
-        Ok(false)
+        let machine = debugger.get_machine();
+        // Another ROM can have other code at the same address.
+        let rom = Place::Visible {
+            address: self.drive.get_load_address(),
+            memory: self.drive.find_rom(machine)?,
+        };
+        run_until_place(debugger, rom, IDLE_CHECKS, is_pausing)
     }
 
     /// Run the machine until the program begins.
     ///
     /// # Arguments
     /// * `debugger` - Debugger with the machine.
-    /// * `start` - Address of the first instruction.
+    /// * `start` - Place of the first instruction.
     /// * `is_pausing` - Function that is asked regularly whether to pause.
     ///
     /// # Returns
@@ -514,27 +507,17 @@ impl TapeTool {
     fn run_to_start(
         &self,
         debugger: &mut Debugger,
-        start: u16,
+        start: Place,
         is_pausing: &mut dyn FnMut() -> bool,
     ) -> String {
-        // A breakpoint of the user at the same address has to stay.
-        let is_new = !debugger.get_breakpoints().contains(&start);
-        debugger.add_breakpoint(start);
-        let reason = debugger.run(Goal::Endless, is_pausing);
-        if is_new {
-            debugger.remove_breakpoint(start);
-        }
-        let pc = debugger.get_pc();
+        let reason = debugger.run(Goal::Place(start), is_pausing);
         let reason = match reason {
-            _ if is_new && pc == start => "stopped",
+            _ if debugger.is_at_breakpoint() => "breakpoint reached",
             StopReason::Breakpoint => "breakpoint reached",
             StopReason::Pause => "paused",
             StopReason::Goal | StopReason::Request => "stopped",
         };
-        let place = match debugger.symbols.describe_address(pc) {
-            Some(name) => format!("{pc:04X} {name}"),
-            None => format!("{pc:04X}"),
-        };
+        let place = format_address(&debugger.get_view(), debugger.get_pc());
         format!("{reason} at {place}\n{}", self.drive.describe())
     }
 }

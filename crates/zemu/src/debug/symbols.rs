@@ -2,13 +2,14 @@
 //!
 //! The assembler describes the format in `zasm::debug_file`.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
 
 use super::lines::LineTable;
 pub use super::lines::{LineCode, LineLevel, SourceFile};
 use super::variables::VariableTable;
+use crate::memory::{Location, MemoryLayout};
 use crate::target::{AddressUse, Disassembly};
 
 /// The first line of a debug file, with the version of its format.
@@ -34,6 +35,8 @@ pub struct SourcePlace<'a> {
 pub struct SymbolTable {
     /// The address or value of each name.
     values: HashMap<String, i32>,
+    /// The names that are no addresses.
+    constants: HashSet<String>,
     /// Labels and routines of the program.
     labels: BTreeMap<u16, String>,
     /// Names of addresses outside of the program.
@@ -122,7 +125,9 @@ impl SymbolTable {
             }
             "constant" => {
                 let value = words.next()?.parse().ok()?;
-                self.values.insert(words.next()?.to_string(), value);
+                let name = words.next()?.to_string();
+                self.values.insert(name.clone(), value);
+                self.constants.insert(name);
             }
             "type" => self.variables.add_type(line.split_once(' ')?.1)?,
             "variable" => {
@@ -201,6 +206,14 @@ impl SymbolTable {
         self.areas.iter().any(|area| area.contains(&address))
     }
 
+    /// List the memory that belongs to the program.
+    ///
+    /// # Returns
+    /// The addresses of its sections.
+    pub fn get_areas(&self) -> &[Range<u32>] {
+        &self.areas
+    }
+
     /// Check whether several parts of the program use an address in turn.
     ///
     /// # Arguments
@@ -274,11 +287,63 @@ impl SymbolTable {
     }
 }
 
+/// A program is a symbol table with the place to which it belongs.
+#[derive(Debug)]
+struct Program {
+    /// The file from which the names come.
+    file: String,
+    table: SymbolTable,
+    /// The memories in which the program is, and those that it uses. Nothing
+    /// if the machine has no memory banks.
+    layout: Option<MemoryLayout>,
+}
+
+impl Program {
+    /// Check whether the names of the program are valid at a location.
+    ///
+    /// # Arguments
+    /// * `location` - The location.
+    ///
+    /// # Returns
+    /// False if another memory than that of the program is there.
+    fn is_at(&self, location: Location) -> bool {
+        match (&self.layout, location.memory) {
+            (Some(layout), Some(_)) => {
+                layout.locate(location.address) == location
+            }
+            _ => true,
+        }
+    }
+
+    /// Find the memory of the program at an address.
+    ///
+    /// # Arguments
+    /// * `address` - The address.
+    ///
+    /// # Returns
+    /// The location. Without memory banks, its memory is unknown.
+    fn locate(&self, address: u16) -> Location {
+        match &self.layout {
+            Some(layout) => layout.locate(address),
+            None => address.into(),
+        }
+    }
+}
+
+/// A macro code is what the use of a macro has inserted into a program.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MacroCode {
+    /// The addresses.
+    pub code: Range<u32>,
+    /// Number of the program.
+    program: usize,
+}
+
 /// Symbols are the names of all programs that the user has loaded.
 #[derive(Debug, Default)]
 pub struct Symbols {
-    /// Each table with the file from which it comes, the latest first.
-    tables: Vec<(String, SymbolTable)>,
+    /// The programs, the latest first.
+    programs: Vec<Program>,
     /// Which lines are shown for code from a compiler.
     pub level: LineLevel,
 }
@@ -290,7 +355,7 @@ impl Symbols {
     /// The empty symbols.
     pub const fn new() -> Self {
         Self {
-            tables: Vec::new(),
+            programs: Vec::new(),
             level: LineLevel::Source,
         }
     }
@@ -301,9 +366,21 @@ impl Symbols {
     /// * `file` - Where the names come from. Earlier names from the same file
     ///   are forgotten.
     /// * `table` - The names.
-    pub fn add_table(&mut self, file: &str, table: SymbolTable) {
+    /// * `layout` - In which memories the program is, or nothing if the
+    ///   machine has no memory banks.
+    pub fn add_table(
+        &mut self,
+        file: &str,
+        table: SymbolTable,
+        layout: Option<MemoryLayout>,
+    ) {
         self.remove_table(file);
-        self.tables.insert(0, (file.to_string(), table));
+        let program = Program {
+            file: file.to_string(),
+            table,
+            layout,
+        };
+        self.programs.insert(0, program);
     }
 
     /// Forget the names from a file.
@@ -311,12 +388,12 @@ impl Symbols {
     /// # Arguments
     /// * `file` - The file.
     pub fn remove_table(&mut self, file: &str) {
-        self.tables.retain(|(other, _)| other != file);
+        self.programs.retain(|program| program.file != file);
     }
 
     /// Forget all names.
     pub fn remove_all(&mut self) {
-        self.tables.clear();
+        self.programs.clear();
     }
 
     /// List the names that can be used as addresses.
@@ -326,7 +403,7 @@ impl Symbols {
     /// to be an address.
     pub fn list_address_names(&self) -> Vec<&str> {
         let mut names = Vec::new();
-        for (_, table) in &self.tables {
+        for Program { table, .. } in &self.programs {
             for (name, value) in &table.values {
                 let Ok(value) = u16::try_from(*value) else {
                     continue;
@@ -345,17 +422,44 @@ impl Symbols {
     /// Get the types and variables of the programs, for code from a compiler.
     ///
     /// # Arguments
-    /// * `address` - An address in the code that runs.
+    /// * `location` - A location in the code that runs.
     ///
     /// # Returns
     /// Those of each program. The one with this address comes first.
-    pub fn list_variable_tables(&self, address: u16) -> Vec<&VariableTable> {
-        let mut tables: Vec<_> =
-            self.tables.iter().map(|(_, table)| table).collect();
-        tables.sort_by_key(|table| {
-            !table.has_address(address) || table.is_shared(address)
+    pub fn list_variable_tables(
+        &self,
+        location: impl Into<Location>,
+    ) -> Vec<&VariableTable> {
+        let location = location.into();
+        let address = location.address;
+        let mut programs: Vec<&Program> = self.programs.iter().collect();
+        programs.sort_by_key(|program| {
+            !program.is_at(location)
+                || !program.table.has_address(address)
+                || program.table.is_shared(address)
         });
-        tables.into_iter().map(|table| &table.variables).collect()
+        let programs = programs.into_iter();
+        programs.map(|program| &program.table.variables).collect()
+    }
+
+    /// Find the location of a name.
+    ///
+    /// # Arguments
+    /// * `name` - The name.
+    /// * `offset` - Distance behind it.
+    ///
+    /// # Returns
+    /// The address with the memory of the program that has this name. Nothing
+    /// if the name is unknown or no address.
+    pub fn locate_name(&self, name: &str, offset: u16) -> Option<Location> {
+        let mut programs = self.programs.iter();
+        let program =
+            programs.find(|program| program.table.values.contains_key(name))?;
+        if program.table.constants.contains(name) {
+            return None;
+        }
+        let address = u16::try_from(program.table.values[name]).ok()?;
+        Some(program.locate(address.checked_add(offset)?))
     }
 
     /// Find the value of a name.
@@ -366,53 +470,83 @@ impl Symbols {
     /// # Returns
     /// Its address or value, or nothing if it is unknown.
     pub fn find_value(&self, name: &str) -> Option<i32> {
-        let mut tables = self.tables.iter();
-        tables.find_map(|(_, table)| table.values.get(name).copied())
+        let mut programs = self.programs.iter();
+        programs.find_map(|program| program.table.values.get(name).copied())
     }
 
-    /// Find the value of a name in one program.
+    /// Find the location of a name in one program.
     ///
     /// # Arguments
     /// * `file` - Where the names of the program come from.
     /// * `name` - The name.
     ///
     /// # Returns
-    /// Its address or value, or nothing if it is unknown.
-    pub fn find_value_in(&self, file: &str, name: &str) -> Option<i32> {
-        let mut tables = self.tables.iter();
-        let (_, table) = tables.find(|(other, _)| other == file)?;
-        table.values.get(name).copied()
+    /// Its address with the memory of the program, or nothing if it is
+    /// unknown.
+    pub fn locate_name_in(&self, file: &str, name: &str) -> Option<Location> {
+        let mut programs = self.programs.iter();
+        let program = programs.find(|program| program.file == file)?;
+        let address = u16::try_from(*program.table.values.get(name)?).ok()?;
+        Some(program.locate(address))
     }
 
     /// Find the name of exactly this address.
     ///
     /// # Arguments
-    /// * `address` - The address.
+    /// * `location` - The address.
     ///
     /// # Returns
     /// The name, or nothing if there is none.
-    pub fn find_name(&self, address: u16) -> Option<&str> {
-        let mut tables = self.tables.iter();
-        tables.find_map(|(_, table)| table.find_name(address, true))
+    pub fn find_name(&self, location: impl Into<Location>) -> Option<&str> {
+        self.find_name_in_code(location.into(), true)
+    }
+
+    /// Find the name of exactly this address, perhaps only in the programs.
+    ///
+    /// # Arguments
+    /// * `location` - The address.
+    /// * `has_externals` - True to look also outside of the programs.
+    ///
+    /// # Returns
+    /// The name, or nothing if there is none.
+    fn find_name_in_code(
+        &self,
+        location: Location,
+        has_externals: bool,
+    ) -> Option<&str> {
+        let programs = self.programs.iter();
+        let mut programs = programs.filter(|program| program.is_at(location));
+        programs.find_map(|program| {
+            program.table.find_name(location.address, has_externals)
+        })
     }
 
     /// Describe an address with the name before it.
     ///
     /// # Arguments
-    /// * `address` - The address.
+    /// * `location` - The address.
     ///
     /// # Returns
     /// A text such as `print_text` or `print_text+5`, or nothing if the
     /// address belongs to no program.
-    pub fn describe_address(&self, address: u16) -> Option<String> {
-        let mut tables = self.tables.iter();
-        tables.find_map(|(_, table)| table.describe_address(address))
+    pub fn describe_address(
+        &self,
+        location: impl Into<Location>,
+    ) -> Option<String> {
+        let location = location.into();
+        let programs = self.programs.iter();
+        let mut programs = programs.filter(|program| program.is_at(location));
+        programs.find_map(|program| {
+            program.table.describe_address(location.address)
+        })
     }
 
     /// Get the text of an instruction with names instead of addresses.
     ///
     /// # Arguments
     /// * `instruction` - The instruction.
+    /// * `layout` - What the CPU sees when it executes the instruction, or
+    ///   nothing if this is unknown.
     ///
     /// # Returns
     /// The text, such as `CALL print_text`.
@@ -422,7 +556,11 @@ impl Symbols {
     /// only if it is the address of something in one of the programs, and not
     /// for small numbers: a ROM begins at address 0, but most of them are no
     /// addresses.
-    pub fn format_instruction(&self, instruction: &Disassembly) -> String {
+    pub fn format_instruction(
+        &self,
+        instruction: &Disassembly,
+        layout: Option<&MemoryLayout>,
+    ) -> String {
         let Some((address, address_use)) = instruction.address_operand else {
             return instruction.text.clone();
         };
@@ -430,10 +568,9 @@ impl Symbols {
         if is_number && address < LOWEST_ADDRESS_IN_NUMBERS {
             return instruction.text.clone();
         }
-        let mut tables = self.tables.iter();
-        let name =
-            tables.find_map(|(_, table)| table.find_name(address, !is_number));
-        let Some(name) = name else {
+        let location =
+            layout.map_or(address.into(), |layout| layout.locate(address));
+        let Some(name) = self.find_name_in_code(location, !is_number) else {
             return instruction.text.clone();
         };
         let number = match address_use {
@@ -454,12 +591,16 @@ impl Symbols {
     /// Find the source line of an address.
     ///
     /// # Arguments
-    /// * `address` - The address.
+    /// * `location` - The address.
     ///
     /// # Returns
     /// The line, or nothing if there is none or it is not certain.
-    pub fn find_place(&self, address: u16) -> Option<SourcePlace<'_>> {
-        let (_, table, address) = self.find_line_table(address)?;
+    pub fn find_place(
+        &self,
+        location: impl Into<Location>,
+    ) -> Option<SourcePlace<'_>> {
+        let location = location.into();
+        let (_, table, address) = self.find_line_table(location)?;
         let (file, range, _) = table.find_line(address, self.level)?;
         Some(self.build_place(file, range.line))
     }
@@ -467,12 +608,13 @@ impl Symbols {
     /// Check whether an address belongs to a source line of a compiler.
     ///
     /// # Arguments
-    /// * `address` - The address.
+    /// * `location` - The address.
     ///
     /// # Returns
     /// True if the user sees this line and not the assembly.
-    pub fn is_compiled(&self, address: u16) -> bool {
-        let found = self.find_line_table(address);
+    pub fn is_compiled(&self, location: impl Into<Location>) -> bool {
+        let location = location.into();
+        let found = self.find_line_table(location);
         found.is_some_and(|(_, table, address)| {
             let line = table.find_line(address, self.level);
             line.is_some_and(|(.., is_origin)| is_origin)
@@ -482,12 +624,13 @@ impl Symbols {
     /// Check whether a routine of a compiler has code in more than one line.
     ///
     /// # Arguments
-    /// * `address` - An address in the routine.
+    /// * `location` - An address in the routine.
     ///
     /// # Returns
     /// True if another line than that of the address can be reached.
-    pub fn has_other_line(&self, address: u16) -> bool {
-        let found = self.find_line_table(address);
+    pub fn has_other_line(&self, location: impl Into<Location>) -> bool {
+        let location = location.into();
+        let found = self.find_line_table(location);
         found.is_some_and(|(_, table, address)| table.has_other_line(address))
     }
 
@@ -496,18 +639,25 @@ impl Symbols {
     /// # Returns
     /// False if all programs come from a compiler that has not written them.
     pub fn has_assembly(&self) -> bool {
-        self.tables.iter().any(|(_, table)| table.lines.has_code())
+        self.programs.iter().any(|one| one.table.lines.has_code())
     }
 
     /// Find the name of the routine to which an address belongs.
     ///
     /// # Arguments
-    /// * `address` - The address.
+    /// * `location` - The address.
     ///
     /// # Returns
     /// The name without an offset, or nothing if this is not certain.
-    pub fn find_routine_name(&self, address: u16) -> Option<&str> {
-        let mut tables = self.tables.iter().map(|(_, table)| table);
+    pub fn find_routine_name(
+        &self,
+        location: impl Into<Location>,
+    ) -> Option<&str> {
+        let location = location.into();
+        let address = location.address;
+        let programs = self.programs.iter();
+        let programs = programs.filter(|program| program.is_at(location));
+        let mut tables = programs.map(|program| &program.table);
         let table = tables.find(|table| table.has_address(address))?;
         if table.is_shared(address) {
             return None;
@@ -519,12 +669,16 @@ impl Symbols {
     /// List the lines with the uses of macros that led to an address.
     ///
     /// # Arguments
-    /// * `address` - The address.
+    /// * `location` - The address.
     ///
     /// # Returns
     /// The lines, the innermost use first.
-    pub fn list_macro_uses(&self, address: u16) -> Vec<SourcePlace<'_>> {
-        let Some((_, table, address)) = self.find_line_table(address) else {
+    pub fn list_macro_uses(
+        &self,
+        location: impl Into<Location>,
+    ) -> Vec<SourcePlace<'_>> {
+        let location = location.into();
+        let Some((_, table, address)) = self.find_line_table(location) else {
             return Vec::new();
         };
         let uses = table.list_uses(address).into_iter();
@@ -535,14 +689,19 @@ impl Symbols {
     /// Get the code of the line to which an address belongs.
     ///
     /// # Arguments
-    /// * `address` - The address.
+    /// * `location` - The address.
     ///
     /// # Returns
     /// The code, or nothing if the text of the line is not known.
-    pub fn find_line_code(&self, address: u16) -> Option<LineCode> {
-        let (number, table, address) = self.find_line_table(address)?;
+    pub fn find_line_code(
+        &self,
+        location: impl Into<Location>,
+    ) -> Option<LineCode> {
+        let location = location.into();
+        let (number, table, address) = self.find_line_table(location)?;
         let (file, range, is_origin) = table.find_line(address, self.level)?;
         file.lines.as_ref().map(|_| LineCode {
+            program: number,
             code: range.code.clone(),
             statement: is_origin.then_some([number, range.file, range.line]),
         })
@@ -551,13 +710,14 @@ impl Symbols {
     /// Count the macros that begin at an address.
     ///
     /// # Arguments
-    /// * `address` - The address.
+    /// * `location` - The address.
     ///
     /// # Returns
     /// Their number. There can be several if macros use others. They are the
     /// first ones in the list of `list_macro_uses`.
-    pub fn count_macro_starts(&self, address: u16) -> usize {
-        let Some((_, table, address)) = self.find_line_table(address) else {
+    pub fn count_macro_starts(&self, location: impl Into<Location>) -> usize {
+        let location = location.into();
+        let Some((_, table, address)) = self.find_line_table(location) else {
             return 0;
         };
         let uses = table.list_uses(address).into_iter();
@@ -567,7 +727,7 @@ impl Symbols {
     /// Get the code of the outermost macro that begins at an address.
     ///
     /// # Arguments
-    /// * `address` - The address.
+    /// * `location` - The address.
     /// * `skipped` - Number of macros around it that also begin there and
     ///   are not wanted.
     ///
@@ -575,15 +735,36 @@ impl Symbols {
     /// The addresses, or nothing if no macro begins there.
     pub fn find_macro_code(
         &self,
-        address: u16,
+        location: impl Into<Location>,
         skipped: usize,
-    ) -> Option<Range<u32>> {
-        let (_, table, address) = self.find_line_table(address)?;
+    ) -> Option<MacroCode> {
+        let found = self.find_line_table(location.into());
+        let (program, table, address) = found?;
         let uses = table.list_uses(address).into_iter();
         uses.map(|(_, _, code)| code.clone())
             .rev()
             .filter(|code| code.start == address)
             .nth(skipped)
+            .map(|code| MacroCode { code, program })
+    }
+
+    /// Check whether a location belongs to the code of a macro.
+    ///
+    /// # Arguments
+    /// * `location` - The location.
+    /// * `code` - The code.
+    ///
+    /// # Returns
+    /// True if it does.
+    pub fn is_in_macro(
+        &self,
+        location: impl Into<Location>,
+        code: &MacroCode,
+    ) -> bool {
+        let found = self.find_line_table(location.into());
+        found.is_some_and(|(program, _, address)| {
+            program == code.program && code.code.contains(&address)
+        })
     }
 
     /// Find the code of a source line, or of the next line that has some.
@@ -604,24 +785,33 @@ impl Symbols {
         &self,
         name: &str,
         line: usize,
-    ) -> Result<(SourcePlace<'_>, Vec<u16>), String> {
+    ) -> Result<(SourcePlace<'_>, Vec<Location>), String> {
         let file = self.find_source(name)?;
         let found = || {
-            let tables = self.tables.iter();
-            tables.filter_map(|(_, table)| {
-                table.lines.find_code(&file.path, line)
+            let programs = self.programs.iter();
+            programs.filter_map(|program| {
+                let code = program.table.lines.find_code(&file.path, line)?;
+                Some((program, code))
             })
         };
-        let Some(found_line) = found().map(|(line, _)| line).min() else {
+        let lines = found().map(|(_, (line, _))| line);
+        let Some(found_line) = lines.min() else {
             return Err(format!("{name} has no code at or behind line {line}"));
         };
-        let addresses: BTreeSet<u16> = found()
-            .filter(|(line, _)| *line == found_line)
-            .flat_map(|(_, addresses)| addresses)
-            .filter_map(|address| u16::try_from(address).ok())
-            .collect();
-        let place = self.build_place(file, found_line);
-        Ok((place, addresses.into_iter().collect()))
+        let mut locations = Vec::new();
+        for (program, (line, addresses)) in found() {
+            let addresses = addresses.into_iter();
+            if line == found_line {
+                locations.extend(
+                    addresses
+                        .filter_map(|address| u16::try_from(address).ok())
+                        .map(|address| program.locate(address)),
+                );
+            }
+        }
+        locations.sort_by_key(|one: &Location| (one.address, one.memory));
+        locations.dedup();
+        Ok((self.build_place(file, found_line), locations))
     }
 
     /// Find a source file.
@@ -660,9 +850,9 @@ impl Symbols {
     /// The shortest name of each that no other source file has.
     pub fn list_source_names(&self) -> Vec<String> {
         let paths: BTreeSet<&str> = self
-            .tables
+            .programs
             .iter()
-            .flat_map(|(_, table)| table.lines.list_paths())
+            .flat_map(|program| program.table.lines.list_paths())
             .collect();
         paths
             .into_iter()
@@ -676,30 +866,32 @@ impl Symbols {
     /// The files. One that belongs to several programs is there several
     /// times.
     pub fn get_files(&self) -> impl Iterator<Item = &SourceFile> {
-        self.tables
+        self.programs
             .iter()
-            .flat_map(|(_, table)| table.lines.get_files())
+            .flat_map(|program| program.table.lines.get_files())
     }
 
     /// Find the lines of the program that uses an address.
     ///
     /// # Arguments
-    /// * `address` - The address.
+    /// * `location` - The address.
     ///
     /// # Returns
     /// The place of the program on the list, its lines, and the address as
     /// they use it. Nothing if no line belongs to it or it is not certain.
     fn find_line_table(
         &self,
-        address: u16,
+        location: Location,
     ) -> Option<(usize, &LineTable, u32)> {
-        let position = u32::from(address);
-        let mut tables = self.tables.iter().map(|(_, table)| table).enumerate();
-        let (number, table) = tables.find(|(_, table)| {
-            table.lines.find_line(position, self.level).is_some()
-                && !table.is_shared(address)
+        let position = u32::from(location.address);
+        let mut programs = self.programs.iter().enumerate();
+        let (number, program) = programs.find(|(_, program)| {
+            let table = &program.table;
+            program.is_at(location)
+                && table.lines.find_line(position, self.level).is_some()
+                && !table.is_shared(location.address)
         })?;
-        Some((number, &table.lines, position))
+        Some((number, &program.table.lines, position))
     }
 
     /// Build a source place.
@@ -754,16 +946,17 @@ impl Symbols {
     /// For each file its name and its names with their values, in the order
     /// of the values.
     pub fn list_names(&self) -> Vec<(&str, Vec<(&str, i32)>)> {
-        self.tables
+        self.programs
             .iter()
-            .map(|(file, table)| {
-                let mut names: Vec<(&str, i32)> = table
+            .map(|program| {
+                let mut names: Vec<(&str, i32)> = program
+                    .table
                     .values
                     .iter()
                     .map(|(name, value)| (name.as_str(), *value))
                     .collect();
                 names.sort_by_key(|(name, value)| (*value, *name));
-                (file.as_str(), names)
+                (program.file.as_str(), names)
             })
             .collect()
     }

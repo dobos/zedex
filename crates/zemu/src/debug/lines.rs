@@ -56,6 +56,8 @@ pub enum LineLevel {
 /// Line code is the code of a line, with what is needed for stepping.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LineCode {
+    /// Number of the program to which the line belongs.
+    pub(super) program: usize,
     /// Its addresses. If the line has several parts, only one of them.
     pub code: Range<u32>,
     /// Which line of which file it is, for code from a compiler. Nothing for
@@ -78,7 +80,9 @@ impl LineCode {
         if self.statement.is_some() && other.statement.is_some() {
             return self.statement != other.statement;
         }
-        other.code.start == u32::from(address) || self.code != other.code
+        other.code.start == u32::from(address)
+            || self.code != other.code
+            || self.program != other.program
     }
 }
 

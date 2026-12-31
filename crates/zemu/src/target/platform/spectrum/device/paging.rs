@@ -60,6 +60,30 @@ impl Paging {
         }
     }
 
+    /// List what is visible with a certain choice.
+    ///
+    /// # Arguments
+    /// * `rom` - Number of the ROM.
+    /// * `bank` - Number of the bank at `C000`.
+    ///
+    /// # Returns
+    /// The mappings of all four windows.
+    pub fn build_mappings(&self, rom: usize, bank: usize) -> Vec<Mapping> {
+        let windows = [
+            (0x0000, self.roms[rom]),
+            (0x4000, self.banks[SCREEN_BANK]),
+            (0x8000, self.banks[MIDDLE_BANK]),
+            (0xC000, self.banks[bank]),
+        ];
+        let build_mapping = |(first, memory)| Mapping {
+            first,
+            last: first + 0x3FFF,
+            memory,
+            offset: 0,
+        };
+        windows.map(build_mapping).to_vec()
+    }
+
     /// Get the number of the visible ROM.
     ///
     /// # Returns
@@ -99,19 +123,21 @@ impl Device for Paging {
     }
 
     fn list_mappings(&self) -> Vec<Mapping> {
-        let windows = [
-            (0x0000, self.roms[self.get_rom()]),
-            (0x4000, self.banks[SCREEN_BANK]),
-            (0x8000, self.banks[MIDDLE_BANK]),
-            (0xC000, self.banks[self.get_bank()]),
-        ];
-        let build_mapping = |(first, memory)| Mapping {
-            first,
-            last: first + 0x3FFF,
-            memory,
-            offset: 0,
-        };
-        windows.map(build_mapping).to_vec()
+        self.build_mappings(self.get_rom(), self.get_bank())
+    }
+
+    fn list_possible_mappings(&self) -> Vec<Mapping> {
+        let roms = (0..ROM_COUNT).map(|rom| (rom, SCREEN_BANK));
+        let banks = (0..BANK_COUNT).map(|bank| (0, bank));
+        let mut mappings: Vec<Mapping> = Vec::new();
+        for (rom, bank) in roms.chain(banks) {
+            for mapping in self.build_mappings(rom, bank) {
+                if !mappings.contains(&mapping) {
+                    mappings.push(mapping);
+                }
+            }
+        }
+        mappings
     }
 
     fn get_displayed_memory(&self) -> Option<MemoryHandle> {

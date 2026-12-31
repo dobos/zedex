@@ -1,6 +1,6 @@
 # Memory banks and the ROMs of the interfaces
 
-Status: steps 1 and 2 are built (128 and +2), the rest is planned. Wanted by the owner on 2026-12-31 (D309, D315). Without sound, Microdrives and disk drives; programs come from TAP files.
+Status: steps 1 to 3 are built (128 and +2, and their addresses in the debugger), the rest is planned. Wanted by the owner on 2026-12-31 (D309, D315). Without sound, Microdrives and disk drives; programs come from TAP files.
 The directories are agreed, see [structure](../../structure.md#larger-models-and-interfaces). Related: [contention](contention.md),
 [hardware tricks](hardware-tricks.md).
 
@@ -41,8 +41,8 @@ A quick version outside of the project, with the original ROMs:
 - **The tape routines are at the same addresses** in ROM 1 of the 128 and +2 and in ROM 3 of the +3: `0556`, `04C2`, `053F`. This answers an open question
   of [structure](../../structure.md). These ROMs differ from `48.rom` mainly in the free space from `386E` to `3CFF`.
 - `tape play` refused at the menu, because it looked for the tape routines in the visible ROM only. Solved in step 2.
-- The debugger showed wrong names: in the menu of the 128 it said `dec_jr_nz+B`, a name that belongs to the ROM of the 48K. Now it has no names for the 128 until
-  step 3, unless a debug file is next to the last ROM.
+- The debugger showed wrong names: in the menu of the 128 it said `dec_jr_nz+B`, a name that belongs to the ROM of the 48K. Since step 3, names
+  belong to one memory, so `48.dbg` is used only for ROM 1.
 
 ## How it is built
 
@@ -92,18 +92,31 @@ So `:` is always followed by a CPU address, `@` by an address in the bank, `0000
 - **Source lines:** `demo.asm:84` stays. If a digit from 0 to 7 or a name such as `rom1` is in front of the colon, it is a bank. A source file with such a name has to be written with its
   directory, `./3:84`.
 - **Registers:** `3:$hl` is bank 3 at the address in `HL`.
-- **Conditions** (wanted by the owner, for step 3): `break 8100 if 3:C000` stops only while bank 3 is at `C000`, for code outside of the bank that works on its data.
-  `break 8100 if 3@0123 == 05` compares a byte, even in a hidden bank (this form is proposed by the agent). They are checked only when the CPU reaches the address.
+- **Conditions** (wanted by the owner): `break 8100 if 3:C000` stops only while bank 3 is at `C000`, for code outside of the bank that works on its data.
+  `break 8100 if 3@0123 == 05` compares a byte, even in a hidden bank (this form was proposed by the agent). They are checked only when the CPU reaches the address.
 - **A name or a source line means its own memory:** `break LD_BYTES` never stops in another ROM, because a debug file belongs to one memory. `symbols FILE rom1` says to which.
 - **On a 48K**, nothing changes. On larger models, every stop shows the memory: `3:C123`.
-- **Speed:** the memory is only looked up when the address fits, so a run without breakpoints is as fast as now.
+- **Speed:** the memory is only looked up when the address fits, so a run without breakpoints is as fast as before. A program that does nothing but
+  switch banks runs 15 % slower in the emulator, because the layouts are noted, see [below](#how-it-works).
 - **`next` and `finish`** count calls, not addresses, so they keep working when a called routine switches banks. The list of calls and the history have to note the memory of each address,
   because it can be hidden when they are shown.
 - **Step by line** has to compare the memory, too: after an `OUT` that switches the bank, the same address is other code.
-- **Not solved by this:** in which bank a ZC program above `C000` is. As long as ZC has no banks, it counts as the bank that is visible when the tape is loaded.
+- **Not solved by this:** in which bank a ZC program above `C000` is. As long as ZC has no banks, it counts as bank 0.
 
-The machine already has the table from CPU address to memory. New are the name of the memory behind each entry, and the way back from a bank to the CPU addresses where
-it is visible now: none, one or several.
+### How it works
+
+- **Layouts.** A layout says which memory is behind each CPU address (`memory/layout.rs`). The machine keeps every layout that has occurred and gives it a number. There are few:
+  2 ROMs and 8 banks make 16. An entry of the history or of the call list only stores this number, and can still say later which bank was there.
+- **Places.** The three written forms are the three cases of `Place` in `debug/places.rs`. A breakpoint is a place, perhaps with a condition. The memory of a place is
+  compared only after the address has fit.
+- **Names** have a layout for each program: the memories that are visible if a program switches nothing (ROM 1, banks 5, 2 and 0). The model says which these are. `symbols FILE 3`
+  puts another bank in, and `load` takes the memories that received the bytes.
+- **Impossible addresses:** a device lists every way in which it can make its memories visible, so the debugger can refuse `0:4123` without knowing the 128.
+- **Without banks** (16K, 48K), no memory is shown and everything is as before.
+
+**Tests:** `tests/integration/debug/places.rs` covers the exit of step 3, unit tests cover layouts and places. Parts of the code were broken on purpose to see whether
+the tests notice; two gaps found in this way are closed. One change stays unnoticed: whether a call notes the layout before or after it is executed. This makes no difference as long as a call
+cannot switch memory. **To check with Interface 1**, whose ROM appears by a fetch.
 
 ### In VS Code
 
@@ -126,7 +139,7 @@ The 128 comes before the debugger. Only the 128 has hidden RAM and a bank that c
    *Exit:* a program writes a different byte into each of the 8 banks and reads all back; both menus appear; a ZC program loads from the menu; the lock holds until a reset. **Built.**
 3. **Addresses in the debugger:** `:` and `@` in all commands that take an address, breakpoints, debug files that belong to one memory, call list, history and step by line.
    *Exit:* `break 3:C123` does not stop in bank 4; `break 5@0123` stops at both addresses; `dump 3@0123` shows a hidden bank; no names of the 48K in ROM 0; `next` works when
-   an interrupt switches banks.
+   an interrupt switches banks. **Built.**
 4. **VS Code:** 128 and +2 in the list of machines, function breakpoints, the group with the visible banks.
    *Exit:* a program for the 128 started with `F5`; all three kinds of address in the Breakpoints panel.
 5. **Interface 1 and `--cartridge`**, for 16K and 48K. *Exit:* `CAT 1` answers as above; `break if1:0008` does not stop in the ROM of the 48K; a ZC program loads and runs.

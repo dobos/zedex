@@ -232,9 +232,19 @@ fn list_values(
     }
     let is_wanted = |name: &&str| partial.contains('.') || !name.contains('.');
     match choice {
-        "ADDRESS" => collect_words(
-            symbols.list_address_names().into_iter().filter(is_wanted),
-        ),
+        "ADDRESS" | "CONDITION" => {
+            let names = symbols.list_address_names().into_iter();
+            let mut words = collect_words(names.filter(is_wanted));
+            // They are only wanted if the user has begun with one.
+            if !partial.is_empty() {
+                for name in list_memory_names(debugger) {
+                    words.push(format!("{name}:"));
+                    words.push(format!("{name}@"));
+                }
+            }
+            words
+        }
+        "MEMORY" => list_memory_names(debugger),
         "VALUE" | "NAME" => {
             let tables = symbols.list_names().into_iter();
             let names =
@@ -243,7 +253,8 @@ fn list_values(
         }
         "VARIABLE" => {
             let address = debugger.get_pc();
-            let tables = symbols.list_variable_tables(address).into_iter();
+            let location = debugger.locate(address);
+            let tables = symbols.list_variable_tables(location).into_iter();
             let variables = tables.flat_map(|table| {
                 let mut variables = table.list_locals(address);
                 variables.extend(table.list_globals());
@@ -264,16 +275,21 @@ fn list_values(
             };
             collect_words(Key::list_names().into_iter().filter(has_key))
         }
-        "MEMORY@ADDRESS" => {
-            let map = machine.get_memory_map();
-            let memories = map.list_memories().into_iter();
-            collect_words(
-                memories
-                    .map(|memory| format!("{}@", map.get_view(memory).name)),
-            )
-        }
         _ => Vec::new(),
     }
+}
+
+/// List the names of all memories.
+///
+/// # Arguments
+/// * `debugger` - The debugger.
+///
+/// # Returns
+/// The names.
+fn list_memory_names(debugger: &Debugger) -> Vec<String> {
+    let map = debugger.get_machine().get_memory_map();
+    let memories = map.list_memories().into_iter();
+    collect_words(memories.map(|memory| map.get_view(memory).name))
 }
 
 /// Collect words as texts of their own.

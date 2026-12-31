@@ -5,7 +5,9 @@ use crate::device::drive::{Drive, DriveAnswer, Request};
 use crate::device::keyboard::Key;
 use crate::device::video::Frame;
 use crate::device::{Device, Effect};
-use crate::memory::{Memory, MemoryHandle, MemoryMap, MemorySizeError};
+use crate::memory::{
+    Mapping, Memory, MemoryHandle, MemoryMap, MemorySizeError,
+};
 use crate::target::{Bus, Cpu, StepOutcome};
 
 /// Number of 256-byte pages the CPU can address.
@@ -134,6 +136,30 @@ impl Machine {
         &self.bus.memory
     }
 
+    /// Choose what programs find in memory if they switch nothing.
+    ///
+    /// # Arguments
+    /// * `mappings` - The mappings, for each memory that can be hidden. The
+    ///   debugger uses them for the names of programs.
+    pub fn set_program_mappings(&mut self, mappings: Vec<Mapping>) {
+        self.bus.memory.set_program_mappings(mappings);
+    }
+
+    /// Change a byte of a memory, no matter whether the CPU sees it.
+    ///
+    /// # Arguments
+    /// * `memory` - The memory. It can be a ROM.
+    /// * `offset` - Place in the memory.
+    /// * `value` - New value.
+    pub fn change_memory(
+        &mut self,
+        memory: MemoryHandle,
+        offset: usize,
+        value: u8,
+    ) {
+        self.bus.memory.change_byte(memory, offset, value);
+    }
+
     /// Plug in a device.
     ///
     /// # Arguments
@@ -145,6 +171,10 @@ impl Machine {
         }
         self.bus.devices.push(Box::new(device));
         self.bus.refresh_connections();
+        let devices = self.bus.devices.iter();
+        self.bus.memory.set_possible_mappings(
+            devices.flat_map(|device| device.list_possible_mappings()),
+        );
     }
 
     /// Connect a drive.

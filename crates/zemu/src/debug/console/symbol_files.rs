@@ -4,8 +4,10 @@
 use std::time::SystemTime;
 
 use crate::debug::Debugger;
+use crate::debug::places::find_mapping;
 use crate::debug::symbols::SymbolTable;
 use crate::host::files::{FileAccess, UserFile};
+use crate::memory::MemoryLayout;
 
 /// Load the names in a debug file.
 ///
@@ -13,22 +15,55 @@ use crate::host::files::{FileAccess, UserFile};
 /// * `debugger` - The debugger that receives them.
 /// * `files` - Access to the files of the user.
 /// * `file` - The debug file.
+/// * `memory` - Name of the memory in which the program is, or nothing if it
+///   is where programs usually are.
 ///
 /// # Returns
 /// Text to show, with the number of names.
 ///
 /// # Errors
-/// Fails if the file cannot be read or is no debug file.
+/// Fails if the file cannot be read or is no debug file, or if the memory is
+/// never where the program begins.
 pub fn load_symbols(
     debugger: &mut Debugger,
     files: &FileAccess,
     file: &UserFile,
+    memory: Option<&str>,
 ) -> Result<String, String> {
     let mut table = read_table(files, file)?;
+    let mut layout = build_usual_layout(debugger);
+    if let Some(name) = memory {
+        let map = debugger.get_machine().get_memory_map();
+        let memory = map
+            .find_memory(name)
+            .ok_or_else(|| format!("there is no memory {name}, see devices"))?;
+        let areas = table.get_areas().iter();
+        let start = areas.map(|area| area.start).min().unwrap_or(0) as u16;
+        let mapping = find_mapping(map, memory, start).ok_or_else(|| {
+            format!("the program begins at {start:04X}, where {name} is never")
+        })?;
+        if let Some(layout) = &mut layout {
+            layout.insert(&mapping);
+        }
+    }
     let warnings = load_sources(files, file, &mut table);
     let count = table.count_names();
-    debugger.symbols.add_table(&files.describe(file), table);
+    debugger
+        .symbols
+        .add_table(&files.describe(file), table, layout);
     Ok(format!("{count} names loaded (decimal)\n{warnings}"))
+}
+
+/// Build the layout for a program that is where programs usually are.
+///
+/// # Arguments
+/// * `debugger` - The debugger.
+///
+/// # Returns
+/// The layout, or nothing if the machine has no memory banks.
+fn build_usual_layout(debugger: &Debugger) -> Option<MemoryLayout> {
+    let map = debugger.get_machine().get_memory_map();
+    map.has_banks().then(|| map.build_program_layout())
 }
 
 /// Load the names that belong to a program, if there are any.
@@ -38,7 +73,27 @@ pub fn load_symbols(
 /// * `files` - Access to the files of the user.
 /// * `program` - File of the program. The debug file has the same name with
 ///   the ending `dbg`.
+///
+/// # Returns
+/// Text to show; empty if there is no debug file.
+pub fn load_matching_symbols(
+    debugger: &mut Debugger,
+    files: &FileAccess,
+    program: &UserFile,
+) -> String {
+    let layout = build_usual_layout(debugger);
+    load_program_symbols(debugger, files, program, None, layout)
+}
+
+/// Load the names that belong to a program in certain memories.
+///
+/// # Arguments
+/// * `debugger` - The debugger that receives them.
+/// * `files` - Access to the files of the user.
+/// * `program` - File of the program, as for `load_matching_symbols`.
 /// * `address` - Where the program was loaded, if the user chose it.
+/// * `layout` - In which memories it is, or nothing if the machine has no
+///   memory banks.
 ///
 /// # Returns
 /// Text to show; empty if there is no debug file.
@@ -46,11 +101,12 @@ pub fn load_symbols(
 /// # Details
 /// A problem with the names is only reported, because the program itself
 /// works without them.
-pub fn load_matching_symbols(
+pub fn load_program_symbols(
     debugger: &mut Debugger,
     files: &FileAccess,
     program: &UserFile,
     address: Option<u16>,
+    layout: Option<MemoryLayout>,
 ) -> String {
     let file = program.get_debug_file();
     if file == *program {
@@ -73,7 +129,7 @@ pub fn load_matching_symbols(
     }
     let source_warnings = load_sources(files, &file, &mut table);
     let count = table.count_names();
-    debugger.symbols.add_table(&name, table);
+    debugger.symbols.add_table(&name, table, layout);
     // The assembler writes the debug file last.
     let program_time = files.check(program).unwrap_or(None);
     let warning = if program_time.is_some_and(|other| time < other) {

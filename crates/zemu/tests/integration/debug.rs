@@ -3,6 +3,7 @@
 mod console;
 mod editor;
 mod lines;
+mod places;
 mod registers;
 mod symbols;
 
@@ -79,7 +80,7 @@ fn verify_running() {
     let pause = &mut is_never_pausing;
     assert_eq!(debugger.run(Goal::Steps(2), pause), StopReason::Goal);
     assert_eq!(debugger.get_pc(), 2);
-    assert_eq!(debugger.run(Goal::Address(0), pause), StopReason::Goal);
+    assert_eq!(debugger.run(Goal::Place(0.into()), pause), StopReason::Goal);
     assert_eq!(debugger.get_pc(), 0);
 
     debugger.add_breakpoint(1);
@@ -112,7 +113,7 @@ fn verify_calls() {
     ]);
     let pause = &mut is_never_pausing;
     assert_eq!(debugger.finish_call(pause), None);
-    debugger.run(Goal::Address(0x0028), pause);
+    debugger.run(Goal::Place(0x0028.into()), pause);
     let frames: Vec<_> = debugger.get_calls().iter().cloned().collect();
     assert_eq!(frames.len(), 2);
     assert_eq!((frames[0].origin, frames[0].target), (0x0000, 0x0100));
@@ -132,10 +133,10 @@ fn verify_calls() {
 
     debugger.reset();
     debugger.get_machine_mut().cpu.registers.set_hl(0x1234);
-    debugger.run(Goal::Address(0x0100), pause);
+    debugger.run(Goal::Place(0x0100.into()), pause);
     // The called routine changes a register.
     debugger.get_machine_mut().cpu.registers.set_hl(0x5678);
-    debugger.run(Goal::Address(0x0028), pause);
+    debugger.run(Goal::Place(0x0028.into()), pause);
     debugger.run(Goal::Steps(1), pause);
     let frames = debugger.list_frames();
     // POP HL has dropped the frame of RST.
@@ -146,7 +147,7 @@ fn verify_calls() {
 
     debugger.reset();
     debugger.get_machine_mut().cpu.registers.sp = 0;
-    debugger.run(Goal::Address(0x0100), pause);
+    debugger.run(Goal::Place(0x0100.into()), pause);
     // The routine drops its frame with POP, so the step ends there.
     assert_eq!(debugger.step_over(pause), StopReason::Goal);
     assert_eq!(debugger.get_pc(), 0x0029);
@@ -194,7 +195,7 @@ fn verify_stepping_over_interrupts() {
         is_active: false,
     });
     let pause = &mut is_never_pausing;
-    debugger.run(Goal::Address(6), pause);
+    debugger.run(Goal::Place(6.into()), pause);
     assert_eq!(debugger.step_over(pause), StopReason::Goal);
     assert_eq!(debugger.get_pc(), 8);
     assert_eq!(debugger.get_machine().cpu.registers.get_bc(), 0);

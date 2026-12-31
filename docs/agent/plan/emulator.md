@@ -137,7 +137,7 @@ The ZX80, ZX81 and Spectrum Next are excluded.
 
 - Code for one family of machines goes in a module of its own. `target/platform/spectrum` holds
   the screen decoder and the ULA; a CP/M machine gets a directory next to it. Everything else in `zemu`, including the CPU and the debugger core, is free of Spectrum details.
-- Debugger addresses can carry an optional memory bank, for paged machines.
+- Debugger addresses can carry an optional memory bank, for paged machines. Built, see [memory banks](memory_banks.md#addresses-and-breakpoints).
 
 ### CP/M machine
 

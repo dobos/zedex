@@ -4,6 +4,7 @@ mod commands;
 pub(super) mod completion;
 mod frames;
 mod keys;
+mod memory;
 pub(super) mod session;
 mod symbol_files;
 pub(super) mod variables;

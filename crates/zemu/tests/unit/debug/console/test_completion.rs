@@ -60,7 +60,7 @@ fn complete(line: &str) -> (usize, String, bool) {
                  variable 0005 5 0 frame -1 row\n\
                  variable 0000 10000 0 address 9000 rounds\n";
     let table = SymbolTable::from_text(names).unwrap();
-    debugger.symbols.add_table("test", table);
+    debugger.symbols.add_table("test", table, None);
     let completion = complete_command(&debugger, &[Box::new(TestTool)], line);
     let words = completion.words.join(" ");
     (completion.start, words, completion.has_files)
@@ -81,11 +81,13 @@ fn verify_words() {
         ("break ", 6, "ATTRIBUTES CLS main make zoo.asm:"),
         ("break z", 6, "zoo.asm:"),
         ("list zoo.asm:3", 5, ""),
-        ("break main ", 11, ""),
+        ("break main ", 11, "if"),
+        ("break main if ma", 14, "main make"),
+        ("break main if r", 14, "ram: ram@"),
         ("delete a", 7, "all"),
         ("set h", 4, "h hl hl'"),
         ("set hl WH", 7, "WHITE"),
-        ("dump r", 5, "ram@"),
+        ("dump r", 5, "ram: ram@"),
         ("dump $h", 5, "$h $hl $hl'"),
         ("step $i", 5, "$i $iff1 $iff2 $im $ix $iy"),
         ("calls ", 6, "--raw"),

@@ -4,19 +4,25 @@ use super::frames::{
     select_called, select_caller, show_calls, show_frame, show_stack,
 };
 use super::keys::{press_keys, release_keys, type_text};
+use super::memory::{
+    dump_memory, fill_memory, load_file, peek_memory, poke_memory, save_file,
+    show_instructions,
+};
 use super::session::{Ending, Session};
-use super::symbol_files::{load_matching_symbols, load_symbols};
+use super::symbol_files::load_symbols;
 use super::variables::{change_variable, print_value, show_variables};
 use crate::debug::registers::find_register;
 use crate::debug::symbols::{LineLevel, SourcePlace, Symbols};
 use crate::debug::text::{
-    format_address, format_all_registers, format_dump, format_instruction,
-    format_machine_registers, format_named_instruction, format_source,
-    format_source_lines, format_source_places, parse_address, parse_byte,
-    parse_memory_address, parse_number, parse_places, parse_source_line,
-    parse_value,
+    format_all_registers, format_instruction, format_instruction_at,
+    format_machine_registers, format_source, format_source_lines,
+    format_source_places, has_memory, parse_address, parse_byte,
+    parse_condition, parse_number, parse_place, parse_places,
+    parse_source_line, parse_value,
 };
-use crate::debug::{Goal, HistoryEvent, LineMode, StopReason, ToolError};
+use crate::debug::{
+    Condition, Goal, HistoryEvent, LineMode, Place, StopReason, ToolError,
+};
 use crate::device::PortRange;
 use crate::host::pictures::encode_screenshot;
 use crate::memory::{MemoryHandle, MemoryMap};
@@ -26,9 +32,6 @@ use crate::target::REGISTERS;
 pub const DEFAULT_LINES: u64 = 16;
 /// Lines that `list` shows before the one that was asked for.
 const LINES_BEFORE: usize = 5;
-/// Bytes shown by `dump` if no size is given.
-const DEFAULT_DUMP_SIZE: u64 = 64;
-
 /// Option that shows addresses as numbers only.
 const RAW_OPTION: &str = "--raw";
 
@@ -104,7 +107,7 @@ pub const COMMANDS: &[Command] = &[
         "stop the running machine; Ctrl+C does the same", report_pause),
     build_command("reset", "", "",
         "reset the machine", reset_machine),
-    build_command("break", "b", "[ADDRESS|FILE:LINE]",
+    build_command("break", "b", "[ADDRESS|FILE:LINE] [if CONDITION]",
         "set a breakpoint, or list them all", set_breakpoint),
     build_command("delete", "", "ADDRESS|FILE:LINE|all",
         "remove breakpoints", delete_breakpoint),
@@ -126,8 +129,8 @@ pub const COMMANDS: &[Command] = &[
         select_level),
     build_command("disassemble", "d", "[ADDRESS] [COUNT] [--raw]",
         "show instructions", show_instructions),
-    build_command("dump", "m", "ADDRESS|MEMORY@ADDRESS [SIZE]",
-        "show what the CPU sees, or a memory that can be hidden", dump_memory),
+    build_command("dump", "m", "ADDRESS [SIZE]",
+        "show memory", dump_memory),
     build_command("peek", "", "ADDRESS",
         "show one byte", peek_memory),
     build_command("poke", "", "ADDRESS BYTE...",
@@ -142,8 +145,8 @@ pub const COMMANDS: &[Command] = &[
         "copy a file into memory", load_file),
     build_command("save", "", "FILE ADDRESS SIZE",
         "write memory to a file", save_file),
-    build_command("symbols", "", "[FILE|clear|--list [NAME]]",
-        "load names from a debug file of zasm, list or forget them",
+    build_command("symbols", "", "[FILE|clear|--list] [MEMORY|NAME]",
+        "load names from a debug file, perhaps for one memory, or list them",
         manage_symbols),
     build_command("calls", "c", "[--raw]",
         "show the calls that have not returned", show_calls),
@@ -425,11 +428,11 @@ fn run_freely(session: &mut Session, arguments: &[&str]) -> CommandResult {
 fn run_until(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 1, 1)?;
     match parse_places(session.debugger, arguments[0])?.as_slice() {
-        [address] => Ok(describe_run(session, Goal::Address(*address))),
-        addresses => Err(format!(
+        [place] => Ok(describe_run(session, Goal::Place(*place))),
+        places => Err(format!(
             "{} has code at {} addresses (decimal), use break",
             arguments[0],
-            addresses.len()
+            places.len()
         )
         .into()),
     }
@@ -488,8 +491,8 @@ fn reset_machine(session: &mut Session, arguments: &[&str]) -> CommandResult {
 ///
 /// # Arguments
 /// * `session` - The session.
-/// * `arguments` - The address or source line, or nothing to list all
-///   breakpoints.
+/// * `arguments` - The address or source line, perhaps with `if` and a
+///   condition; or nothing to list all breakpoints.
 ///
 /// # Returns
 /// Text to show.
@@ -497,33 +500,95 @@ fn reset_machine(session: &mut Session, arguments: &[&str]) -> CommandResult {
 /// # Errors
 /// Fails if the arguments are wrong.
 fn set_breakpoint(session: &mut Session, arguments: &[&str]) -> CommandResult {
-    check_count(arguments, 0, 1)?;
-    if let Some(text) = arguments.first() {
-        let mut reply = String::new();
-        for address in parse_places(session.debugger, text)? {
-            session.debugger.add_breakpoint(address);
-            let symbols = &session.debugger.symbols;
-            let place = format_address(symbols, address);
-            let source = format_source_places(symbols, address);
-            reply += &format!("breakpoint at {place}{source}\n");
+    let Some((place, rest)) = arguments.split_first() else {
+        return Ok(list_breakpoints(session));
+    };
+    let condition = match rest.split_first() {
+        None => None,
+        Some((&"if", words)) if !words.is_empty() => {
+            Some(parse_condition(session.debugger, &words.join(" "))?)
         }
-        return Ok(reply);
+        Some(_) => {
+            return Err("only if and a condition can follow, see help".into());
+        }
+    };
+    let mut reply = String::new();
+    for place in parse_places(session.debugger, place)? {
+        session.debugger.set_breakpoint(place, condition);
+        let source = describe_place(session, place);
+        let condition = format_condition(session, condition);
+        reply += &format!("breakpoint at {source}{condition}\n");
     }
+    Ok(reply)
+}
+
+/// Describe a place with its name and source line.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `place` - The place.
+///
+/// # Returns
+/// A text such as `3:C123 main, demo.asm:48`.
+fn describe_place(session: &Session, place: Place) -> String {
     let debugger = &session.debugger;
-    let lines: String = debugger
-        .get_breakpoints()
-        .iter()
-        .map(|&address| {
-            let instruction = debugger.disassemble(address);
-            let symbols = &debugger.symbols;
-            let source = format_source_lines(symbols, address);
-            source + &format_named_instruction(symbols, &instruction)
-        })
-        .collect();
-    if lines.is_empty() {
-        return Ok("no breakpoints\n".to_string());
+    let map = debugger.get_machine().get_memory_map();
+    let mut text = place.format(map);
+    if let Some((address, layout)) = place.build_layout(map) {
+        let view = debugger.build_view(&layout);
+        if let Some(name) = view.describe_address(address) {
+            text += &format!(" {name}");
+        }
+        text += &format_source_places(view.symbols, view.locate(address));
     }
-    Ok(lines)
+    text
+}
+
+/// Format the condition of a breakpoint.
+///
+/// # Arguments
+/// * `session` - The session.
+/// * `condition` - The condition, if there is one.
+///
+/// # Returns
+/// The text with two spaces before it, or nothing.
+fn format_condition(session: &Session, condition: Option<Condition>) -> String {
+    let map = session.debugger.get_machine().get_memory_map();
+    condition.map_or(String::new(), |one| format!("  {}", one.format(map)))
+}
+
+/// List all breakpoints.
+///
+/// # Arguments
+/// * `session` - The session.
+///
+/// # Returns
+/// Text to show, with the instruction at each of them.
+fn list_breakpoints(session: &Session) -> String {
+    let debugger = &session.debugger;
+    let map = debugger.get_machine().get_memory_map();
+    let mut text = String::new();
+    for (place, condition) in debugger.get_breakpoints() {
+        let number = place.format(map);
+        let condition = format_condition(session, *condition);
+        let Some((address, layout)) = place.build_layout(map) else {
+            text += &format!("{number}{condition}\n");
+            continue;
+        };
+        let view = debugger.build_view(&layout);
+        let location = view.locate(address);
+        text += &format_source_lines(view.symbols, location);
+        if let Some(name) = view.symbols.find_name(location) {
+            text += &format!("{name}:\n");
+        }
+        let instruction = debugger.disassemble_with(&layout, address);
+        text += &format_instruction_at(&view, &number, &instruction);
+        text += &format!("{condition}\n");
+    }
+    if text.is_empty() {
+        text += "no breakpoints\n";
+    }
+    text
 }
 
 /// Carry out `delete`.
@@ -543,15 +608,17 @@ fn delete_breakpoint(
 ) -> CommandResult {
     check_count(arguments, 1, 1)?;
     if arguments[0] == "all" {
-        for address in session.debugger.get_breakpoints().clone() {
-            session.debugger.remove_breakpoint(address);
+        for place in session.debugger.get_breakpoints().clone().into_keys() {
+            session.debugger.remove_breakpoint(place);
         }
         return Ok("all breakpoints removed\n".to_string());
     }
     let mut reply = String::new();
-    for address in parse_places(session.debugger, arguments[0])? {
-        if session.debugger.remove_breakpoint(address) {
-            reply += &format!("breakpoint at {address:04X} removed\n");
+    for place in parse_places(session.debugger, arguments[0])? {
+        if session.debugger.remove_breakpoint(place) {
+            let map = session.debugger.get_machine().get_memory_map();
+            let place = place.format(map);
+            reply += &format!("breakpoint at {place} removed\n");
         }
     }
     if reply.is_empty() {
@@ -669,11 +736,14 @@ fn list_source(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 0, 2)?;
     let count = parse_optional(session, arguments.get(1), DEFAULT_LINES)?;
     let symbols = &session.debugger.symbols;
-    let pc = session.get_frame_address();
+    let (frame_address, frame_layout) = session.get_frame_place();
+    let pc = frame_layout.locate(frame_address);
     let text = arguments.first();
     let source_line = match text {
-        Some(text) => parse_source_line(text)?,
-        None => None,
+        Some(text) if !has_memory(session.debugger, text) => {
+            parse_source_line(text)?
+        }
+        _ => None,
     };
     let mut place = if let Some((name, line)) = source_line {
         SourcePlace {
@@ -682,13 +752,18 @@ fn list_source(session: &mut Session, arguments: &[&str]) -> CommandResult {
             line,
         }
     } else {
-        let address = match text {
-            Some(text) => parse_address(session.debugger, text)?,
-            None => pc,
+        let map = session.debugger.get_machine().get_memory_map();
+        let place = match text {
+            Some(text) => parse_place(session.debugger, text)?,
+            None => Place::Address(frame_address),
         };
-        symbols
-            .find_place(address)
-            .ok_or_else(|| format!("no source line belongs to {address:04X}"))?
+        let location = match (text, place.build_layout(map)) {
+            (Some(_), Some((address, layout))) => layout.locate(address),
+            _ => pc,
+        };
+        symbols.find_place(location).ok_or_else(|| {
+            format!("no source line belongs to {}", place.format(map))
+        })?
     };
     let lines = place.file.lines.as_ref();
     let size = lines
@@ -716,7 +791,7 @@ fn list_source(session: &mut Session, arguments: &[&str]) -> CommandResult {
 /// Fails if the arguments are wrong or nobody has written the assembly.
 fn select_level(session: &mut Session, arguments: &[&str]) -> CommandResult {
     check_count(arguments, 0, 1)?;
-    let address = session.get_frame_address();
+    let (address, layout) = session.get_frame_place();
     let symbols = &mut session.debugger.symbols;
     let level = match (arguments.first(), symbols.level) {
         (None, level) => level,
@@ -742,144 +817,8 @@ fn select_level(session: &mut Session, arguments: &[&str]) -> CommandResult {
         LineLevel::Source => "source",
         LineLevel::Assembly => "assembly",
     };
-    let lines = format_source_lines(symbols, address);
+    let lines = format_source_lines(symbols, layout.locate(address));
     Ok(format!("lines of the {name}\n{lines}"))
-}
-
-/// Carry out `disassemble`.
-///
-/// # Arguments
-/// * `session` - The session.
-/// * `arguments` - Address and number of instructions.
-///
-/// # Returns
-/// Text to show.
-///
-/// # Errors
-/// Fails if the arguments are wrong.
-fn show_instructions(
-    session: &mut Session,
-    arguments: &[&str],
-) -> CommandResult {
-    let (symbols, arguments) =
-        take_raw_option(&session.debugger.symbols, arguments);
-    check_count(&arguments, 0, 2)?;
-    let mut address = match arguments.first() {
-        Some(text) => parse_address(session.debugger, text)?,
-        None => session.get_frame_address(),
-    };
-    let count = parse_optional(session, arguments.get(1), DEFAULT_LINES)?;
-    let mut text = String::new();
-    for _ in 0..count.min(0x10000) {
-        let instruction = session.debugger.disassemble(address);
-        text += &format_named_instruction(symbols, &instruction);
-        address = instruction.get_end();
-    }
-    Ok(text)
-}
-
-/// Carry out `dump`.
-///
-/// # Arguments
-/// * `session` - The session.
-/// * `arguments` - Address, or memory and address in it, and the size.
-///
-/// # Returns
-/// Text to show.
-///
-/// # Errors
-/// Fails if the arguments are wrong.
-fn dump_memory(session: &mut Session, arguments: &[&str]) -> CommandResult {
-    check_count(arguments, 1, 2)?;
-    let size = parse_optional(session, arguments.get(1), DEFAULT_DUMP_SIZE)?;
-    let size = size.min(0x10000) as usize;
-    let machine = session.debugger.get_machine();
-    let place = parse_memory_address(session.debugger, arguments[0])?;
-    if let Some((memory, start)) = place {
-        let bytes = &machine.get_memory_map().get_bytes(memory)[start..];
-        return Ok(format_dump(start, &bytes[..size.min(bytes.len())]));
-    }
-    let address = parse_address(session.debugger, arguments[0])?;
-    let start = usize::from(address);
-    let size = size.min(0x10000 - start);
-    let bytes: Vec<u8> = (start..start + size)
-        .map(|address| machine.peek_memory(address as u16))
-        .collect();
-    Ok(format_dump(start, &bytes))
-}
-
-/// Carry out `peek`.
-///
-/// # Arguments
-/// * `session` - The session.
-/// * `arguments` - The address.
-///
-/// # Returns
-/// Text to show.
-///
-/// # Errors
-/// Fails if the arguments are wrong.
-fn peek_memory(session: &mut Session, arguments: &[&str]) -> CommandResult {
-    check_count(arguments, 1, 1)?;
-    let address = parse_address(session.debugger, arguments[0])?;
-    let value = session.debugger.get_machine().peek_memory(address);
-    Ok(format!("{address:04X}: {value:02X} (#{value})\n"))
-}
-
-/// Change a range of memory.
-///
-/// # Arguments
-/// * `session` - The session.
-/// * `address` - First address.
-/// * `bytes` - New contents.
-///
-/// # Returns
-/// Text to show.
-///
-/// # Errors
-/// Fails if the range goes beyond `FFFF` or contains unused addresses.
-fn change_memory(
-    session: &mut Session,
-    address: u16,
-    bytes: &[u8],
-) -> CommandResult {
-    let start = usize::from(address);
-    if start + bytes.len() > 0x10000 {
-        return Err("the bytes do not fit below 10000".into());
-    }
-    let machine = session.debugger.get_machine_mut();
-    let mut failures = 0;
-    for (offset, &byte) in bytes.iter().enumerate() {
-        if !machine.poke_memory((start + offset) as u16, byte) {
-            failures += 1;
-        }
-    }
-    if failures > 0 {
-        let message = format!("no memory at {failures} of the addresses");
-        return Err(message.into());
-    }
-    Ok(format!("{} bytes written (decimal)\n", bytes.len()))
-}
-
-/// Carry out `poke`.
-///
-/// # Arguments
-/// * `session` - The session.
-/// * `arguments` - Address and bytes.
-///
-/// # Returns
-/// Text to show.
-///
-/// # Errors
-/// Fails if the arguments are wrong or there is no memory.
-fn poke_memory(session: &mut Session, arguments: &[&str]) -> CommandResult {
-    check_count(arguments, 2, usize::MAX)?;
-    let address = parse_address(session.debugger, arguments[0])?;
-    let bytes: Result<Vec<u8>, String> = arguments[1..]
-        .iter()
-        .map(|text| parse_byte(session.debugger, text))
-        .collect();
-    change_memory(session, address, &bytes?)
 }
 
 /// Carry out `in`.
@@ -919,85 +858,13 @@ fn write_port(session: &mut Session, arguments: &[&str]) -> CommandResult {
     Ok(format!("{value:02X} written to port {port:04X}\n"))
 }
 
-/// Carry out `fill`.
-///
-/// # Arguments
-/// * `session` - The session.
-/// * `arguments` - Address, size and byte.
-///
-/// # Returns
-/// Text to show.
-///
-/// # Errors
-/// Fails if the arguments are wrong or there is no memory.
-fn fill_memory(session: &mut Session, arguments: &[&str]) -> CommandResult {
-    check_count(arguments, 3, 3)?;
-    let address = parse_address(session.debugger, arguments[0])?;
-    let size = parse_number(session.debugger, arguments[1])?;
-    let byte = parse_byte(session.debugger, arguments[2])?;
-    // One more than fits is enough to get the error message.
-    let bytes = vec![byte; size.min(0x10001) as usize];
-    change_memory(session, address, &bytes)
-}
-
-/// Carry out `load`.
-///
-/// # Arguments
-/// * `session` - The session.
-/// * `arguments` - File and address.
-///
-/// # Returns
-/// Text to show.
-///
-/// # Errors
-/// Fails if the file cannot be read or does not fit.
-///
-/// # Details
-/// If a debug file of the same program is next to it, its names are loaded.
-fn load_file(session: &mut Session, arguments: &[&str]) -> CommandResult {
-    check_count(arguments, 2, 2)?;
-    let address = parse_address(session.debugger, arguments[1])?;
-    let files = session.files;
-    let file = files.locate(arguments[0]);
-    let text = change_memory(session, address, &files.read(&file)?)?;
-    let names =
-        load_matching_symbols(session.debugger, files, &file, Some(address));
-    Ok(text + &names)
-}
-
-/// Carry out `save`.
-///
-/// # Arguments
-/// * `session` - The session.
-/// * `arguments` - File, address and size.
-///
-/// # Returns
-/// Text to show.
-///
-/// # Errors
-/// Fails if the file cannot be written or the range is too large.
-fn save_file(session: &mut Session, arguments: &[&str]) -> CommandResult {
-    check_count(arguments, 3, 3)?;
-    let start = usize::from(parse_address(session.debugger, arguments[1])?);
-    let size = parse_number(session.debugger, arguments[2])?;
-    if size > (0x10000 - start) as u64 {
-        return Err("the range goes beyond FFFF".into());
-    }
-    let machine = session.debugger.get_machine();
-    let bytes: Vec<u8> = (start..start + size as usize)
-        .map(|address| machine.peek_memory(address as u16))
-        .collect();
-    let file = session.files.locate(arguments[0]);
-    session.files.write(&file, &bytes)?;
-    Ok(format!("{size} bytes saved (decimal)\n"))
-}
-
 /// Carry out `symbols`.
 ///
 /// # Arguments
 /// * `session` - The session.
-/// * `arguments` - A file, `clear`, `--list` with a part of the names to
-///   show, or nothing to list the files.
+/// * `arguments` - A file, perhaps with the memory to which its names belong;
+///   `clear`; `--list` with a part of the names to show; or nothing to list
+///   the files.
 ///
 /// # Returns
 /// Text to show.
@@ -1010,7 +877,7 @@ fn manage_symbols(session: &mut Session, arguments: &[&str]) -> CommandResult {
         let part = arguments.get(1).unwrap_or(&"");
         return Ok(list_names(&session.debugger.symbols, part));
     }
-    check_count(arguments, 0, 1)?;
+    check_count(arguments, 0, 2)?;
     match arguments.first() {
         None => {
             let files: String = session
@@ -1029,12 +896,15 @@ fn manage_symbols(session: &mut Session, arguments: &[&str]) -> CommandResult {
             })
         }
         Some(&"clear") => {
+            check_count(arguments, 1, 1)?;
             session.debugger.symbols.remove_all();
             Ok("all names forgotten\n".to_string())
         }
         Some(name) => {
             let file = session.files.locate(name);
-            Ok(load_symbols(session.debugger, session.files, &file)?)
+            let memory = arguments.get(1).copied();
+            let debugger = &mut *session.debugger;
+            Ok(load_symbols(debugger, session.files, &file, memory)?)
         }
     }
 }
@@ -1081,20 +951,26 @@ fn list_names(symbols: &Symbols, part: &str) -> String {
 /// # Errors
 /// Fails if the arguments are wrong.
 fn show_history(session: &mut Session, arguments: &[&str]) -> CommandResult {
-    let (symbols, arguments) =
-        take_raw_option(&session.debugger.symbols, arguments);
+    let debugger = &*session.debugger;
+    let (symbols, arguments) = take_raw_option(&debugger.symbols, arguments);
     check_count(&arguments, 0, 1)?;
     let count = parse_optional(session, arguments.first(), DEFAULT_LINES)?;
-    let entries = session.debugger.get_history();
+    let entries = debugger.get_history();
     let skipped = entries.len().saturating_sub(count as usize);
     let mut text = String::new();
     for entry in entries.iter().skip(skipped) {
-        let line = match (entry.disassemble(), entry.event) {
-            (Some(instruction), _) => format_instruction(symbols, &instruction),
-            (None, HistoryEvent::Served) => {
-                format!("{:04X}  (done by a drive)\n", entry.address)
-            }
-            (None, _) => format!("{:04X}  (interrupt)\n", entry.address),
+        let mut view = debugger.get_earlier_view(entry.layout);
+        view.symbols = symbols;
+        let line = if let Some(instruction) = entry.disassemble() {
+            format_instruction(&view, &instruction)
+        } else {
+            let event = match entry.event {
+                HistoryEvent::Served => "done by a drive",
+                _ => "interrupt",
+            };
+            let number = view.format_number(entry.address);
+            let width = view.get_number_width();
+            format!("{number:<width$}  ({event})\n")
         };
         text += &format!("{:>10}  {line}", entry.clock);
     }
@@ -1320,6 +1196,10 @@ fn show_help(session: &mut Session, _arguments: &[&str]) -> CommandResult {
              Write #31 for decimal and $hl for the value of a register.\n\
              An address can also be a name, such as main or main+5.\n\
              A source line is a file and a decimal number: demo.asm:84.\n\
+             3:C123 is the address C123 with memory 3 there, 3@0123 a byte\n\
+             of memory 3 wherever it is; devices lists the memories.\n\
+             A condition is 3:C000, if memory 3 has to be there, or a byte:\n\
+             3@0123 == 05.\n\
              --raw shows addresses without names.\n\n";
     text += if session.console.is_editor() {
         "Files are on the computer of the emulator.\n"

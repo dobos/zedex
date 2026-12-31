@@ -36,6 +36,7 @@ There are two sides: the **target** is the computer that is emulated, the **host
                                                  the programs: they only name their model
     ./zemu/src/machine.rs, runner.rs
     ./zemu/src/memory.rs                         all ROMs and RAMs, and which of them the CPU sees
+    ./zemu/src/memory/layout.rs                  which memory is behind each address, also at an earlier time
 
     ./zemu/src/device.rs                         what every device can do
     ./zemu/src/device/drive.rs                   generic for tape, microdrive, floppy disk
@@ -44,6 +45,7 @@ There are two sides: the **target** is the computer that is emulated, the **host
 
     ./zemu/src/debug/                            breakpoints, steps, calls, symbols, registers.rs;
                                                  stack.rs and text.rs, for console and editor
+    ./zemu/src/debug/places.rs                   addresses with a memory bank, and conditions
     ./zemu/src/debug/console/                    commands and their texts
     ./zemu/src/debug/editor/                     what VS Code sees
 
@@ -103,7 +105,7 @@ files for them; this section says where things go, and [memory banks](agent/plan
 **With memory banks:**
 
 - The machine has all banks, `device/paging.rs` switches them, and the ULA draws from bank 5 or 7 (D319).
-- The tape drive works only while the ROM with its routines is visible. Breakpoints and names have to learn the same; until then, an address means every bank.
+- The tape drive works only while the ROM with its routines is visible. Breakpoints and names know the memory, too, see [memory banks](agent/plan/memory_banks.md#how-it-works).
 - `--rom` takes one file with all ROMs, or one file for each.
 - The tape routines and the loop that waits for a key are at the same addresses in the last ROM of the larger models (checked).
 

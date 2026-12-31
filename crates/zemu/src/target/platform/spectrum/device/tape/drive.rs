@@ -14,6 +14,7 @@ use super::profile::{Header, RomProfile};
 use crate::device::drive::{Drive, DriveAction, DriveAnswer, Request};
 use crate::host::files::{FileAccess, UserFile};
 use crate::machine::Machine;
+use crate::memory::MemoryHandle;
 use crate::target::platform::spectrum::rom::basic48::Basic48;
 
 /// Name of the drive in messages.
@@ -113,24 +114,23 @@ impl TapeDrive {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Check that the drive knows a ROM of a machine.
+    /// Find the ROM with the tape routines.
     ///
     /// # Arguments
     /// * `machine` - The machine. The ROM can be hidden at present.
     ///
+    /// # Returns
+    /// The ROM.
+    ///
     /// # Errors
-    /// Fails if it has only other ROMs.
-    pub fn check_rom(&self, machine: &Machine) -> Result<(), String> {
+    /// Fails if the drive knows none of the ROMs.
+    pub fn find_rom(&self, machine: &Machine) -> Result<MemoryHandle, String> {
         let state = self.get_state();
         let map = machine.get_memory_map();
         let mut memories = map.list_memories().into_iter();
-        if memories
-            .any(|memory| state.profile.is_matching(map.get_bytes(memory)))
-        {
-            Ok(())
-        } else {
-            Err("tape needs the original 48K ROM".to_string())
-        }
+        let rom = memories
+            .find(|memory| state.profile.is_matching(map.get_bytes(*memory)));
+        rom.ok_or_else(|| "tape needs the original 48K ROM".to_string())
     }
 
     /// Check whether the CPU sees the ROM with the tape routines.

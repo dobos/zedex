@@ -83,8 +83,11 @@ pub fn list_stack(
                 Some(call) if call.is_interrupt => "returns from interrupt",
                 _ => "returns",
             };
-            let target = format_address(symbols, value);
-            let source = format_source_places(symbols, value);
+            let layout = call.map_or(first.layout, |call| call.layout);
+            let mut view = debugger.get_earlier_view(layout);
+            view.symbols = symbols;
+            let target = format_address(&view, value);
+            let source = format_source_places(symbols, view.locate(value));
             let change = match call {
                 Some(call) if call.return_address != value => {
                     format!(", changed from {:04X}", call.return_address)
@@ -94,7 +97,7 @@ pub fn list_stack(
             notes.push(format!("{kind} to {target}{source}{change}"));
         } else if !is_single
             && value >= LOWEST_NAMED_VALUE
-            && let Some(name) = symbols.find_name(value)
+            && let Some(name) = symbols.find_name(debugger.locate(value))
         {
             notes.push(name.to_string());
         }

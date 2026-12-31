@@ -81,6 +81,15 @@ pub trait Device: Send {
         Vec::new()
     }
 
+    /// List everything that the device can ever make visible.
+    ///
+    /// # Returns
+    /// The mappings. Must never change. A device that switches memories has
+    /// to say this, so that the debugger knows the addresses of hidden ones.
+    fn list_possible_mappings(&self) -> Vec<Mapping> {
+        self.list_mappings()
+    }
+
     /// List the addresses at which the device itself answers.
     ///
     /// # Returns

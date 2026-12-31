@@ -2,6 +2,7 @@
 
 use zemu::debug::symbols::{LineLevel, SymbolTable, Symbols};
 use zemu::debug::variables::{VariablePlace, VariableTable};
+use zemu::memory::Location;
 use zemu::target::Disassembly;
 
 const DEBUG_FILE: &str = "\
@@ -38,7 +39,7 @@ fn load_symbols() -> Symbols {
     let mut symbols = Symbols::default();
     let table = SymbolTable::from_text(DEBUG_FILE).unwrap();
     assert_eq!(table.count_names(), 13);
-    symbols.add_table("a.dbg", table);
+    symbols.add_table("a.dbg", table, None);
     symbols
 }
 
@@ -111,7 +112,7 @@ fn verify_instructions() {
             bytes.get(usize::from(address)).copied().unwrap_or(0)
         };
         let instruction = Disassembly::decode(&read, 0);
-        assert_eq!(symbols.format_instruction(&instruction), expected);
+        assert_eq!(symbols.format_instruction(&instruction, None), expected);
     }
 }
 
@@ -122,10 +123,10 @@ fn verify_tables() {
     let load = |text: &str| {
         SymbolTable::from_text(&format!("zasm-debug 1\n{text}")).unwrap()
     };
-    symbols.add_table("b.dbg", load("label 1234 main"));
+    symbols.add_table("b.dbg", load("label 1234 main"), None);
     assert_eq!(symbols.find_value("main"), Some(0x1234));
     assert_eq!(symbols.find_name(0x8010), Some("add"));
-    symbols.add_table("a.dbg", load("label 0001 start"));
+    symbols.add_table("a.dbg", load("label 0001 start"), None);
     assert_eq!(symbols.find_value("add"), None);
     assert_eq!(symbols.find_value("main"), Some(0x1234));
     assert_eq!(symbols.list_names().len(), 2);
@@ -148,9 +149,9 @@ fn load_lines() -> Symbols {
     let paths = table.list_source_paths();
     assert_eq!(paths, ["src/my main.asm", "src/a/part.asm"]);
     table.set_source_text("src/a/part.asm", "1\n2\n3\n4\n  NOP\n");
-    symbols.add_table("a.dbg", table);
+    symbols.add_table("a.dbg", table, None);
     let text = "zasm-debug 1\nfile 7 lib/part.asm\ncode A000 1 7 5";
-    symbols.add_table("b.dbg", SymbolTable::from_text(text).unwrap());
+    symbols.add_table("b.dbg", SymbolTable::from_text(text).unwrap(), None);
     symbols
 }
 
@@ -201,6 +202,7 @@ fn verify_code_of_lines() {
         ("my main.asm", 30, 30, vec![0x9000]),
     ] {
         let (place, actual) = symbols.find_code(name, line).unwrap();
+        let actual: Vec<u16> = actual.iter().map(|one| one.address).collect();
         assert_eq!((place.line, actual), (found, addresses), "{name}");
     }
     for (name, line, message) in [
@@ -230,7 +232,7 @@ fn load_origins() -> Symbols {
                 code 8008 1 1 14\n\
                 code 8010 1 1 20\norigin 8010 1 2 1\n";
     let mut symbols = Symbols::default();
-    symbols.add_table("a.dbg", SymbolTable::from_text(text).unwrap());
+    symbols.add_table("a.dbg", SymbolTable::from_text(text).unwrap(), None);
     symbols
 }
 
@@ -255,9 +257,9 @@ fn verify_levels() {
     // One place in each routine is enough for a breakpoint. Both files work
     // with both levels.
     let (_, addresses) = symbols.find_code("loop.zc", 1).unwrap();
-    assert_eq!(addresses, [0x8000, 0x8010]);
+    assert_eq!(addresses, [0x8000, 0x8010].map(Location::from));
     let (_, addresses) = symbols.find_code("loop.asm", 11).unwrap();
-    assert_eq!(addresses, [0x8002]);
+    assert_eq!(addresses, [0x8002.into()]);
 }
 
 /// Load a program with one variable.
@@ -270,7 +272,7 @@ fn verify_levels() {
 fn load_variables(text: &str) -> Symbols {
     let text = format!("zasm-debug 1\narea 8000 20 code\n{text}");
     let mut symbols = Symbols::default();
-    symbols.add_table("a.dbg", SymbolTable::from_text(&text).unwrap());
+    symbols.add_table("a.dbg", SymbolTable::from_text(&text).unwrap(), None);
     symbols
 }
 

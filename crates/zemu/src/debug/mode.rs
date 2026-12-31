@@ -106,10 +106,7 @@ pub fn debug_machine(
     let mut debugger = Debugger::new(machine);
     for program in programs {
         let file = UserFile::new(program);
-        print!(
-            "{}",
-            load_matching_symbols(&mut debugger, files, &file, None)
-        );
+        print!("{}", load_matching_symbols(&mut debugger, files, &file));
     }
     match mode {
         DebugMode::Console(history_path) => {

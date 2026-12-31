@@ -470,7 +470,7 @@ fn verify_registers_after_saving() {
             [registers.d, registers.e] = u16::to_be_bytes(size);
             registers.sp = 0xFF00;
             registers.pc = 0x04C2;
-            debugger.run(Goal::Address(0x053F), &mut || false);
+            debugger.run(Goal::Place(0x053F.into()), &mut || false);
             let registers = &debugger.get_machine().cpu.registers;
             (
                 [registers.a, registers.f, registers.b, registers.c],

@@ -10,9 +10,9 @@ use crate::debug::registers::{
     Flag, Register, RegisterKind, find_register, read_register,
 };
 use crate::debug::stack::{StackEntry, list_stack};
-use crate::debug::symbols::{SourcePlace, Symbols};
+use crate::debug::symbols::SourcePlace;
 use crate::debug::text::{format_flags, parse_number, parse_value};
-use crate::debug::{Debugger, RunTime, StackFrame};
+use crate::debug::{AddressView, Debugger, RunTime, StackFrame};
 use crate::target::{REGISTER_GROUPS, Registers, TIME_UNIT};
 
 /// Values below this one are not shown as names, because they are rarely
@@ -91,13 +91,16 @@ impl Views {
             stack: debugger.list_frames(),
             ..Self::default()
         };
-        let macros = debugger.symbols.count_macro_starts(debugger.get_pc());
+        let macros = debugger
+            .symbols
+            .count_macro_starts(debugger.locate(debugger.get_pc()));
         for (owner, frame) in views.stack.iter().enumerate() {
             let hidden = match owner {
                 0 => macros.saturating_sub(entered_macros),
                 _ => 0,
             };
-            let places = list_places(&debugger.symbols, frame);
+            let view = debugger.get_earlier_view(frame.layout);
+            let places = list_places(&view, frame);
             for (name, place) in places.into_iter().skip(hidden) {
                 views.frames.push(SourceFrame {
                     number: views.frames.len(),
@@ -394,6 +397,7 @@ impl Views {
             );
         }
         let symbols = &debugger.symbols;
+        let view = debugger.get_earlier_view(self.stack[owner].layout);
         let registers = self.stack[owner].registers.clone();
         let names = match group {
             VariableGroup::Registers(names) => names,
@@ -426,7 +430,7 @@ impl Views {
             };
             variables.push(Variable {
                 name: register.name.to_uppercase(),
-                value: format_register(symbols, &registers, register),
+                value: format_register(&view, &registers, register),
                 parts: parts.map(|parts| self.add_group(owner, parts)),
                 ..Variable::default()
             });
@@ -474,7 +478,7 @@ fn read_place(
     text: &str,
 ) -> Result<String, String> {
     if let Some(register) = text.strip_prefix('$').and_then(find_register) {
-        return Ok(format_register(&debugger.symbols, registers, register));
+        return Ok(format_register(&debugger.get_view(), registers, register));
     }
     let address = text
         .strip_prefix('(')
@@ -490,7 +494,7 @@ fn read_place(
     if debugger.symbols.find_value(text).is_none()
         && let Some(register) = find_register(text)
     {
-        return Ok(format_register(&debugger.symbols, registers, register));
+        return Ok(format_register(&debugger.get_view(), registers, register));
     }
     let value = read_operand(debugger, registers, text)?;
     Ok(format!("0x{value:04X} ({value})"))
@@ -580,14 +584,14 @@ fn build_stack_value(entry: &StackEntry) -> Variable {
 /// Format a register with its value and what that could mean.
 ///
 /// # Arguments
-/// * `symbols` - Names for addresses.
+/// * `view` - Names for addresses.
 /// * `registers` - The registers.
 /// * `register` - The register that is wanted.
 ///
 /// # Returns
 /// A text such as `0x8034 (32820) message`.
 fn format_register(
-    symbols: &Symbols,
+    view: &AddressView,
     registers: &Registers,
     register: &Register,
 ) -> String {
@@ -606,13 +610,14 @@ fn format_register(
             };
             format!("0x{value:02X} ({value}){character}")
         }
-        RegisterKind::Code => match symbols.describe_address(value) {
+        RegisterKind::Code => match view.describe_address(value) {
             Some(place) => format!("0x{value:04X} {place}"),
             None => format!("0x{value:04X}"),
         },
         RegisterKind::Word | RegisterKind::Pair(_) => {
-            let place = symbols
-                .find_name(value)
+            let place = view
+                .symbols
+                .find_name(view.locate(value))
                 .filter(|_| value >= LOWEST_NAMED_VALUE)
                 .map_or(String::new(), |place| format!(" {place}"));
             format!("0x{value:04X} ({value}){place}")
@@ -623,17 +628,18 @@ fn format_register(
 /// List the places in the source at which a routine stands.
 ///
 /// # Arguments
-/// * `symbols` - Names and source lines.
+/// * `view` - Names and source lines, for the memories that it saw.
 /// * `frame` - The routine.
 ///
 /// # Returns
 /// Name and place of each frame that the user sees: the line inside of the
 /// innermost macro first, and the line of the routine itself last.
 fn list_places(
-    symbols: &Symbols,
+    view: &AddressView,
     frame: &StackFrame,
 ) -> Vec<(String, Option<(PathBuf, usize)>)> {
-    let address = frame.address;
+    let symbols = view.symbols;
+    let address = view.locate(frame.address);
     let routine = symbols
         .find_routine_name(address)
         // Labels such as `main.next` are not in the source.
@@ -643,7 +649,8 @@ fn list_places(
     let mut name = match name.as_deref().and_then(|name| name.split('+').next())
     {
         Some(name) => name.to_string(),
-        None => format!("0x{address:04X}"),
+        None if view.map.has_banks() => view.format_number(frame.address),
+        None => format!("0x{:04X}", frame.address),
     };
     if frame.entry.as_ref().is_some_and(|call| call.is_interrupt) {
         name += " (interrupt)";

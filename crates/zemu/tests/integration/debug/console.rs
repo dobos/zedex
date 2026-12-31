@@ -617,7 +617,7 @@ fn verify_completion() {
     for (line, expected) in [
         ("tape r", "5 nofiles rec record run"),
         ("tape run my ga", "9 files "),
-        ("dump ro", "5 nofiles rom0@"),
+        ("dump ro", "5 nofiles rom0: rom0@"),
         ("press esc", "6 nofiles escape"),
         ("press f12", "6 nofiles "),
     ] {
