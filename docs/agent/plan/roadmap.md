@@ -37,7 +37,7 @@ by running it, so the emulator has to exist before the compiler does.
 | 5 | ZC compiler; needs 3 and 3b. ZC source then also appears in VS Code | **In progress**: language designed, steps 1 to 8 of 11 done, from the lexer to Z80 code that a verifier checks. Of step 9, calls, routines of the ROM and the gaps up to strings are done (9a to 9c). ZC programs run from a tape, and `zdb` and VS Code debug them. Next: the table of places for variables (9d), then `asm` in all functions and `[interrupt]` (9e), the rest of sections (10) and the optimizer (11). See [zc_implementation](zc_implementation.md) |
 | 5a | **Language server for ZC** in VS Code: going to definitions, types and values under the mouse, mistakes while writing. The parser has to give a tree for source that is partly wrong, too. See 4h in [vscode](vscode.md) | After step 5 of the ZC compiler (names and types), at a time that the owner chooses |
 | 5b | Floating-point numbers: a discussion with the owner, then a plan for assembler, ZC and ROM | After 4 and 5 work with the original 48K ROM |
-| 6 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA, keyboard, web display and its keyboard **done**, games load through the ROM (3a). Contention, sound and the tape signal are left; needed for phase 7. See [display](display.md) |
+| 6 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA, keyboard, web display and its keyboard **done**, games load through the ROM (3a). contention too. Sound and the tape signal are left; needed for phase 7. See [display](display.md) |
 | 7 | ROM kernel; needs 5 and 6 | |
 | 8 | Language design, on paper; any time | |
 | 9 | Language implementation | |
@@ -46,14 +46,15 @@ by running it, so the emulator has to exist before the compiler does.
 **Order set by the owner (2026-12-26):** first the VS Code debugger, then ZC, both with the original 48K ROM.
 Only then floating point, and the ROM of our own.
 
-The rest of the Spectrum hardware (6) waits until the ROM needs it.
+**Changed by the owner (2026-12-31, D315):** before step 9d of ZC come [contention](contention.md), then [memory banks](memory_banks.md) with the 128, +2 and +3 and the ROMs of the
+interfaces. Contention is **built** for the 16K and 48K, the rest is planned. Sound, Microdrives and disk drives wait.
 
 Phase 8 is design only and should start early, alongside phases 1-5: what the
 language needs decides what ZC must be good at.
 
 ## Phases
 
-Current focus: phase 5, the ZC compiler. ROM size is not a concern for now.
+Current focus: hardware of phase 6 (D315), then phase 5 again, the ZC compiler. ROM size is not a concern for now.
 
 Each phase ends when its exit test passes, not when the code is written.
 
@@ -163,7 +164,7 @@ A discussion first; nothing is decided. No code and no notation in the assembler
 
 ### 6. Spectrum hardware
 - ULA port, frame interrupt, border and keyboard (done); beeper.
-- Contention, tape at pulse level, TAP files.
+- Contention (done), tape at pulse level, TAP files (done, through the ROM).
 - To discuss, see "Speed" in [display](display.md): which device sets the pace, no waiting while a tape loads, and
   sound while the debugger has stopped the machine.
 - Screen output as PNG files and live in a web browser, for any machine with a video device.
@@ -209,7 +210,7 @@ time after the phase given. Details in [emulator](emulator.md).
 | Machine | After |
 |---|---|
 | CP/M with a terminal | Phase 3, because its BIOS needs our assembler |
-| Spectrum 128K, +2, then +3 | Phase 6. For ROM code, paged memory is a matter for the ZC design (D22) |
+| Spectrum 128K, +2, then +3 | Next, see [memory banks](memory_banks.md). For ROM code, paged memory is a matter for the ZC design (D22) |
 
 ## Unit tests
 

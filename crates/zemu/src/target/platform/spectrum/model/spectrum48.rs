@@ -2,7 +2,7 @@
 
 use zedex::platform::spectrum::rom::LINE_END;
 
-use super::Model;
+use super::{Model, Setup};
 use crate::device::memory::{MemoryBlock, MemorySizeError};
 use crate::machine::Machine;
 use crate::target::platform::spectrum::device::ula::{
@@ -21,7 +21,7 @@ pub const SPECTRUM_16: Model = Model {
     program: "spectrum16",
     title: "16K Spectrum",
     clock_rate: CLOCK_RATE,
-    builder: |rom, has_ula| build_machine(rom, 0x4000, has_ula),
+    builder: |rom, setup| build_machine(rom, 0x4000, setup),
 };
 
 /// The Spectrum with 48K of RAM.
@@ -29,7 +29,7 @@ pub const SPECTRUM_48: Model = Model {
     program: "spectrum48",
     title: "48K Spectrum",
     clock_rate: CLOCK_RATE,
-    builder: |rom, has_ula| build_machine(rom, 0xC000, has_ula),
+    builder: |rom, setup| build_machine(rom, 0xC000, setup),
 };
 
 /// Build a machine with this board.
@@ -37,7 +37,7 @@ pub const SPECTRUM_48: Model = Model {
 /// # Arguments
 /// * `rom` - Contents of the ROM.
 /// * `ram_size` - Size of the RAM in bytes, at least that behind the ULA.
-/// * `has_ula` - False to leave out the ULA. Its memory is there anyway.
+/// * `setup` - The parts of the hardware.
 ///
 /// # Returns
 /// The machine, ready to boot.
@@ -47,14 +47,14 @@ pub const SPECTRUM_48: Model = Model {
 fn build_machine(
     rom: Vec<u8>,
     ram_size: usize,
-    has_ula: bool,
+    setup: Setup,
 ) -> Result<Machine, MemorySizeError> {
     let mut machine = Machine::new(CLOCK_RATE);
     machine.set_line_end(LINE_END);
     machine.add_device(MemoryBlock::create_rom("rom", 0x0000, rom)?);
     let (mut address, mut size) = (MEMORY_ADDRESS, ram_size);
-    if has_ula {
-        machine.add_device(Ula::new());
+    if setup.has_ula {
+        machine.add_device(Ula::new(setup.has_contention));
         address += MEMORY_SIZE as u16;
         size -= MEMORY_SIZE;
     }

@@ -21,6 +21,7 @@ export interface LaunchConfiguration extends vscode.DebugConfiguration {
     rom?: string;
     display?: boolean;
     displayPort?: number;
+    contention?: boolean;
     emulatorArguments?: string[];
 }
 

@@ -67,6 +67,7 @@ impl Device for ShadowRom {
             last: 0x1FFF,
             is_readable: true,
             is_writable: false,
+            is_contended: false,
         }]
     }
 

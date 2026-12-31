@@ -1,5 +1,6 @@
 //! A computer made of a CPU and plugged-in devices.
 
+use crate::device::contention::DelayTable;
 use crate::device::drive::{Drive, DriveAnswer, Request};
 use crate::device::keyboard::Key;
 use crate::device::video::Frame;
@@ -92,6 +93,9 @@ impl Machine {
     /// # Arguments
     /// * `device` - The device. It covers the memory of earlier devices.
     pub fn add_device(&mut self, device: impl Device + 'static) {
+        if let Some(table) = device.build_delay_table() {
+            self.bus.delay_table = Some(table);
+        }
         self.bus.devices.push(Box::new(device));
         self.bus.refresh_connections();
     }
@@ -450,6 +454,10 @@ struct DeviceBus {
     readers: PageTable,
     /// Device that answers writes in each page.
     writers: PageTable,
+    /// True for each page that the CPU shares with a device.
+    contended_pages: [bool; PAGE_COUNT],
+    /// How long the CPU waits for shared memory. Without it, never.
+    delay_table: Option<DelayTable>,
     /// Devices that watch instruction fetches.
     fetch_watchers: Vec<usize>,
     /// Earliest time at which any device needs attention.
@@ -469,6 +477,8 @@ impl DeviceBus {
             clock: 0,
             readers: [None; PAGE_COUNT],
             writers: [None; PAGE_COUNT],
+            contended_pages: [false; PAGE_COUNT],
+            delay_table: None,
             fetch_watchers: Vec::new(),
             next_event: u64::MAX,
             is_interrupt_requested: false,
@@ -480,6 +490,7 @@ impl DeviceBus {
     fn refresh_connections(&mut self) {
         self.readers = [None; PAGE_COUNT];
         self.writers = [None; PAGE_COUNT];
+        self.contended_pages = [false; PAGE_COUNT];
         self.fetch_watchers.clear();
         for (index, device) in self.devices.iter().enumerate() {
             if device.is_watching_fetches() {
@@ -493,6 +504,7 @@ impl DeviceBus {
                     if range.is_writable {
                         self.writers[page] = Some(index);
                     }
+                    self.contended_pages[page] |= range.is_contended;
                 }
             }
         }
@@ -536,6 +548,44 @@ impl DeviceBus {
         self.refresh_requests();
     }
 
+    /// Wait until the CPU may use an address.
+    ///
+    /// # Arguments
+    /// * `address` - The address on the bus.
+    ///
+    /// # Details
+    /// This is called for each access, so it has to be fast.
+    #[inline(always)]
+    fn wait_for_memory(&mut self, address: u16) {
+        if self.contended_pages[get_page(address)] {
+            self.wait_for_device();
+        }
+    }
+
+    /// Wait until the device that shares its memory lets the CPU go on.
+    fn wait_for_device(&mut self) {
+        if let Some(table) = &self.delay_table {
+            self.clock += table.get_delay(self.clock);
+        }
+    }
+
+    /// Let the time of a port access pass.
+    ///
+    /// # Arguments
+    /// * `port` - All 16 bits of the port address.
+    fn wait_for_port(&mut self, port: u16) {
+        let stops = match &self.delay_table {
+            Some(table) => table.find_port_stops(port),
+            None => [false; 4],
+        };
+        for is_stopped in stops {
+            if is_stopped {
+                self.wait_for_device();
+            }
+            self.clock += 1;
+        }
+    }
+
     /// Read a byte from the device that answers an address.
     ///
     /// # Arguments
@@ -558,6 +608,7 @@ impl Bus for DeviceBus {
             let effect = self.devices[index].begin_fetch(address);
             self.apply_effect(effect);
         }
+        self.wait_for_memory(address);
         let opcode = self.read_byte(address);
         for position in 0..self.fetch_watchers.len() {
             let index = self.fetch_watchers[position];
@@ -569,12 +620,14 @@ impl Bus for DeviceBus {
     }
 
     fn read_memory(&mut self, address: u16) -> u8 {
+        self.wait_for_memory(address);
         let value = self.read_byte(address);
         self.clock += 3;
         value
     }
 
     fn write_memory(&mut self, address: u16, value: u8) {
+        self.wait_for_memory(address);
         if let Some(index) = self.writers[get_page(address)] {
             let effect =
                 self.devices[index].write_memory(address, value, self.clock);
@@ -590,7 +643,7 @@ impl Bus for DeviceBus {
             value &= device.read_port(port, self.clock).unwrap_or(0xFF);
         }
         self.refresh_requests();
-        self.clock += 4;
+        self.wait_for_port(port);
         value
     }
 
@@ -600,10 +653,17 @@ impl Bus for DeviceBus {
                 self.devices[index].write_port(port, value, self.clock);
             self.apply_effect(effect);
         }
-        self.clock += 4;
+        self.wait_for_port(port);
     }
 
-    fn wait(&mut self, _address: u16, cycles: u32) {
+    fn wait(&mut self, address: u16, cycles: u32) {
+        if self.contended_pages[get_page(address)] {
+            for _ in 0..cycles {
+                self.wait_for_device();
+                self.clock += 1;
+            }
+            return;
+        }
         self.clock += u64::from(cycles);
     }
 

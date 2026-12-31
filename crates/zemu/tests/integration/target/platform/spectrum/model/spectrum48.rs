@@ -1,18 +1,19 @@
 //! Boots the original 48K ROM with 16K and 48K of RAM.
 
 use std::fs;
+use std::process::Command;
 
 use zemu::machine::Machine;
-use zemu::target::platform::spectrum::model::Model;
 use zemu::target::platform::spectrum::model::spectrum48::{
     SPECTRUM_16, SPECTRUM_48,
 };
+use zemu::target::platform::spectrum::model::{Model, Setup};
 use zemu::target::platform::spectrum::screen::{BORDER_HEIGHT, BORDER_WIDTH};
 use zemu::target::platform::spectrum::screenshot::encode_screen_memory;
 
 use crate::target::platform::spectrum::{
-    check_copyright_screen, check_driver, get_path, read_png, read_rom,
-    run_commands_on,
+    ROM_FILE, check_copyright_screen, check_driver, get_path, read_png,
+    read_rom, run_commands_on,
 };
 
 /// Each model with the path of its program and the last address of its RAM.
@@ -73,8 +74,12 @@ fn verify_boot_with_ula() {
 fn verify_boot_without_ula() {
     let rom = read_rom();
     let path = get_path("memory.png");
+    let setup = Setup {
+        has_ula: false,
+        has_contention: true,
+    };
     for (model, _, last) in MODELS {
-        let mut machine = model.build_machine_without_ula(rom.clone()).unwrap();
+        let mut machine = model.build_machine_with(rom.clone(), setup).unwrap();
         machine.run_cycles(BOOT_TIME);
         assert!(machine.get_frame().is_none());
         let picture = encode_screen_memory(&machine, 0x4000).unwrap();
@@ -110,6 +115,31 @@ fn verify_driver_without_limit() {
     for (_, program, _) in MODELS {
         check_driver(program, "unlimited.png", &[], (320, 240));
     }
+}
+
+/// Verify that the CPU waits for the ULA unless this is switched off.
+#[test]
+fn verify_contention_option() {
+    let (_, program, _) = MODELS[1];
+    let script = get_path("contention.txt");
+    fs::write(&script, "break 15DE\nrun\n").unwrap();
+    let measure_boot = |value: &str| {
+        let output = Command::new(program)
+            .args(["--rom", ROM_FILE, "--contention", value])
+            .args(["--debug", "console"])
+            .stdin(fs::File::open(&script).unwrap())
+            .output()
+            .unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        let error = String::from_utf8(output.stderr).unwrap();
+        let mut lines = text.lines().filter(|line| line.contains("T-states"));
+        lines.next().map(ToString::to_string).ok_or(error)
+    };
+    let times = ["on", "off"].map(|value| measure_boot(value).unwrap());
+    assert!(times[0].starts_with("+6050490 T-states"), "{}", times[0]);
+    assert!(times[1].starts_with("+5930145 T-states"), "{}", times[1]);
+    let error = measure_boot("maybe").unwrap_err();
+    assert!(error.contains("--contention is on or off, not maybe"));
 }
 
 /// Verify the driver with a run limited by real time and without ULA.

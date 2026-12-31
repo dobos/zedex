@@ -284,8 +284,8 @@ Candidate for later, not agreed:
    shortest, longest and average time. With symbols also `measure print_text`.
 
 Time spent in interrupts is part of the count. The core knows interrupts from the call frames and shows
-their time separately. Contention is not emulated yet, so code or data in `4000-7FFF` takes longer
-on a real machine.
+their time separately. Code or data in `4000-7FFF` takes a different time at each pass, because the ULA stops the CPU, see
+[contention](contention.md); `--contention off` prevents this.
 
 ## Later
 

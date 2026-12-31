@@ -121,6 +121,7 @@ export class EmulatorStarter
         const options = listEmulatorOptions({
             rom,
             displayPort,
+            hasContention: configuration.contention !== false,
             arguments: configuration.emulatorArguments ?? [],
         });
         // The last one may still use the port of the display.

@@ -15,7 +15,7 @@ use crate::host::{RunSettings, run_program};
 use crate::target::platform::spectrum::device::tape::{
     RecordMode, TapeDrive, TapeTool,
 };
-use crate::target::platform::spectrum::model::Model;
+use crate::target::platform::spectrum::model::{Model, Setup};
 use crate::target::platform::spectrum::rom::ROM_SIZE;
 use crate::target::platform::spectrum::rom::basic48::basic::BasicTool;
 use crate::target::platform::spectrum::screen::DISPLAY_ADDRESS;
@@ -29,6 +29,9 @@ const OPTIONS: &str = "  --rom FILE         16K ROM image to boot
                      (can be left out with --debug or --display)
   --ula on|off       off: no interrupts, keyboard and border; the PNG file
                      shows the screen memory (default: on)
+  --contention on|off
+                     off: the CPU never waits for the ULA, so the same code
+                     always takes the same time (default: on)
   --tape FILE        TAP file from which programs load
   --record FILE      new TAP file for everything that programs save";
 
@@ -76,13 +79,9 @@ fn run_spectrum(
     } else {
         Some(options.take_required("--screenshot")?)
     };
-    let has_ula = match options.take_value("--ula").as_deref() {
-        None | Some("on") => true,
-        Some("off") => false,
-        Some(other) => {
-            let message = format!("--ula is on or off, not {other}");
-            return Err(UsageError::new(message).into());
-        }
+    let setup = Setup {
+        has_ula: take_switch(&mut options, "--ula")?,
+        has_contention: take_switch(&mut options, "--contention")?,
     };
     let tape_path = options.take_value("--tape").map(PathBuf::from);
     let record_path = options.take_value("--record");
@@ -94,11 +93,7 @@ fn run_spectrum(
             format!("the ROM has {} bytes, not {ROM_SIZE}", rom.len()).into()
         );
     }
-    let mut machine = if has_ula {
-        model.build_machine(rom)?
-    } else {
-        model.build_machine_without_ula(rom)?
-    };
+    let mut machine = model.build_machine_with(rom, setup)?;
     let files = FileAccess::default();
     let drive = TapeDrive::connect(&mut machine, &files);
     let mut programs = vec![rom_path.as_path()];
@@ -123,7 +118,7 @@ fn run_spectrum(
         &files,
     )?;
     if let Some(path) = picture_path {
-        let picture = if has_ula {
+        let picture = if setup.has_ula {
             encode_screenshot(&machine)?
         } else {
             encode_screen_memory(&machine, DISPLAY_ADDRESS)?
@@ -131,4 +126,25 @@ fn run_spectrum(
         write_file(Path::new(&path), &picture)?;
     }
     Ok(())
+}
+
+/// Take an option that is `on` or `off`.
+///
+/// # Arguments
+/// * `options` - Options of the command line.
+/// * `name` - Name of the option, with the dashes.
+///
+/// # Returns
+/// True for `on`, also if the option was not given.
+///
+/// # Errors
+/// Fails if it has another value.
+fn take_switch(options: &mut Options, name: &str) -> Result<bool, UsageError> {
+    match options.take_value(name).as_deref() {
+        None | Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        Some(other) => {
+            Err(UsageError::new(format!("{name} is on or off, not {other}")))
+        }
+    }
 }

@@ -60,6 +60,7 @@ impl Device for TestKeyboard {
             last: 0xFF,
             is_readable: true,
             is_writable: false,
+            is_contended: false,
         }]
     }
 }

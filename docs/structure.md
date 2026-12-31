@@ -39,6 +39,7 @@ There are two sides: the **target** is the computer that is emulated, the **host
     ./zemu/src/device/memory.rs                  memory blocks and flat memory
     ./zemu/src/device/drive.rs                   generic for tape, microdrive, floppy disk
     ./zemu/src/device/video.rs, keyboard.rs
+    ./zemu/src/device/contention.rs              how long a device makes the CPU wait
 
     ./zemu/src/debug/                            breakpoints, steps, calls, symbols, registers.rs;
                                                  stack.rs and text.rs, for console and editor
@@ -60,6 +61,7 @@ There are two sides: the **target** is the computer that is emulated, the **host
         program.rs                               options, tape and pictures, for the programs of all models
         keyboard.rs, screen.rs, screenshot.rs
         device/ula.rs                            picture, keyboard, border
+        device/contention.rs                     when the ULA makes the CPU wait
         device/paging.rs                         later: the banks and the ports that switch them (D33)
         device/sound.rs                          later: the AY chip
         device/tape.rs, tape/drive.rs, tool.rs
@@ -82,7 +84,7 @@ So the program can be in `zemu/src/bin`, too.
 ### Larger models and interfaces
 
 The 128, the +2 and the +3 come when memory banks can be switched, and also the ROMs of the interfaces 1 and 2 (D309, D310). There are no empty
-files for them; this section is the plan.
+files for them; this section says where things go, and [memory banks](agent/plan/memory_banks.md) has the steps.
 
 **The rule:** three things change independently, so each has its own directory.
 
@@ -103,10 +105,10 @@ files for them; this section is the plan.
 - One device has all banks and shows the picture from bank 5 or 7 (D33). Today the ULA has the memory from `4000` to `7FFF`.
 - Breakpoints, names and the tape drive have to know which ROM is visible. Today an address is enough.
 - `--rom` takes one file with 32K or 64K.
+- The tape routines and the loop that waits for a key are at the same addresses in the last ROM of the larger models (checked).
 
 **Open:**
 
-- Are the tape routines and the loop that waits for a key at the same addresses in the larger models?
 - How does a ZC program choose both its board and its ROM? The directories of `library` are one path. The proposal is `library/z80/spectrum` for the hardware
   and `library/z80/spectrum/basic48` for the ROM; it is on the list of names to review.
 

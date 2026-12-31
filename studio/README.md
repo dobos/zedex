@@ -220,6 +220,7 @@ choose the ROM in the list at the top of the _Run and Debug_ view:
 | `rom`               | the ROM                                                        | `zedex.rom`       |
 | `display`           | show the screen and run at the speed of the real machine       | `true`            |
 | `displayPort`       | port of the page with the screen                               | `8048`            |
+| `contention`        | the ULA makes the CPU wait, as on the real machine             | `true`            |
 | `emulatorArguments` | more options for the emulator                                  | none              |
 
 Programs start from a tape. This needs a ROM with the tape routines of the

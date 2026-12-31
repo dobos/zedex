@@ -104,6 +104,7 @@ impl MemoryBlock {
             last: (start + size - 1) as u16,
             is_readable: true,
             is_writable,
+            is_contended: false,
         };
         Ok(Self {
             name: name.to_string(),

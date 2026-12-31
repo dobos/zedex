@@ -100,6 +100,22 @@ After the ROM has booted (`cycles #10500000`), enter BASIC as a listing shows it
 `--ula off` starts the emulator without the ULA: no interrupts, no keyboard and no `screenshot`,
 but `dumpscreen` works.
 
+## The CPU waits for the ULA
+
+While the ULA draws the picture, the CPU has to wait for the memory from `4000` to `7FFF`, as on the real machine. So the T-states that the
+debugger shows for a program depend on the moment:
+
+| `LD (HL),A`, normally 7 T-states | |
+|---|---|
+| while the border is drawn, or with program and `HL` above `8000` | 7 |
+| program above `8000`, `HL` on the screen, at the worst moment | up to 13 |
+| both below `8000`, at the worst moment | up to 17 |
+
+- The listing of the assembler and of `zcc` always shows the time without waiting.
+- **To compare two versions of a routine,** start the emulator with `--contention off`, in VS Code with `"contention": false`. Then the CPU never waits,
+  and the same code always takes the same time.
+- The stack counts, too. If it is below `8000`, every `CALL` and `PUSH` may have to wait.
+
 ## The screen in a web browser
 
 Add `--display web`, with or without a debugger:
@@ -503,6 +519,6 @@ A line that begins with `!` is a command of the shell, as in gdb. So you can ass
 ## Limits
 
 - The picture is taken once per frame, so changes made while it is drawn do not show.
-- Memory contention, sound and the tape signal are missing.
+- Sound and the tape signal are missing.
 - Tape requests appear only in the debugger. The web page and VS Code will get dialogs later.
 - `calls` knows only calls made since the emulator started or was reset.

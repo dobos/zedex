@@ -18,7 +18,7 @@ fn build_machine(program: &[u8]) -> Machine {
     rom[0x38..0x3B].copy_from_slice(&[0x23, 0xFB, 0xC9]);
     let mut machine = Machine::new(3_500_000);
     machine.add_device(MemoryBlock::create_rom("rom", 0, rom).unwrap());
-    machine.add_device(Ula::new());
+    machine.add_device(Ula::default());
     machine
 }
 

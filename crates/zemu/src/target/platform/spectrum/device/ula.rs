@@ -1,8 +1,12 @@
 //! The ULA of the 16K and 48K Spectrum: picture, frame interrupt and keyboard.
 
+use crate::device::contention::DelayTable;
 use crate::device::keyboard::Key;
 use crate::device::video::Frame;
 use crate::device::{Device, DeviceRegister, Effect, MemoryArea, MemoryRange};
+use crate::target::platform::spectrum::device::contention::{
+    FrameTiming, build_delay_table,
+};
 use crate::target::platform::spectrum::keyboard::{
     Keyboard, has_equivalent, list_strokes,
 };
@@ -16,6 +20,12 @@ pub const MEMORY_ADDRESS: u16 = 0x4000;
 pub const MEMORY_SIZE: usize = 0x4000;
 /// T-states from one frame to the next.
 pub const FRAME_LENGTH: u64 = 69_888;
+/// When the picture is drawn.
+const TIMING: FrameTiming = FrameTiming {
+    frame_length: FRAME_LENGTH,
+    line_length: 224,
+    first_delay: 14_335,
+};
 /// T-states for which the interrupt is requested.
 const INTERRUPT_LENGTH: u64 = 32;
 /// Frames after which flashing characters swap their colors.
@@ -42,7 +52,7 @@ struct Snapshot {
 /// A ULA draws the picture from its own 16K of memory.
 ///
 /// The memory is that of the last moment of a frame. Changes made while the
-/// picture is drawn are not shown separately yet, and the CPU is not delayed.
+/// picture is drawn are not shown separately yet.
 pub struct Ula {
     memory: Vec<u8>,
     keyboard: Keyboard,
@@ -53,20 +63,26 @@ pub struct Ula {
     snapshot: Snapshot,
     next_event: u64,
     is_interrupt_active: bool,
+    /// True if the CPU has to wait while the picture is drawn.
+    has_contention: bool,
 }
 
 impl Default for Ula {
     fn default() -> Self {
-        Self::new()
+        Self::new(true)
     }
 }
 
 impl Ula {
     /// Create a ULA at the start of a frame, with its memory cleared.
     ///
+    /// # Arguments
+    /// * `has_contention` - True if the CPU has to wait while the picture is
+    ///   drawn, as on the real machine.
+    ///
     /// # Returns
     /// The new ULA.
-    pub fn new() -> Self {
+    pub fn new(has_contention: bool) -> Self {
         Self {
             memory: vec![0; MEMORY_SIZE],
             keyboard: Keyboard::default(),
@@ -79,6 +95,7 @@ impl Ula {
             },
             next_event: FRAME_LENGTH,
             is_interrupt_active: false,
+            has_contention,
         }
     }
 
@@ -134,7 +151,12 @@ impl Device for Ula {
             last: MEMORY_ADDRESS + (MEMORY_SIZE - 1) as u16,
             is_readable: true,
             is_writable: true,
+            is_contended: self.has_contention,
         }]
+    }
+
+    fn build_delay_table(&self) -> Option<DelayTable> {
+        self.has_contention.then(|| build_delay_table(&TIMING))
     }
 
     fn peek_memory(&self, address: u16) -> u8 {

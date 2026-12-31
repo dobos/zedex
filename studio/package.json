@@ -409,6 +409,11 @@
                 "default": 8048,
                 "description": "TCP port of the display."
               },
+              "contention": {
+                "type": "boolean",
+                "default": true,
+                "description": "The ULA makes the CPU wait for the memory from 4000 to 7FFF, as on the real machine. Without it, the same code always takes the same time."
+              },
               "emulatorArguments": {
                 "type": "array",
                 "items": {

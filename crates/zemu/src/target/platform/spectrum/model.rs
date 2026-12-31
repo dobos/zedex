@@ -5,6 +5,28 @@ pub mod spectrum48;
 use crate::device::memory::MemorySizeError;
 use crate::machine::Machine;
 
+/// A setup tells which parts of the hardware work.
+///
+/// By default all do, as on the real machine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Setup {
+    /// False to leave out the ULA: no interrupts, keys or picture. Its memory
+    /// is there anyway.
+    pub has_ula: bool,
+    /// False if the ULA never makes the CPU wait. Then the same code always
+    /// takes the same time.
+    pub has_contention: bool,
+}
+
+impl Default for Setup {
+    fn default() -> Self {
+        Self {
+            has_ula: true,
+            has_contention: true,
+        }
+    }
+}
+
 /// A model is one of the Spectrums that can be emulated.
 pub struct Model {
     /// Name of its program.
@@ -13,13 +35,12 @@ pub struct Model {
     pub title: &'static str,
     /// Clock rate in T-states per second.
     pub clock_rate: u32,
-    /// Builds the machine from the contents of the ROM, with the ULA if the
-    /// second argument is true.
-    builder: fn(Vec<u8>, bool) -> Result<Machine, MemorySizeError>,
+    /// Builds the machine from the contents of the ROM.
+    builder: fn(Vec<u8>, Setup) -> Result<Machine, MemorySizeError>,
 }
 
 impl Model {
-    /// Build the machine.
+    /// Build the machine with all its hardware.
     ///
     /// # Arguments
     /// * `rom` - Contents of the ROM.
@@ -33,23 +54,25 @@ impl Model {
         &self,
         rom: Vec<u8>,
     ) -> Result<Machine, MemorySizeError> {
-        (self.builder)(rom, true)
+        (self.builder)(rom, Setup::default())
     }
 
-    /// Build the machine without its ULA.
+    /// Build the machine, but only with certain parts.
     ///
     /// # Arguments
     /// * `rom` - Contents of the ROM.
+    /// * `setup` - The parts.
     ///
     /// # Returns
-    /// The machine. It has all its memory, but no interrupts, keys or picture.
+    /// The machine, ready to boot.
     ///
     /// # Errors
     /// Fails if the ROM has an unsuitable size.
-    pub fn build_machine_without_ula(
+    pub fn build_machine_with(
         &self,
         rom: Vec<u8>,
+        setup: Setup,
     ) -> Result<Machine, MemorySizeError> {
-        (self.builder)(rom, false)
+        (self.builder)(rom, setup)
     }
 }

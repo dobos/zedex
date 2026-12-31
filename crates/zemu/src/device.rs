@@ -1,10 +1,12 @@
 //! The interface through which all hardware is plugged into a machine.
 
+pub mod contention;
 pub mod drive;
 pub mod keyboard;
 pub mod memory;
 pub mod video;
 
+use contention::DelayTable;
 use keyboard::Key;
 use video::Frame;
 
@@ -21,6 +23,9 @@ pub struct MemoryRange {
     pub is_readable: bool,
     /// True if the device answers writes.
     pub is_writable: bool,
+    /// True if the CPU may have to wait, because a device uses this memory,
+    /// too. How long, is in the delay table of that device.
+    pub is_contended: bool,
 }
 
 /// An effect tells the machine whether a device changed its connections.
@@ -72,6 +77,15 @@ pub trait Device: Send {
     /// The ranges. A device added later covers those added before it.
     fn list_memory_ranges(&self) -> Vec<MemoryRange> {
         Vec::new()
+    }
+
+    /// Build the table with the delays of the CPU.
+    ///
+    /// # Returns
+    /// The table, or nothing if the device never makes the CPU wait. The
+    /// machine asks once, when the device is plugged in.
+    fn build_delay_table(&self) -> Option<DelayTable> {
+        None
     }
 
     /// Read a byte for the CPU.

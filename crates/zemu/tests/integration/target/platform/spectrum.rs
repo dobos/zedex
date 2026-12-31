@@ -9,6 +9,7 @@ use zemu::device::video::Frame;
 use zemu::target::platform::spectrum::screen::{HEIGHT, WIDTH};
 
 mod device {
+    mod contention;
     mod tape;
 }
 mod model {
@@ -20,7 +21,8 @@ mod rom {
     }
 }
 
-const ROM_FILE: &str = concat!(
+/// Path of the original ROM.
+pub(crate) const ROM_FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../third_party/spectrum-roms/48.rom"
 );

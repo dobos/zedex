@@ -5,6 +5,8 @@ export interface LaunchSettings {
     rom: string;
     /** TCP port of the display, or nothing for none. */
     displayPort: number | undefined;
+    /** False if the CPU never waits for the ULA. */
+    hasContention: boolean;
     /** More options of the user. */
     arguments: readonly string[];
 }
@@ -31,6 +33,7 @@ export function listEmulatorOptions(settings: LaunchSettings): string[] {
         "--debug-port",
         "0",
         ...display,
+        ...(settings.hasContention ? [] : ["--contention", "off"]),
         ...settings.arguments,
     ];
 }

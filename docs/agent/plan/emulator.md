@@ -92,7 +92,7 @@ behavior, so a device only writes the functions it needs. See
 | Request a maskable interrupt, hold it for a time, and supply a data byte | ULA frame interrupt |
 | Request a non-maskable interrupt | Snapshot hardware |
 | Take the bus and transfer data itself (DMA) | Disk interfaces, later |
-| Delay the CPU during an access | ULA contention, later |
+| Delay the CPU during an access | ULA [contention](contention.md); built for 16K and 48K |
 | Name the T-state at which it next needs attention | ULA, tape |
 | Reset | All |
 | Show its registers and memory to the debugger, without side effects | All |

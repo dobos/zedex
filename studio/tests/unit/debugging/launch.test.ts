@@ -9,12 +9,19 @@ import {
 } from "../../../src/debugging/launch.ts";
 
 test("the emulator gets its options", () => {
-    const settings = { rom: "/a.rom", displayPort: 5, arguments: ["--x"] };
+    const settings = {
+        rom: "/a.rom",
+        displayPort: 5,
+        hasContention: true,
+        arguments: ["--x"],
+    };
     assert.equal(
         listEmulatorOptions(settings).join(" "),
         "--rom /a.rom --debug wait --debug-port 0 " +
             "--display web --display-port 5 --x",
     );
+    const fast = listEmulatorOptions({ ...settings, hasContention: false });
+    assert.ok(fast.join(" ").endsWith("--contention off --x"));
     const hidden = listEmulatorOptions({ ...settings, displayPort: undefined });
     assert.ok(!hidden.includes("--display"));
 });
