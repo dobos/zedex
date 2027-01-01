@@ -1,6 +1,6 @@
 # Display, keyboard and terminals
 
-Status: steps 1 to 4 are done. Step 5 waits for the owner's go-ahead.
+Status: steps 1 to 4 are done, and contention of step 5. What comes next is collected in [front_end](front_end.md).
 
 ## Two kinds of output
 

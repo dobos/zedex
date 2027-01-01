@@ -165,7 +165,7 @@ nothing special with them.
 - B: anywhere.
 
 **R27. Memory banks** (D22; idea of the owner: also cooperative multitasking on a machine of our own, for fun). Several sections at the same
-address, of which only one is visible: `section task1 { start = 0xC000; size = 0x4000; bank = 1; }`. Status: open, for later. It does not change
+address, of which only one is visible: `section task1 { start = 0xC000; size = 0x4000; bank = 1; }`. Status: open, being discussed in [zc_banks](zc_banks.md). It does not change
 `import`.
 - Step 1: `bank` in the definition. Sections may overlap if their banks differ. Each is written to a file of its own, which `zasm`
   can do already. The program switches with its own `asm`.

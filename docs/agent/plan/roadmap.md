@@ -38,7 +38,8 @@ by running it, so the emulator has to exist before the compiler does.
 | 5a | **Language server for ZC** in VS Code: going to definitions, types and values under the mouse, mistakes while writing. The parser has to give a tree for source that is partly wrong, too. See 4h in [vscode](vscode.md) | After step 5 of the ZC compiler (names and types), at a time that the owner chooses |
 | 5b | Floating-point numbers: a discussion with the owner, then a plan for assembler, ZC and ROM | After 4 and 5 work with the original 48K ROM |
 | 6 | Spectrum hardware: ULA, keyboard, tape, sound; display in a web browser | ULA, keyboard, web display and its keyboard **done**, games load through the ROM (3a). contention too. Sound and the tape signal are left; needed for phase 7. See [display](display.md) |
-| 7 | ROM kernel; needs 5 and 6 | |
+| 6b | **Front end:** typing, transport of the picture, status of the devices, sound in the browser, a local program or not (D324). See [front_end](front_end.md) | For later, after the ZC compiler |
+| 7 | ROM kernel; needs 5 and 6. Of the sound, it only needs the WAV file | |
 | 8 | Language design, on paper; any time | |
 | 9 | Language implementation | |
 | 10 | Release on real hardware | |
@@ -54,7 +55,7 @@ language needs decides what ZC must be good at.
 
 ## Phases
 
-Current focus: hardware of phase 6 (D315), then phase 5 again, the ZC compiler. ROM size is not a concern for now.
+Current focus: phase 5 again, the ZC compiler. The hardware of D315 is built. ROM size is not a concern for now.
 
 Each phase ends when its exit test passes, not when the code is written.
 
