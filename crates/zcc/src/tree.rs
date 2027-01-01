@@ -342,6 +342,8 @@ pub struct Function {
     pub attributes: Vec<Attribute>,
     /// Whether its code replaces each call.
     pub is_inline: bool,
+    /// Whether it replaces the other function with its name.
+    pub is_override: bool,
     /// The type of its result, `void` for none.
     pub result: Type,
     /// Its name.

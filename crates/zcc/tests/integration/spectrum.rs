@@ -320,6 +320,33 @@ fn verify_people() {
     }
 }
 
+/// Verify functions that replace those of the library. Its own assembly and
+/// the operators call them, too.
+#[test]
+fn verify_overrides() {
+    let debugger = run_example("z80/spectrum/basic48/override");
+    let machine = debugger.get_machine();
+    let rom: Vec<u8> = (0..0x4000).map(|at| machine.peek_memory(at)).collect();
+    assert_eq!(read_line(machine, &rom, 0), "HELLO");
+    assert_eq!(read_line(machine, &rom, 5), "          3 LIVES");
+
+    let source = "import <rom.zc>;
+        import <multiply.zc>;
+        section PROGRAM { start = 0x8000; size = 0x7F58; default; }
+        [naked, changes(AF)] override u8 multiply_u8(
+            [register(A)] u8 left, [register(L)] u8 right
+        ) { asm { SUB L
+                  RET } }
+        void print_product(u8 left, u8 right) { print($\"{left * right}\"); }
+        void main() { clear_screen(); open_stream(2); print_product(9, 2); }";
+    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let path = directory.join("override_operator.zc");
+    fs::write(&path, source).unwrap();
+    let path = path.to_str().unwrap();
+    let debugger = run_source(path, "override_operator", "0 OK, 10:3");
+    assert_eq!(read_line(debugger.get_machine(), &rom, 0), "7");
+}
+
 /// Verify second buffers from the library, and that BASIC has the last word if
 /// there is no memory left for one.
 #[test]

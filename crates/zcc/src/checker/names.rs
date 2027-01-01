@@ -7,6 +7,9 @@
 //! declared again, the first one counts, and the other one is reported. It is
 //! on the list all the same, so that mistakes in it are found.
 //!
+//! A function with `override` is on the list, too, but its name is not taken.
+//! It gets it in `overrides`, when all names are known.
+//!
 //! Sections have a table of their own. Their names only stand where nothing
 //! else is possible, such as in `[section(CODE)]`, so `code` can still be the
 //! name of a variable.
@@ -37,6 +40,9 @@ pub(super) struct Symbol<'a> {
 pub(super) enum SymbolKind<'a> {
     /// A function.
     Function(&'a Function),
+    /// A function that another one with `override` replaces. It is as if it
+    /// were not there.
+    Replaced(&'a Function),
     /// The type of a function pointer.
     FunctionType(&'a Function),
     /// A variable or a `const`. The declaration can have others, too.
@@ -58,7 +64,7 @@ impl SymbolKind<'_> {
     /// The word with its article.
     pub fn describe(self) -> &'static str {
         match self {
-            Self::Function(_) => "a function",
+            Self::Function(_) | Self::Replaced(_) => "a function",
             Self::Variable(variables, _) if variables.wanted.is_read_only() => {
                 "a constant"
             }
@@ -146,6 +152,10 @@ impl<'a> Checker<'a> {
             place,
             kind,
         });
+        if matches!(kind, SymbolKind::Function(own) if own.is_override) {
+            self.overrides.push(index);
+            return;
+        }
         let table = if matches!(kind, SymbolKind::Section(_)) {
             &mut self.sections
         } else {

@@ -68,6 +68,7 @@ pub(crate) mod functions;
 mod jumps;
 mod names;
 mod operators;
+mod overrides;
 mod registers;
 mod results;
 pub(crate) mod scopes;
@@ -103,6 +104,8 @@ pub struct Checker<'a> {
     names: BTreeMap<&'a str, usize>,
     /// The same for sections, whose names are only used for sections.
     sections: BTreeMap<&'a str, usize>,
+    /// All functions with `override`.
+    overrides: Vec<usize>,
 
     // Answers, by the place on the list. Nothing stands for a mistake.
     types: BTreeMap<usize, Option<KnownType>>,
@@ -203,6 +206,7 @@ impl<'a> Checker<'a> {
             symbols: vec![],
             names: BTreeMap::new(),
             sections: BTreeMap::new(),
+            overrides: vec![],
             types: BTreeMap::new(),
             values: BTreeMap::new(),
             layouts: BTreeMap::new(),
@@ -222,6 +226,7 @@ impl<'a> Checker<'a> {
             problems: vec![vec![]; program.sources.len()],
         };
         checker.collect_names();
+        checker.exchange_functions();
         for index in 0..checker.symbols.len() {
             checker.resolve_symbol(index);
         }

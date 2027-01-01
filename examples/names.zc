@@ -30,6 +30,9 @@ u8[0] no_bytes;                     // C0602: at least 1
 bal ball;                           // C0501: no such type
 lives count;                        // C0503: no type
 
+override void draw_ball() {         // C0505: nothing to replace
+}
+
 u8 read_value(out bool is_valid) {
     is_valid = true;
     return 5;

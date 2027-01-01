@@ -285,6 +285,7 @@ impl Parser<'_> {
         Ok(Function {
             attributes: vec![],
             is_inline: false,
+            is_override: false,
             result,
             name,
             parameters,

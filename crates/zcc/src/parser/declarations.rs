@@ -46,8 +46,11 @@ impl Parser<'_> {
         if let Some(kind) = self.parse_description(&attributes)? {
             return Ok(Declaration { kind, place });
         }
+        // The order of the words does not matter, as in C#.
+        let mut is_override = self.take_keyword(Keyword::Override);
         let is_external = self.take_keyword(Keyword::Extern);
         let is_inline = !is_external && self.take_keyword(Keyword::Inline);
+        is_override = is_override || self.take_keyword(Keyword::Override);
         if let Some(TokenKind::Name(name)) = self.peek(0) {
             if self.has_sign(1, Sign::OpenBracket) {
                 let text = format!(
@@ -63,11 +66,13 @@ impl Parser<'_> {
             let mut function = self.parse_function(wanted, is_external)?;
             function.attributes = attributes;
             function.is_inline = is_inline;
+            function.is_override = is_override;
             DeclarationKind::Function(function)
         } else {
-            if is_inline {
-                let text = "only a function can be inline";
-                return Err(self.report_text(text));
+            if is_inline || is_override {
+                let word = if is_inline { "inline" } else { "override" };
+                let text = format!("only a function can be {word}");
+                return Err(self.report_text(&text));
             }
             let storage = if is_external {
                 Storage::External
@@ -88,7 +93,7 @@ impl Parser<'_> {
     /// * `is_external` - Whether it has no block, because it exists already.
     ///
     /// # Returns
-    /// The function, without attributes and not inline.
+    /// The function, without attributes, `inline` and `override`.
     ///
     /// # Errors
     /// Fails at the first mistake.
@@ -120,6 +125,7 @@ impl Parser<'_> {
         Ok(Function {
             attributes: vec![],
             is_inline: false,
+            is_override: false,
             result,
             name,
             parameters,

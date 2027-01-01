@@ -129,6 +129,10 @@ test("types are found by their place", async () => {
                 "out=modifier u8=type x=name",
         ],
         ["read(out key);", "read=function out=modifier key=name"],
+        [
+            "override inline void stop() {",
+            "override=modifier inline=modifier void=type stop=function",
+        ],
     ]);
 });
 

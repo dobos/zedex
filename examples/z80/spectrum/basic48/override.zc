@@ -1,0 +1,48 @@
+// Replace one function of a library, and use the rest.
+//
+//     zcc examples/z80/spectrum/basic48/override.zc \
+//         --tap target/override.tap -L library --platform z80/spectrum/basic48
+//
+// All texts appear in capital letters, also those of print_at. It is in the
+// library, and its assembly jumps to print. The print of the library is not in
+// the program at all.
+
+import <rom.zc>;
+
+section PROGRAM {
+    start = 0x8000;
+    size = 0x7F58;
+    default;
+}
+
+char to_capital(char letter) {
+    bool is_small = letter >= 'a' && letter <= 'z';
+
+    return is_small ? (char)(letter - 32) : letter;
+}
+
+// Without override, this would be an error: there is a print already. It has
+// to fit all calls that were written for the other one, so the types and the
+// register are the same. Assembly relies on them.
+override void print(
+    [register(HL)]
+    str_callback get_piece
+) {
+    const char* text;
+
+    for (u8 i = 0; get_piece(i, out text); i++) {
+        while (*text != '\x00') {
+            print_char(to_capital(*text));
+            text++;
+        }
+    }
+}
+
+void main() {
+    u8 lives = 3;
+
+    clear_screen();
+    open_stream(2);
+    print("hello\n");
+    print_at(5, 10, $"{lives} lives");
+}

@@ -50,6 +50,9 @@ impl Checker<'_> {
                 let word = get_word(function);
                 (word, format!("{} {name}", function.result))
             }
+            SymbolKind::Replaced(function) => {
+                ("replaced", format!("{} {name}", function.result))
+            }
             SymbolKind::FunctionType(function) => {
                 ("pointer", format!("{} {name}", function.result))
             }

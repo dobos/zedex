@@ -177,14 +177,31 @@ impl<'a> Checker<'a> {
         }
         let (own, _) = self.find_symbol(name)?;
         let (other, _) = self.find_symbol(wanted)?;
-        let functions = (self.get_function(own)?, self.get_function(other)?);
-        let own_signature = self.find_signature(own)?;
-        let signature = self.find_signature(other)?;
         if self.has_attribute(own, "interrupt") {
             let text = "it is an interrupt function, only the hardware calls \
                         it";
             return Some(text.to_string());
         }
+        self.find_call_difference(own, other)
+    }
+
+    /// Find why a function cannot be called in the same way as another one.
+    ///
+    /// # Arguments
+    /// * `own` - The symbol of the function, or of the type of one.
+    /// * `other` - That of the other one, for which the calls are written.
+    ///
+    /// # Returns
+    /// The first difference that matters. Nothing if it is possible, or if one
+    /// of them has a mistake, which is reported at another place.
+    pub(super) fn find_call_difference(
+        &mut self,
+        own: usize,
+        other: usize,
+    ) -> Option<String> {
+        let functions = (self.get_function(own)?, self.get_function(other)?);
+        let own_signature = self.find_signature(own)?;
+        let signature = self.find_signature(other)?;
         let count = own_signature.parameters.len();
         let expected = signature.parameters.len();
         if count != expected {

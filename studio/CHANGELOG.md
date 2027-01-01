@@ -1,5 +1,9 @@
 # Changes
 
+## 0.10.1
+
+- ZC: a color for `override`, which replaces a function of a library.
+
 ## 0.10.0
 
 - `"machine": "spectrum_plus3"` in `launch.json`, without the disk drive. It needs four ROMs: `plus3-0.rom` to `plus3-3.rom`.

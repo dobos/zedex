@@ -262,8 +262,8 @@ impl Checker<'_> {
                     _ => {}
                 }
             }
-            // Their entries are checked in `sections`.
-            SymbolKind::Section(_) => {}
+            // The entries of a section are checked in `sections`.
+            SymbolKind::Section(_) | SymbolKind::Replaced(_) => {}
         }
     }
 

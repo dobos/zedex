@@ -130,7 +130,7 @@ structure      = "struct" NAME "{" {# type NAME { "," NAME } ";" } "}" ;
 variable       = [ "extern" ] type variable_name { "," variable_name } ";" ;
 variable_name  = NAME [ "=" value ] ;
 
-function       = "extern" function_head ";" | [ "inline" ] function_head block ;
+function       = [ "override" ] ( "extern" function_head ";" | [ "inline" ] function_head block ) ;
 function_head  = type NAME "(" [ parameter { "," parameter } ] ")" ;
 parameter      = { attributes } [ "in" | "out" ] type NAME ;
 
@@ -145,6 +145,7 @@ attribute      = ( NAME | "section" ) [ "(" expression { "," expression } ")" ] 
 - No `;` stands behind the `}` of `struct`, `enum` and `section`.
 - Attributes are words, not keywords: `[at(0x1601), register(HL)]`. Which ones exist, and where, is checked later.
 - An `extern` function has no block, because it exists already. No other function can be declared without one: the order of declarations does not matter.
+- `override` replaces the function with the same name, usually one of a library (D290). It can also stand behind `extern` or `inline`, as the order of such words does not matter in C#.
 - A `function_type` is the type of a function pointer: `function void key_callback(u8 key);`, then `key_callback handler = on_key;` and `handler(5);`. Its parameters need no names (D227).
 - Without parameters, the brackets are empty: `void f()`. `(void)`, as in C, is an error, also in a `function_type`.
 - `[naked] [at(0)]` and `[naked, at(0)]` mean the same. The same attribute twice is an error, which is checked later.

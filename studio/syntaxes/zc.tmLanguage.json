@@ -436,7 +436,7 @@
           "name": "keyword.control.zedex-zc"
         },
         {
-          "match": "\\b(?:const|extern|inline|static|in|out)\\b",
+          "match": "\\b(?:const|extern|inline|override|static|in|out)\\b",
           "name": "storage.modifier.zedex-zc"
         },
         {

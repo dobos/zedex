@@ -47,15 +47,16 @@ Every message has a number that never changes, even if its text does:
 | Number | Meaning |
 |---|---|
 | `C0501` | A name is unknown: nothing in the program has it, it is used in front of its declaration, or the block of a local variable has ended. A `#define` only counts in its own file. In a function, each unknown name is reported once. |
-| `C0502` | A new name is taken: by something else in the program, also in another file, by a variable around it, or by a `#define` or `-D`. |
+| `C0502` | A new name is taken: by something else in the program, also in another file, by a variable around it, or by a `#define` or `-D`. A function can replace another one with `override`, but only one function, and nothing else than a function. |
 | `C0503` | A name stands for something else than needed here, such as a function where a type is expected, or something is called that is neither a function nor a function pointer. |
 | `C0504` | Things need each other in a circle, so none can be worked out: `const u8 A = B;` with `const u8 B = A;`, or a struct that contains itself. |
+| `C0505` | A function has `override`, but the program has no other function with its name. Often the import of the library is missing, or the name is written differently. |
 
 ## Types
 
 | Number | Meaning |
 |---|---|
-| `C0601` | A type is not possible here, such as a variable of type `void`, a number as a condition, or `*` in front of a number. Also a function that does not fit the type of a function pointer; the message says why. The name of a function without brackets is its address, not a call. Also a value in `$"{p}"` for which there is no function such as `format_Point`, or an address there. |
+| `C0601` | A type is not possible here, such as a variable of type `void`, a number as a condition, or `*` in front of a number. Also a function that does not fit the type of a function pointer; the message says why. The same for a function with `override` that does not fit the one it replaces. The name of a function without brackets is its address, not a call. Also a value in `$"{p}"` for which there is no function such as `format_Point`, or an address there. |
 | `C0602` | The size of an array is missing or impossible, a struct has no fields, something is larger than the memory, or a list has more values than there is room for. Also for strings: a `str` needs a size from 1 to 255, a constant string or a value with a width, as in `{n,5}`, does not fit, a width is not a constant from 1 to 254, or a string made of pieces, or a copy of one, needs a hidden place and nobody knows how large. A cast says it, as in `show((str[20])(prefix + name))`. |
 | `C0603` | A value would only fit with a cast: `u8 a = b;` with a `u16`, a number where a `char` or `bool` is needed (a value of an `enum` can be a `char`), `const u8*` as `u8*`, a `u16` as a function pointer. |
 | `C0604` | No type has all values of both sides, because a constant needs more than 16 bits, as in `a + 0x10000`, or for constants such as `-1` and `40000` in `? :`. A `u16` with a signed number is no error: it is calculated with `u16`, as in C. |

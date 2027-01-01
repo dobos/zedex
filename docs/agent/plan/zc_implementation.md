@@ -975,7 +975,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 9c-6 | Texts: `str`, in five steps (see [zc_strings](zc_strings.md)). Steps 1 to 3, the types, the hidden sizes, and copying, joining and comparing, step 4, values in strings and `print` in pieces, and step 5, strings in the debugger. Done | `zcc examples/z80/spectrum/basic48/people.zc -L library --platform z80/spectrum/basic48 --tap FILE` |
 | 9d | The table of places for variables, `pinned`, `register` (D239, D242), one after the other | the same programs with `--locals` |
 | 9e | `asm` in other functions; `[atreturnaddress]`; `[interrupt]`; the second set of registers. The order is open | `calls.zc`, `pointers.zc` |
-| 10 | `inline`, the rest of sections (`noload`, `[at]` without `extern`) | the samples run |
+| 10 | `inline`, the rest of sections (`noload`, `[at]` without `extern`), banks: first discuss the block `bank (NAME) { }` with the owner, see [zc_banks](zc_banks.md#agenda-the-block-bank-name--) | the samples run |
 | 11 | Optimizations one by one, registers first | code before and after |
 
 `game.zc` and other programs in `examples/z80/spectrum` also need `-L library --platform z80/spectrum/basic48`.
@@ -999,12 +999,15 @@ Proposed, not decided: a local name only collides with global names of its own f
 - *"T-states"* in the help of the command `cycles` (`commands.rs`) and of the option `--cycles` (`zemu/src/host.rs`). Everywhere else, the name comes from `TIME_UNIT` in `target`.
 - *Addresses have 16 bits, and words have the low byte first,* in `stack.rs`, `views.rs`, `variables.rs`, `evaluation.rs` and `zemu/src/debug/calls.rs`. All planned machines have a Z80, so this only matters if another processor comes; the byte order could then move to `target`.
 
-**To do: `override` (owner, 2026-12-30, D290).** A program wants to replace one function of a library and use the rest. Today, the second function with the same name is `C0502`.
+**Done: `override` (owner, 2026-12-30, D290; built 2027-01-01).** A program replaces one function of a library and uses the rest: `override void print([register(HL)] str_callback get_piece) { ... }`. Example: `override.zc`.
 
-- `override` in front of a function removes the other one with this name, for the whole program, also for calls inside of the library.
-- Exactly one function with `override` and exactly one without it. Anything else is an error, so the order of the files never matters. This keeps the reason for D116: never a silent choice.
-- The new function has to fit as if its address were stored in a pointer with the type of the old one (`function_types.rs`). Assembly in the library can call the old one, as `divide.zc` does, and relies on its registers.
-- Round 1 of the checker collects all names before anything is looked up, so the choice is made there.
+- The other function with this name is gone, for the whole program, also for calls inside of the library, from its assembly, and for operators (`multiply_u8`).
+- Exactly one function with `override` and exactly one without it. Anything else is an error, so the order of the files never matters. This keeps the reason for D116: never a silent choice. None without: `C0505`. Two with: `C0502`.
+- The new function has to fit as if its address were stored in a pointer with the type of the old one (`find_call_difference` in `function_types.rs`), otherwise it is `C0601`. Assembly in the library can call the old one, as `divide.zc` does, and relies on its registers. `[interrupt]` has to be at both or at none.
+- *How:* `checker/overrides.rs`, right behind round 1, before any name is looked up. First all names move to the new functions, then each is compared with its old one: a type such as `u8[get_size()]` can depend on a function that is replaced. Later parts of the compiler know nothing about it.
+- The old function is as if it were not there: no code, and mistakes inside of it are not reported. `--show names` calls it *replaced*.
+- *Consequence:* most helpers for numbers and strings in `library/z80` have `[changes(...)]`. Only a function that promises this as well can replace them, so one with `[naked]` or `extern`; a function in plain ZC cannot. It can replace `print`, `print_u16` or the keyboard functions, and the versions in `library/generic`.
+- `override`, `extern` and `inline` can stand in any order.
 
 **What the general part knows about the Z80 (looked through for the owner, 2026-12-30, D301).** Everything outside of `target/` was searched for registers, instructions and numbers.
 

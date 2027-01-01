@@ -76,9 +76,26 @@ A variable in RAM with a start value, in a program in ROM, is also stored at one
 Only needed if the place is chosen while the program runs. `zasm` sees every address that it writes, so it can make the list. **A check for free:** assemble the same source for two places and compare the bytes; exactly the places in the list may differ.
 Proposal: later, when our language wants to load parts from tape. Nothing in the steps above makes it harder.
 
+## Agenda: the block `bank (NAME) { }`
+
+**To discuss in detail with the owner before anything of step 3 is built** (wish of the owner, 2027-01-01). Nothing here is decided.
+
+1. **What stands in the brackets?** The name of a section, `LEVEL_1`; a number, `3`; or also a variable, as in `bank (level) { }`? With a variable, the compiler does not know what is visible, so it cannot check calls.
+2. **Leaving early.** `return`, `break`, `continue` and `goto` out of the block have to bring the old bank back. Does the compiler do that, or are they errors? What about a `[noreturn]` function that is called inside?
+3. **Which bank comes back?** The one that was there before, which has to be remembered, 2 bytes on the stack; or a fixed one, which is faster.
+4. **Blocks inside of blocks,** also through calls: a function in common memory that is called in the block can have a block of its own.
+5. **Who switches?** A function of the platform library with a fixed name, as for operators (D128)? Which registers may it change? `7FFD` needs a copy in RAM. The +2A and +3 have a second port and layouts without ROM, so "which bank in which window" may not be enough.
+6. **What is allowed inside?** Only calls, or also data: `bank (LEVEL_1) { u8 tile = map[i]; }`. May the address of something in the bank leave the block?
+7. **Where may the code with the block be?** In common memory only. Is code in one bank that wants another one an error, or does it go through an entry?
+8. **Does a function say what it needs?** With `[needs(LEVEL_1)]` or the like, a helper in common memory could use the bank of its caller without switching again.
+9. **Interrupts:** the routine can come between writing the copy and writing the port. Is it part of the library function, or a rule for the programmer?
+10. **ROMs:** is `bank (ROM_1) { }` the right way to call the 48K ROM from a program in the ROM of the 128?
+11. **Syntax:** a new keyword, or something that exists, such as an attribute in front of a block, `[bank(LEVEL_1)] { }`? Attributes in front of `asm` exist already.
+12. **Is the block needed at all,** or are `[banked]` functions of step 4 enough? The block saves switches if several calls follow each other.
+
 ## Questions
 
 1. Steps 1 and 2 with step 10 of the compiler, steps 3 and 4 afterwards?
-2. Is a block such as `bank (NAME) { }` right, or only functions?
+2. Is a block such as `bank (NAME) { }` right, or only functions? **On the agenda,** see above.
 3. May common code call a function in a bank without such a block, if the program has switched by itself? Proposal: an error, except with a cast or an attribute that says so.
 4. Should our own ROM have a version with more than 16K for the 128, or is it only about programs in RAM?
