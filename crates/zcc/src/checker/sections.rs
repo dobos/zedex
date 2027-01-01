@@ -311,10 +311,17 @@ impl Checker<'_> {
         let base = self.find_base_section();
         match symbol.kind {
             SymbolKind::Function(function) => {
+                let mut place = symbol.place;
+                let mut attributes = &function.attributes;
+                if let Some((source, found)) = self.adjusted.get(&index) {
+                    self.position.source = *source;
+                    place = found.place;
+                    attributes = &found.attributes;
+                }
                 let contents = Contents {
                     name: symbol.name,
-                    place: symbol.place,
-                    attributes: &function.attributes,
+                    place,
+                    attributes,
                     is_changed: false,
                     has_bytes: true,
                 };

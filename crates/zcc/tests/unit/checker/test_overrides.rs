@@ -114,9 +114,8 @@ fn verify_wrong_functions() {
             "it is no interrupt function",
         ),
         (
-            "void f() {} \
-             [naked, changes(IX)] override void f() { asm { RET } }",
-            "it also changes IX",
+            "[noreturn] void f() { while (true) {} } override void f() {}",
+            "it can come back, it is not noreturn",
         ),
     ] {
         let found = check(&[source]);
@@ -168,4 +167,119 @@ fn verify_counts() {
 fn verify_shown_names() {
     let names = list_names("void f() {} override void f() {}");
     assert_eq!(names, ["replaced void f", "function void f"]);
+}
+
+/// Verify that a function can change other registers than the one before. Only
+/// assembly with its name causes a warning.
+#[test]
+fn verify_changed_registers() {
+    let old = "[naked, changes(A)] void f() { asm { RET } } void g() { f(); }";
+    let new = "override void f() {}";
+    assert_eq!(check(&[old, new]), []);
+    let naked = "[naked, changes(IX)] override void f() { asm { RET } }";
+    assert_eq!(check(&[old, naked]), []);
+    for (caller, is_found) in [
+        ("[naked] void h() { asm { JP Z,f } }", true),
+        (
+            "[naked] void h() { asm {\n    CALL f ; twice\n RET } }",
+            true,
+        ),
+        // Another name, a place in the function itself, and a comment.
+        ("[naked] void h() { asm { JP f2 } }", false),
+        ("[naked] void h() { asm {\n .f:\n JP .f\n } }", false),
+        ("[naked] void h() { asm {\n RET ; as f\n } }", false),
+        // This one is gone as well.
+        (
+            "[naked] void h() { asm { JP f } } override void h() {}",
+            false,
+        ),
+    ] {
+        let found = check(&[old, caller, new]);
+        let numbers: Vec<_> = found.iter().map(|f| (f.0, f.1)).collect();
+        let expected: &[_] = if is_found { &[(2, 1013)] } else { &[] };
+        assert_eq!(numbers, expected, "{caller}");
+        if is_found {
+            assert!(found[0].2.contains("of h, in 1.zc:1"), "{}", found[0].2);
+        }
+    }
+    // It changes nothing that the old one kept.
+    let caller = "[naked] void h() { asm { JP f } }";
+    let same = "[naked, changes(A)] override void f() { asm { RET } }";
+    assert_eq!(check(&[old, caller, same]), []);
+    // If it does not fit at all, that is the only message.
+    let found = check(&[old, caller, "override u8 f() { return 1; }"]);
+    let numbers: Vec<_> = found.iter().map(|f| (f.0, f.1)).collect();
+    assert_eq!(numbers, [(2, 601)]);
+    // Its own assembly can have the name.
+    let own = "[naked] override void f() { asm { JP f } }";
+    assert_eq!(check(&[old, own]), []);
+    // The program can say that it is right.
+    let quiet = format!("#pragma warning(C1013, off)\n{new}");
+    assert_eq!(check(&[old, caller, &quiet]), []);
+}
+
+/// Verify that a function can be moved with its name alone.
+#[test]
+fn verify_moved_functions() {
+    let sections = "section A { start = 0; size = 9; default; } \
+                    section B { start = 9; size = 9; } ";
+    for (source, expected) in [
+        (
+            "void f() {} [section(B)] override f;",
+            "function void f in B",
+        ),
+        (
+            "[section(B)] override f; void f() {}",
+            "function void f in B",
+        ),
+        (
+            "[section(B)] void f() {} [section(A)] override f;",
+            "function void f in A",
+        ),
+    ] {
+        let names = list_names(&format!("{sections}{source}"));
+        assert!(names.iter().any(|n| n == expected), "{source}: {names:?}");
+    }
+    for (source, number, expected) in [
+        ("[section(B)] override f;", 505, "no function f"),
+        ("void f() {} override f;", 804, "this changes nothing"),
+        (
+            "void f() {} [at(5)] override f;",
+            802,
+            "an override with only",
+        ),
+        (
+            "void f() {} [naked] override f;",
+            802,
+            "an override with only",
+        ),
+        ("void f() {} [section(C)] override f;", 501, "no section C"),
+        (
+            "[at(5)] extern void f(); [section(B)] override f;",
+            503,
+            "extern",
+        ),
+        ("u8 f; [section(B)] override f;", 503, "f is a variable"),
+        (
+            "void f() {} [section(B)] override f; [section(A)] override f;",
+            502,
+            "another override",
+        ),
+        (
+            "void f() {} override void f() {} [section(B)] override f;",
+            502,
+            "an override already",
+        ),
+    ] {
+        let found = check(&[&format!("{sections}{source}")]);
+        assert_eq!(found.len(), 1, "{source}: {found:?}");
+        assert_eq!(found[0].1, number, "{source}");
+        assert!(found[0].2.contains(expected), "{}", found[0].2);
+    }
+    // The mistake is in the file that moves the function.
+    let found = check(&[
+        &format!("{sections} void f() {{}}"),
+        "[section(C)] override f;",
+    ]);
+    assert_eq!((found.len(), found[0].0, found[0].1), (1, 1, 501));
 }

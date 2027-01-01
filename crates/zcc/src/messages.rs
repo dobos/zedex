@@ -173,10 +173,12 @@ pub enum MessageKind {
     LostAddress = 1011,
     /// A value in a string for which there may be too little space.
     CutValue = 1012,
+    /// An `override` that changes more registers than assembly may expect.
+    LostRegister = 1013,
 }
 
 /// All warnings, for those who only have the number.
-const WARNINGS: [MessageKind; 12] = [
+const WARNINGS: [MessageKind; 13] = [
     MessageKind::UnknownPragma,
     MessageKind::LostBits,
     MessageKind::WideOperand,
@@ -189,6 +191,7 @@ const WARNINGS: [MessageKind; 12] = [
     MessageKind::HiddenCopy,
     MessageKind::LostAddress,
     MessageKind::CutValue,
+    MessageKind::LostRegister,
 ];
 
 impl MessageKind {

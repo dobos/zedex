@@ -6,6 +6,15 @@
 // "out" is a further result: the variable gets its value after the call.
 // [changes(...)] lists all registers that change. Without it, ZC expects that
 // all of them do, except IX and IY. Results do not have to be in the list.
+//
+// Functions that print:
+//
+//     print_str("Lives: ")          a string that exists already; the shortest
+//     print($"{lives} of {max}")    any string, also with values
+//     print_at(5, 10, $"{lives}")   the same at a place
+//     print_char('!')               one character
+//     print_small_u16(lives)        a number up to 9999
+//     print_u16(points)             any u16, slower
 
 import <strings.zc>;
 
@@ -124,8 +133,8 @@ extern u8* find_next_basic_line(
 // needs less memory than print. All text of print and print_at comes here, too,
 // so an override changes all of them.
 //
-// There is no [changes], although only AF and HL change. With it, only a naked
-// function could be an override.
+// There is no [changes], although only AF and HL change: print calls it and
+// does not rely on any register, so an override can change all of them.
 [naked]
 void print_str(
     [register(HL)]

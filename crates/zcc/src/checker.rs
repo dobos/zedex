@@ -52,7 +52,7 @@ use crate::messages::{
     MessageKind, Place, Problem, apply_levels, combine_problems,
 };
 use crate::program::Program;
-use crate::tree::{AllowanceKind, Storage};
+use crate::tree::{Adjustment, AllowanceKind, Storage};
 
 mod attributes;
 pub(crate) mod checked;
@@ -106,6 +106,10 @@ pub struct Checker<'a> {
     sections: BTreeMap<&'a str, usize>,
     /// All functions with `override`.
     overrides: Vec<usize>,
+    /// Each `override` with only a name, and its file.
+    adjustments: Vec<(usize, &'a Adjustment)>,
+    /// The same by the symbol of the function, without mistakes.
+    adjusted: BTreeMap<usize, (usize, &'a Adjustment)>,
 
     // Answers, by the place on the list. Nothing stands for a mistake.
     types: BTreeMap<usize, Option<KnownType>>,
@@ -207,6 +211,8 @@ impl<'a> Checker<'a> {
             names: BTreeMap::new(),
             sections: BTreeMap::new(),
             overrides: vec![],
+            adjustments: vec![],
+            adjusted: BTreeMap::new(),
             types: BTreeMap::new(),
             values: BTreeMap::new(),
             layouts: BTreeMap::new(),
@@ -227,6 +233,7 @@ impl<'a> Checker<'a> {
         };
         checker.collect_names();
         checker.exchange_functions();
+        checker.apply_adjustments();
         for index in 0..checker.symbols.len() {
             checker.resolve_symbol(index);
         }

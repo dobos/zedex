@@ -130,6 +130,9 @@ impl<'a> Checker<'a> {
                 let kind = SymbolKind::Section(section);
                 self.add_symbol(&section.name, section.place, kind);
             }
+            DeclarationKind::Adjustment(adjustment) => {
+                self.adjustments.push((self.position.source, adjustment));
+            }
         }
     }
 

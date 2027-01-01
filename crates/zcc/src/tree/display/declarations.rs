@@ -46,6 +46,10 @@ impl Declaration {
                 label: format!("section {}", section.name),
                 children: build_value_nodes(&section.entries),
             },
+            DeclarationKind::Adjustment(adjustment) => Node {
+                label: format!("override {}", adjustment.name),
+                children: build_attribute_nodes(&adjustment.attributes),
+            },
         };
         let mut text = String::new();
         node.draw("", "", &mut text);
@@ -176,6 +180,10 @@ impl Display for Declaration {
             DeclarationKind::Alias(alias) => write!(formatter, "{alias}"),
             DeclarationKind::Section(section) => {
                 write!(formatter, "{section}")
+            }
+            DeclarationKind::Adjustment(adjustment) => {
+                write_attributes(formatter, &adjustment.attributes)?;
+                write!(formatter, "override {};", adjustment.name)
             }
         }
     }

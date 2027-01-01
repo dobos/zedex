@@ -365,3 +365,5 @@ Move each item to "Settled", with the date, once agreed.
 | D325 | ZC: `print_str` prints a string that exists already (owner, also the name). ZC has no overloading and will not get it (owner), so the compiler never calls another function because of an argument; at most, a warning names the better one. `print_str` is **built** | 2027-01-01 |
 | D326 | ZC: the library of a ROM says where a program can be, so that programs need no section of their own (owner). The details are open, see [zc_implementation](zc_implementation.md) | 2027-01-01 |
 | D327 | ZC: `import <strings.zc> use section SLOW;` puts a file into a section (owner). To be built together with the banks. Changes D112, where only the file itself could say it | 2027-01-01 |
+| D328 | ZC: `[changes]` of a function with `override` does not have to match that of the old one (owner). Changes D290 in this point. The agent added the warning `C1013` for functions that assembly calls. **Built** | 2027-01-01 |
+| D329 | ZC: `[section(FAST)] override print_at;` moves a function of a library without repeating it (owner agreed to the proposal). What else can be changed in this way is open. **Built** | 2027-01-01 |

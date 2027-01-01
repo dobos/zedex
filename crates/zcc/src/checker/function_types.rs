@@ -183,9 +183,11 @@ impl<'a> Checker<'a> {
             return Some(text.to_string());
         }
         self.find_call_difference(own, other)
+            .or_else(|| self.find_change_difference(own, other))
     }
 
     /// Find why a function cannot be called in the same way as another one.
+    /// Which registers it changes is not compared.
     ///
     /// # Arguments
     /// * `own` - The symbol of the function, or of the type of one.
@@ -230,6 +232,24 @@ impl<'a> Checker<'a> {
         }
         let attributes = (&functions.0.attributes, &functions.1.attributes);
         find_attribute_difference(attributes.0, attributes.1)
+    }
+
+    /// Find a register that a function changes, but not another one.
+    ///
+    /// # Arguments
+    /// * `own` - The symbol of the function, or of the type of one.
+    /// * `other` - That of the other one.
+    ///
+    /// # Returns
+    /// Words that describe the first difference. Nothing if all that the
+    /// function changes is also changed by the other one.
+    pub(super) fn find_change_difference(
+        &self,
+        own: usize,
+        other: usize,
+    ) -> Option<String> {
+        let own = &self.get_function(own)?.attributes;
+        find_extra_change(own, &self.get_function(other)?.attributes)
     }
 }
 
@@ -278,7 +298,8 @@ fn get_register<'a>(
     }
 }
 
-/// Find a difference between the attributes of a function and of a type.
+/// Find a difference between the attributes of a function and of a type, except
+/// for the registers that change.
 ///
 /// # Arguments
 /// * `own` - Those of the function.
@@ -308,6 +329,22 @@ fn find_attribute_difference(
     {
         return Some("it can come back, it is not noreturn".to_string());
     }
+    None
+}
+
+/// Compare the registers that two functions change.
+///
+/// # Arguments
+/// * `own` - The attributes of the function.
+/// * `wanted` - Those of the other one, or of a type.
+///
+/// # Returns
+/// The first register that only the function changes, in words. Nothing if
+/// there is none.
+fn find_extra_change(
+    own: &[Attribute],
+    wanted: &[Attribute],
+) -> Option<String> {
     let allowed = find_attribute(wanted, "changes");
     let changes = find_attribute(own, "changes");
     if allowed.is_some() && changes.is_none() {

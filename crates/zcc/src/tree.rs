@@ -287,6 +287,20 @@ pub enum DeclarationKind {
     Alias(Alias),
     /// `section ROM { start = 0; }`
     Section(Section),
+    /// `[section(ROM)] override f;`
+    Adjustment(Adjustment),
+}
+
+/// An adjustment moves a function that is declared somewhere else, usually in
+/// a library. Everything else about the function stays.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Adjustment {
+    /// The attributes in front, which count instead of those of the function.
+    pub attributes: Vec<Attribute>,
+    /// The name of the function.
+    pub name: String,
+    /// Where its name is.
+    pub place: Place,
 }
 
 /// A structure is a type with several fields.

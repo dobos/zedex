@@ -19,8 +19,8 @@ use super::Parser;
 use crate::lexer::TokenKind;
 use crate::messages::Problem;
 use crate::tree::{
-    Attribute, Declaration, DeclarationKind, Direction, Function, Parameter,
-    Storage, Type,
+    Adjustment, Attribute, Declaration, DeclarationKind, Direction, Function,
+    Parameter, Storage, Type,
 };
 use crate::words::{Keyword, Sign};
 
@@ -51,6 +51,17 @@ impl Parser<'_> {
         let is_external = self.take_keyword(Keyword::Extern);
         let is_inline = !is_external && self.take_keyword(Keyword::Inline);
         is_override = is_override || self.take_keyword(Keyword::Override);
+        let is_alone = !is_external && !is_inline;
+        if is_override && is_alone && self.has_sign(1, Sign::Semicolon) {
+            let adjustment = Adjustment {
+                attributes,
+                place: self.find_place(),
+                name: self.take_free_name()?,
+            };
+            self.take_end()?;
+            let kind = DeclarationKind::Adjustment(adjustment);
+            return Ok(Declaration { kind, place });
+        }
         if let Some(TokenKind::Name(name)) = self.peek(0) {
             if self.has_sign(1, Sign::OpenBracket) {
                 let text = format!(

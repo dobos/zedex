@@ -334,7 +334,9 @@ fn verify_overrides() {
 
     let source = "import <rom.zc>;
         import <multiply.zc>;
-        section PROGRAM { start = 0x8000; size = 0x7F58; default; }
+        section PROGRAM { start = 0x8000; size = 0x4000; default; }
+        section FAST { start = 0xC000; size = 0x100; }
+        [section(FAST)] override print_str;
         [naked, changes(AF)] override u8 multiply_u8(
             [register(A)] u8 left, [register(L)] u8 right
         ) { asm { SUB L
@@ -346,7 +348,10 @@ fn verify_overrides() {
     fs::write(&path, source).unwrap();
     let path = path.to_str().unwrap();
     let debugger = run_source(path, "override_operator", "0 OK, 10:3");
-    assert_eq!(read_line(debugger.get_machine(), &rom, 0), "7");
+    let machine = debugger.get_machine();
+    assert_eq!(read_line(machine, &rom, 0), "7");
+    // LD A,(HL), the first instruction of print_str.
+    assert_eq!(machine.peek_memory(0xC000), 0x7E);
 }
 
 /// Verify second buffers from the library, and that BASIC has the last word if

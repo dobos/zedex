@@ -29,6 +29,8 @@ pub(super) enum Owner {
     Local,
     Structure,
     Assembly,
+    /// An `override` with nothing but the name of a function.
+    Adjustment,
 }
 
 impl Owner {
@@ -45,6 +47,7 @@ impl Owner {
             Self::Local => "a local variable",
             Self::Structure => "a struct",
             Self::Assembly => "an asm block",
+            Self::Adjustment => "an override with only a name",
         }
     }
 }
@@ -100,6 +103,7 @@ const RULES: [Rule; 12] = [
             Owner::Local,
             Owner::Structure,
             Owner::Assembly,
+            Owner::Adjustment,
         ],
         demand: Demand::Anything,
         example: "[banana]",
@@ -148,7 +152,7 @@ const RULES: [Rule; 12] = [
     },
     Rule {
         name: "section",
-        owners: &[Owner::Function, Owner::Variable],
+        owners: &[Owner::Function, Owner::Variable, Owner::Adjustment],
         demand: Demand::Name,
         example: "[section(SLOW)]",
     },
@@ -192,6 +196,10 @@ impl Checker<'_> {
                     DeclarationKind::Structure(structure) => {
                         let attributes = &structure.attributes;
                         self.check_attributes(attributes, Owner::Structure, 1);
+                    }
+                    DeclarationKind::Adjustment(adjustment) => {
+                        let attributes = &adjustment.attributes;
+                        self.check_attributes(attributes, Owner::Adjustment, 1);
                     }
                     DeclarationKind::Enumeration(_)
                     | DeclarationKind::Alias(_)
