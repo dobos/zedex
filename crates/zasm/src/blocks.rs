@@ -31,6 +31,11 @@ pub enum BlockKind {
         /// True behind `else`.
         has_else: bool,
     },
+    /// A part of a section with its own address.
+    Piece {
+        /// Where the lines outside of it go on.
+        outer: i32,
+    },
     /// Lines that are not used at all.
     Skipped,
 }
@@ -185,6 +190,16 @@ impl BlockStack {
         let is_routine =
             |block: &&Block| matches!(block.kind, BlockKind::Routine { .. });
         self.blocks.iter().rev().find(is_routine)
+    }
+
+    /// Find the part with its own address around the current line.
+    ///
+    /// # Returns
+    /// The block, or nothing outside of such parts.
+    pub fn find_piece(&self) -> Option<&Block> {
+        let is_piece =
+            |block: &&Block| matches!(block.kind, BlockKind::Piece { .. });
+        self.blocks.iter().find(is_piece)
     }
 
     /// Find the structure around the current line.

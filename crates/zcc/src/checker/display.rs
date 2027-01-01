@@ -96,6 +96,10 @@ impl Checker<'_> {
             Some(Placement::Address(address)) => {
                 format!("  at 0x{address:04X}")
             }
+            Some(Placement::Fixed(section, address)) => {
+                let name = self.symbols[*section].name;
+                format!("  in {name} at 0x{address:04X}")
+            }
             Some(Placement::Section(section)) => {
                 format!("  in {}", self.symbols[*section].name)
             }

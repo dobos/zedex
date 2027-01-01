@@ -260,7 +260,7 @@ fn verify_moved_functions() {
         ),
         (
             "[at(5), section(B)] u8 a; [!section] override a;",
-            "variable u8 a at 0x0005",
+            "variable u8 a in A at 0x0005",
         ),
         (
             "[section(B)] u8 a; [at(0x20)] override a;",

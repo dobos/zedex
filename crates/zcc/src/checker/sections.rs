@@ -12,7 +12,9 @@
 //! need the same memory. After that, each function and each global variable
 //! gets its place. The strongest wins:
 //!
-//! 1. `[at(0x4000)]`: this address, whatever the sections say.
+//! 1. `[at(0x4000)]`: this address. Unless it is `extern`, it belongs to the
+//!    section around it, and all else goes around it there. If sections with
+//!    different files are at the same place, `[section(SLOW)]` says which one.
 //! 2. `[section(SLOW)]` in front of it.
 //! 3. `use section SLOW;` at the top of its file.
 //! 4. The section that is `default`.
@@ -79,8 +81,10 @@ impl Area {
 /// A placement says where something is in memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Placement {
-    /// At a fixed address.
+    /// At a fixed address outside of all sections, or of something `extern`.
     Address(i64),
+    /// At a fixed address in a section, which is given by its symbol.
+    Fixed(usize, i64),
     /// Somewhere in a section, which is given by its symbol.
     Section(usize),
 }
@@ -366,22 +370,32 @@ impl Checker<'_> {
         let mut overridden = None;
         if let Some((source, found)) = self.overridden_places.get(&index) {
             let own = self.list_own_attributes(index);
-            let chosen = ["at", "section"].iter().find_map(|name| {
-                let changed = find_attribute(&found.attributes, name);
-                let is_removed =
-                    find_removed_attribute(&found.attributes, name).is_some();
-                let kept = || find_attribute(own, name).map(|a| (a, false));
-                let kept = (!is_removed).then(kept).flatten();
-                changed.map(|a| (a, true)).or(kept)
-            });
+            let find = |name| find_attribute(&found.attributes, name);
+            let keep = |name| {
+                let removed = find_removed_attribute(&found.attributes, name);
+                find_attribute(own, name).filter(|_| removed.is_none())
+            };
+            // A new address can be in any section. An old one is stronger.
+            let chosen = match (find("at"), keep("at"), find("section")) {
+                (Some(address), _, section) => vec![Some(address), section],
+                (None, Some(address), _) => {
+                    vec![Some(address), keep("section")]
+                }
+                (None, None, Some(section)) => vec![Some(section)],
+                (None, None, None) => vec![keep("section")],
+            };
+            let chosen: Vec<_> = chosen.into_iter().flatten().collect();
             // What stays is in the file of the symbol, with its mistakes.
-            if chosen.is_none_or(|(_, is_changed)| is_changed) {
+            let is_kept = chosen.iter().any(|attribute| {
+                own.iter().any(|other| std::ptr::eq(*attribute, other))
+            });
+            if !is_kept {
                 self.position.source = *source;
                 place = found.place;
             }
-            let chosen = chosen.map(|(attribute, _)| attribute);
-            overridden = Some(chosen.map_or(&[][..], std::slice::from_ref));
+            overridden = Some(chosen.into_iter().cloned().collect::<Vec<_>>());
         }
+        let overridden = overridden.as_deref();
         match symbol.kind {
             SymbolKind::Function(function) => {
                 let contents = Contents {
@@ -448,6 +462,10 @@ impl Checker<'_> {
             Placement::Address(address) => {
                 intermediate::Placement::Address(address)
             }
+            Placement::Fixed(section, address) => {
+                let name = self.symbols[section].name.to_string();
+                intermediate::Placement::Fixed(name, address)
+            }
             Placement::Section(section) => {
                 let name = self.symbols[section].name.to_string();
                 intermediate::Placement::Section(name)
@@ -491,7 +509,9 @@ impl Checker<'_> {
     ) -> Option<intermediate::Placement> {
         let symbol = &self.symbols[index];
         let own = match self.placements.get(&index) {
-            Some(Placement::Section(section)) => Some(*section),
+            Some(
+                Placement::Section(section) | Placement::Fixed(section, _),
+            ) => Some(*section),
             _ => None,
         };
         let base = self.find_file_section(symbol.source);
@@ -537,7 +557,9 @@ impl Checker<'_> {
         let function = self.position.symbol;
         let base = match function.and_then(|index| self.placements.get(&index))
         {
-            Some(Placement::Section(section)) => Some(*section),
+            Some(
+                Placement::Section(section) | Placement::Fixed(section, _),
+            ) => Some(*section),
             _ => self.find_base_section(),
         };
         let place = variable.place;
@@ -602,26 +624,51 @@ impl Checker<'_> {
         base: Option<usize>,
         is_external: bool,
     ) -> Option<Placement> {
+        let mut address = None;
         if let Some(attribute) = find_attribute(contents.attributes, "at") {
             // A mistake in it was reported with the attributes.
             let value = attribute.values.first()?;
             let known = KnownType::new(KnownKind::U16);
-            return self.calculate_for(value, &known).map(Placement::Address);
+            address = Some((self.calculate_for(value, &known)?, attribute));
         }
         if is_external {
-            return None;
+            return address.map(|(address, _)| Placement::Address(address));
         }
-        let section = match find_attribute(contents.attributes, "section") {
+        let wanted = match find_attribute(contents.attributes, "section") {
             Some(attribute) => {
                 let (name, place) = find_name(attribute)?;
-                self.find_section(name, place)?
+                Some(self.find_section(name, place)?)
             }
-            None => base?,
+            None => None,
+        };
+        let section = match address {
+            None => wanted.or(base)?,
+            Some((address, attribute)) => {
+                let found = self.find_section_around(address, wanted, base);
+                match found {
+                    Ok(Some(section)) => section,
+                    // The program may have no sections yet.
+                    Ok(None) => return Some(Placement::Address(address)),
+                    Err(text) => {
+                        let kind = MessageKind::WrongContents;
+                        self.report(attribute.place, kind, text);
+                        return None;
+                    }
+                }
+            }
         };
         let area = self.areas.get(&section)?;
         let name = contents.name;
         let section_name = self.symbols[section].name;
-        let text = if contents.is_changed && area.is_read_only {
+        let text = if contents.is_changed
+            && area.is_read_only
+            && address.is_some()
+        {
+            format!(
+                "{name} would be in {section_name}, which is readonly; a \
+                 variable needs an address in another section"
+            )
+        } else if contents.is_changed && area.is_read_only {
             format!(
                 "{name} would be in {section_name}, which is readonly; \
                  [variables(NAME)] at this section sends them to another one"
@@ -634,10 +681,70 @@ impl Checker<'_> {
                  are no bytes for it; it needs another section"
             )
         } else {
-            return Some(Placement::Section(section));
+            return Some(match address {
+                Some((address, _)) => Placement::Fixed(section, address),
+                None => Placement::Section(section),
+            });
         };
         self.report(contents.place, MessageKind::WrongContents, text);
         None
+    }
+
+    /// Find the section to which an address belongs.
+    ///
+    /// # Arguments
+    /// * `address` - The address.
+    /// * `wanted` - The section in the source, if it says one.
+    /// * `base` - Where all goes without an attribute. It is the right one of
+    ///   several.
+    ///
+    /// # Returns
+    /// The section, or nothing if none has this address.
+    ///
+    /// # Errors
+    /// Fails if the address is not in the section that is wanted, or if
+    /// several have it.
+    fn find_section_around(
+        &self,
+        address: i64,
+        wanted: Option<usize>,
+        base: Option<usize>,
+    ) -> Result<Option<usize>, String> {
+        let get_range = |area: &Area| {
+            let start = area.start?;
+            Some(start..start + area.size?)
+        };
+        let has_address = |area: &Area| {
+            get_range(area).is_some_and(|range| range.contains(&address))
+        };
+        if let Some(section) = wanted {
+            let area = self.areas.get(&section);
+            let range = area.and_then(get_range);
+            // A mistake in the section is reported there.
+            let Some(range) = range.filter(|r| !r.contains(&address)) else {
+                return Ok(Some(section));
+            };
+            return Err(format!(
+                "0x{address:04X} is not in {}, 0x{:04X} to 0x{:04X}",
+                self.symbols[section].name,
+                range.start,
+                range.end - 1
+            ));
+        }
+        let found = self.areas.iter().filter(|(_, area)| has_address(area));
+        let found: Vec<_> = found.map(|(section, _)| *section).collect();
+        match (base.filter(|base| found.contains(base)), &found[..]) {
+            (Some(base), _) => Ok(Some(base)),
+            (None, [first, second, ..]) => {
+                let [first, second] =
+                    [first, second].map(|index| self.symbols[*index].name);
+                Err(format!(
+                    "0x{address:04X} is in {first} and in {second}; \
+                     [section({first})] says which one"
+                ))
+            }
+            (None, found) => Ok(found.first().copied()),
+        }
     }
 }
 

@@ -127,7 +127,9 @@ impl Location {
     /// The address, or nothing if it is not a fixed one.
     pub fn get_address(&self) -> Option<i64> {
         match self.placement {
-            Some(Placement::Address(address)) => Some(address),
+            Some(
+                Placement::Address(address) | Placement::Fixed(_, address),
+            ) => Some(address),
             _ => None,
         }
     }
@@ -136,8 +138,10 @@ impl Location {
 /// A placement is a place in memory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Placement {
-    /// A fixed address.
+    /// A fixed address outside of all sections, or of something `extern`.
     Address(i64),
+    /// A fixed address in the section with this name.
+    Fixed(String, i64),
     /// Somewhere in the section with this name.
     Section(String),
 }

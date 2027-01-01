@@ -160,6 +160,8 @@ pub struct Area {
     pub end: i32,
     /// The address behind the last one that is allowed.
     pub limit: i32,
+    /// How many bytes are used. Gaps do not count.
+    pub size: usize,
 }
 
 /// An image is a block of memory.

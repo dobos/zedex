@@ -111,6 +111,8 @@ pub enum MessageKind {
     WrongRegisterList = 508,
     /// An `assert` whose condition is not true.
     FailedAssertion = 509,
+    /// A `place` where none can be, or something that cannot be in one.
+    WrongPlace = 510,
 
     // Addresses and sections.
     /// A number that is no address.

@@ -471,6 +471,40 @@ fn verify_sections() {
     assert!(program.parts[0].image.bytes.ends_with(b"Moon\0"));
 }
 
+/// Verify that all goes around what has a fixed address.
+#[test]
+fn verify_fixed_addresses() {
+    let text = write_source(
+        "[at(0x8000)] naked void start() { asm { JP main } }\n\
+         [at(0x8006)] naked void tick() { asm { RET } }\n\
+         [at(0x8004)] const u8[1] LIMITS = { 4 };\n\
+         u8 small; u16 pair = 5;\n\
+         void main() { small = LIMITS[0]; }\n",
+    );
+    let program = assemble_text(&text);
+    for (name, address) in [
+        ("start", 0x8000),
+        ("LIMITS", 0x8004),
+        ("tick", 0x8006),
+        ("main", 0x8007),
+        // The gaps in front are large enough for one byte each.
+        ("small", 0x8003),
+    ] {
+        assert_eq!(program.names[name].value, address, "{name}\n{text}");
+    }
+    let image = program.image.unwrap();
+    assert_eq!((image.start, image.bytes[4]), (0x8000, 4));
+    // Without a fixed address, nothing is different.
+    assert!(!write_source("void main() { }").contains("place"));
+    let faults = list_faults(&format!(
+        "{SECTION}[at(0x1000)] u8 a;\n[at(0x1000)] void f() {{ }}\n"
+    ));
+    assert_eq!(faults.len(), 2);
+    for (_, text) in faults {
+        assert!(text.starts_with("0x1000 is in no section"), "{text}");
+    }
+}
+
 /// Verify where constant lists of functions go.
 #[test]
 fn verify_local_constants() {
@@ -512,7 +546,7 @@ fn verify_missing_places() {
 fn verify_gaps() {
     let source = "[at(0xA000), size(10), noload] section RAM;\n\
                   [section(RAM)] u8 count;\n\
-                  [at(0x9000)] u8 fixed;\n\
+                  [at(0xA001)] u8 fixed;\n\
                   u8 multiply(u8 x) { return x * x; }\n\
                   u8 divide(u8 x) { return x / 3; }\n";
     let faults = list_faults(&format!("{SECTION}{source}"));

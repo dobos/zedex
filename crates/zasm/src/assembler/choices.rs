@@ -2,13 +2,14 @@
 //!
 //! Some choices depend on the whole program: whether a jump reaches its
 //! target, whether anything uses an optional routine, and which texts are
-//! stored at `strings`. But the addresses depend on these choices.
+//! stored at `strings`. Where a `place` without an address goes depends on the
+//! sizes of all others. But the addresses depend on these choices.
 //!
 //! So the assembler starts with a guess: all jumps are short, no optional
-//! routine is used, and there are no texts. After both passes it compares the
-//! guess with the program. If something is different, it corrects the choice
-//! and starts again. A jump that has become long stays long, so this comes
-//! to an end.
+//! routine is used, there are no texts, and one `place` follows the other.
+//! After both passes it compares the guess with the program. If something is
+//! different, it corrects the choice and starts again. A jump that has become
+//! long stays long, so this comes to an end.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -31,6 +32,10 @@ pub struct Choices {
     pub far_jumps: BTreeSet<JumpPlace>,
     /// Texts that are stored at `strings`, as they are in memory.
     pub texts: Vec<Vec<u8>>,
+    /// Address and size of each `place`, in the order of the source.
+    pub places: Vec<(i32, i32)>,
+    /// How many attempts there were before.
+    pub attempts: usize,
 }
 
 /// A near jump is one that was placed in the short form.
@@ -58,11 +63,13 @@ impl Assembler<'_> {
             // the jumps are chosen anew.
             choices.used_routines.extend(missed);
             choices.far_jumps.clear();
+            choices.places.clear();
             return Some(choices);
         }
         if self.texts.has_place() {
             choices.texts = self.texts.list_texts();
         }
+        choices.places = self.place_pieces();
         for jump in &self.near_jumps {
             let names = ScopedNames {
                 table: &self.names,

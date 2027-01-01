@@ -29,6 +29,9 @@ pub enum Statement {
     Section(String, Option<SectionSettings>),
     /// The beginning of a routine with its registers.
     Routine(String, Interface),
+    /// The beginning of lines that stay together: at this address, or where
+    /// there is room.
+    Place(Option<Expression>),
     /// The beginning of a structure with the offset of its first field.
     Struct(String, Expression),
     /// The beginning of lines that are used only if a value is not 0.
@@ -111,8 +114,9 @@ pub struct Field {
 const LATER_STATEMENTS: [&str; 1] = ["RELOCATE"];
 
 /// Statements that begin a block.
-const BLOCK_WORDS: [&str; 6] =
-    ["IF", "MACRO", "PROC", "RELOCATE", "REPEAT", "STRUCT"];
+const BLOCK_WORDS: [&str; 7] = [
+    "IF", "MACRO", "PLACE", "PROC", "RELOCATE", "REPEAT", "STRUCT",
+];
 
 /// Words that can stand in front of a statement that begins a block.
 const BLOCK_PREFIXES: [&str; 2] = ["EXPORT", "OPTIONAL"];
@@ -341,6 +345,9 @@ fn parse_statement(tokens: &[Token]) -> Result<Statement, Problem> {
         }
         "SECTION" => parse_section(rest),
         "STRUCT" => parse_struct(rest),
+        "PLACE" if rest.is_empty() => Ok(Statement::Place(None)),
+        "PLACE" => Expression::parse(rest)
+            .map(|address| Statement::Place(Some(address))),
         "PROC" => {
             let (name, rest) = split_name(word, rest)?;
             Ok(Statement::Routine(name, Interface::parse(rest)?))

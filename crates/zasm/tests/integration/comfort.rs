@@ -388,6 +388,11 @@ fn verify_sizes() {
      3       6  s1
 ";
     assert_eq!(build_size_report(&assemble_text(source)), expected);
+    // Gaps are free.
+    let gaps = "section s1, start = 4, size = 9\nbyte 1\n\
+                place 9\nbyte 2\nend";
+    let report = build_size_report(&assemble_text(gaps));
+    assert!(report.ends_with("     2       7  s1\n"), "{report}");
 
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("sizes.asm");
     fs::write(&path, format!("{source}\njump 500\n")).unwrap();

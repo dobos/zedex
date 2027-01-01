@@ -6,12 +6,14 @@
 //! fills in the values.
 //!
 //! This file has the first pass. `expansion` inserts macros and repetitions,
-//! `texts` stores the texts of instructions, and `second_pass` completes the
+//! `texts` stores the texts of instructions, `pieces` looks for gaps between
+//! fixed addresses, and `second_pass` completes the
 //! program. A few statements need to know the whole program before the first
 //! pass; `choices` explains how both passes are repeated for them.
 
 mod choices;
 mod expansion;
+mod pieces;
 mod second_pass;
 mod texts;
 
@@ -43,6 +45,7 @@ use crate::target::{FAR_JUMP_WARNING, MEMORY_SIZE};
 use crate::text::TextForm;
 use choices::{Choices, NearJump};
 use expansion::Collection;
+use pieces::Piece;
 use second_pass::Attempt;
 use texts::TextPool;
 
@@ -105,6 +108,7 @@ pub fn assemble(
             Attempt::Complete(result) => return result,
             Attempt::Repeat(choices) => choices,
         };
+        choices.attempts += 1;
     }
     Err(describe_error(MessageKind::UnsettledAddresses.describe(
         "the addresses do not settle; does an if depend on them?",
@@ -118,6 +122,8 @@ struct PlacedLine {
     text: Vec<u8>,
     /// Index of the section.
     section: usize,
+    /// Index of the piece around it, if there is one.
+    piece: Option<usize>,
     address: i32,
     scope: String,
     has_label: bool,
@@ -224,6 +230,10 @@ struct Assembler<'a> {
     sections: Vec<Section>,
     /// Index of the current section.
     section: usize,
+    /// All parts of sections with an address of their own.
+    pieces: Vec<Piece>,
+    /// Index of the current one.
+    piece: Option<usize>,
     blocks: BlockStack,
     /// The routine or label to which local names belong.
     scope: String,
@@ -301,6 +311,8 @@ impl<'a> Assembler<'a> {
             warnings: Vec::new(),
             sections: vec![Section::default()],
             section: 0,
+            pieces: Vec::new(),
+            piece: None,
             blocks: BlockStack::default(),
             scope: String::new(),
         }
@@ -380,6 +392,7 @@ impl<'a> Assembler<'a> {
             number: line.number,
             text: line.text.clone(),
             section: self.section,
+            piece: self.piece,
             address: self.get_address(),
             scope: String::new(),
             has_label: false,
@@ -732,17 +745,23 @@ impl<'a> Assembler<'a> {
                 self.build_padding(address)?
             }
             Statement::Origin(address) => {
+                self.verify_outside_piece("org")?;
                 let address = self.calculate_now(&address)?;
                 self.sections[self.section].set_address(address)?;
                 placed.address = address;
                 Content::Empty
             }
             Statement::Section(name, settings) => {
+                self.verify_outside_piece("section")?;
                 self.switch_section(placed, name, settings)?;
                 Content::Empty
             }
             Statement::Routine(name, interface) => {
                 self.begin_routine(placed, name, interface)?;
+                Content::Empty
+            }
+            Statement::Place(address) => {
+                self.begin_piece(placed, address.as_ref())?;
                 Content::Empty
             }
             Statement::Struct(name, start) => {
@@ -1059,6 +1078,7 @@ impl<'a> Assembler<'a> {
                 start,
                 offset,
             } => self.names.set_size(&name, offset - start),
+            BlockKind::Piece { outer } => self.end_piece(outer),
             BlockKind::Condition { .. } | BlockKind::Skipped => {}
         }
         Ok(())

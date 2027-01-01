@@ -120,6 +120,93 @@ fn verify_bytes() {
     }
 }
 
+/// Verify that lines go around fixed addresses.
+#[test]
+fn verify_places() {
+    let section = "section s, start = 4, size = 16\n";
+    let cases: [(&str, &[u8]); 9] = [
+        ("place 6\nbyte 1\nend\nbyte 2", &[2, 0, 1]),
+        // The first gap that is large enough, in the order of the source.
+        (
+            "place 7\nbyte 1\nend place\nplace\nbyte 2, 2, 2, 2\nend\n\
+             place\nbyte 3, 3\nend\nplace\nbyte 4\nend",
+            &[3, 3, 4, 1, 2, 2, 2, 2],
+        ),
+        // Lines outside come first, also if they are behind in the source.
+        (
+            "place\nbyte 1, 1\nend\nplace 5\nbyte 2\nend\nbyte 3",
+            &[3, 2, 1, 1],
+        ),
+        // Names, and a jump over others.
+        (
+            "place 8\nproc foo\njump q\n.x: JR .x\nend\nend\n\
+             place\nq: JR q\nend",
+            &[0x18, 0xFE, 0, 0, 0x18, 0xFA, 0x18, 0xFE],
+        ),
+        // What is left out needs no gap.
+        (
+            "place 5\nbyte 1\nend\nplace\noptional proc foo\nRET\nend\nend\n\
+             place\nbyte 2\nend",
+            &[2, 1],
+        ),
+        (
+            "place 7\nword foo\nend\nplace\noptional proc foo\nRET\nend\nend",
+            &[0xC9, 0, 0, 4, 0],
+        ),
+        // A text of an instruction gets a gap, too.
+        (
+            "place 4\nLD HL,\"a\"\nend\nplace 8\nbyte 1\nend",
+            &[0x21, 9, 0, 0, 1, b'a', 0],
+        ),
+        // At 8, this piece has 1 byte and would fit into the gap. But there, it
+        // would have 5.
+        (
+            "place 7\nbyte 1\nend\nplace\nalign 8\nbyte 2\nend",
+            &[0, 0, 0, 1, 2],
+        ),
+        ("place 6\nend\nbyte 1, sizeof(s)", &[1, 2]),
+    ];
+    for (source, expected) in cases {
+        let image = assemble_text(&format!("{section}{source}")).image.unwrap();
+        assert_eq!(image.start, 4, "{source}");
+        assert_eq!(image.bytes, expected, "{source}");
+    }
+    // Names in different sections do not disturb each other.
+    let program = assemble_text(
+        "section one, start = 0, size = 9\n\
+         section two, start = 9, size = 9\nplace 9\nbyte 1\nend\n\
+         section one\nplace\nbyte 2\nend\nbyte 3\n\
+         section two\nplace\nbyte 4\nend",
+    );
+    let bytes = program.image.unwrap().bytes;
+    assert_eq!(bytes, [3, 2, 0, 0, 0, 0, 0, 0, 0, 1, 4]);
+    for (source, expected) in [
+        ("place 3\nend", "2: error Z0602"),
+        ("place 5\nplace\nend\nend", "3: error Z0510"),
+        ("proc foo\nplace 5\nend\nend", "3: error Z0510"),
+        ("place 5\norg 6\nend", "3: error Z0510"),
+        ("place 5\nsection s\nend", "3: error Z0510"),
+        ("place 5\nbyte 1", "2: error Z0501"),
+        (
+            "place 5\nbyte 1, 1\nbyte 2\nend\nplace 5\nbyte 3\nbyte 4, 4\n\
+             end",
+            "7: error Z0607: this needs the same memory as test.asm:3",
+        ),
+        ("place 19\nbyte 1, 1\nend", "3: error Z0606"),
+        (
+            "place 18\nbyte 1\nend\nplace\nspace 15\nend",
+            "6: error Z0606",
+        ),
+    ] {
+        let source = format!("{section}{source}");
+        let errors = assemble_files(&source, "").expect_err(&source);
+        let text = errors[0].to_string();
+        let expected = format!("test.asm:{expected}");
+        assert!(text.starts_with(&expected), "{source}: {text}");
+        assert_eq!(errors.len(), 1, "{source}: {errors:?}");
+    }
+}
+
 /// Verify the messages for wrong programs.
 #[test]
 fn verify_errors() {

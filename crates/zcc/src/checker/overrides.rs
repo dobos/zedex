@@ -245,6 +245,7 @@ impl<'a> Checker<'a> {
                  has an address, [at(ADDRESS)]"
             )
         } else if find_attribute(own, "at").is_some()
+            && find_attribute(attributes, "at").is_none()
             && find_removed_attribute(attributes, "at").is_none()
         {
             format!(

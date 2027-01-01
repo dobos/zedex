@@ -37,12 +37,8 @@ pub fn build_size_report(program: &Program) -> String {
     for area in sections {
         text += heading;
         heading = "";
-        text += &format!(
-            "{:>6}  {:>6}  {}\n",
-            area.end - area.start,
-            area.limit - area.end,
-            area.name
-        );
+        let free = area.limit - area.start - area.size as i32;
+        text += &format!("{:>6}  {free:>6}  {}\n", area.size, area.name);
     }
     text
 }

@@ -13,6 +13,7 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use zasm::assembler::assemble;
+use zasm::messages::MessageKind;
 use zasm::program::SourceMessage;
 use zasm::results::{
     ResultFile, ResultPaths, build_results, describe_program, write_results,
@@ -21,8 +22,7 @@ use zasm::sizes::build_size_report;
 
 use crate::lowering::Translation;
 use crate::target::{
-    Fault, find_assembly_source, find_insertion_source, find_start,
-    write_program,
+    Fault, find_assembly_source, find_line_source, find_start, write_program,
 };
 
 /// Result settings say what the compiler writes.
@@ -108,8 +108,18 @@ pub fn write_files(
                     message.path = file.to_path_buf();
                     message.line = line;
                 }
-                let problem = &mut message.problem.text;
-                *problem = locate_insertion(program, &text, &path, problem);
+                let problem = &mut message.problem;
+                problem.text =
+                    locate_insertion(program, &text, &path, &problem.text);
+                // Without a fixed address, it is not the fault of a line.
+                let is_placed = match problem.kind {
+                    MessageKind::RepeatedAddress => true,
+                    MessageKind::SectionFull => text.contains("\nplace 0x"),
+                    _ => false,
+                };
+                if is_placed {
+                    locate_placement(program, &text, &path, message);
+                }
             }
             write_results(&results, &sources).map_err(Failure::Files)?;
             return Err(Failure::Assembler(messages));
@@ -150,10 +160,43 @@ fn locate_insertion(
     let start = format!("(used in {}:", path.display());
     let found = message.rsplit_once(&start).and_then(|(before, rest)| {
         let number = rest.strip_suffix(')')?.parse().ok()?;
-        let (file, line) = find_insertion_source(program, text, number)?;
+        let (file, line) = find_line_source(program, text, number)?;
         Some(format!("{before}(used in {}:{line})", file.display()))
     });
     found.unwrap_or_else(|| message.to_string())
+}
+
+/// Put the lines of the source into a message about a fixed address: two
+/// things need it, or the section ends too early.
+///
+/// # Arguments
+/// * `program` - The program.
+/// * `text` - Its text for the assembler.
+/// * `path` - The path of this text.
+/// * `message` - The message. At its end can be the other line, as
+///   `game.asm:53`.
+fn locate_placement(
+    program: &Translation,
+    text: &str,
+    path: &Path,
+    message: &mut SourceMessage,
+) {
+    let find = |number| find_line_source(program, text, number);
+    let start = format!("{}:", path.display());
+    let other = message.problem.text.rsplit_once(&start);
+    let other = other.and_then(|(before, number)| {
+        let (file, line) = find(number.parse().ok()?)?;
+        Some(format!("{before}{}:{line}", file.display()))
+    });
+    if let Some(text) = other {
+        message.problem.text = text;
+    }
+    if message.path == path
+        && let Some((file, line)) = find(message.line)
+    {
+        message.path = file.to_path_buf();
+        message.line = line;
+    }
 }
 
 #[cfg(test)]

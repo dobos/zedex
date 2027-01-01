@@ -124,21 +124,19 @@ impl Assembler<'_> {
     }
 
     /// Place all texts at the ends of the sections that use them first, if
-    /// there is no statement `strings`.
+    /// there is no statement `strings`. With `place`, each goes to a gap.
     pub(super) fn place_remaining_texts(&mut self) {
         if self.texts.has_place() {
             return;
         }
         for text in std::mem::take(&mut self.texts.texts) {
-            let section = &mut self.sections[text.section];
-            let address = section.address;
-            section.advance(text.bytes.len(), &text.path, text.number);
-            self.names.set_text_address(text.bytes.clone(), address);
-            self.lines.push(PlacedLine {
+            let address = self.sections[text.section].address;
+            let mut line = PlacedLine {
                 path: text.path.clone(),
                 number: text.number,
                 text: b"; a text of this line".to_vec(),
                 section: text.section,
+                piece: None,
                 address,
                 scope: String::new(),
                 has_label: false,
@@ -146,7 +144,14 @@ impl Assembler<'_> {
                 macro_use: text.macro_use.clone(),
                 is_inserted: true,
                 origin: None,
-            });
+            };
+            if !self.place_as_piece(&mut line) {
+                let section = &mut self.sections[text.section];
+                section.advance(text.bytes.len(), &text.path, text.number);
+            }
+            let address = line.address;
+            self.names.set_text_address(text.bytes.clone(), address);
+            self.lines.push(line);
             self.texts.texts.push(text);
         }
     }

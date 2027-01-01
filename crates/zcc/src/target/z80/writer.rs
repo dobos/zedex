@@ -24,6 +24,9 @@
 //! is empty is left out, since it would only make the program longer. With
 //! `line`, the debugger finds the way back to the source.
 //!
+//! If something in a section has a fixed address, as with `[at(0x0038)]`, all
+//! that is in this section stands in a `place`. Then `zasm` fills the gaps.
+//!
 //! A `naked inline` function becomes a macro, and each call of it a use of this
 //! macro. So every copy has local labels of its own, and the text stays as it
 //! is:
@@ -227,9 +230,16 @@ impl<'a> Writer<'a> {
         contents.extend(data.map(|data| (&*data.name, &data.location)));
         for (name, location) in contents {
             let section = match &location.placement {
-                Some(Placement::Section(section)) => section,
-                Some(Placement::Address(_)) => {
-                    self.add_gap(name, location, "[at] without extern");
+                Some(
+                    Placement::Section(section) | Placement::Fixed(section, _),
+                ) => section,
+                Some(Placement::Address(address)) => {
+                    let text = format!(
+                        "0x{address:04X} is in no section, so nobody would \
+                         store {}; if it is there already, it needs extern",
+                        describe_name(name)
+                    );
+                    self.add_mistake(location, text);
                     continue;
                 }
                 None => {
@@ -357,19 +367,33 @@ impl<'a> Writer<'a> {
     /// empty.
     fn write_section(&self, section: &Section) -> String {
         let is_inside = |location: &Location| match &location.placement {
-            Some(Placement::Section(name)) => *name == section.name,
+            Some(Placement::Section(name) | Placement::Fixed(name, _)) => {
+                *name == section.name
+            }
             _ => false,
         };
         let functions = self.codes.iter();
         let functions = functions.filter(|(function, _)| {
             is_inside(&function.location) && !function.is_inserted()
         });
-        let functions =
-            functions.map(|(function, code)| self.write_code(function, code));
+        let functions = functions.map(|(function, code)| {
+            (&function.location, self.write_code(function, code))
+        });
         let data = self.data.iter();
         let data = data.filter(|data| is_inside(&data.location));
-        let data = data.map(|data| self.write_data(data));
-        let contents: String = functions.chain(data).collect();
+        let data = data.map(|data| (&data.location, self.write_data(data)));
+        let contents: Vec<_> = functions.chain(data).collect();
+        let has_fixed = contents
+            .iter()
+            .any(|(location, _)| location.get_address().is_some());
+        let contents =
+            contents
+                .into_iter()
+                .map(|(location, text)| match has_fixed {
+                    true => self.write_piece(location, &text),
+                    false => text,
+                });
+        let contents: String = contents.collect();
         if contents.is_empty() {
             return contents;
         }
@@ -382,6 +406,31 @@ impl<'a> Writer<'a> {
             text += &format!(", file = {}", write_path(file));
         }
         text + "\n" + &contents
+    }
+
+    /// Write something that gets a place of its own in its section.
+    ///
+    /// # Arguments
+    /// * `location` - Where it is, in memory and in the source.
+    /// * `text` - Its text.
+    ///
+    /// # Returns
+    /// The same with lines around it. With `line`, messages find the source of
+    /// data, too.
+    fn write_piece(&self, location: &Location, text: &str) -> String {
+        let address = location.get_address();
+        let address = address.map(|address| format!(" 0x{address:04X}"));
+        let mut line = String::new();
+        // A function has lines of its own.
+        if !text.contains("    line ") {
+            let path = &self.program.paths[location.source];
+            let path = write_path(&find_whole_path(path));
+            line = format!("    line {path}, {}\n", location.place.line);
+        }
+        format!(
+            "\n{line}place{}{text}end place\n",
+            address.unwrap_or_default()
+        )
     }
 
     /// Write the `naked inline` functions that the program uses.
@@ -642,16 +691,17 @@ pub fn find_assembly_source<'a>(
     read_source_line(program, place?)
 }
 
-/// Find where the call is that inserts a `naked inline` function.
+/// Find the source of any line, such as the one that inserts a `naked inline`
+/// function.
 ///
 /// # Arguments
 /// * `program` - The program.
 /// * `text` - Its text for the assembler.
-/// * `number` - The line that uses the macro, counted from 1.
+/// * `number` - The line in this text, counted from 1.
 ///
 /// # Returns
 /// The path of the file and the line there.
-pub fn find_insertion_source<'a>(
+pub fn find_line_source<'a>(
     program: &'a Translation,
     text: &str,
     number: usize,

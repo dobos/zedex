@@ -35,6 +35,7 @@ const OPENING_LINES = [
     "Macro wait count",
     "repeat 8",
     "struct Note",
+    "place 0x0038",
 ];
 const CLOSING_LINES = ["end", "    end proc", "END IF ; text"];
 const OTHER_LINES = [
@@ -43,6 +44,7 @@ const OTHER_LINES = [
     "if: LD A,1",
     "end: RET",
     "section code",
+    "places 5",
     "process 1",
     "ending",
 ];

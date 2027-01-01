@@ -915,7 +915,7 @@ This is how checkers such as Clippy for Rust are built: many small rules, each w
 - **Lines:** `line "PATH", N` in front of the code of each source line, with the whole path. The debugger goes through these lines.
 - **Variables:** with `--debug-file`, `debug_type` and `debug_variable` tell the debugger types and places, see "Local variables of ZC" in [debugger](debugger.md).
 - **Mistakes** that only matter now: no section (D192) and an `extern` without an address (D208), both `C0813`, and a tape without `main`, `C0814`. All are reported at once, also gaps. If `zasm` rejects the text, `--assembly` still writes it. A full section is found by `zasm`, too.
-- **Missing:** `[at]` without `extern`, and anything in a `noload` section (10).
+- **Missing:** variables in a `noload` section (10.3).
 - **Tested** (2026-12-28): 36 random programs with 28,800 calls, with start values of all kinds, went through writer and assembler to the emulator. No difference to the interpreter; a wrong start value on purpose was found. `crates/zcc/tests/integration/spectrum.rs` loads `colors.zc` from a tape
   in the emulated Spectrum, compares the colors and waits for the `0 OK` of BASIC.
 - **Measured:** `colors.zc` has 236 bytes and needs 415,000 T-states to draw the 768 places once, so 540 T for each.
@@ -980,7 +980,12 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 9e-2 | The second set of registers in attributes of `extern` and `naked` functions, see below. Done | `zcc examples/z80/spectrum/bars.zc --show contents`; the same with `--tap FILE` |
 | 9e-3 | `naked inline` functions, and `naked` as a word instead of an attribute, see below. Done | `zcc examples/z80/spectrum/stripes.zc --show contents`; the same with `--tap` |
 | later | `[interrupt]` and `[atreturnaddress]`: put off by the owner (2027-01-01) | `calls.zc`, `pointers.zc`, `line_editor.zc` |
-| 10 | `inline` for the other functions, the rest of sections (`noload`, `[at]` without `extern`), banks: first discuss the block `bank (NAME) { }` with the owner, see [zc_banks](zc_banks.md#agenda-the-block-bank-name--) | the samples run |
+| 10.1 | `[changes]`: the rule is being discussed, see below. Then the library is corrected, and `read_port` and `write_port` become `naked inline` (agreed by the owner) | open |
+| 10.2 | `[at]` without `extern`, see below. Done | `zcc examples/z80/spectrum/basic48/ticks.zc -L library --platform z80/spectrum/basic48 --listing FILE`; the same with `--tap` |
+| 10.3 | Variables in `noload` sections: only addresses, nothing is stored | a program with a second screen |
+| 10.4 | `boot()` sets the start values of variables in a ROM (D222 to D225) | `line_editor.zc` as a ROM |
+| 10.5 | Normal `inline` functions are inserted, and their address can be taken (D342) | code before and after |
+| after 10.5 | Banks: first discuss the block `bank (NAME) { }` with the owner, see [zc_banks](zc_banks.md#agenda-the-block-bank-name--) | the samples run |
 | after 10 | Switching banks with function pointers, see below | an example for the 128 |
 | 11 | Optimizations one by one, registers first | code before and after |
 
@@ -1004,10 +1009,10 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 
 **Done: an override with only a name (owner, 2027-01-01, D329, D331).** `[section(FAST)] override print_at;` or `[at(0x1234)] override plot;`, without types and without a block, for functions, variables and tables. What is not given stays as it was. In the tree, it is an `Override`; `apply_attribute_overrides` finds what it belongs to, and `find_placement` looks at both attributes one after the other: what the override says, or what was there.
 
-- `[section]` and `[at]` are possible, for `extern` only `[at]`. For a function with a block and a variable without `extern`, `[at]` cannot be translated before step 10. `inline` can follow when it is real. Not possible are `[changes]`, `[register]`, `[returns]`, `naked`, `[noreturn]` and `[interrupt]`: they describe the code, so they belong to it.
+- `[section]` and `[at]` are possible, for `extern` only `[at]`. With a block or without `extern`, both together are possible, too (10.2). `inline` can follow when it is real. Not possible are `[changes]`, `[register]`, `[returns]`, `naked`, `[noreturn]` and `[interrupt]`: they describe the code, so they belong to it.
 - *One word (owner, 2027-01-01):* all of this is called *override*, in the source, in the messages, in the code and in the documentation. Before, there were also "adjustment", "replacement" and "moving".
 
-**Decided: routines behind `RST` are written in assembly (owner, 2027-01-01, D332).** They only exist on the Z80, and ZC should fit other processors later. No attribute for a jump at an address. What is needed is `[at(0x0010)] naked`, step 10.
+**Decided: routines behind `RST` are written in assembly (owner, 2027-01-01, D332).** They only exist on the Z80, and ZC should fit other processors later. No attribute for a jump at an address. What is needed is `[at(0x0010)] naked`, which works since step 10.2.
 
 **To discuss: overrides that assembly calls (owner, 2027-01-01).** The owner wants more insight first. The facts:
 
@@ -1022,10 +1027,10 @@ optimization, only for code in RAM. Other code that modifies itself is written i
     [section(TABLE_1)] const level_entries LEVEL_1_ENTRIES = { draw_1, count_1 };
     [at(0xC000)] extern const level_entries entries;        // entries.draw(3);
 
-- Compiles today (tried 2027-01-01), but never ran with real banks. The table needs a section of 4 bytes of its own, with the same `file`, because constants stand behind the code of a section. `[at]` without `extern` (step 10) makes this simpler.
+- Compiles today (tried 2027-01-01), but never ran with real banks. The table needs a section of 4 bytes of its own, with the same `file`, because constants stand behind the code of a section. `[at]` without `extern` (10.2) makes this simpler: the table can be at the start of the section.
 - To do: an example for the 128 that switches and calls, measure a call, and compare it with the block `bank (NAME) { }`, see [zc_banks](zc_banks.md#agenda-the-block-bank-name--).
 
-**Functions at fixed addresses that collide:** only `zasm` knows the sizes, and it reports bytes at the same address (`Z0607`, tried 2027-01-01). It fills a section from its start on and does not go around a function in the middle.
+**Functions at fixed addresses that collide:** only `zasm` knows the sizes, and it reports bytes at the same address (`Z0607`, tried 2027-01-01). The rest of the section goes around them since step 10.2.
 
 **Done: sections with attributes, and `[!name]` (owner, 2027-01-01, D334, D335).** `[at(0x8000), size(0x4000), default] section PROGRAM;` instead of `section PROGRAM { start = 0x8000; ... }`, which is gone. `[at(0x8100), !default] override section PROGRAM;` changes the address, takes `default` away, and leaves the rest.
 
@@ -1095,13 +1100,33 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 - *Measured* with `stripes.zc`, compared to the same program without `inline`: 136 bytes instead of 152, and 21,560 T-states instead of 22,081 for the 17 calls of one picture. That is 27 for each call (`CALL` and `RET`), and the rest is waiting for the ULA, as the stack is in the slow memory.
 - *The debugger* shows an inserted function as a frame, `inserted in main`. `F10` passes the whole line, with the arguments and the result. For this, `used` in the debug file has the line of the compiler, if there is one (`debug_file.rs`).
 - *Found on the way:* a breakpoint behind `HALT` stopped every 4 T-states during the wait, because `PC` is already there. Now it stops once, after the interrupt.
-- *Open:* `[changes()]` needs at least one register, so a function cannot say that it changes nothing (`wait_frame`).
+- *Open:* `[changes()]` needs at least one register, so a function cannot say that it changes nothing (`wait_frame`). See the next block.
+
+**To decide: what a function does to the registers (10.1).** The owner (2027-01-01):
+
+- Without an attribute, all registers are invalid after the call. This is the best default, and it has to be the same for every kind of function and pointer.
+- No special argument such as `[changes(nothing)]`, as this is not the style of C. The owner thinks of a pair such as *destroys* and *restores*.
+
+Proposed by the agent, not decided: `[restores(BC, DE, HL)]` instead of `[changes(AF)]`. It names what is still valid after the call.
+
+- No attribute means the same as an empty list: nothing is promised. Each name adds one promise. With `[changes]`, one name fewer is one promise more, but no list at all promises nothing.
+- A name that is forgotten costs time, not correctness. With `[changes]`, it is a mistake in the program.
+- "Changes nothing" is `[restores(AF, BC, DE, HL)]`.
+- *Open:* `IX`, `IY` and `SP` are valid after every call today, also without an attribute, since `IX` is the base of the local variables. Two ROM routines (`0x03B5`, `0x0556`) change `IX` and have to say so. Either `[destroys(IX)]`, only for registers that are otherwise kept, or `IX` is invalid by default, too, and each call without `[restores(IX)]` saves it.
+- *Numbers:* of the 43 lists in the library, 14 are `AF, BC, DE, HL`, which would need no attribute, and 7 are only `AF`, which would be `[restores(BC, DE, HL)]`.
+
+**Done: fixed addresses, `[at]` without `extern` (10.2, D341).** The checker finds the section around the address (`find_section_around` in `checker/sections.rs`) and gives a `Placement::Fixed` with section and address. The writer puts it into `place ADDRESS ... end place`, and `zasm` does the rest, because only `zasm` knows the sizes.
+
+- *`place` in `zasm`:* with an address, exactly there; without, in the first gap that is large enough, in the order of the source. If a section has nothing at a fixed address, `zcc` writes no `place`, and its programs are the same as before, byte for byte.
+- *Sizes that depend on addresses* (`JR` or `JP`, `align`): `zasm` repeats its passes until nothing moves. After 20 passes, a piece keeps its largest size, so this always ends.
+- *Messages:* two things at the same address are `Z0607`, and a full section is `Z0606`. `zcc` names the line of the ZC source.
+- *Mistakes:* `C0807` if the address is not in the named section or in several, `C0813` if it is in none.
 
 **To do, not now: all example programs have to compile and run (owner, 2027-01-01).** Tried 2027-01-01 with the library and the platform `basic48`: 11 of 34 files become a tape.
 
 - *No `main`, otherwise not known to be wrong:* `calls`, `conditions`, `memory`, `steps`, `structures`, `z80/foreign`, `z80/spectrum/instructions`. They are for `--run` and `--show`. `pointers` needs more, see above.
 - *Only parts of programs:* `z80/spectrum/sprite`, `circle/library/counter`. `circle/ping` and `circle/pong` need `-L` with their own library.
-- *Wait for a step:* `curve` (numbers with a fraction), `line_editor` (`[at]` without `extern` and `noload`, step 10), `pointers` (`[atreturnaddress]`, put off).
+- *Wait for a step:* `curve` (numbers with a fraction), `line_editor` (variables in `noload`, step 10.3), `pointers` (`[atreturnaddress]`, put off).
 - *Mistakes on purpose, to show messages:* `messages`, `names`, `statements`, `types`, `z80/attributes`, `z80/combinations`, `z80/function_types`, `z80/registers`, `z80/spectrum/sections`. They cannot compile; a place of their own would make this clear.
 - A test should compile and start every program, so that this stays so.
 

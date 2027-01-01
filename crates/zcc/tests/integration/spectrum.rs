@@ -480,6 +480,19 @@ fn verify_numbers() {
     assert_eq!(read_line(machine, &rom, 12), "-12345 / 7 = -1763");
 }
 
+/// Verify an interrupt routine at a fixed address.
+#[test]
+fn verify_ticks() {
+    let debugger = run_example("z80/spectrum/basic48/ticks");
+    let rom = fs::read(format!("{PROJECT}/third_party/spectrum-roms/48.rom"));
+    let machine = debugger.get_machine();
+    let line = read_line(machine, &rom.unwrap(), 2);
+    assert_eq!(line.trim_end(), "100 interrupts");
+    // PUSH HL and LD HL,(ticks)
+    assert_eq!(machine.peek_memory(0x8181), 0xE5);
+    assert_eq!(machine.peek_memory(0x8182), 0x2A);
+}
+
 /// Verify that the first program draws its stripes and returns to BASIC.
 #[test]
 fn verify_colors() {

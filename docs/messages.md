@@ -77,6 +77,7 @@ Every message has a number that never changes, even if its text does:
 | `Z0507` | A structure can only have fields. |
 | `Z0508` | The registers of a routine are written in a wrong way. |
 | `Z0509` | The condition of `assert` is not true. |
+| `Z0510` | `place` is not possible here: it needs a section in front of it, and cannot be in a `proc` or in another `place`. Or `org` or `section` is in a `place`. |
 
 ## Addresses and sections
 

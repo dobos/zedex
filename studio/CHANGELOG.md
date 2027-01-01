@@ -1,5 +1,9 @@
 # Changes
 
+## 0.10.5
+
+- Assembly: `place 0x0038` … `end place`, for a part of a section with an address of its own.
+
 ## 0.10.4
 
 - ZC: `naked` has the color of a keyword, as `inline`. It is no attribute any more.

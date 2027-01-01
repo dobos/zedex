@@ -187,6 +187,29 @@ A section is an area of memory with a limit. Use sections to keep code and varia
   has no defined contents at the start**, so the program must set it.
 - In the file, gaps between sections are filled with 0.
 
+**Fixed addresses inside of a section:** with `place`, a part of it has its own address, and the rest goes around it.
+
+    section code, start = 0x0000, size = 0x4000
+
+    place 0x0038                ; exactly here
+    proc on_interrupt
+        EI
+        RET
+    end proc
+    end place
+
+    place                       ; anywhere in the section
+    proc print_text
+        ...
+    end proc
+    end place
+
+- Without an address, it goes to the first gap that is large enough, in the order of the source. It stays in one piece.
+- Lines outside of any `place` follow each other from the start of the section, as always. They do not jump over a
+  fixed address: if they reach it, that is an error.
+- `place` cannot be in a `proc`, and `org` and `section` cannot be in a `place`.
+- `--sizes` counts the gaps as free.
+
 **Parts that are loaded later** get a file of their own:
 
     section level1, start = 0xC000, size = 0x2000, file = "level1.bin"
@@ -375,7 +398,7 @@ you ask for: `jump` and `optional`.
 |---|---|
 | Data | `byte`, `word`, `text`, `zero_text`, `counted_text`, `marked_text`, `space`, `strings`, `default_text` |
 | Files | `include`, `include_binary` |
-| Placement | `org`, `align`, `pad_to`, `section`, `relocate` |
+| Placement | `org`, `align`, `pad_to`, `section`, `place`, `relocate` |
 | Structure | `const`, `proc`, `optional`, `struct`, `end` |
 | Control | `if`, `else`, `repeat`, `macro`, `assert`, `jump` |
 | Other programs | `extern`, `export` |

@@ -1,0 +1,68 @@
+// An interrupt routine of its own, which needs fixed addresses:
+//
+//     zcc examples/z80/spectrum/basic48/ticks.zc -L library
+//         --platform z80/spectrum/basic48 --tap target/ticks.tap
+//
+// For two seconds, the interrupts count up a number. Then it is printed. With
+// --listing ticks.lst, you see how the rest of the program goes around the
+// fixed addresses: everything that fits is in the gap between them.
+
+import <rom.zc>;
+
+const u8 TICKS = 100;
+
+u16 ticks;
+
+// In interrupt mode 2, the Z80 reads the address of the routine from a table.
+// It can begin at any byte there, so all of them are the same: 0x81. The
+// table needs an address that ends with 00, and one byte more than 256.
+[at(0x8000)]
+u8[257] table;
+
+// So the routine has to be here.
+[at(0x8181)]
+naked void count_tick() {
+    asm {
+        PUSH HL
+        LD   HL,(ticks)
+        INC  HL
+        LD   (ticks),HL
+        POP  HL
+        JP   0x0038                 ; the ROM goes on with the keyboard
+    }
+}
+
+// The address of the table without its lower half goes to register I.
+[changes(AF)]
+naked inline void start_counting() {
+    asm {
+        LD   A,high(table)
+        LD   I,A
+        IM   2
+    }
+}
+
+[changes(AF)]
+naked inline void stop_counting() {
+    asm {
+        LD   A,0x3F                 ; as the ROM has it
+        LD   I,A
+        IM   1
+    }
+}
+
+naked inline void wait_frame() {
+    asm { HALT }
+}
+
+void main() {
+    for (u16 index = 0; index < sizeof(table); index++) {
+        table[index] = 0x81;
+    }
+    start_counting();
+    for (u8 count = 0; count < TICKS; count++) {
+        wait_frame();
+    }
+    stop_counting();
+    print($"{ticks} interrupts");
+}

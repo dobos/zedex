@@ -25,8 +25,7 @@ pub use z80::generator::{generate_function, is_function_needed};
 pub use z80::instructions::Code;
 pub use z80::verifier::{CodeMistake, describe_contents, verify_code};
 pub use z80::writer::{
-    Fault, find_assembly_source, find_insertion_source, find_start,
-    write_program,
+    Fault, find_assembly_source, find_line_source, find_start, write_program,
 };
 pub use z80::{
     ADDRESS_TYPE, CALLBACK_HEAD_SIZE, CALLBACK_SIZE, KEPT_REGISTERS,

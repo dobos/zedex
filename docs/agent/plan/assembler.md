@@ -44,6 +44,7 @@ It runs on the PC. A version that runs on the Z80 itself may follow, see below.
 | `space` | `DS`, `DEFS` | reserved bytes |
 | `const NAME = 5` | `NAME EQU 5` | constant |
 | `org`, `align`, `pad_to` | `ORG` | placement |
+| `place 0x0038 ... end place` | | a part of a section at a fixed address; without an address, in the first gap (D341) |
 | `include`, `include_binary` | `INCLUDE`, `INCBIN` | other files |
 | `0xFF`, `0b1010` | `$FF`, `0FFh`, `%1010` | numbers; without a mark they are decimal |
 

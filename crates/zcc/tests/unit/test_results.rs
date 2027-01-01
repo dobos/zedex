@@ -122,6 +122,35 @@ fn verify_insertion_messages() {
     assert!(!output.exists());
 }
 
+/// Verify that mistakes with fixed addresses name the lines of the source.
+#[test]
+fn verify_placement_messages() {
+    let mut settings = ResultSettings::default();
+    settings.paths.output = Some(get_new_path("placement.bin"));
+    let section = "[at(0x8000), size(16), default] section S;\n";
+    for (source, line, end) in [
+        ("[at(0x8004)] u8 a;\n[at(0x8003)] u16 b;", 3, ":2"),
+        (
+            "[at(0x8005)] naked void f() { asm {\n NOP\n NOP } }\n\
+             [at(0x8006)] u8 a = 1;",
+            5,
+            ":4",
+        ),
+        ("u8 a;\n[at(0x800F)] u16 b;", 3, "but needs 17"),
+    ] {
+        let program = translate_file(&format!("{section}{source}"));
+        let failure = write_files(&program, &settings).unwrap_err();
+        let Failure::Assembler(messages) = failure else {
+            panic!("{failure:?}");
+        };
+        assert_eq!(messages.len(), 1, "{messages:?}");
+        let message = &messages[0];
+        assert_eq!(message.path, program.paths[0], "{source}");
+        assert_eq!(message.line, line, "{source}: {message}");
+        assert!(message.problem.text.ends_with(end), "{message}");
+    }
+}
+
 /// Verify that a tape cannot start with a function without an address.
 #[test]
 fn verify_inserted_start() {

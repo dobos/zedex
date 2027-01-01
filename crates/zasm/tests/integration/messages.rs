@@ -14,7 +14,7 @@ use zasm::assembler::assemble;
 const PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 /// Wrong programs, the line of the mistake, and its number.
-const SOURCE_CASES: [(&str, usize, &str); 72] = [
+const SOURCE_CASES: [(&str, usize, &str); 73] = [
     ("NOP {", 1, "error Z0101"),
     ("LD A,'ab'", 1, "error Z0102"),
     ("byte \"open", 1, "error Z0103"),
@@ -56,6 +56,7 @@ const SOURCE_CASES: [(&str, usize, &str); 72] = [
     ("proc p1\nif 1\nend proc", 3, "error Z0503"),
     ("else", 1, "error Z0504"),
     ("proc p1\nproc p2\nend\nend", 2, "error Z0505"),
+    ("place 5\nend", 1, "error Z0510"),
     (
         "section s1, start = 0, size = 1\nproc p1\n\
          section s2, start = 9, size = 1\nend",

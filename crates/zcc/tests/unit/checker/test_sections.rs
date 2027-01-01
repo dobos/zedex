@@ -27,7 +27,7 @@ fn verify_placements() {
         "{SECTIONS} void f() {{}} u8 a; const u8[2] LIST = {{1, 2}}; \
          [section(SLOW)] void g() {{}} [section(SLOW)] u8 b = 1; \
          [at(0x4000)] extern u8 c; [at(56)] void h() {{}} extern void i(); \
-         [at(BIG), section(RAM)] u8 d = 1; const u8* e; const u8 N = 1;"
+         [at(0x6001)] u8 d = 1; const u8* e; const u8 N = 1;"
     );
     let names = list_names(&source);
     for name in [
@@ -39,9 +39,9 @@ fn verify_placements() {
         "function void g in SLOW",
         "variable u8 b in SLOW",
         "extern u8 c at 0x4000",
-        "function void h at 0x0038",
+        "function void h in ROM at 0x0038",
         "extern void i",
-        "variable u8 d at 0x1000",
+        "variable u8 d in SLOW at 0x6001",
         "variable const u8* e in RAM",
         "const u8 N = 1",
     ] {
@@ -129,6 +129,11 @@ fn verify_wrong_contents() {
         ("void f() { [section(ROM)] static u8 a; }", 807),
         ("[section(FAST)] void f() {}", 501),
         ("void f() { [section(FAST)] static u8 a; }", 501),
+        ("[at(0)] u8 a;", 807),
+        ("void f() { [at(0)] static u8 a; }", 807),
+        ("[at(0x5C00)] void f() {}", 807),
+        ("[at(0x7000), section(SLOW)] u8 a;", 807),
+        ("[at(0x5FFF), section(SLOW)] u8 a;", 807),
     ] {
         let source = format!("{SECTIONS} {text}");
         assert_eq!(check(&source), [number], "{text}");
@@ -138,8 +143,50 @@ fn verify_wrong_contents() {
     for text in [
         "void f() { static u8 a; }",
         "[section(SLOW)] void f() { static u8 a = 1; }",
-        "[at(0)] u8 a = 1;",
+        "[at(0x6000)] u8 a = 1;",
+        "void f() { [at(0x6000)] static u8 a; }",
+        // Nobody stores it, but this is only said when code is written.
+        "[at(0x9000)] u8 a = 1;",
     ] {
         assert_eq!(check(&format!("{SECTIONS} {text}")), NO_NUMBERS, "{text}");
     }
+}
+
+/// Verify which section an address belongs to if several have it.
+#[test]
+fn verify_sections_around() {
+    let sections = "[at(0), size(9)] section A; \
+                    [at(20), size(9), file(\"b\")] section B; \
+                    [at(20), size(9), file(\"c\")] section C; ";
+    for (text, expected) in [
+        ("[at(8)] u8 a;", Some("variable u8 a in A at 0x0008")),
+        ("[at(9)] u8 a;", Some("variable u8 a at 0x0009")),
+        ("[at(20)] u8 a;", None),
+        (
+            "[at(20), section(C)] u8 a;",
+            Some("variable u8 a in C at 0x0014"),
+        ),
+        // An override says both again.
+        (
+            "[section(A)] u8 a; [at(28), section(B)] override a;",
+            Some("variable u8 a in B at 0x001C"),
+        ),
+        (
+            "[at(28), section(B)] u8 a; [at(27), section(C)] override a;",
+            Some("variable u8 a in C at 0x001B"),
+        ),
+    ] {
+        let source = format!("{sections}{text}");
+        let Some(expected) = expected else {
+            assert_eq!(check(&source), [807], "{text}");
+            continue;
+        };
+        let names = list_names(&source);
+        assert!(names.iter().any(|n| n == expected), "{text}: {names:?}");
+    }
+    // The section of the file is the right one of several.
+    let source = format!("use section C; {sections} [at(20)] u8 a;");
+    let names = list_names(&source);
+    let expected = "variable u8 a in C at 0x0014".to_string();
+    assert!(names.contains(&expected), "{names:?}");
 }

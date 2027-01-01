@@ -1,6 +1,6 @@
 //! The second pass: from placed lines to the finished program.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::choices::Choices;
 use super::{Assembler, Content, PlacedLine, build_message};
@@ -95,8 +95,10 @@ impl Assembler<'_> {
     ///
     /// # Details
     /// Sections with different files are not in memory at the same time, so
-    /// each file is checked for itself.
+    /// each file is checked for itself. If two pieces overlap, only the first
+    /// line is reported.
     fn check_overlaps(&mut self) {
+        let mut known = BTreeSet::new();
         // For each file, the index of the line that uses each address.
         let mut owners: BTreeMap<Option<&String>, Vec<Option<usize>>> =
             BTreeMap::new();
@@ -112,6 +114,10 @@ impl Assembler<'_> {
             owners[start..end].fill(Some(index));
             if let Some(owner) = owner {
                 let owner = &self.lines[owner];
+                let pieces = owner.piece.zip(placed.piece);
+                if pieces.is_some_and(|pair| !known.insert(pair)) {
+                    continue;
+                }
                 let problem = MessageKind::RepeatedAddress.describe(format!(
                     "this needs the same memory as {}:{}",
                     owner.path.display(),
@@ -257,6 +263,7 @@ impl Assembler<'_> {
                     line.section == index && line.content.get_size() > 0
                 })
             };
+            let size = used().map(|line| line.content.get_size()).sum();
             let start = used().map(|line| line.address).min();
             if let Some(start) = start {
                 areas.push(Area {
@@ -264,6 +271,7 @@ impl Assembler<'_> {
                     start,
                     end: section.end,
                     limit: section.limit,
+                    size,
                 });
             }
         }
