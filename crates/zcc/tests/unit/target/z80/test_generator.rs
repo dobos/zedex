@@ -28,7 +28,7 @@ const KEPT: u16 = 0x1234;
 const MAXIMUM_STEPS: usize = 400_000;
 
 /// Routines in assembly for functions that are `extern`.
-const ROUTINES: [(&str, &str); 10] = [
+const ROUTINES: [(&str, &str); 11] = [
     ("invert_carry", "CCF\nRET"),
     // What comes in a flag goes out in the same one.
     ("keep_flags", "RET"),
@@ -42,8 +42,9 @@ const ROUTINES: [(&str, &str); 10] = [
     // Results everywhere: A, HL, DE, BC, IX and the carry.
     (
         "fill_all",
-        "LD A,1\nLD HL,2\nLD DE,3\nLD BC,4\nLD IX,5\nLD IY,6\nSCF\nRET",
+        "LD A,1\nLD HL,2\nLD DE,3\nLD BC,4\nLD IX,5\nSCF\nRET",
     ),
+    ("get_index", "LD IY,6\nRET"),
     // The arguments were in B, C, H and the carry.
     ("join_halves", "LD A,B\nADC A,C\nLD L,A\nRET"),
     // HL += carry, A' += carry', HL' = BC' + 1, and 1 and 2 more where DE and
@@ -707,7 +708,7 @@ fn verify_named_instructions() {
         // The routine keeps all other registers.
         (
             "void f() { g('A'); } \
-             [changes(AF)] extern void g([register(A)] char a);",
+             [destroys(AF)] extern void g([register(A)] char a);",
             "LD A,65; CALL g; RET",
         ),
         (
@@ -717,8 +718,9 @@ fn verify_named_instructions() {
         ),
         // The function has a frame, or its caller has one.
         (
-            "void f() { g(); } [changes(IX)] extern void g();",
-            "PUSH IX; CALL g; POP IX; RET",
+            "void f() { g(9); } \
+             [restores] extern void g([register(IX)] u16 a);",
+            "PUSH IX; LD HL,9; PUSH HL; POP IX; CALL g; POP IX; RET",
         ),
         (
             "void f() { g(9); } extern void g([register(IY)] u16 a);",
@@ -763,7 +765,7 @@ fn verify_routines() {
     for (source, calls) in [
         (
             "u8 run(u8 a) { return invert_carry(a == 1) ? 10 : 20; } \
-             [returns(CARRY), changes(AF)] extern bool invert_carry( \
+             [returns(CARRY), destroys(AF)] extern bool invert_carry( \
              [register(CARRY)] bool a);",
             &[(&[1][..], 20), (&[0], 10)][..],
         ),
@@ -788,7 +790,6 @@ fn verify_routines() {
              u8 a = fill_all(n, out b, out c, out d, out e, out g); \
              return a + (b << 1) + (c << 2) + (d << 3) + (e << 4) \
              + (g ? 0x100 : 0) + n; } \
-             [changes(AF, BC, DE, HL, IX, IY)] \
              extern u8 fill_all([stack] u16 n, [register(HL)] out u16 b, \
              [register(DE)] out u16 c, [register(BC)] out u16 d, \
              [register(IX)] out u16 e, [register(CARRY)] out bool g);",
@@ -801,11 +802,9 @@ fn verify_routines() {
              [register(H)] u8 c, [register(CARRY)] bool d);",
             &[(&[1, 2, 3, 0], 0x303), (&[1, 2, 3, 1], 0x304)],
         ),
-        // Now IY has a result, and IX only changes.
         (
-            "u16 run(u16 n) { return n + fill_all(); } \
-             [returns(IY), changes(AF, BC, DE, HL, IX)] \
-             extern u16 fill_all();",
+            "u16 run(u16 n) { return n + get_index(); } \
+             [returns(IY), restores] extern u16 get_index();",
             &[(&[0x1000], 0x1006)],
         ),
         // Both halves of a pair have a value of their own.
@@ -865,7 +864,7 @@ fn verify_second_set() {
              u16 sum = add_sets(a, b, &a, &b, c, d, !d, out g, out h, out i); \
              return sum + (g << 1) + ((u16)h << 2) + (a << 3) + (b << 4) \
              + (i ? 0x4000 : 0); } \
-             [returns(HL), changes(AF, BC, DE, BC_, DE_)] \
+             [returns(HL), destroys(AF, BC, DE, BC_, DE_)] \
              extern u16 add_sets([register(HL)] u16 a, \
              [register(BC_)] u16 b, [register(DE)] u16* p, \
              [register(DE_)] u16* q, [register(A_)] u8 c, \
@@ -877,12 +876,12 @@ fn verify_second_set() {
                 (&[0x10, 0x20, 4, 0], 0x11 + 0x42 + 16 + 0x2A8),
             ][..],
         ),
-        // Halves, together with an index register that changes.
+        // Halves, together with an index register.
         (
             "u16 run(u8 a, u8 b, u16 c) { u8 d; u16 e; u16 f; \
              u8 g = cross_sets(a, b, c, 1, out d, out e, out f); \
              return ((u16)g << 8) + ((u16)d << 4) + e + f; } \
-             [returns(B_), changes(AF, IX)] extern u8 cross_sets( \
+             [returns(B_), destroys(AF)] extern u8 cross_sets( \
              [register(D_)] u8 a, [register(E_)] u8 b, [register(IX)] u16 c, \
              [stack] u16 more, [register(C_)] out u8 d, \
              [register(HL_)] out u16 e, [register(IX)] out u16 f);",
@@ -892,12 +891,12 @@ fn verify_second_set() {
         (
             "u16 run(u16 a) { use_second(a, 1); u8 b; \
              u8 c = change_second(a, &b); return read_second(); } \
-             [changes(AF)] extern void use_second([register(HL_)] u16 a, \
+             [destroys(AF)] extern void use_second([register(HL_)] u16 a, \
              [register(A_)] u8 b); \
-             [returns(C_), changes(BC_)] naked u8 change_second( \
+             [returns(C_), destroys(BC_)] naked u8 change_second( \
              [register(BC_)] u16 a, [register(DE_)] u8* p) { asm { \n\
              EXX \n INC C \n EXX \n RET \n } } \
-             [changes(HL)] extern u16 read_second();",
+             [destroys(HL)] extern u16 read_second();",
             &[(&[0x2758], 0x2758)],
         ),
         // A function of our own, with the names of ZC, called in both ways.
@@ -926,7 +925,7 @@ fn verify_insertions() {
     for (source, arguments, expected) in [
         // Each copy has a label of its own.
         (
-            "[changes(AF, B)] naked inline u8 multiply([register(C)] u8 a, \
+            "[destroys(AF, B)] naked inline u8 multiply([register(C)] u8 a, \
              [register(B)] u8 b) { asm {\n XOR A\n.next: ADD A,C\n \
              DJNZ .next\n } } \
              u8 run(u8 a, u8 b) { return multiply(multiply(a, b), 3) + a; }",
@@ -935,7 +934,7 @@ fn verify_insertions() {
         ),
         // All kinds of registers, with IX saved.
         (
-            "[returns(IX), changes(BC, F)] naked inline u16 add( \
+            "[returns(IX), destroys(BC, F)] naked inline u16 add( \
              [register(IX)] u16 a, [register(IY)] u16 b, \
              [register(A_)] u8 c, [register(HL_)] out u16 d) { asm {\n \
              PUSH IY\n POP BC\n ADD IX,BC\n EX AF,AF_\n EXX\n LD L,A\n \
@@ -947,7 +946,7 @@ fn verify_insertions() {
         ),
         // What does not change is still known: HL has b behind it.
         (
-            "[changes(A)] naked inline void touch() { asm { XOR A } } \
+            "[destroys(A)] naked inline void touch() { asm { XOR A } } \
              u16 run(u16 a) { u16 b = a + 1; touch(); return b; }",
             &[7],
             8,
@@ -972,7 +971,7 @@ fn verify_changes() {
     ] {
         let source = format!(
             "void f() {{ bool b; u16 a = g(out b); }} \
-             [returns({returns}), changes(AF)] \
+             [returns({returns}), destroys(AF)] \
              extern u16 g([register({flag})] out bool b);"
         );
         let program = translate_file(&source);

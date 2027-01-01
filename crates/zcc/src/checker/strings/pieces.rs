@@ -71,8 +71,8 @@ use crate::messages::MessageKind;
 use crate::tree::Direction;
 
 /// The attributes that change how a function is called.
-const CALL_ATTRIBUTES: [&str; 4] =
-    ["returns", "changes", "noreturn", "interrupt"];
+const CALL_ATTRIBUTES: [&str; 5] =
+    ["returns", "destroys", "restores", "noreturn", "interrupt"];
 
 impl Checker<'_> {
     /// Check whether a function that is called through a pointer gives the

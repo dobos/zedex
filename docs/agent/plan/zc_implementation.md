@@ -24,7 +24,9 @@ no instruction and no address.
         lowering                tree -> simple steps (intermediate code)
         liveness                which values are needed at the same time?
         optimizer/              rules for every processor, on the intermediate code
-        target                  what a processor has to offer: size of a pointer; later names of registers
+        target                  the door: what the general part can ask a processor
+        target/z80/registers    the registers, and what fits into them
+        target/z80/promise      what [destroys] and [restores] mean
         target/z80/assembly     names and labels in asm blocks
         target/z80/generator    simple steps -> Z80 instructions
         target/z80/verifier     are the registers used correctly?
@@ -182,7 +184,7 @@ overlap?" is one `&`, and nobody has to write down which pairs do. `checker/regi
 
 ### Rules between attributes
 
-`checker/combinations.rs` looks at a whole function: one place for each parameter, what a `naked` function may contain (D197), where `[atreturnaddress]` (D209) and `[changes]` (D210) are possible.
+`checker/combinations.rs` looks at a whole function: one place for each parameter, what a `naked` function may contain (D197), where `[atreturnaddress]` (D209) and `[destroys]` (D210) are possible.
 Whether an argument for `[atreturnaddress]` is constant is asked at each call, in `functions.rs`, with the same calculation as for start values of variables: both are bytes in the program. `u8[]` puts the
 content there, `u8*` an address.
 
@@ -278,7 +280,7 @@ knowledge; no source was read. The output of GCC for one function (`-fdump-tree-
 - **Operators of structs** are calls: `a + b` is `add_Point(a, b)`. `a > b` is `is_less_Point(b, a)`, but `a` is still calculated first (D147). So the typed tree says which form a call has, and the check for variables without a value follows the
   same order. Both sides are values: in `first > (first = second)`, the old `first` is saved. A named call with `in` passes the variable itself.
 - **`[atreturnaddress]`:** `call calculate(), then u8 49, 4, 56`. These bytes are a part of the program, so they are written like start values, with the same code.
-- **`asm`** is one step with its text and the registers that it changes: from `[changes]` at the block, otherwise from that at the function. Without both, all can change. Names in it are known since 9e-1. The interpreter stops there.
+- **`asm`** is one step with its text and the registers that it changes: from `[destroys]` at the block, otherwise from that at the function. Without both, all can change. Names in it are known since 9e-1. The interpreter stops there.
 - **`naked`:** nothing is added, so the function ends with `never comes here`, not with a `return`.
 - **Compared with GCC** (2026-12-28): the random functions for calls got operators, 5760 of them. No difference. Two breaks on purpose were found: the order of the sides, and a side that is not saved.
 
@@ -305,7 +307,7 @@ that travels as a `u16`.
 - **The type** `function u8 operation_callback(u8, u8);` is kept like a function without code. A variable of this type is an address with 2 bytes. The name of a function is a constant address, so a `const` table of functions is data: `constant OPERATIONS, 6 bytes: &add, &subtract, ...`.
 - **Does a function fit?** The content is compared, not the name: result, number of parameters, and for each its type, `in` or `out`, and its place. Two types with the same content fit each other.
 - **As in C** (D231), `&on_key` is the same as `on_key`, and `*handler` the same as `handler`, but only a value. The checker drops both, so lowering never sees them.
-- **Promises** can only get stronger. `[changes(AF, BC)]` in the type: the function may change less, not more. A function without `[changes]` does not fit, since nobody promised anything. The same with `[noreturn]`: a type that has it needs a function that has it.
+- **Promises** can only get stronger. `[destroys(AF, BC)]` in the type: the function may change less, not more. A function without `[destroys]` does not fit, since nobody promised anything. The same with `[noreturn]`: a type that has it needs a function that has it.
 - **The call** is `t5 = call *t4(left, right)`: `call` as before, with a value instead of a name.
 - **Order:** the pointer is calculated before the arguments, as in C#. In `p(1, (p = same) == same ? 1 : 2)`, the old `p` is called, so it is saved: `t1 = p`, and later `call *t1(1, t2)`.
 - **Structs that come back** always go to a place of their own and are copied. Nobody knows whether the function behind the pointer is `[careful]`. So there is no warning C1009 either.
@@ -366,7 +368,7 @@ that travels as a `u16`.
 
 ### Registers from the source (9b)
 
-`[register]`, `[returns]`, `[stack]` and `[changes]`, for `extern` functions and for our own. The checker finds the *route* of each value (`Convention` in `intermediate.rs`), and `convention.rs` makes a *slot* of it: a register, a flag or the stack.
+`[register]`, `[returns]`, `[stack]` and `[destroys]`, for `extern` functions and for our own. The checker finds the *route* of each value (`Convention` in `intermediate.rs`), and `convention.rs` makes a *slot* of it: a register, a flag or the stack.
 
 - **Named ones first,** then the usual rule for all others with what is left. With `u16 x, [register(L)] u8 c`, `x` cannot be in `HL`, so it is in `DE`. Nobody gets the other half of a named register.
 - **The order of loading.** Each value has to survive until the `CALL`:
@@ -396,7 +398,7 @@ that travels as a `u16`.
     LD A,1 / JR C,.known / LD A,0
     is_loaded = A
 
-- **`[changes]`** only matters for `IX` and `IY` now. With step 11, it also says which variables can stay in their registers.
+- **`[destroys]` and `[restores]`** only matter for the verifier now. With step 11, they also say which variables can stay in their registers.
 - **`IY` and interrupts:** the interrupt routine of the ROM expects its own `IY`. A routine that gets another one needs `DI` in the program.
 - **Tested** (2026-12-28): half of the called functions in the random programs have registers at random. Three runs with 60 programs each on the emulator and one against GCC: no difference. Routines written by hand in assembly check that the values are really in these registers, and `examples/z80/spectrum/basic48/text.zc` uses the ROM. Six breaks on purpose: five are found, two of them only with new tests. The sixth, the lower byte of an address in the upper half of a pair, is in code that lowering never needs at present.
 
@@ -422,7 +424,7 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **Each jump** is there once in a function that needs it, 1 or 2 bytes. It changes no register and no flag.
 - **`IY` is never used:** the interrupt routine of the original ROM expects its own value there. If arguments are also in `IX`, it is a gap.
 - **Both sides agree,** because the function and the type of the pointer have the same places for all values; the checker compares them.
-- **Corrected in the checker:** a function with `[changes(IX)]` did fit a type without `[changes]`. But the caller relies on `IX` then, which has the address of its frame. Now it is an error, `C0601`. The same for `IY`.
+- **`IX` and `IY`** cannot be named in `[destroys]` since D344. The caller relies on `IX`, which has the address of its frame.
 - **An empty pointer** calls the address 0, which restarts the machine (D229).
 - **Tested** (2026-12-29): in the random programs, about every fourth call goes through a pointer, some of them to one of two functions. Four runs with 60 programs each on the emulator and two against GCC: no difference. Four breaks on purpose were all found.
 - **In the debugger,** see "Call frames" in [debugger](debugger.md).
@@ -843,7 +845,7 @@ Names are built (9e-1, see below). The registers are for step 11:
 - `zcc` reads a block with the parser of `zasm`, to find the registers it changes. It takes the sum over all
   instructions and does not follow jumps. Only names are changed in the text.
 - `CALL` of a known function counts with its `changes`; an unknown one, a macro or `JP (HL)` counts as everything.
-- `PUSH BC` ... `POP BC` inside a block still counts as changed. `[changes(A)] asm { ... }` corrects this.
+- `PUSH BC` ... `POP BC` inside a block still counts as changed. `[destroys(A)] asm { ... }` corrects this.
 - Whether the code is right is not checked.
 
 ## Constants
@@ -968,7 +970,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 8a | Table of effects, compared with the emulator. Done | `cargo test -p zasm effects::` |
 | 8b | The verifier. Done | `zcc --show contents examples/z80/spectrum/instructions.zc` |
 | 9a | Calls between functions: arguments, several results, recursion. Done | `zcc examples/z80/spectrum/basic48/triangles.zc --tap FILE`; `draw_triangle` with `--show instructions` |
-| 9b | `[register]`, `[returns]`, `[stack]`, `[changes]`: routines of the ROM. Done | `zcc examples/z80/spectrum/basic48/text.zc -L library --platform z80/spectrum/basic48 --tap FILE`: text on the screen |
+| 9b | `[register]`, `[returns]`, `[stack]`, `[destroys]`: routines of the ROM. Done | `zcc examples/z80/spectrum/basic48/text.zc -L library --platform z80/spectrum/basic48 --tap FILE`: text on the screen |
 | 9c-1 | `*`, `/`, `%`, with `import <arithmetic.zc>`; `naked` functions. Done | `zcc examples/z80/spectrum/basic48/numbers.zc -L library --platform z80/spectrum/basic48 --tap FILE` |
 | 9c-2 | Calls through function pointers. Done | `zcc examples/z80/spectrum/basic48/curves.zc -L library --platform z80/spectrum/basic48 --tap FILE` |
 | 9c-3 | Libraries for platforms. Done | `zcc examples/z80/spectrum/basic48/numbers.zc -L library --sizes`, then the same with `--platform z80/spectrum/basic48` |
@@ -980,7 +982,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 9e-2 | The second set of registers in attributes of `extern` and `naked` functions, see below. Done | `zcc examples/z80/spectrum/bars.zc --show contents`; the same with `--tap FILE` |
 | 9e-3 | `naked inline` functions, and `naked` as a word instead of an attribute, see below. Done | `zcc examples/z80/spectrum/stripes.zc --show contents`; the same with `--tap` |
 | later | `[interrupt]` and `[atreturnaddress]`: put off by the owner (2027-01-01) | `calls.zc`, `pointers.zc`, `line_editor.zc` |
-| 10.1 | `[changes]`: the rule is being discussed, see below. Then the library is corrected, and `read_port` and `write_port` become `naked inline` (agreed by the owner) | open |
+| 10.1 | `[destroys]` and `[restores]` instead of `[changes]`, see below. Done | `zcc examples/z80/registers.zc`, `zcc examples/z80/function_types.zc` for the messages; `zcc examples/z80/spectrum/stripes.zc --show contents` |
 | 10.2 | `[at]` without `extern`, see below. Done | `zcc examples/z80/spectrum/basic48/ticks.zc -L library --platform z80/spectrum/basic48 --listing FILE`; the same with `--tap` |
 | 10.3 | Variables in `noload` sections: only addresses, nothing is stored | a program with a second screen |
 | 10.4 | `boot()` sets the start values of variables in a ROM (D222 to D225) | `line_editor.zc` as a ROM |
@@ -993,7 +995,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 
 **Before step 11: three places for local variables (D239).** `--locals stack|pinned|register`; see [optimizations](optimizations.md#variables-at-fixed-addresses). The default is the stack (D240).
 
-**Done: `print_str` (owner, 2027-01-01, D325).** Prints a string that exists already, without a callback. `print` calls it for each piece, so an `override` of `print_str` changes all output. It has no `[changes]`, as otherwise only a naked function could be an override.
+**Done: `print_str` (owner, 2027-01-01, D325).** Prints a string that exists already, without a callback. `print` calls it for each piece, so an `override` of `print_str` changes all output. It has no `[destroys]`, as otherwise only a naked function could be an override.
 
 **Done: printing at a place (owner, 2027-01-01, D333).** `print_at_str(row, column, text)` for strings that exist already, and `set_cursor(row, column)` for everything else, in front of any `print_*` function. So there is no second version of each.
 
@@ -1009,7 +1011,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 
 **Done: an override with only a name (owner, 2027-01-01, D329, D331).** `[section(FAST)] override print_at;` or `[at(0x1234)] override plot;`, without types and without a block, for functions, variables and tables. What is not given stays as it was. In the tree, it is an `Override`; `apply_attribute_overrides` finds what it belongs to, and `find_placement` looks at both attributes one after the other: what the override says, or what was there.
 
-- `[section]` and `[at]` are possible, for `extern` only `[at]`. With a block or without `extern`, both together are possible, too (10.2). `inline` can follow when it is real. Not possible are `[changes]`, `[register]`, `[returns]`, `naked`, `[noreturn]` and `[interrupt]`: they describe the code, so they belong to it.
+- `[section]` and `[at]` are possible, for `extern` only `[at]`. With a block or without `extern`, both together are possible, too (10.2). `inline` can follow when it is real. Not possible are `[destroys]`, `[register]`, `[returns]`, `naked`, `[noreturn]` and `[interrupt]`: they describe the code, so they belong to it.
 - *One word (owner, 2027-01-01):* all of this is called *override*, in the source, in the messages, in the code and in the documentation. Before, there were also "adjustment", "replacement" and "moving".
 
 **Decided: routines behind `RST` are written in assembly (owner, 2027-01-01, D332).** They only exist on the Z80, and ZC should fit other processors later. No attribute for a jump at an address. What is needed is `[at(0x0010)] naked`, which works since step 10.2.
@@ -1017,7 +1019,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 **To discuss: overrides that assembly calls (owner, 2027-01-01).** The owner wants more insight first. The facts:
 
 - `divide_i8` has the signs in `D` and `E` while it calls `divide_u8`. Two versions of `divide_u8` in ZC were tried, both right when called alone. One only uses `u8` variables and leaves `DE` alone: `-9 / 2` is -4, by luck. The other one uses a `u16`: `-9 / 2` is 4.
-- There is a second effect: `[changes]` of `divide_i8` itself is not true any more, so its callers in ZC can go wrong, too. The same for all functions of the library that end with a jump to another one, as `format_u8` does with `format_u16`.
+- There is a second effect: `[destroys]` of `divide_i8` itself is not true any more, so its callers in ZC can go wrong, too. The same for all functions of the library that end with a jump to another one, as `format_u8` does with `format_u16`.
 - Today, there is only the warning `C1013`.
 - *Ways out:* the compiler saves in the new function what the old one kept, about 21 T and 2 bytes for each pair. Not trivial: with the rest in `L` and a promise for `H`, `PUSH HL` and `POP HL` are wrong. Best with the registers of step 11. Or the assembly of the library relies on nothing, as `print_at` does since D333; that does not help with the second effect. Or such an override is an error again.
 
@@ -1091,7 +1093,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 **`naked inline` functions, and the word `naked` (9e-3, D337 to D340, 2027-01-01).** Built. The idea of the owner, instead of attributes for local variables. The rules are in [zc-grammar](../../zc-grammar.md#naked-inline), the example is `stripes.zc`.
 
 - *How:* each used function becomes a macro in front of the sections, `macro inline_wait`, and a call becomes its name. So `zasm` already gives each copy labels of its own, and its messages say where the macro was used. `zcc` puts the line of the ZC source there.
-- *In the steps,* it is `insert wait(5)` instead of `call`. The verifier treats both the same: behind it, what `[changes]` names is gone.
+- *In the steps,* it is `insert wait(5)` instead of `call`. The verifier treats both the same: behind it, what `[destroys]` names is gone.
 - *Addresses:* `C0817`, for every `inline` function, also by its name in `asm`. It also comes if `zcc` itself needs the address, as for a function that `print` calls through a pointer.
 - *`RET` and jumps out of the function:* the warning `C1015`. Jumps are fine with `[noreturn]`.
 - *A normal `inline` function that calls itself* is no error (choice of the agent), as it is a regular function. A `naked inline` one can only do so by its name in `asm`, which is `C0817`.
@@ -1100,20 +1102,26 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 - *Measured* with `stripes.zc`, compared to the same program without `inline`: 136 bytes instead of 152, and 21,560 T-states instead of 22,081 for the 17 calls of one picture. That is 27 for each call (`CALL` and `RET`), and the rest is waiting for the ULA, as the stack is in the slow memory.
 - *The debugger* shows an inserted function as a frame, `inserted in main`. `F10` passes the whole line, with the arguments and the result. For this, `used` in the debug file has the line of the compiler, if there is one (`debug_file.rs`).
 - *Found on the way:* a breakpoint behind `HALT` stopped every 4 T-states during the wait, because `PC` is already there. Now it stops once, after the interrupt.
-- *Open:* `[changes()]` needs at least one register, so a function cannot say that it changes nothing (`wait_frame`). See the next block.
+- *Open:* `[changes()]` needs at least one register, so a function cannot say that it changes nothing (`wait_frame`). Solved by `[restores]`, see the next block.
 
-**To decide: what a function does to the registers (10.1).** The owner (2027-01-01):
+**Done: what a function does to the registers (10.1, owner, D343, D344).** `[destroys(...)]` and `[restores(...)]` instead of `[changes(...)]`, see the table in [zc-grammar](../../zc-grammar.md).
 
-- Without an attribute, all registers are invalid after the call. This is the best default, and it has to be the same for every kind of function and pointer.
-- No special argument such as `[changes(nothing)]`, as this is not the style of C. The owner thinks of a pair such as *destroys* and *restores*.
+- *One place:* `target/z80/promise.rs` has the meaning of both lists, because registers belong to the processor (owner, D345). The general part only hands over the names and keeps the `Promise`; see [crates](crates.md#done-zcc). Which registers do not take part is `KEPT_PARTS` in `target/z80/registers.rs`.
+- *Function pointers and overrides* are compared by this result, not by the words. So a function with `[destroys(AF)]` fits a type with `[restores(BC)]`.
+- *`asm` blocks:* without an attribute of their own, those of the function count, as before (D214).
+- *`IX`:* a call saves it only if an argument or a result is in it. `beep` is `naked inline` with `PUSH IX` and `POP IX`, which are the same bytes as before.
+- *Library:* `read_port` and `write_port` are `naked inline` (agreed by the owner), so `game.zc` has 4 bytes less. `load_block` also destroys `AF_`, since the routine begins with `INC D` and `EX AF,AF'`; its list did not say so.
+- *Not built:* a warning if the assembly contradicts the promise (D241: an idea for later).
 
-Proposed by the agent, not decided: `[restores(BC, DE, HL)]` instead of `[changes(AF)]`. It names what is still valid after the call.
+**Proposed, not decided: step 10.3 in parts (2027-01-01).** Variables in a `[noload]` section get addresses, and nothing is stored.
 
-- No attribute means the same as an empty list: nothing is promised. Each name adds one promise. With `[changes]`, one name fewer is one promise more, but no list at all promises nothing.
-- A name that is forgotten costs time, not correctness. With `[changes]`, it is a mistake in the program.
-- "Changes nothing" is `[restores(AF, BC, DE, HL)]`.
-- *Open:* `IX`, `IY` and `SP` are valid after every call today, also without an attribute, since `IX` is the base of the local variables. Two ROM routines (`0x03B5`, `0x0556`) change `IX` and have to say so. Either `[destroys(IX)]`, only for registers that are otherwise kept, or `IX` is invalid by default, too, and each call without `[restores(IX)]` saves it.
-- *Numbers:* of the 43 lists in the library, 14 are `AF, BC, DE, HL`, which would need no attribute, and 7 are only `AF`, which would be `[restores(BC, DE, HL)]`.
+- *Name:* the owner wants another one than `noload`. Facts: D201 took `noload` instead of `reserve`, and names such as `uninitialized` are wrong, because `boot()` sets the variables (D222, D223). Proposed by the agent: `[nofile]`, as the opposite of `[file("level.bin")]`. `zasm` has the same word (D201).
+- *10.3a* the new name in `zcc`, `zasm`, Studio, examples and documents. *10.3b* the writer: `space` for each variable, also with `[at]`; a start value other than 0 stays a gap until 10.4. *10.3c* a warning that nobody sets the variables to 0; since 10.4 only if the program never calls `boot()` (G5). *10.3d* an example with a second screen on tape. *10.3e* `line_editor.zc` as a ROM, tested on the emulator.
+- *Tried in a scratch copy:* only the gap removed and `noload` written. `line_editor.zc` gives a ROM with 2556 bytes, starts and takes keys. It sets all its variables itself. The font came from the original ROM.
+- *Measured:* a second screen of 6144 bytes in `PROGRAM` makes a tape of 6269 bytes, as an `extern` variable with `[at]` 125.
+- *Known:* if a section with bytes lies behind a `noload` one, the tape or ROM file goes through and has zeros there.
+
+**To do: the best tiling of a section (owner, 2027-01-01).** If some functions have fixed addresses, the rest goes into the first gap that is large enough, in the order of the source. Find out whether a smarter order leaves fewer gaps. See [optimizations](optimizations.md#the-best-tiling-of-a-section).
 
 **Done: fixed addresses, `[at]` without `extern` (10.2, D341).** The checker finds the section around the address (`find_section_around` in `checker/sections.rs`) and gives a `Placement::Fixed` with section and address. The writer puts it into `place ADDRESS ... end place`, and `zasm` does the rest, because only `zasm` knows the sizes.
 
@@ -1152,7 +1160,7 @@ Proposed, not decided: a local name only collides with global names of its own f
 - The other function with this name is gone, for the whole program, also for calls inside of the library, from its assembly, and for operators (`multiply_u8`).
 - Exactly one function with `override` and exactly one without it. Anything else is an error, so the order of the files never matters. This keeps the reason for D116: never a silent choice. None without: `C0505`. Two with: `C0502`.
 - The new function has to fit the calls of the old one: types, registers of the parameters and of the result, `[noreturn]`, otherwise it is `C0601` (`find_call_difference` in `function_types.rs`). `[interrupt]` has to be at both or at none.
-- *`[changes]` does not have to match* (owner, 2027-01-01, D328): for direct calls from ZC, the compiler looks at the new function. Assembly relies on the old registers: `divide_i8` has the signs in `D` and `E` while it calls `divide_u8`. Tried: a `divide_u8` in ZC that uses a `u16` changes `DE`, and `-9 / 2` is 4. Besides, the `[changes]` of `divide_i8` itself is not true any more, so its callers in ZC can go wrong, too. So there is the warning `C1013` if the new function changes more and the name is in the assembly of a function that is left. It looks for the name as a word, outside of comments, and only in blocks directly in the function; with `asm` in other functions (9e), nested ones have to be added.
+- *`[destroys]` does not have to match* (owner, 2027-01-01, D328): for direct calls from ZC, the compiler looks at the new function. Assembly relies on the old registers: `divide_i8` has the signs in `D` and `E` while it calls `divide_u8`. Tried: a `divide_u8` in ZC that uses a `u16` changes `DE`, and `-9 / 2` is 4. Besides, the `[destroys]` of `divide_i8` itself is not true any more, so its callers in ZC can go wrong, too. So there is the warning `C1013` if the new function changes more and the name is in the assembly of a function that is left. It looks for the name as a word, outside of comments, and only in blocks directly in the function; with `asm` in other functions (9e), nested ones have to be added.
 - What to do about it is open, see "To discuss: overrides that assembly calls" above.
 - *How:* `checker/overrides.rs`, right behind round 1, before any name is looked up. First all names move to the new functions, then each is compared with its old one: a type such as `u8[get_size()]` can depend on a function that is replaced. Later parts of the compiler know nothing about it.
 - The old function is as if it were not there: no code, and mistakes inside of it are not reported. `--show names` calls it *replaced*.
@@ -1170,9 +1178,9 @@ Still there, each one a question for the owner:
 | `\n` is 13, as on the Spectrum | `TEXT_LINE_END` in `target.rs`, from `zedex/src/platform/spectrum/rom.rs` | belongs to the ROM (owner), not to the processor: the last part of `--platform z80/spectrum/basic48` |
 | Fields of a struct have no gaps | `checker/types.rs` | wrong where 2 bytes have to be at an even address, as on the 68000 |
 | Distances in arrays of at most 256 bytes are calculated with 8 bits (D220) | `lowering/addresses.rs`, `SMALL_SIZE` | right everywhere, but only better with 8 bits |
-| An address has 16 bits: `[at(...)]`, a pointer in a register, the values of an `enum` | `checker/sections.rs`, `attributes.rs`, `registers.rs`, `values.rs` | wrong with larger addresses |
+| An address has 16 bits: `[at(...)]`, the values of an `enum` | `checker/sections.rs`, `attributes.rs`, `values.rs` | wrong with larger addresses |
 | A callback is code that is written to memory | `lowering/pieces.rs`, `strings.rs` | needs memory that can be both written and run |
-| Examples in messages: `[register(HL)]`, `[changes(AF, BC)]`, `[at(0x8000)]` | `checker/attributes.rs`, `combinations.rs`, `sections.rs` | names that do not exist there |
+| Examples in messages: `[at(0x8000)]` | `checker/sections.rs` | an address that may not exist there. Those with registers come from the target now (D345) |
 | "asm only runs on the Z80", and `--tap` | `interpreter.rs`, `results.rs` | only words, and a file for the Spectrum |
 
 Comments that show Z80 code as an example say so now.
@@ -1193,4 +1201,4 @@ Steps 1 to 6 do not know the Z80. Before each step with an algorithm, it is expl
 Needed for step 1: nothing more. For step 2: nothing. For step 3: nothing.
 
 For step 9: a call through a pointer does not know which function it reaches. So the registers for parameters without `[register]` have to follow a fixed rule in every function whose address is taken, and such a call changes all registers unless
-its type has `[changes]`.
+its type has `[destroys]`.

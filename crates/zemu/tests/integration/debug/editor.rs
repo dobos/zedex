@@ -130,18 +130,18 @@ void main() {
 const INSERTED_SOURCE: &str = "\
 [at(0x8000), size(0x1000), default] section PROGRAM;
 u8 a;
-[changes(B)]
+[destroys(B)]
 naked inline void wait([register(B)] u8 rounds) {
     asm {
     .next:
         DJNZ .next
     }
 }
-[changes(AF)]
+[destroys(AF)]
 naked inline u8 double([register(A)] u8 value) {
     asm { ADD A,A }
 }
-[changes(A)] naked inline u8 read() {
+[destroys(A)] naked inline u8 read() {
     asm { LD A,7 }
 }
 void main() {

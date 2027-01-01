@@ -24,9 +24,9 @@
 //!
 //! The new function has to fit the calls of the old one: the same types, and
 //! the same registers for them; see `function_types`. Assembly can have such a
-//! call. Which registers *change* can be different, as the compiler looks at
-//! the new function for each call. Assembly does not, and neither does the
-//! `[changes]` of a function whose assembly calls it, so there is a
+//! call. Which registers it *destroys* can be different, as the compiler looks
+//! at the new function for each call. Assembly does not, and neither does the
+//! `[destroys]` of a function whose assembly calls it, so there is a
 //! warning if it calls the function.
 
 use super::attributes::{
@@ -44,7 +44,7 @@ struct FunctionOverride {
     new: usize,
     /// The symbol of the old one.
     old: usize,
-    /// Registers that only the new one changes, in words.
+    /// Registers that only the new one destroys, in words.
     lost: Option<String>,
 }
 
@@ -102,7 +102,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Warn if assembly calls a function that changes more registers than the
+    /// Warn if assembly calls a function that destroys more registers than the
     /// one that it overrides.
     ///
     /// # Arguments

@@ -280,7 +280,7 @@ fn verify_insertion_changes() {
         [("B", "B should hold b, but it holds ?"), ("A", "")]
     {
         let source = format!(
-            "void main(u8 b) {{ wait(b); wait(b); }} [changes({changes})] \
+            "void main(u8 b) {{ wait(b); wait(b); }} [destroys({changes})] \
              naked inline void wait([register(B)] u8 a) {{ asm {{ NOP }} }}"
         );
         let (function, mut code) = generate_source(&source);

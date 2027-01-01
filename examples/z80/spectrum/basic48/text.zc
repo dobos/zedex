@@ -43,7 +43,6 @@ void main() {
     for (u8 x = 32; x < 144; x++) {
         plot(x, 156);
     }
-    // The routine needs IX for itself, where our variables are.
     for (u16 pitch = 200; pitch < 800; pitch += 200) {
         beep(pitch, 40);
     }

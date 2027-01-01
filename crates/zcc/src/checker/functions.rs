@@ -18,14 +18,14 @@
 use super::attributes::find_attribute;
 use super::conversions::name_conversion;
 use super::names::SymbolKind;
-use super::registers::find_name;
+use super::registers::{find_name, find_promise};
 use super::strings::is_string;
 use super::typed::{CallForm, Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
 use super::{Checker, Question};
 use crate::intermediate::{Called, Convention, Route};
 use crate::messages::{MessageKind, Place};
-use crate::target::{Register, find_register};
+use crate::target::{Register, read_register};
 use crate::tree::{
     Argument, Attribute, BinaryOperation, Direction, Expression,
     ExpressionKind, Function, StatementKind, UnaryOperation,
@@ -193,7 +193,7 @@ impl Checker<'_> {
     /// * `name` - The function, or a type of function pointers.
     ///
     /// # Returns
-    /// How everything travels, and what changes.
+    /// How everything travels, and what is destroyed.
     pub(crate) fn find_convention(&self, name: &str) -> Convention {
         let mut convention = Convention::default();
         let Some((index, symbol)) = self.find_symbol(name) else {
@@ -238,11 +238,7 @@ impl Checker<'_> {
                 convention.arguments.push(route);
             }
         }
-        let changes = find_attribute(&function.attributes, "changes");
-        convention.changes = changes.map(|changes| {
-            let values = changes.values.iter();
-            values.filter_map(find_named_register).collect()
-        });
+        convention.promise = find_promise(&function.attributes);
         convention
     }
 
@@ -785,7 +781,7 @@ fn find_named_register(value: &Expression) -> Option<&'static Register> {
     let ExpressionKind::Name(name) = &value.kind else {
         return None;
     };
-    find_register(name)
+    read_register(name).ok()
 }
 
 #[cfg(test)]

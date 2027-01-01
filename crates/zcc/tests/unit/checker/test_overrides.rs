@@ -65,8 +65,8 @@ fn verify_fitting_functions() {
         "void f() {} inline override void f() {}",
         // It can promise more, but not less.
         "void f() {} [noreturn] override void f() { while (true) {} }",
-        "[changes(A, B)] naked void f() { asm { RET } } \
-         [changes(A)] override naked void f() { asm { RET } }",
+        "[destroys(A, B)] naked void f() { asm { RET } } \
+         [destroys(A)] override naked void f() { asm { RET } }",
         "[interrupt] void f() {} [interrupt] override void f() {}",
         // Nobody looks into the old one.
         "void f() { missing(); } override void f() {}",
@@ -173,10 +173,10 @@ fn verify_shown_names() {
 /// assembly with its name causes a warning.
 #[test]
 fn verify_changed_registers() {
-    let old = "[changes(A)] naked void f() { asm { RET } } void g() { f(); }";
+    let old = "[destroys(A)] naked void f() { asm { RET } } void g() { f(); }";
     let new = "override void f() {}";
     assert_eq!(check(&[old, new]), []);
-    let naked = "[changes(IX)] override naked void f() { asm { RET } }";
+    let naked = "[restores(BC)] override naked void f() { asm { RET } }";
     assert_eq!(check(&[old, naked]), []);
     for (caller, is_found) in [
         ("naked void h() { asm { JP Z,f } }", true),
@@ -205,7 +205,7 @@ fn verify_changed_registers() {
     }
     // It changes nothing that the old one kept.
     let caller = "naked void h() { asm { JP f } }";
-    let same = "[changes(A)] override naked void f() { asm { RET } }";
+    let same = "[destroys(A)] override naked void f() { asm { RET } }";
     assert_eq!(check(&[old, caller, same]), []);
     // If it does not fit at all, that is the only message.
     let found = check(&[old, caller, "override u8 f() { return 1; }"]);

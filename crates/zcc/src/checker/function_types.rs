@@ -14,15 +14,15 @@
 //! The name of a function has a type of its own, which has the name of the
 //! function. So it is never lost what is known about it.
 //!
-//! Two attributes are promises to the caller, and a function can promise more
+//! Some attributes are promises to the caller, and a function can promise more
 //! than its type, but not less:
 //!
 //! | Type | Function | Possible? |
 //! |---|---|---|
-//! | `[changes(AF, BC)]` | `[changes(AF)]` | yes |
-//! | `[changes(AF)]` | without `[changes]` | no, it can change anything |
-//! | without `[changes]` | `[changes(AF, BC)]` | yes |
-//! | without `[changes]` | `[changes(IX)]` | no, the caller relies on `IX` |
+//! | `[destroys(AF, BC)]` | `[destroys(AF)]` | yes |
+//! | `[restores(BC)]` | `[destroys(AF)]` | yes, `BC` is valid |
+//! | `[destroys(AF)]` | without a promise | no, it can destroy everything |
+//! | without a promise | `[destroys(AF, BC)]` | yes |
 //! | `[noreturn]` | without `[noreturn]` | no, it can come back |
 //! | without `[noreturn]` | `[noreturn]` | yes |
 
@@ -30,11 +30,11 @@ use super::Checker;
 use super::attributes::find_attribute;
 use super::functions::KnownParameter;
 use super::names::SymbolKind;
-use super::registers::find_name;
+use super::registers::{find_name, find_promise};
 use super::typed::{Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
 use crate::messages::{MessageKind, Place};
-use crate::target::{KEPT_REGISTERS, RESULT_REGISTERS, find_register};
+use crate::target::read_register;
 use crate::tree::{
     Attribute, BinaryOperation, ExpressionKind, Function, Parameter,
 };
@@ -234,7 +234,7 @@ impl<'a> Checker<'a> {
         find_attribute_difference(attributes.0, attributes.1)
     }
 
-    /// Find a register that a function changes, but not another one.
+    /// Find a register that a function destroys, but not another one.
     ///
     /// # Arguments
     /// * `own` - The symbol of the function, or of the type of one.
@@ -242,14 +242,15 @@ impl<'a> Checker<'a> {
     ///
     /// # Returns
     /// Words that describe the first difference. Nothing if all that the
-    /// function changes is also changed by the other one.
+    /// function destroys is also destroyed by the other one.
     pub(super) fn find_change_difference(
         &self,
         own: usize,
         other: usize,
     ) -> Option<String> {
-        let own = &self.get_function(own)?.attributes;
-        find_extra_change(own, &self.get_function(other)?.attributes)
+        let own = find_promise(&self.get_function(own)?.attributes);
+        let other = find_promise(&self.get_function(other)?.attributes);
+        own.find_excess(&other)
     }
 }
 
@@ -299,7 +300,7 @@ fn get_register<'a>(
 }
 
 /// Find a difference between the attributes of a function and of a type, except
-/// for the registers that change.
+/// for the registers that it destroys.
 ///
 /// # Arguments
 /// * `own` - Those of the function.
@@ -313,8 +314,9 @@ fn find_attribute_difference(
 ) -> Option<String> {
     // Without the attribute, it is one of the usual registers.
     let find_result = |attributes| {
-        get_register(attributes, "returns")
-            .filter(|register| !RESULT_REGISTERS.contains(register))
+        let register = get_register(attributes, "returns")?;
+        let register = read_register(register).ok()?;
+        (!register.is_usual_result()).then(|| register.get_name())
     };
     let (found, needed) = (find_result(own), find_result(wanted));
     if found != needed {
@@ -330,48 +332,6 @@ fn find_attribute_difference(
         return Some("it can come back, it is not noreturn".to_string());
     }
     None
-}
-
-/// Compare the registers that two functions change.
-///
-/// # Arguments
-/// * `own` - The attributes of the function.
-/// * `wanted` - Those of the other one, or of a type.
-///
-/// # Returns
-/// The first register that only the function changes, in words. Nothing if
-/// there is none.
-fn find_extra_change(
-    own: &[Attribute],
-    wanted: &[Attribute],
-) -> Option<String> {
-    let allowed = find_attribute(wanted, "changes");
-    let changes = find_attribute(own, "changes");
-    if allowed.is_some() && changes.is_none() {
-        let text = "it has no changes, so it can change anything";
-        return Some(text.to_string());
-    }
-    let changes = changes?;
-    let find_parts = |value: &ExpressionKind| match value {
-        ExpressionKind::Name(name) => {
-            find_register(name).map_or(0, |register| register.parts)
-        }
-        _ => 0,
-    };
-    let allowed = if let Some(allowed) = allowed {
-        let allowed = allowed.values.iter();
-        allowed.fold(0, |all, value| all | find_parts(&value.kind))
-    } else {
-        let kept = KEPT_REGISTERS.iter().filter_map(|name| find_register(name));
-        !kept.fold(0, |all, register| all | register.parts)
-    };
-    let mut others = changes.values.iter().filter_map(|v| match &v.kind {
-        ExpressionKind::Name(name) if find_parts(&v.kind) & !allowed != 0 => {
-            Some(name)
-        }
-        _ => None,
-    });
-    others.next().map(|name| format!("it also changes {name}"))
 }
 
 /// Describe that somebody may have forgotten the brackets of a call.

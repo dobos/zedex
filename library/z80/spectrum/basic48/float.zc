@@ -29,7 +29,7 @@ const u8 F5_END = 0x38;
 
 // The calculator works on a stack of its own. The commands stand in the
 // program right behind the call, and the last one has to be F5_END.
-[at(0x0028), changes(AF, BC, DE, HL, BC_, DE_)]
+[at(0x0028), destroys(AF, BC, DE, HL, BC_, DE_)]
 extern void calculate_f5(
     [atreturnaddress]
     u8[] commands
@@ -37,20 +37,20 @@ extern void calculate_f5(
 
 // The same routine. After the commands, DE is the address behind the last
 // number on the stack. After F5_DELETE, the deleted number is still there.
-[at(0x0028), returns(DE), changes(AF, BC, HL, BC_, DE_)]
+[at(0x0028), returns(DE), destroys(AF, BC, HL, BC_, DE_)]
 extern const f5* calculate_f5_address(
     [atreturnaddress]
     u8[] commands
 );
 
-[at(0x33B4), changes(AF, BC, DE, HL)]
+[at(0x33B4), destroys(AF, BC, DE, HL)]
 extern void push_f5(
     [register(HL)]
     in f5 number
 );
 
 // Rounded to the next whole number.
-[at(0x2DA2), returns(BC), changes(AF, DE, HL, BC_, DE_)]
+[at(0x2DA2), returns(BC), destroys(AF, DE, HL, BC_, DE_)]
 extern u16 pop_u16();
 
 // The next number on the stack will overwrite it, so it is copied.

@@ -157,7 +157,20 @@ attribute      = [ "!" ] ( NAME | "section" | "default" ) [ "(" expression { ","
 - `[!default]` takes an attribute away, without brackets behind it. It is only possible at an `override` of a section or with only a name, which is checked later.
 - A `function_type` is the type of a function pointer: `function void key_callback(u8 key);`, then `key_callback handler = on_key;` and `handler(5);`. Its parameters need no names (D227).
 - Without parameters, the brackets are empty: `void f()`. `(void)`, as in C, is an error, also in a `function_type`.
-- `[changes(AF)] [at(0)]` and `[changes(AF), at(0)]` mean the same. The same attribute twice is an error, which is checked later.
+- `[destroys(AF)] [at(0)]` and `[destroys(AF), at(0)]` mean the same. The same attribute twice is an error, which is checked later.
+- `[destroys(...)]` and `[restores(...)]` say which registers are valid after a call. They are possible at `extern` and `naked` functions, at functions with an `asm` block, at such a block, and at the type of a function pointer (D343):
+
+  | Written as | Not valid any more |
+  |---|---|
+  | nothing | all registers |
+  | `[destroys(AF, BC)]` | only `AF` and `BC` |
+  | `[restores(BC, DE)]` | all but `BC` and `DE` |
+  | `[destroys(AF), restores(BC)]` | all but `BC`, also those that neither of them names |
+  | `[destroys]` | all registers, as with nothing |
+  | `[restores]` | none |
+
+  - A register in both of them is an error. So is one in `restores` that has a result. Results need not be named in `destroys`.
+  - These registers do not take part, and it is an error to name them. On the Z80, they are `IX`, where the local variables are, `IY`, which belongs to the ROM, and `SP`. Every function has to keep them. Only if an argument or a result is in `IX` or `IY`, the function can change it, because the caller saves it.
 - The type belongs to all names behind it: in `u8* a, b;`, both are pointers, as in C#. In C, `b` would be a `u8`.
 
 ## Statements
@@ -238,7 +251,7 @@ void wait(u8 count) {
 The assembly of such a function takes the place of each call, without `CALL` and `RET`. Its parameters are in their registers there, so nothing has to be taken from the stack by hand:
 
 ```c
-[changes(B)]
+[destroys(B)]
 naked inline void wait([register(B)] u8 rounds) {
     asm {
     .next:
@@ -261,7 +274,7 @@ naked inline void wait([register(B)] u8 rounds) {
 - Each copy has labels of its own.
 - `zcc` never changes the assembly. It has no `RET`, as this would go back from the function that calls it. There is a warning for it, and for a jump to something other than a local label. With `[noreturn]`, jumps are expected.
 - It has no address, so `[at]`, `[section]` and `[interrupt]` are errors, and `main` cannot be one.
-- `[changes]` is worth it: without it, `zcc` assumes that all registers but `IX` and `IY` change.
+- `[destroys]` or `[restores]` is worth it: without one, `zcc` assumes that no register is valid afterwards.
 - `zasm` gets it as a macro. Only those that are used are in the text, so mistakes in others are not found.
 
 ## Lines with `#`

@@ -4,8 +4,9 @@
 // [register(HL)] is where the routine expects the value. ZC loads it.
 // [returns(...)] is needed if the result is not in A or HL.
 // "out" is a further result: the variable gets its value after the call.
-// [changes(...)] lists all registers that change. Without it, ZC expects that
-// all of them do, except IX and IY. Results do not have to be in the list.
+// [destroys(...)] lists the registers that are not valid any more after the
+// call. Without it, ZC expects that of all registers. IX and IY do not count:
+// every function keeps them. Results do not have to be in the list.
 //
 // Functions that print:
 //
@@ -33,7 +34,7 @@ import <strings.zc>;
 [at(0x8000), size(0x7F58), default]
 section PROGRAM;
 
-[at(0x0010), changes(AF)]
+[at(0x0010), destroys(AF)]
 extern void print_char(
     [register(A)]
     char character
@@ -47,14 +48,14 @@ extern void open_stream(
 );
 
 // Print 0 to 9999.
-[at(0x1A1B), changes(AF, BC)]
+[at(0x1A1B), destroys(AF, BC)]
 extern void print_small_u16(
     [register(BC)]
     u16 number
 );
 
 // Put a number on the stack of the calculator.
-[at(0x2D2B), changes(AF, BC, DE, HL, BC_, DE_)]
+[at(0x2D2B), destroys(AF, BC, DE, HL, BC_, DE_)]
 extern void push_u16(
     [register(BC)]
     u16 number
@@ -73,7 +74,7 @@ void print_u16(u16 number) {
 [at(0x0D6B)]
 extern void clear_screen();
 
-[at(0x229B), changes(AF)]
+[at(0x229B), destroys(AF)]
 extern void set_border(
     [register(A)]
     u8 color
@@ -89,17 +90,26 @@ extern void plot(
 );
 
 // pitch = 437500 / frequency - 30
-[at(0x03B5), changes(AF, BC, DE, HL, IX)]
-extern void beep(
+//
+// The routine needs IX for itself, where our variables are.
+[destroys(AF, BC, DE, HL)]
+naked inline void beep(
     [register(HL)]
     u16 pitch,
     [register(DE)]
     u16 cycles
-);
+) {
+    asm {
+        PUSH IX
+        CALL 0x03B5
+        POP IX
+    }
+}
 
 // Read a block from tape. kind: 0 for a header, 0xFF for data. With
-// is_loading = false it only compares. The result is false after an error.
-[at(0x0556), returns(CARRY), changes(AF, BC, DE, HL, IX)]
+// is_loading = false it only compares. The result is false after an error. IX
+// has a value for the routine, so the caller saves its own.
+[at(0x0556), returns(CARRY), destroys(AF, BC, DE, HL, AF_)]
 extern bool load_block(
     [register(A)]
     u8 kind,
@@ -113,7 +123,7 @@ extern bool load_block(
 
 // The key that was pressed since the last call. The result is false if there
 // is none; then key has no meaning.
-[at(0x10A8), returns(CARRY), changes(AF, BC, DE, HL)]
+[at(0x10A8), returns(CARRY), destroys(AF, BC, DE, HL)]
 extern bool read_rom_key(
     [register(A)]
     out char key
@@ -126,7 +136,7 @@ extern char wait_for_rom_key();
 // The bytes that BASIC has left, but negative: from the end of its data up to
 // the stack, without a reserve of 80 bytes. One result, in another register
 // than HL.
-[at(0x1F1A), returns(BC), changes(AF, DE, HL)]
+[at(0x1F1A), returns(BC), destroys(AF, DE, HL)]
 extern i16 get_negative_free_memory();
 
 // Count the bytes that BASIC has left. What is above RAMTOP, where CLEAR puts
@@ -136,7 +146,7 @@ u16 count_free_basic_memory() {
 }
 
 // Find the line of BASIC that follows. Two results, both in registers.
-[at(0x19B8), returns(DE), changes(AF)]
+[at(0x19B8), returns(DE), destroys(AF)]
 extern u8* find_next_basic_line(
     [register(HL)]
     u8* line,
@@ -148,8 +158,8 @@ extern u8* find_next_basic_line(
 // needs less memory than print. All text of print and print_at comes here, too,
 // so an override changes all of them.
 //
-// There is no [changes], although only AF and HL change: print calls it and
-// does not rely on any register, so an override can change all of them.
+// It promises nothing, although it only destroys AF and HL: print calls it and
+// does not rely on any register, so an override can destroy all of them.
 naked void print_str(
     [register(HL)]
     const str text
@@ -199,8 +209,8 @@ naked void print(
 
 // The next character appears here: row 0 to 21, column 0 to 31.
 //
-// There is no [changes], although only AF changes: the functions below keep
-// what they need on the stack, so an override can change all registers.
+// It promises nothing, although it only destroys AF: the functions below keep
+// what they need on the stack, so an override can destroy all registers.
 naked void set_cursor(
     [register(A)]
     u8 row,

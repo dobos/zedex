@@ -11,11 +11,12 @@
 //! No other place can declare a name. Behind `if` or a loop without braces, a
 //! declaration is a mistake that the parser finds.
 
-use super::attributes::{Owner, find_attribute};
+use super::attributes::Owner;
 use super::checked::{
     CheckedAssembly, CheckedBranch, CheckedKind, CheckedLoop, CheckedStatement,
     NewVariable,
 };
+use super::registers::find_promise;
 use super::scopes::Local;
 use super::typed::Typed;
 use super::types::KnownKind;
@@ -23,8 +24,8 @@ use super::values::is_constant_number;
 use super::{Checker, Position};
 use crate::messages::{MessageKind, Place};
 use crate::tree::{
-    Attribute, Branch, Direction, Expression, ExpressionKind, ForLoop,
-    Function, Statement, StatementKind, Storage, Variables,
+    Branch, Direction, Expression, ForLoop, Function, Statement, StatementKind,
+    Storage, Variables,
 };
 
 impl Checker<'_> {
@@ -182,10 +183,10 @@ impl Checker<'_> {
             }
             StatementKind::Assembly(attributes, text) => {
                 self.check_attributes(attributes, Owner::Assembly, 1);
-                self.check_changes(attributes);
+                self.check_promise(attributes, &[]);
                 self.follow_assembly();
                 CheckedKind::Assembly(CheckedAssembly {
-                    changes: list_changes(attributes),
+                    promise: find_promise(attributes),
                     parts: self.check_assembly(text),
                     line: text.place.line,
                 })
@@ -483,20 +484,4 @@ impl Checker<'_> {
         }
         checked
     }
-}
-
-/// List the registers that an `asm` block changes.
-///
-/// # Arguments
-/// * `attributes` - Its attributes.
-///
-/// # Returns
-/// The names behind `changes`. Nothing if it is not there.
-pub(super) fn list_changes(attributes: &[Attribute]) -> Option<Vec<String>> {
-    let changes = find_attribute(attributes, "changes")?;
-    let names = changes.values.iter().filter_map(|value| match &value.kind {
-        ExpressionKind::Name(name) => Some(name.clone()),
-        _ => None,
-    });
-    Some(names.collect())
 }

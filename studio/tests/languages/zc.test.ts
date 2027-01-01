@@ -175,9 +175,9 @@ test("casts are found by the rule of zcc", async () => {
 test("attributes are not indexes", async () => {
     await checkCases([
         [
-            "[at(0x10), returns(CARRY), changes(AF, DE_)]",
+            "[at(0x10), returns(CARRY), destroys(AF, DE_)]",
             "at=attribute 0x10=number returns=attribute CARRY=register " +
-                "changes=attribute AF=register DE_=register",
+                "destroys=attribute AF=register DE_=register",
         ],
         [
             "f([register(HL)] u8* p)",
@@ -367,8 +367,8 @@ test("asm blocks have the colors of assembly", async () => {
                 "}=string.quoted.double u8=type x=name",
         ],
         [
-            "[changes(A)] asm { RET }",
-            `changes=attribute A=register ${start} RET=${flow}`,
+            "[destroys(A)] asm { RET }",
+            `destroys=attribute A=register ${start} RET=${flow}`,
         ],
     ]);
 });

@@ -155,8 +155,8 @@ fn build_statement(
         CheckedKind::Goto(None) => ("goto default", vec![]),
         CheckedKind::Assembly(assembly) => {
             let mut label = "asm".to_string();
-            if let Some(changes) = &assembly.changes {
-                label += &format!(", changes {}", changes.join(", "));
+            if assembly.promise.is_given() {
+                label += &format!(", {}", assembly.promise);
             }
             let parts = assembly.parts.iter();
             let texts = parts.map(|part| match part {

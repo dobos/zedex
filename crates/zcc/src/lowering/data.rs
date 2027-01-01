@@ -57,7 +57,6 @@ pub(super) fn translate_variable(
         is_inline: false,
         is_interrupt: false,
         convention: Convention::default(),
-        changes: None,
         locals: &[],
         statements: &[],
     };

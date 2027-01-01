@@ -87,14 +87,14 @@ void show_square() {
 
 // An asm block is one step. The list at the function counts for the blocks
 // without one.
-[changes(AF)]
+[destroys(AF)]
 void flash(u8 count) {
     while (count != 0) {
         asm {
             LD   A,2
             OUT  (254),A
         }
-        [changes(AF, B)]
+        [destroys(AF, B)]
         asm {
             LD   B,100
             DJNZ $

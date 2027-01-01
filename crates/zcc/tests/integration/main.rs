@@ -10,5 +10,6 @@ mod parser {
 }
 mod program;
 mod random;
+mod separation;
 mod spectrum;
 mod strings;

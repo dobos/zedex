@@ -6,13 +6,13 @@ const u8 END = 0x38;
 
 // The bytes of commands stand in the program, right behind the call. The
 // routine finds them where its return address points.
-[at(0x0028), changes(AF, BC, DE, HL, BC_, DE_)]
+[at(0x0028), destroys(AF, BC, DE, HL, BC_, DE_)]
 extern void calculate(
     [atreturnaddress]
     u8[] commands
 );
 
-[at(0x0010), changes(AF)]
+[at(0x0010), destroys(AF)]
 extern void print_char(
     [register(A), stack]                    // C0804: in which of them?
     char character
@@ -60,12 +60,12 @@ u8 decrease(u8 value) {
     return value - 1;
 }
 
-[changes(AF)]                               // C0802: the compiler knows it
+[destroys(AF)]                              // C0802: the compiler knows it
 u8 increase(u8 value) {
     return value + 1;
 }
 
-[changes(AF)]
+[destroys(AF)]
 void set_border(
     [register(A)]
     u8 color

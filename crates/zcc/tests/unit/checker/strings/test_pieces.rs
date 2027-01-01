@@ -11,7 +11,7 @@ const NAMES: &str = "\
     function bool Wrong(u8 number, out char* text); \
     function bool Longer(u8 number, out const char* text, u8 rest); \
     function u8 Number(u8 number, out const char* text); \
-    [changes(AF)] function bool Fast(u8 number, out const char* text); \
+    [destroys(AF)] function bool Fast(u8 number, out const char* text); \
     void show(str_callback p) {} void other(u8 row, Other p) {} \
     void handle(Handler p) {} void wrong(Wrong p) {} \
     void longer(Longer p) {} void count(Number p) {} void fast(Fast p) {} \

@@ -175,9 +175,9 @@ So the order matters: what goes through `A` has to be loaded before `A` gets its
 - The pinned bytes are in the section that global variables without `[section]` go to.
 - The debugger needs little: it knows variables at addresses already. It must show them only while their function is active, as the bytes are shared.
 
-### Promises of `[changes]`
+### Promises about registers
 
-`[changes]` is right by definition (D241): the compiler relies on it and does not look into the function. A function without it may change every register that the convention does not keep.
+`[destroys]` and `[restores]` (D343) are right by definition (D241): the compiler relies on them and does not look into the function. A function without them may destroy every register but `IX`, `IY` and `SP`.
 
 An idea for later, of the owner: a tool that checks these promises.
 
@@ -288,6 +288,16 @@ Small, well understood, and each one independent of the others. Built when the o
 
 The same is true for all pieces that are numbers or single characters and come from the target: `line = other + line[1]`, `line = $"{line[0]}: {n}"`. Two things to mind: a number that is calculated early must not overtake a function in front of it that changes something (each piece at its turn, D288), so this is only for pieces with nothing but constants or simple reads in front. And a piece that is a string itself still needs the second buffer.
 
+## The best tiling of a section
+
+To do, asked by the owner (2027-01-01). If some functions or variables of a section have fixed addresses (`[at]`, D341), `zasm` puts everything else into the first gap that is large enough, in the order of the source. A smarter order could leave fewer bytes unused between the fixed addresses.
+
+- *What it is:* packing pieces of given sizes into gaps of given sizes, known as the bin packing problem. The best solution is slow to find in general, but there are few gaps and a few hundred pieces at most.
+- *To try first:* the largest piece first instead of the order of the source. It is known to be good and costs one sort. Then, for each gap, the set of pieces that fills it best, which is possible for gaps of this size (subset sum).
+- *What makes it harder:* `JR` or `JP` depends on the distance, so sizes change with the places. Today, `zasm` repeats its passes until nothing moves. A shuffler has to end, too, and the same source must always give the same program.
+- *What it gains:* only a full section needs it. In `ticks.zc`, `main` does not fit into the gap, and the rest does.
+- *Together with:* near functions could call each other with `JR`, and on the 48K, code below `0x8000` is slower. So "best" is not only the number of bytes.
+
 ## String constants that repeat
 
 Wanted by the owner (2026-12-30): find string constants that appear more than once, and long ones with equal parts, and store them once if this is worth it.
@@ -344,7 +354,7 @@ void print_at(u8 row, u8 column, str_callback get_piece) {
 |---|---|---|
 | `print` | about 150 bytes | 26 bytes; since 2027-01-01 21, and 7 for `print_str` |
 
-What the assembly does, and the compiler would have to find: `text` stays in `HL` in the inner loop, as `[changes(AF)]` allows it; `i` and `get_piece` only go to the stack around the inner loop, with `PUSH` and `POP` instead of a frame with `IX`; the comparison with 0 is an `OR A`; the call at the end is a jump. If the result is good enough, the version in ZC can replace the assembly.
+What the assembly does, and the compiler would have to find: `text` stays in `HL` in the inner loop, as `[destroys(AF)]` allows it; `i` and `get_piece` only go to the stack around the inner loop, with `PUSH` and `POP` instead of a frame with `IX`; the comparison with 0 is an `OR A`; the call at the end is a jump. If the result is good enough, the version in ZC can replace the assembly.
 
 ## Suggested order
 

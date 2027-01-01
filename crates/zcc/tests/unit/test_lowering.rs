@@ -158,17 +158,17 @@ fn verify_dead_code() {
 /// Verify that an `asm` block is one step, and says what it changes.
 #[test]
 fn verify_assembly() {
-    let source = "[changes(AF)] void f(u8 a) { asm { NOP } a++; \
-                  [changes(AF, B)] asm { LD B,1 } }\n\
+    let source = "[destroys(AF)] void f(u8 a) { asm { NOP } a++; \
+                  [destroys(AF, B)] asm { LD B,1 } }\n\
                   naked void g() { asm { RET } }";
     let functions = translate_text(source);
     let expected = "\
 void f(u8 a)
 start:
-  asm, changes AF                         line 1
+  asm, destroys AF                        line 1
     NOP
   a = a + 1
-  asm, changes AF, B
+  asm, destroys AF, B
     LD B,1
   return
 ";

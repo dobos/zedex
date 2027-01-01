@@ -19,6 +19,7 @@ use super::typed::Typed;
 use super::types::{KnownKind, KnownType};
 use crate::intermediate::{Convention, Location, Placement};
 use crate::messages::Place;
+use crate::target::Promise;
 
 /// A checked function is all that the next stage has to know about one.
 pub(crate) struct CheckedFunction<'a> {
@@ -40,9 +41,6 @@ pub(crate) struct CheckedFunction<'a> {
     pub is_interrupt: bool,
     /// What its attributes say about its calls.
     pub convention: Convention,
-    /// The registers that all `asm` blocks without a list change, if they are
-    /// listed.
-    pub changes: Option<Vec<String>>,
     /// All parameters and variables.
     pub locals: &'a [Local],
     /// What it does.
@@ -160,8 +158,8 @@ pub(crate) struct NewVariable {
 /// A checked assembly is an `asm` block whose names have a meaning.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CheckedAssembly {
-    /// The registers that it changes, if they are listed.
-    pub changes: Option<Vec<String>>,
+    /// What the source says about the registers.
+    pub promise: Promise,
     /// The text, in pieces.
     pub parts: Vec<CheckedPart>,
     /// The line of the source in which the text begins.

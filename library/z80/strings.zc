@@ -14,7 +14,7 @@ function bool str_callback(u8 number, out const char* text);
 //     JP get_str_ptr
 //
 // A is the number of the piece.
-[changes(AF)]
+[destroys(AF)]
 naked bool get_str_ptr(
     [register(HL)]
     const str text,
@@ -34,7 +34,7 @@ naked bool get_str_ptr(
 
 // Write these 6 bytes. The compiler calls it for a string whose address only
 // the running program knows. For all others, the 6 bytes are in the program.
-[changes(DE, HL)]
+[destroys(DE, HL)]
 naked void store_str(
     [register(HL)]
     char* place,
@@ -63,7 +63,7 @@ naked void store_str(
 //     CALL get_const_str_ptr
 //
 // so their address is on the stack. RET goes back to who has asked.
-[changes(AF)]
+[destroys(AF)]
 naked bool get_const_str_ptr(
     [register(A)]
     u8 number,
@@ -81,7 +81,7 @@ naked bool get_const_str_ptr(
 }
 
 // 50 T-states for each character.
-[changes(AF, B, DE)]
+[destroys(AF, B, DE)]
 naked char* append_str(
     [register(HL)]
     char* position,
@@ -112,7 +112,7 @@ naked char* append_str(
 }
 
 // 50 T-states for each character, like append_str.
-[changes(AF, BC, DE)]
+[destroys(AF, BC, DE)]
 naked char* append_str_or_stars(
     [register(HL)]
     char* position,
@@ -153,7 +153,7 @@ naked char* append_str_or_stars(
     }
 }
 
-[changes(AF)]
+[destroys(AF)]
 naked char* append_char(
     [register(HL)]
     char* position,
@@ -181,7 +181,7 @@ naked char* append_char(
 // Move a text to the right end of its place, for a width as in {n,5}. HL is
 // where its 0 is, and A - 1 characters are missing. 21 T-states for each
 // character of the text, and 29 for each space.
-[changes(AF, BC, DE)]
+[destroys(AF, BC, DE)]
 naked char* align_str_right(
     [register(HL)]
     char* position,
@@ -224,7 +224,7 @@ naked char* align_str_right(
 }
 
 // Write spaces behind a text, for a width as in {n,-5}. 29 T-states for each.
-[changes(AF, B)]
+[destroys(AF, B)]
 naked char* align_str_left(
     [register(HL)]
     char* position,
@@ -248,7 +248,7 @@ naked char* align_str_left(
 }
 
 // 33 T-states for each character.
-[changes(AF, B)]
+[destroys(AF, B)]
 naked char* find_str_end(
     [register(HL)]
     char* position,
@@ -274,7 +274,7 @@ naked char* find_str_end(
 }
 
 // 49 T-states for each character.
-[changes(AF, DE, HL)]
+[destroys(AF, DE, HL)]
 naked bool is_equal_str(
     [register(HL)]
     const str left,
@@ -301,7 +301,7 @@ naked bool is_equal_str(
 // Each digit is found by subtracting a power of ten as often as possible. IX
 // is the position, HL the value, B the bytes that are left, and C is '0' until
 // the first digit has been written.
-[changes(AF, BC, DE, HL)]
+[destroys(AF, BC, DE, HL)]
 naked str[6] format_u16(
     [register(DE)]
     u16 value
@@ -352,7 +352,7 @@ naked str[6] format_u16(
     }
 }
 
-[changes(AF, BC, DE, HL)]
+[destroys(AF, BC, DE, HL)]
 naked str[4] format_u8(
     [register(E)]
     u8 value
@@ -363,7 +363,7 @@ naked str[4] format_u8(
     }
 }
 
-[changes(AF, BC, DE, HL)]
+[destroys(AF, BC, DE, HL)]
 naked str[7] format_i16(
     [register(DE)]
     i16 value
@@ -390,7 +390,7 @@ naked str[7] format_i16(
     }
 }
 
-[changes(AF, BC, DE, HL)]
+[destroys(AF, BC, DE, HL)]
 naked str[5] format_i8(
     [register(E)]
     i8 value
@@ -411,7 +411,7 @@ naked str[5] format_i8(
 // First the zeros, then the number itself. The value has one more digit for each
 // power of ten that it reaches. Each of these takes one from the zeros: first
 // 10 is subtracted, then 90 more for 100, 900 more for 1000.
-[changes(AF, BC, DE, HL)]
+[destroys(AF, BC, DE, HL)]
 naked str[6] format_u16_D(
     [register(DE)]
     u16 value,
@@ -459,7 +459,7 @@ naked str[6] format_u16_D(
     }
 }
 
-[changes(AF, BC, DE, HL)]
+[destroys(AF, BC, DE, HL)]
 naked str[4] format_u8_D(
     [register(E)]
     u8 value,
@@ -472,7 +472,7 @@ naked str[4] format_u8_D(
     }
 }
 
-[changes(AF, BC, DE, HL)]
+[destroys(AF, BC, DE, HL)]
 naked str[7] format_i16_D(
     [register(DE)]
     i16 value,
@@ -501,7 +501,7 @@ naked str[7] format_i16_D(
     }
 }
 
-[changes(AF, BC, DE, HL)]
+[destroys(AF, BC, DE, HL)]
 naked str[5] format_i8_D(
     [register(E)]
     i8 value,
@@ -519,7 +519,7 @@ naked str[5] format_i8_D(
 
 // Hexadecimal. HL is the value and DE the position, because only HL can move its
 // bits to the left quickly. B counts the digits.
-[changes(AF, BC, DE, HL)]
+[destroys(AF, BC, DE, HL)]
 naked str[5] format_u16_X(
     [register(DE)]
     u16 value,
@@ -579,7 +579,7 @@ naked str[5] format_u16_X(
     }
 }
 
-[changes(AF, BC, DE, HL)]
+[destroys(AF, BC, DE, HL)]
 naked str[3] format_u8_X(
     [register(E)]
     u8 value,
@@ -593,7 +593,7 @@ naked str[3] format_u8_X(
 }
 
 // Of a negative number, these are its bits: FFD6 for -42.
-[changes(AF, BC, DE, HL)]
+[destroys(AF, BC, DE, HL)]
 naked str[5] format_i16_X(
     [register(DE)]
     i16 value,
@@ -605,7 +605,7 @@ naked str[5] format_i16_X(
     }
 }
 
-[changes(AF, BC, DE, HL)]
+[destroys(AF, BC, DE, HL)]
 naked str[3] format_i8_X(
     [register(E)]
     i8 value,

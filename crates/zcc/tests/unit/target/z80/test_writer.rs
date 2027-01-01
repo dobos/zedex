@@ -366,7 +366,7 @@ fn verify_assembly_names() {
 #[test]
 fn verify_assembly_sources() {
     let source = "void f(u8 a) {\n    a++; asm { LD B,1 }\n\
-                  [changes(C)]\n    asm\n    {\n\n LD C,2\n LD D,3 }\n}\n\
+                  [destroys(C)]\n    asm\n    {\n\n LD C,2\n LD D,3 }\n}\n\
                   naked void main() { asm { LD E,4\n RET } }";
     let program = translate_file(&format!("{SECTION}{source}"));
     for has_variables in [false, true] {
@@ -403,7 +403,7 @@ fn verify_insertions() {
     let text = write_source(
         "naked inline void halt() { asm { HALT } }\n\
          naked inline void unused() { asm { NOP } }\n\
-         [changes(B)] naked inline void wait([register(B)] u8 rounds) {\n\
+         [destroys(B)] naked inline void wait([register(B)] u8 rounds) {\n\
          asm {\n .next: DJNZ .next\n } }\n\
          void main() { halt(); wait(2); wait(3); halt(); }\n",
     );
@@ -429,7 +429,7 @@ fn verify_insertions() {
 #[test]
 fn verify_inserted_operators() {
     let text = write_source(
-        "[changes(AF)] naked inline u8 multiply_u8([register(A)] u8 left,\n\
+        "[destroys(AF)] naked inline u8 multiply_u8([register(A)] u8 left,\n\
          [register(L)] u8 right) { asm { SUB L } }\n\
          u8 main(u8 a, u8 b) { return a * b; }\n",
     );

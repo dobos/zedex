@@ -56,7 +56,7 @@
 
 use std::collections::BTreeSet;
 
-use zasm::target::z80::effects::{self, IXH, IXL, IYH, IYL, SECOND};
+use zasm::target::z80::effects::{self, SECOND};
 
 use super::assembly::read_assembly;
 use super::convention::{Slot, assign_slots, get_pair, get_parts};
@@ -606,9 +606,8 @@ impl Generator<'_> {
     /// What does not fit into registers is pushed first, the last one before
     /// all others, so that the first one is on top. The caller also takes it
     /// away again. A struct that is passed by value is always there, see
-    /// `copies`. `IX` and `IY` are saved if the function changes them or
-    /// gets something in them. For `t1 = call f(a, b)` with `b` on the stack
-    /// and `[changes(IX)]`:
+    /// `copies`. `IX` and `IY` are saved if an argument or a result is in
+    /// them. For `t1 = call f(a, b, c)` with `b` on the stack and `c` in `IX`:
     ///
     /// ```text
     /// PUSH IX
@@ -616,6 +615,7 @@ impl Generator<'_> {
     /// LD H,(IX-3)
     /// PUSH HL
     /// LD A,(IX-1)      a, in its register
+    /// ...              c, in IX
     /// CALL f
     /// POP BC           b is not needed any more
     /// POP IX           from here, the frame can be used again
@@ -667,8 +667,7 @@ impl Generator<'_> {
         let changes = find_changes(convention, &results);
         let is_used = |register| {
             let mut used = slots.iter().chain(&results);
-            changes & get_parts(register) != 0
-                || used.any(|slot| *slot == Slot::Register(register))
+            used.any(|slot| *slot == Slot::Register(register))
         };
         let is_result = |register: RegisterName| {
             results.contains(&Slot::Register(register))
@@ -1864,12 +1863,8 @@ fn list_assembly_labels(function: &Function) -> BTreeSet<String> {
 /// * `results` - The slots of its results.
 ///
 /// # Returns
-/// The parts of the processor. Without a list, these are all but `IX`, `IY`
-/// and `SP`.
+/// The parts of the processor: what it destroys, and where the results are.
 fn find_changes(convention: &Convention, results: &[Slot]) -> u64 {
-    let Some(listed) = &convention.changes else {
-        return !(IXH | IXL | IYH | IYL | effects::SP);
-    };
     let results = results.iter().map(|slot| match slot {
         Slot::Register(register) => get_parts(*register),
         // An instruction never changes only one flag.
@@ -1878,8 +1873,8 @@ fn find_changes(convention: &Convention, results: &[Slot]) -> u64 {
         Slot::SecondFlag(_) => effects::F << SECOND,
         Slot::Stack => 0,
     });
-    let listed = listed.iter().map(|register| register.parts);
-    listed.chain(results).fold(0, |all, parts| all | parts)
+    let destroyed = convention.promise.find_destroyed();
+    results.fold(destroyed, |all, parts| all | parts)
 }
 
 /// Split a register with 16 bits.

@@ -22,10 +22,9 @@
 
 use zasm::target::z80::effects::{CARRY, PARITY, SECOND, SIGN, ZERO};
 
-use super::find_register;
 use super::instructions::{Condition, RegisterName};
+use super::registers::{Register, find_register};
 use crate::intermediate::Route;
-use crate::target::Register;
 
 /// All registers of the first set that can have a value on its way. The halves
 /// of `IX` and `IY` are missing.

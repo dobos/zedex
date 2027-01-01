@@ -1,36 +1,32 @@
 //! Registers in attributes: `[register(HL)]`, `[returns(DE)]`,
-//! `[changes(AF)]`.
+//! `[destroys(AF)]`, `[restores(BC)]`.
 //!
-//! What travels between a function and its caller has to fit into its
-//! register:
+//! The names mean nothing here. `target` knows which registers there are, what
+//! fits into them, and what a promise about them means. This module knows
+//! where the names stand, and what travels between a function and its caller:
 //!
-//! | What | Where |
+//! | What | Its cargo |
 //! |---|---|
-//! | a number with 8 bits, a character | 8 bits |
-//! | a number with 16 bits, an address | 16 bits |
-//! | a `bool` | 8 bits, or a flag |
-//! | a struct with `in` | 16 bits, for its address |
-//! | a `str`, also with `out` | 16 bits, for its address; the size follows |
-//! | the copy of a struct | on the stack, never in a register |
+//! | a number, a character | so many bytes |
+//! | a `bool` | true or false |
+//! | an address, a struct with `in` | an address |
+//! | a `str`, also with `out` | an address; the size follows |
+//! | the copy of a struct | a copy in memory |
 //!
 //! Two values that go in cannot share a register, and neither can two that
-//! come out: `H` is a part of `HL`. One that goes in and one that comes out
-//! can.
-//!
-//! Which registers there are is a question for `target`. This module knows no
-//! names.
+//! come out. One that goes in and one that comes out can.
 
 use super::Checker;
 use super::attributes::find_attribute;
 use super::types::{KnownKind, KnownType};
 use crate::messages::{MessageKind, Place};
 use crate::target::{
-    RESULT_REGISTERS, Register, Usage, Width, find_register, list_registers,
+    Cargo, Promise, Register, RegisterFault, find_usual_result, read_register,
 };
 use crate::tree::{Attribute, Direction, Expression, ExpressionKind, Function};
 
 /// A traveler is a value on its way into a function or out of it.
-struct Traveler<'a> {
+pub(super) struct Traveler<'a> {
     name: &'a str,
     register: &'static Register,
 }
@@ -42,7 +38,6 @@ impl Checker<'_> {
     /// * `function` - The function.
     pub(super) fn check_function_registers(&mut self, function: &Function) {
         let attributes = &function.attributes;
-        self.check_changes(attributes);
         // Then the code is not from the compiler.
         let is_foreign = function.body.is_none() || function.is_naked;
         let mut inputs = Vec::new();
@@ -65,9 +60,9 @@ impl Checker<'_> {
                 }
                 _ => parameter.direction,
             };
-            let widths = find_widths(known.as_ref(), direction);
+            let cargo = find_cargo(known.as_ref(), direction);
             let register =
-                self.check_register(value, &parameter.name, widths, is_foreign);
+                self.check_register(value, &parameter.name, cargo, is_foreign);
             let Some(register) = register else {
                 continue;
             };
@@ -82,6 +77,7 @@ impl Checker<'_> {
                 register,
             });
         }
+        self.check_promise(attributes, &outputs);
     }
 
     /// Find the register for the result of a function.
@@ -117,21 +113,14 @@ impl Checker<'_> {
             known.kind,
             KnownKind::Structure(_) | KnownKind::String(_)
         );
-        let widths = find_widths(Some(&known), Direction::Copy);
+        let cargo = find_cargo(Some(&known), Direction::Copy);
         if let Some(value) = value {
-            return self.check_register(
-                value,
-                "the result",
-                widths,
-                is_foreign,
-            );
+            return self.check_register(value, "the result", cargo, is_foreign);
         }
         if is_copied {
             return None;
         }
-        let [byte, word] = RESULT_REGISTERS;
-        let is_word = widths?.contains(&Width::Word);
-        find_register(if is_word { word } else { byte })
+        find_usual_result(cargo?)
     }
 
     /// Check the register of a local variable.
@@ -147,31 +136,57 @@ impl Checker<'_> {
         known: Option<&KnownType>,
     ) {
         if let Some(value) = find_name(attributes, "register") {
-            let widths = find_widths(known, Direction::Copy);
-            self.check_register(value, name, widths, false);
+            let cargo = find_cargo(known, Direction::Copy);
+            self.check_register(value, name, cargo, false);
         }
     }
 
-    /// Check the list of registers that something changes.
+    /// Check what something promises about the registers.
     ///
     /// # Arguments
     /// * `attributes` - The attributes of a function or `asm` block.
-    pub(super) fn check_changes(&mut self, attributes: &[Attribute]) {
-        let Some(changes) = find_attribute(attributes, "changes") else {
-            return;
-        };
-        for value in &changes.values {
-            let ExpressionKind::Name(name) = &value.kind else {
-                // The form of the list was reported already.
-                return;
-            };
-            let Some(register) = self.find_known_register(name, value.place)
-            else {
+    /// * `results` - What comes back in registers.
+    pub(super) fn check_promise(
+        &mut self,
+        attributes: &[Attribute],
+        results: &[Traveler],
+    ) {
+        let kind = MessageKind::WrongPromise;
+        for word in ["destroys", "restores"] {
+            let Some(list) = find_attribute(attributes, word) else {
                 continue;
             };
-            if register.usage == Usage::Fixed {
-                self.report_fixed_register(name, value.place);
+            for value in &list.values {
+                let ExpressionKind::Name(name) = &value.kind else {
+                    // The form of the list was reported already.
+                    return;
+                };
+                let register = read_register(name).and_then(|register| {
+                    register.check_promised().map(|()| register)
+                });
+                let Some(register) = self.accept(register, value.place) else {
+                    continue;
+                };
+                let mut results = results.iter();
+                let result = results
+                    .find(|result| result.register.has_common_part(register));
+                if let Some(result) = result
+                    && word == "restores"
+                {
+                    let text = format!(
+                        "{} comes back in {}, so {name} cannot be restored",
+                        result.name,
+                        result.register.get_name()
+                    );
+                    self.report(value.place, kind, text);
+                }
             }
+        }
+        if let Some(restores) = find_attribute(attributes, "restores")
+            && let Some(name) = find_promise(attributes).find_conflict()
+        {
+            let text = format!("{name} cannot be both destroyed and restored");
+            self.report(restores.place, kind, text);
         }
     }
 
@@ -180,8 +195,7 @@ impl Checker<'_> {
     /// # Arguments
     /// * `value` - The name of the register.
     /// * `owner` - What it is for.
-    /// * `widths` - Which ones are possible. None for something that never fits
-    ///   into a register, nothing if the type is not known.
+    /// * `cargo` - What it needs, or nothing if the type is not known.
     /// * `is_foreign` - Whether all registers are possible.
     ///
     /// # Returns
@@ -190,38 +204,15 @@ impl Checker<'_> {
         &mut self,
         value: &Expression,
         owner: &str,
-        widths: Option<&'static [Width]>,
+        cargo: Option<Cargo>,
         is_foreign: bool,
     ) -> Option<&'static Register> {
         let ExpressionKind::Name(name) = &value.kind else {
             return None;
         };
-        let register = self.find_known_register(name, value.place)?;
-        let widths = widths?;
-        let text = match (register.usage, register.width) {
-            (Usage::Fixed, _) => {
-                self.report_fixed_register(name, value.place);
-                return None;
-            }
-            _ if widths.is_empty() => {
-                format!("{owner} is copied in memory, no register is possible")
-            }
-            (Usage::Listed, _) | (_, None) => {
-                format!("{name} cannot have a value, it has the flags in it")
-            }
-            (_, Some(width)) if !widths.contains(&width) => format!(
-                "{owner} needs {}, but {name} is {}",
-                describe_width(widths[0]),
-                describe_width(width)
-            ),
-            (Usage::Special, _) if !is_foreign => format!(
-                "{name} is only possible for extern and naked functions, the \
-                 compiler does not use it for values"
-            ),
-            _ => return Some(register),
-        };
-        self.report(value.place, MessageKind::WrongRegister, text);
-        None
+        let register = self.accept(read_register(name), value.place)?;
+        let fits = register.check_cargo(owner, cargo?, is_foreign);
+        self.accept(fits.map(|()| register), value.place)
     }
 
     /// Verify that nobody else uses a register at the same time.
@@ -242,53 +233,51 @@ impl Checker<'_> {
         if let Some(other) = other {
             let text = format!(
                 "{} is needed twice: {} is in {} already",
-                register.name, other.name, other.register.name
+                register.get_name(),
+                other.name,
+                other.register.get_name()
             );
             self.report(place, MessageKind::SharedRegister, text);
         }
     }
 
-    /// Find a register by its name.
+    /// Accept a register, or report why it is not possible.
     ///
     /// # Arguments
-    /// * `name` - The name.
-    /// * `place` - Where it is.
+    /// * `register` - What the target says.
+    /// * `place` - Where the register is named.
     ///
     /// # Returns
-    /// The register. Nothing if there is none, which is reported.
-    fn find_known_register(
+    /// The register, or nothing after a mistake.
+    fn accept(
         &mut self,
-        name: &str,
+        register: Result<&'static Register, RegisterFault>,
         place: Place,
     ) -> Option<&'static Register> {
-        let found = find_register(name);
-        if found.is_none() {
-            let capitals = name.to_uppercase();
-            let text = if find_register(&capitals).is_some() {
-                format!("registers have capitals: {capitals}")
-            } else {
-                let names = list_registers()
-                    .filter(|register| register.usage == Usage::Free)
-                    .map(|register| register.name);
-                format!(
-                    "there is no register {name}; the usual ones are {}",
-                    names.collect::<Vec<_>>().join(", ")
-                )
-            };
-            self.report(place, MessageKind::UnknownRegister, text);
-        }
-        found
+        register
+            .map_err(|fault| self.report(place, fault.kind, fault.text))
+            .ok()
     }
+}
 
-    /// Report a register that nobody can use.
-    ///
-    /// # Arguments
-    /// * `name` - Its name.
-    /// * `place` - Where it is.
-    fn report_fixed_register(&mut self, name: &str, place: Place) {
-        let text = format!("{name} always has to stay as it was");
-        self.report(place, MessageKind::WrongRegister, text);
-    }
+/// Find out what the source says about the registers.
+///
+/// # Arguments
+/// * `attributes` - The attributes of a function or `asm` block.
+///
+/// # Returns
+/// The promise, without names that are no registers.
+pub(super) fn find_promise(attributes: &[Attribute]) -> Promise {
+    let find_list = |word| {
+        let values = find_attribute(attributes, word)?.values.iter();
+        let names = values.filter_map(|value| match &value.kind {
+            ExpressionKind::Name(name) => Some(name.as_str()),
+            _ => None,
+        });
+        Some(names.collect::<Vec<_>>())
+    };
+    let (destroys, restores) = (find_list("destroys"), find_list("restores"));
+    Promise::read(destroys.as_deref(), restores.as_deref())
 }
 
 /// Find the first value of an attribute.
@@ -306,7 +295,7 @@ pub(super) fn find_name<'a>(
     find_attribute(attributes, name)?.values.first()
 }
 
-/// Find out how much a register has to hold for a value.
+/// Find out what a value needs on its way.
 ///
 /// # Arguments
 /// * `known` - The type of the value, or nothing after a mistake.
@@ -314,47 +303,26 @@ pub(super) fn find_name<'a>(
 ///   or array travels.
 ///
 /// # Returns
-/// The widths that are possible, the usual one first. None for something that
-/// is copied in memory, and nothing if the type is not known.
-fn find_widths(
+/// What it needs, or nothing if the type is not known.
+fn find_cargo(
     known: Option<&KnownType>,
     direction: Direction,
-) -> Option<&'static [Width]> {
+) -> Option<Cargo> {
     Some(match known?.kind {
-        KnownKind::Bool => &[Width::Byte, Width::Flag],
-        KnownKind::Char | KnownKind::U8 | KnownKind::I8 => &[Width::Byte],
-        KnownKind::U16
-        | KnownKind::I16
-        | KnownKind::StringAddress
+        KnownKind::Bool => Cargo::Truth,
+        KnownKind::Char | KnownKind::U8 | KnownKind::I8 => Cargo::Number(1),
+        KnownKind::U16 | KnownKind::I16 => Cargo::Number(2),
+        KnownKind::StringAddress
         | KnownKind::Pointer(_)
-        | KnownKind::Function(_) => &[Width::Word],
+        | KnownKind::Function(_) => Cargo::Address,
         KnownKind::Structure(_)
         | KnownKind::Array(..)
-        | KnownKind::String(_)
-            if direction == Direction::In =>
-        {
-            &[Width::Word]
-        }
-        KnownKind::Structure(_)
-        | KnownKind::Array(..)
-        | KnownKind::String(_) => &[],
+        | KnownKind::String(_) => match direction {
+            Direction::In => Cargo::Address,
+            _ => Cargo::Copy,
+        },
         KnownKind::Void | KnownKind::Fraction => return None,
     })
-}
-
-/// Describe how much a register holds.
-///
-/// # Arguments
-/// * `width` - The width.
-///
-/// # Returns
-/// Words for a message.
-fn describe_width(width: Width) -> &'static str {
-    match width {
-        Width::Flag => "a flag for a bool",
-        Width::Byte => "8 bits",
-        Width::Word => "16 bits",
-    }
 }
 
 #[cfg(test)]

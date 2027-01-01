@@ -507,7 +507,7 @@ Every function that writes a piece has to follow it, also your own `naked` ones:
 | Output | `HL`: where the 0 is. `A`: bytes from there, 1 to 255 |
 | Always true | `HL` + `A` is the same before and after: the first address behind the buffer |
 | Kept | `IX`, `IY`, `SP` |
-| May change | what stands in its `[changes]`: `AF`, `B`, `DE` for `append_str`, `AF` for `append_char`, `AF`, `BC`, `DE` for `format_u16` |
+| May change | what stands in its `[destroys]`: `AF`, `B`, `DE` for `append_str`, `AF` for `append_char`, `AF`, `BC`, `DE` for `format_u16` |
 | Flags | mean nothing to the compiler |
 | If `A` is 1 | a 0 is left at `HL`, and both values come back unchanged |
 | A string without a 0 | `append_str` stops when the buffer is full. `find_str_end` takes the last byte of the buffer for the 0 |

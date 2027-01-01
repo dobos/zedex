@@ -577,11 +577,14 @@ impl<'a> Translator<'a> {
                 }
             });
         }
-        // Without a list of its own, that of the function counts.
-        let changes = assembly.changes.as_ref();
-        let changes = changes.or(self.source.changes.as_ref());
+        // Without a promise of its own, that of the function counts.
+        let promise = if assembly.promise.is_given() {
+            &assembly.promise
+        } else {
+            &self.source.convention.promise
+        };
         Ok(Assembly {
-            changes: changes.cloned(),
+            promise: promise.clone(),
             parts,
             line: assembly.line,
         })

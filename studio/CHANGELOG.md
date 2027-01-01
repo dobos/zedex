@@ -1,5 +1,9 @@
 # Changes
 
+## 0.10.6
+
+- ZC: the registers in `[destroys(AF)]` and `[restores(BC)]` have colors. Both replace `[changes(...)]`.
+
 ## 0.10.5
 
 - Assembly: `place 0x0038` … `end place`, for a part of a section with an address of its own.

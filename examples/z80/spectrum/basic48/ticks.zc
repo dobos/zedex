@@ -33,7 +33,7 @@ naked void count_tick() {
 }
 
 // The address of the table without its lower half goes to register I.
-[changes(AF)]
+[destroys(AF)]
 naked inline void start_counting() {
     asm {
         LD   A,high(table)
@@ -42,7 +42,7 @@ naked inline void start_counting() {
     }
 }
 
-[changes(AF)]
+[destroys(AF)]
 naked inline void stop_counting() {
     asm {
         LD   A,0x3F                 ; as the ROM has it
@@ -51,6 +51,7 @@ naked inline void stop_counting() {
     }
 }
 
+[restores]
 naked inline void wait_frame() {
     asm { HALT }
 }

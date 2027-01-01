@@ -4,6 +4,23 @@
 //! becomes code. All that belongs to a certain processor is in a module of its
 //! own, `z80`. The general part only uses the names from here, never a number
 //! or an instruction that it knows itself (D301).
+//!
+//! # Registers
+//!
+//! The source names registers in attributes. The general part knows where a
+//! name stands and what it is for, but not what it means. It asks:
+//!
+//! | Question | Who answers |
+//! |---|---|
+//! | Is this the name of a register? | `read_register` |
+//! | Can this value be there? | `Register::check_cargo` |
+//! | Do two of them collide? | `Register::has_common_part` |
+//! | Where is a result without `[returns]`? | `find_usual_result` |
+//! | Can `[destroys]` or `[restores]` name it? | `Register::check_promised` |
+//! | What do these two say together? | `Promise` |
+//!
+//! `Register` and `Promise` show nothing of what is in them, so nobody outside
+//! of a target can depend on it.
 
 /// How many bytes one thing can have at most. With one more, it would fill the
 /// whole memory.
@@ -14,6 +31,8 @@ pub const MEMORY_SIZE: i64 = 1 << (8 * POINTER_SIZE);
 
 mod z80;
 
+use crate::messages::MessageKind;
+
 /// The character for `\n` in a string of the program.
 pub use zedex::platform::spectrum::rom::LINE_END as TEXT_LINE_END;
 
@@ -23,14 +42,52 @@ pub use z80::assembly::{
 pub use z80::costs::{is_buffer_smaller, is_callback_function_shorter};
 pub use z80::generator::{generate_function, is_function_needed};
 pub use z80::instructions::Code;
+pub use z80::promise::Promise;
+pub use z80::registers::{
+    REGISTER_EXAMPLES, Register, find_usual_result, read_register,
+};
 pub use z80::verifier::{CodeMistake, describe_contents, verify_code};
 pub use z80::writer::{
     Fault, find_assembly_source, find_line_source, find_start, write_program,
 };
-pub use z80::{
-    ADDRESS_TYPE, CALLBACK_HEAD_SIZE, CALLBACK_SIZE, KEPT_REGISTERS,
-    POINTER_SIZE, RESULT_REGISTERS, find_register, list_registers,
-};
+pub use z80::{ADDRESS_TYPE, CALLBACK_HEAD_SIZE, CALLBACK_SIZE, POINTER_SIZE};
+
+/// A cargo is what a value needs on its way between a function and its caller.
+/// Which registers are good for it is a question for the processor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cargo {
+    /// A place for true or false.
+    Truth,
+    /// A place for a number or character with so many bytes.
+    Number(i64),
+    /// A place for an address.
+    Address,
+    /// A copy of something large in memory.
+    Copy,
+}
+
+/// A register fault is the reason why a register cannot be what the source
+/// wants.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RegisterFault {
+    /// Which kind of mistake it is.
+    pub kind: MessageKind,
+    /// What is wrong, for people.
+    pub text: String,
+}
+
+/// Register examples are attributes with registers that exist, for messages.
+#[derive(Debug)]
+pub struct RegisterExamples {
+    /// Where a parameter is.
+    pub register: &'static str,
+    /// Where a result is.
+    pub returns: &'static str,
+    /// What is not valid any more.
+    pub destroys: &'static str,
+    /// What is still valid.
+    pub restores: &'static str,
+}
 
 /// String needs are what a string needs that a function asks for. The checker
 /// counts them, and the target decides what is better: to write the whole
@@ -87,56 +144,4 @@ pub fn split_number(value: i64, size: i64) -> Vec<u8> {
 pub fn combine_bytes(bytes: &[u8]) -> i64 {
     let bytes = bytes.iter().rev();
     bytes.fold(0, |value, byte| value << 8 | i64::from(*byte))
-}
-
-/// A register is a place in the processor that can have a value.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Register {
-    /// How the source writes it.
-    pub name: &'static str,
-    /// How much it holds. Nothing if no value of ZC fits.
-    pub width: Option<Width>,
-    /// Who can use it.
-    pub usage: Usage,
-    /// The parts of the processor that it consists of, one bit for each.
-    /// Registers with a common part cannot be used at the same time.
-    pub parts: u64,
-}
-
-impl Register {
-    /// Check whether another register shares something with this one.
-    ///
-    /// # Arguments
-    /// * `other` - The other one.
-    ///
-    /// # Returns
-    /// True for `H` and `HL`, and for a register with itself.
-    pub fn has_common_part(&self, other: &Self) -> bool {
-        self.parts & other.parts != 0
-    }
-}
-
-/// A width is how much a register holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Width {
-    /// True or false.
-    Flag,
-    /// 8 bits.
-    Byte,
-    /// 16 bits.
-    Word,
-}
-
-/// A usage says who can use a register for a value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Usage {
-    /// Every function.
-    Free,
-    /// Only functions whose code is not from the compiler: `extern` and
-    /// `naked`. The compiler needs these itself, or they are slow.
-    Special,
-    /// Nobody. It can only be on the list of `[changes]`.
-    Listed,
-    /// Nobody, and it can never change.
-    Fixed,
 }

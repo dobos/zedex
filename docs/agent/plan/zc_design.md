@@ -81,7 +81,7 @@ need each other, is an error.
 | Further results are `out` parameters, as in C# (D123) | Each result has a place of its own in the declaration, where its register can be written. Structs stay in memory only, so the compiler never has to follow parts of a struct in registers | **Several return values:** no good place to describe each; attributes at the return type would collide with those of the whole function. **A struct in registers:** the compiler has to follow each field. **Pointers:** slow, and a function by hand for each ROM routine |
 | Structs can be passed by value, on the stack (D124) | Makes sense, and programmers know that it is slow. Can be optimized later | Only by address |
 | `inline` functions, no macros with parameters (D84) | Types are checked | |
-| `override` changes one function of a library, everywhere (D290) | The rest of the library stays usable. Exactly one of each kind, so the order of the files never decides; the calls have to fit, as assembly can call the old one. `[changes]` can be different (D328). With only the name, `[section(FAST)] override print_at;`, a function or variable gets another place (D329, D331), and `override section` changes single attributes (D330). `[!default]` takes one away (D335) | A silent choice by the order of the files, as with libraries in C |
+| `override` changes one function of a library, everywhere (D290) | The rest of the library stays usable. Exactly one of each kind, so the order of the files never decides; the calls have to fit, as assembly can call the old one. `[destroys]` can be different (D328). With only the name, `[section(FAST)] override print_at;`, a function or variable gets another place (D329, D331), and `override section` changes single attributes (D330). `[!default]` takes one away (D335) | A silent choice by the order of the files, as with libraries in C |
 | A constant function can stand where a constant is needed: one `return` with constant parts (D99) | Replaces macros. The general part checks it, so what is allowed never depends on the optimization | An interpreter for any function |
 | An operator without an instruction calls a function with a fixed name, also between structs (D128) | Usual in C compilers. The compiler needs no knowledge of number formats, and each ROM can have its own functions | Functions in the order of a stack, written by hand. Macros that build a list |
 | `f5` is a struct of a library (D129) | A type of its own without new syntax. The library decides who calculates | `typedef`: only another name for `u8[5]`. Expressions turned into commands of the calculator: a compiler within the compiler, and measured not faster |
@@ -99,12 +99,12 @@ A single result needs no attribute if it is in `A` (8 bits) or `HL` (16 bits):
 
 In another register, `returns` names it. It stands with the attributes of the function and does not collide with them:
 
-    [at(0x1F1A), returns(BC), changes(AF, DE, HL)]
+    [at(0x1F1A), returns(BC), destroys(AF, DE, HL)]
     extern i16 get_negative_free_memory();
 
 A second result is an `out` parameter:
 
-    [at(0x19B8), returns(DE), changes(AF)]
+    [at(0x19B8), returns(DE), destroys(AF)]
     extern u8* find_next_basic_line(
         [register(HL)]
         u8* line,
@@ -166,7 +166,7 @@ Rules for `out`:
 
 | Decision | Reason | Not chosen |
 |---|---|---|
-| `[at(0x1A1B), changes(AF, BC)]` (D108) | One sees where it begins and ends, and a new one needs no new keyword. No declaration or statement begins with `[` otherwise | `[[...]]` of C23: heavier. `__at(...)`: each becomes a reserved word. Own words behind the declaration: farthest from C |
+| `[at(0x1A1B), destroys(AF, BC)]` (D108) | One sees where it begins and ends, and a new one needs no new keyword. No declaration or statement begins with `[` otherwise | `[[...]]` of C23: heavier. `__at(...)`: each becomes a reserved word. Own words behind the declaration: farthest from C |
 | On a line of their own, also for parameters | Clear; short source is not a goal | |
 | `[atreturnaddress]` at a parameter (D127) | A third place for arguments, beside register and stack: constant bytes in the program behind the call. The routine finds them through its return address. Works for every routine of this kind | Fixed bytes at the function: one declaration for each value. `asm` |
 

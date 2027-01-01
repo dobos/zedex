@@ -11,14 +11,15 @@
 //! - All parameters of a `naked` function have a `[register]`.
 //! - A `naked inline` function takes the place of its calls. So it is nowhere
 //!   itself, and the hardware cannot call it.
-//! - `[changes]` stands only where `asm` or foreign code is. The compiler
-//!   knows itself what its own code changes.
+//! - `[destroys]` and `[restores]` stand only where `asm` or foreign code is.
+//!   The compiler knows itself what its own code destroys.
 //! - `[careful]` stands only at `extern` and `naked` functions. For all
 //!   others, the compiler takes care itself.
 
 use super::Checker;
 use super::attributes::find_attribute;
 use crate::messages::MessageKind;
+use crate::target::REGISTER_EXAMPLES;
 use crate::tree::{
     AssemblyText, Direction, Function, Parameter, Statement, StatementKind,
 };
@@ -66,16 +67,17 @@ impl Checker<'_> {
         }
         if function.is_naked {
             self.check_naked_body(function, body);
-        } else if let Some(changes) = find_attribute(attributes, "changes")
+        } else if let Some(promise) = find_attribute(attributes, "destroys")
+            .or_else(|| find_attribute(attributes, "restores"))
             && !has_assembly(body, &|_| true)
         {
             let text = format!(
-                "the compiler knows itself what {} changes; this is only for \
+                "the compiler knows itself what {} destroys; this is only for \
                  extern and naked functions, and for those with asm",
                 function.name
             );
             let kind = MessageKind::MisplacedAttribute;
-            self.report(changes.place, kind, text);
+            self.report(promise.place, kind, text);
         }
     }
 
@@ -125,9 +127,8 @@ impl Checker<'_> {
             Some(first) if first.name == "register" => {}
             _ if function.is_naked => {
                 let text = format!(
-                    "{} is naked, so {name} needs a register, as in \
-                     [register(HL)]",
-                    function.name
+                    "{} is naked, so {name} needs a register, as in {}",
+                    function.name, REGISTER_EXAMPLES.register
                 );
                 self.report(parameter.place, MessageKind::WrongNaked, text);
             }

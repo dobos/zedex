@@ -1339,20 +1339,18 @@ fn verify_callback_routine() {
     let functions = functions.iter().map(|found| found.as_ref().unwrap());
     let blocks = functions.flat_map(|function| &function.blocks);
     let calls = blocks.flat_map(|block| &block.steps);
-    let changes = calls.filter_map(|step| match &step.kind {
+    let destroyed = calls.filter_map(|step| match &step.kind {
         StepKind::Call(Call {
             function,
             convention,
             ..
         }) if *function == Called::Function(CALLBACK_WRITER.to_string()) => {
-            convention.changes.clone()
+            Some(convention.promise.to_string())
         }
         _ => None,
     });
-    let changes: Vec<Vec<_>> = changes
-        .map(|list| list.iter().map(|register| register.name).collect())
-        .collect();
-    assert_eq!(changes, [["DE", "HL"]; 2]);
+    let destroyed: Vec<_> = destroyed.collect();
+    assert_eq!(destroyed, ["destroys DE, HL"; 2]);
     let (mut memory, names) = assemble_program(&steps).unwrap();
     let mut cpu = Cpu::new();
     cpu.registers.set_hl(0x9000);

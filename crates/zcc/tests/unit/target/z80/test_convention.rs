@@ -1,7 +1,8 @@
 //! Tests of the places of arguments and results.
 
 use super::*;
-use crate::target::list_registers;
+use crate::target::Cargo;
+use crate::target::z80::registers::list_registers;
 
 /// Assign slots, and write them as a text.
 ///
@@ -66,8 +67,12 @@ fn verify_registers() {
 /// Verify which registers are not possible yet.
 #[test]
 fn verify_gaps() {
-    let registers = list_registers().filter(|name| name.width.is_some());
+    let registers = list_registers().filter(|register| {
+        [Cargo::Truth, Cargo::Number(1), Cargo::Number(2)]
+            .iter()
+            .any(|cargo| register.check_cargo("x", *cargo, true).is_ok())
+    });
     let missing = registers.filter(|name| find_slot(name).is_err());
-    let missing: Vec<_> = missing.map(|register| register.name).collect();
+    let missing: Vec<_> = missing.map(Register::get_name).collect();
     assert_eq!(missing.join(" "), "IXH IXL IYH IYL");
 }

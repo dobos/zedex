@@ -66,7 +66,7 @@ use crate::intermediate::{
     StepKind, Value,
 };
 use crate::messages::Place;
-use crate::target::CALLBACK_SIZE;
+use crate::target::{CALLBACK_SIZE, Promise};
 use crate::tree::UnaryOperation;
 
 /// The parameters of each hidden function: the address of the block, the number
@@ -389,9 +389,8 @@ impl Translator<'_> {
             convention: Convention {
                 arguments: vec![Route::Usual; locals.len() - 1],
                 results: vec![Route::Usual; 2],
-                changes: None,
+                promise: Promise::default(),
             },
-            changes: None,
             locals: &locals,
             statements: &[],
         };

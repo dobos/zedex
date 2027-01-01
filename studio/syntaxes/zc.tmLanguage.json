@@ -181,7 +181,7 @@
               "include": "#comments"
             },
             {
-              "begin": "\\b(register|returns|changes)\\s*(\\()",
+              "begin": "\\b(register|returns|destroys|restores)\\s*(\\()",
               "beginCaptures": {
                 "1": {
                   "name": "entity.other.attribute-name.zedex-zc"

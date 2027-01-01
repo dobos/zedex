@@ -87,7 +87,6 @@ use jumps::Target;
 use names::{Symbol, SymbolKind};
 use scopes::{Local, Scopes};
 use sections::{Area, Placement};
-use statements::list_changes;
 use typed::Typed;
 use types::{KnownType, Layout};
 use values::is_constant_number;
@@ -271,7 +270,6 @@ impl<'a> Checker<'a> {
                 is_inline: function.is_inline,
                 is_interrupt: self.has_attribute(index, "interrupt"),
                 convention: self.find_convention(symbol.name),
-                changes: list_changes(&function.attributes),
                 result: &signature.result.as_ref()?.kind,
                 locals: self.locals.get(&index)?,
                 statements: self.statements.get(&index)?,

@@ -11,7 +11,7 @@ section PROGRAM;
 // Draws a bar, one character high. The first set of registers belongs to the
 // pixels, the second one to the colors. In attributes, its names have an
 // underscore, and assembly reaches it with EXX and EX AF,AF_.
-[changes(AF, BC, D, HL, HL_)]
+[destroys(AF, BC, D, HL, HL_)]
 naked void draw_bar(
     [register(HL)]
     u8* pixels,

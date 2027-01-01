@@ -80,7 +80,7 @@ fn verify_conventions() {
         _ => None,
     });
     let names = calls.map(|route| match route {
-        Route::Register(register) => register.name,
+        Route::Register(register) => register.get_name(),
         _ => "none",
     });
     assert_eq!(names.collect::<Vec<_>>(), ["B"]);

@@ -6,7 +6,7 @@
 //! | `parse_function` | `f(u8 a) { ... }`, behind the type |
 //! | `parse_parameter` | `[register(A)] in u8 a` |
 //! | `parse_function_words` | `override naked inline` |
-//! | `parse_attributes` | `[changes(AF), at(0)] [section(ROM)]` |
+//! | `parse_attributes` | `[destroys(AF), at(0)] [section(ROM)]` |
 //!
 //! Functions and variables begin alike: attributes, a type, a name. The
 //! token behind the name decides: a `(` makes it a function. The whole type

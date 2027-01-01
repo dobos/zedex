@@ -44,7 +44,7 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::messages::Place;
 pub use crate::target::ADDRESS_TYPE;
-use crate::target::Register;
+use crate::target::{Promise, Register};
 use crate::tree::{BinaryOperation, UnaryOperation, list_assembly_lines};
 
 /// How many columns a step has before the line of the source.
@@ -504,8 +504,8 @@ pub enum StepKind {
 /// An assembly is the text of an `asm` block for the assembler.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Assembly {
-    /// The registers that it changes, if they are listed.
-    pub changes: Option<Vec<String>>,
+    /// What the source says about the registers.
+    pub promise: Promise,
     /// The text, in pieces.
     pub parts: Vec<AssemblyPart>,
     /// The line of the source in which the text begins.
@@ -702,9 +702,8 @@ pub struct Convention {
     pub arguments: Vec<Route>,
     /// How each result travels, in the order of `End::Return`.
     pub results: Vec<Route>,
-    /// The registers that change, beside those with results. Nothing if the
-    /// source does not list them.
-    pub changes: Option<Vec<&'static Register>>,
+    /// What the source says about the registers, beside those with results.
+    pub promise: Promise,
 }
 
 /// A route says how a value travels between a function and its caller.
@@ -857,10 +856,12 @@ impl Function {
             }
             StepKind::Call(call) => return self.describe_call(call),
             StepKind::Assembly(assembly) => {
-                let changes = assembly.changes.as_ref();
-                let changes = changes
-                    .map(|names| format!(", changes {}", names.join(", ")));
-                return format!("asm{}", changes.unwrap_or_default());
+                let promise = &assembly.promise;
+                return if promise.is_given() {
+                    format!("asm, {promise}")
+                } else {
+                    "asm".to_string()
+                };
             }
         };
         let value = match calculation {

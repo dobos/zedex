@@ -1,16 +1,18 @@
-// Reading and writing ports, with an address of 16 bits.
+// Reading and writing ports, with an address of 16 bits. The instruction stands
+// where the function is called, so there is no CALL.
 
-naked u8 read_port(
+[destroys(AF)]
+naked inline u8 read_port(
     [register(BC)]
     u16 port
 ) {
     asm {
         IN A,(C)
-        RET
     }
 }
 
-naked void write_port(
+[restores]
+naked inline void write_port(
     [register(BC)]
     u16 port,
     [register(A)]
@@ -18,6 +20,5 @@ naked void write_port(
 ) {
     asm {
         OUT (C),A
-        RET
     }
 }

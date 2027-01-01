@@ -5,7 +5,7 @@ Written together with the owner; only what was agreed so far.
 - Attributes are always on a line of their own, above what they belong to, also for parameters:
 
       // Print 0 to 9999.
-      [at(0x1A1B), changes(AF, BC)]
+      [at(0x1A1B), destroys(AF, BC)]
       extern void print_small_u16(
           [register(BC)]
           u16 number

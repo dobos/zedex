@@ -98,23 +98,23 @@ fn verify_naked_functions() {
 #[test]
 fn verify_changes() {
     for source in [
-        "[changes(A)] extern void f();",
-        "[changes(A)] naked void f() { asm { RET } }",
-        "[changes(A)] void f() { asm { XOR A } }",
-        "[changes(A)] void f() { { asm { XOR A } } }",
-        "[changes(A)] void f(u8 a) { if (a > 1) asm { XOR A } }",
-        "[changes(A)] void f(u8 a) { if (a > 1) {} else { asm { XOR A } } }",
-        "[changes(A)] void f(u8 a) { while (a > 1) { asm { XOR A } } }",
-        "[changes(A)] void f(u8 a) { do { asm { XOR A } } while (a > 1); }",
-        "[changes(A)] void f() { for (u8 i = 0; i < 3; i++) asm { NOP } }",
-        "[changes(A)] void f(u8 a) { switch (a) { default: asm { NOP } \
+        "[destroys(A)] extern void f();",
+        "[destroys(A)] naked void f() { asm { RET } }",
+        "[destroys(A)] void f() { asm { XOR A } }",
+        "[destroys(A)] void f() { { asm { XOR A } } }",
+        "[destroys(A)] void f(u8 a) { if (a > 1) asm { XOR A } }",
+        "[destroys(A)] void f(u8 a) { if (a > 1) {} else { asm { XOR A } } }",
+        "[destroys(A)] void f(u8 a) { while (a > 1) { asm { XOR A } } }",
+        "[destroys(A)] void f(u8 a) { do { asm { XOR A } } while (a > 1); }",
+        "[destroys(A)] void f() { for (u8 i = 0; i < 3; i++) asm { NOP } }",
+        "[destroys(A)] void f(u8 a) { switch (a) { default: asm { NOP } \
          break; } }",
     ] {
         assert_eq!(check(source), NO_NUMBERS, "{source}");
     }
     for source in [
-        "[changes(A)] void f() {}",
-        "[changes(A)] void f(u8 a) { if (a > 1) { a = 1; } else a = 2; }",
+        "[destroys(A)] void f() {}",
+        "[destroys(A)] void f(u8 a) { if (a > 1) { a = 1; } else a = 2; }",
     ] {
         assert_eq!(check(source), [802], "{source}");
     }

@@ -141,6 +141,8 @@ pub enum MessageKind {
     WrongAssembly = 816,
     /// The address of an `inline` function.
     InlineAddress = 817,
+    /// A register that is destroyed and has to be restored.
+    WrongPromise = 818,
 
     // Files.
     /// A file that cannot be read.

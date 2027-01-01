@@ -1,4 +1,4 @@
-//! Attributes, such as `[at(0x1601), changes(AF)]`.
+//! Attributes, such as `[at(0x1601), destroys(AF)]`.
 //!
 //! The parser takes any name with any values, so it needs no change for a new
 //! attribute. What exists is in one table here: the name, what it can stand
@@ -14,6 +14,7 @@
 use super::types::{KnownKind, KnownType};
 use super::{Checker, Position};
 use crate::messages::{MessageKind, Place};
+use crate::target::REGISTER_EXAMPLES;
 use crate::tree::{
     Attribute, DeclarationKind, Expression, ExpressionKind, Function,
 };
@@ -80,7 +81,7 @@ enum Demand {
     Text,
     /// The name of a register or section.
     Name,
-    /// At least one name.
+    /// Names, or nothing and no brackets.
     Names,
     /// Whatever somebody likes.
     Anything,
@@ -99,7 +100,7 @@ struct Rule {
 const BANANA: &str = "banana";
 
 /// All attributes, in the order of the alphabet.
-const RULES: [Rule; 17] = [
+const RULES: [Rule; 18] = [
     Rule {
         name: "at",
         owners: &[
@@ -142,16 +143,16 @@ const RULES: [Rule; 17] = [
         example: "[careful]",
     },
     Rule {
-        name: "changes",
-        owners: &[Owner::Function, Owner::FunctionType, Owner::Assembly],
-        demand: Demand::Names,
-        example: "[changes(AF, BC)]",
-    },
-    Rule {
         name: "default",
         owners: &[Owner::Section, Owner::SectionOverride],
         demand: Demand::Nothing,
         example: "[default]",
+    },
+    Rule {
+        name: "destroys",
+        owners: &[Owner::Function, Owner::FunctionType, Owner::Assembly],
+        demand: Demand::Names,
+        example: REGISTER_EXAMPLES.destroys,
     },
     Rule {
         name: "file",
@@ -187,13 +188,19 @@ const RULES: [Rule; 17] = [
         name: "register",
         owners: &[Owner::Parameter, Owner::Local],
         demand: Demand::Name,
-        example: "[register(HL)]",
+        example: REGISTER_EXAMPLES.register,
+    },
+    Rule {
+        name: "restores",
+        owners: &[Owner::Function, Owner::FunctionType, Owner::Assembly],
+        demand: Demand::Names,
+        example: REGISTER_EXAMPLES.restores,
     },
     Rule {
         name: "returns",
         owners: &[Owner::Function, Owner::FunctionType],
         demand: Demand::Name,
-        example: "[returns(DE)]",
+        example: REGISTER_EXAMPLES.returns,
     },
     Rule {
         name: "section",
@@ -444,7 +451,7 @@ impl Checker<'_> {
             Demand::Size => (values.len() == 1, "one number"),
             Demand::Text => (find_text(attribute).is_some(), "one text"),
             Demand::Name => (values.len() == 1 && has_names, "one name"),
-            Demand::Names => (!values.is_empty() && has_names, "names"),
+            Demand::Names => (has_names, "names"),
             Demand::Anything => (true, ""),
         };
         if !is_right {

@@ -6,7 +6,7 @@ struct point {
 }
 
 // Everything fits: 8 bits, an address, a flag for the bool.
-[at(0x0556), returns(CARRY), changes(AF, BC, DE, HL, IX)]
+[at(0x0556), returns(CARRY), destroys(AF, BC, DE, HL, AF_)]
 extern bool load_block(
     [register(A)]
     u8 kind,
@@ -17,7 +17,7 @@ extern bool load_block(
 );
 
 // HL brings one value in and another one out.
-[at(0x19B8), returns(DE), changes(AF)]
+[at(0x19B8), returns(DE), destroys(AF)]
 extern u8* find_next_basic_line(
     [register(HL)]
     u8* line,
@@ -41,7 +41,7 @@ void draw(
 ) {}
 
 // The usual register for a result with 8 bits is A.
-[at(0x10A8), changes(AF)]
+[at(0x10A8), destroys(AF)]
 extern bool read_key(
     [register(A)]                           // C0811: the result is there, too
     out char key
@@ -54,11 +54,27 @@ void count(
     [register(B)]
     u8 round = 8;
 
-    [changes(AF, SP)]                       // C0810: SP leads to the stack
+    [destroys(AF, SP)]                      // C0810: everybody keeps SP
     asm {
         XOR A
     }
 }
+
+// What is valid after a call. Without a promise, no register is.
+[restores(BC, DE, HL)]                      // all others are not valid
+extern void print_small();
+
+[destroys(AF), restores(BC)]                // DE and HL are not valid
+extern void print_large();
+
+[restores]                                  // all of them
+extern void wait_frame();
+
+[destroys(AF, BC), restores(B, DE)]         // C0818: B is in both
+extern void print_wrong();
+
+[restores(AF)]                              // C0818: A has the result
+extern u8 read_wrong();
 
 // Only a naked function can end without a return. In others, something of the
 // compiler may be on the stack, and RET would take it for an address.

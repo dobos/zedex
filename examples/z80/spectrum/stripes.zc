@@ -18,13 +18,15 @@ const u8 WHITE = 7;
 // The assembly of a naked inline function takes the place of each call. So it
 // has no RET, and a call costs nothing. The parameters are in their registers
 // there, which is not possible for the variables of a normal function.
-[changes(A)]
+//
+// [restores] promises that all registers have the same values afterwards.
+[restores]
 naked inline void set_border([register(A)] u8 color) {
     asm { OUT (ULA),A }
 }
 
 // Each copy has a label .next of its own.
-[changes(B)]
+[destroys(B)]
 naked inline void wait([register(B)] u8 rounds) {
     asm {
     .next:
@@ -32,6 +34,7 @@ naked inline void wait([register(B)] u8 rounds) {
     }
 }
 
+[restores]
 naked inline void wait_frame() {
     asm { HALT }
 }

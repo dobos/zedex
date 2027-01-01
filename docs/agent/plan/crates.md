@@ -1,7 +1,7 @@
 # Crates: general and platform-specific parts
 
 Asked for by the owner on 2026-12-30: keep the general part and the platform-specific part separate, but only where it is worth it (D303).
-`zasm`, `zemu`, the debugger and `zdb` are done (D303, D304).
+`zasm`, `zcc`, `zemu`, the debugger and `zdb` are done (D303, D304, D345).
 
 ## Done: `zasm`
 
@@ -15,6 +15,21 @@ Asked for by the owner on 2026-12-30: keep the general part and the platform-spe
 | `part.rs` | `Part`, `ValueKind`, `Jump`: what both sides exchange |
 
 Left in the general part: words are written low byte first, addresses have 16 bits, and examples in messages name registers.
+
+## Done: `zcc`
+
+`target.rs` is the only door for the general part, and its text lists the questions that the general part can ask. `target/z80` answers them.
+
+| Where | What |
+|---|---|
+| `target/z80/registers.rs` | the only list of registers; how much each one holds, who can use it, which ones every function keeps, where a result is; the messages about all this |
+| `target/z80/promise.rs` | what `[destroys]` and `[restores]` mean together (D343) |
+| `target/z80/convention.rs`, `generator.rs`, `writer.rs`, `verifier.rs` | the way to instructions |
+| `target.rs` | `Cargo`, `RegisterFault`, `RegisterExamples`: what both sides exchange |
+
+**Registers (D345):** the general part passes names from the source on. It says what a value needs (`Cargo`: a number with so many bytes, an address, true or false, a copy in memory), and gets a `Register` or a `Promise` back that it can keep, compare and show, but not look into. Their fields are private, so the Rust compiler stops everything else. `tests/integration/separation.rs` also looks for names of registers in the code outside of `target`.
+
+What is still specific in the general part of `zcc` is in a table in [zc_implementation](zc_implementation.md).
 
 ## Done: `zemu`
 

@@ -502,7 +502,7 @@ fn verify_switch() {
         ),
         ("asm { LD A,'}' }", "asm { LD A,'}' }"),
         ("asm {}", "asm {}"),
-        ("[changes(A)] asm { RET }", "[changes(A)] asm { RET }"),
+        ("[destroys(A)] asm { RET }", "[destroys(A)] asm { RET }"),
     ]);
 }
 
@@ -679,7 +679,7 @@ fn verify_declarations() {
         "[size(9), !default] override section A;",
         "[!section, at(5)] override f;",
         "extern void clear();",
-        "[at(5633), changes(AF, BC_)] extern void f([register(A)] u8 a);",
+        "[at(5633), destroys(AF, BC_)] extern void f([register(A)] u8 a);",
         "extern bool read([register(A)] out u8 key, in Ball ball);",
         "[at(40)] extern void f([atreturnaddress] u8[] commands);",
         "[section(SLOW)] const Sprite SPRITE = {8, LINES};",
@@ -694,7 +694,7 @@ fn verify_declarations() {
         "[packed] struct Ball { u8 x; }",
         "function void Handler(u8 key);",
         "function u8* Find(const u8*, u8, out u8 rest);",
-        "[changes(A)] function void Printer([register(A)] in char);",
+        "[destroys(A)] function void Printer([register(A)] in char);",
         "function Handler[4]* Next();",
     ] {
         assert_eq!(parse_file_text(source).as_deref(), Ok(source));
@@ -812,7 +812,7 @@ fn verify_declaration_mistakes() {
 #[test]
 fn verify_declaration_drawing() {
     let source = b"[at(0)] naked inline u8 f([register(A)] in u8 a, out u8 b) \
-        { [changes(A)] asm { RET } } extern u8 c;";
+        { [destroys(A)] asm { RET } } extern u8 c;";
     let (tokens, _) = read_tokens(source);
     let declarations = parse_file(&tokens, &Definitions::new())
         .unwrap()
@@ -826,7 +826,7 @@ naked inline function f
 ├─ parameter out u8 b
 └─ body
    └─ asm
-      ├─ attribute changes(A)
+      ├─ attribute destroys(A)
       └─ RET
 ";
     assert_eq!(declarations[0].draw_tree(), expected);

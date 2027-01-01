@@ -6,18 +6,20 @@ use crate::checker::tests::{build_program, list_mistakes};
 /// What all tests here can use. It is one line.
 const DECLARATIONS: &str = "function void H(u8 key); function u8 G(); \
     function void A([register(A)] u8); function void O(out u8 a, u8); \
-    [changes(AF, BC)] function void D(); [noreturn] function void N(); \
+    [destroys(AF, BC)] function void D(); [noreturn] function void N(); \
     [returns(DE)] function u16 R(); function void Same(u8); \
     void on(u8 key) {} struct S { u8 x; H h; } void on16(u16 key) {} \
     void none() {} u8 get() { return 1; } bool ready() { return true; } \
     void outer(out u8 a, u8 b) { a = b; } \
-    [changes(A)] naked void small() { asm { RET } } \
-    [changes(HL)] naked void big() { asm { RET } } \
+    [destroys(A)] naked void small() { asm { RET } } \
+    [destroys(HL)] naked void big() { asm { RET } } \
     [noreturn] void stop() { while (true) {} } extern u16 usual(); \
     [returns(DE)] extern u16 other(); [interrupt] void frame() {} \
     extern void letter([register(A)] u8 a); \
-    [changes(HL, IX)] naked void lose() { asm { RET } } \
-    function void P(); P p; \
+    [restores(BC)] naked void keep() { asm { RET } } \
+    [restores] naked void wait() { asm { RET } } \
+    [destroys(AF, BC), restores(DE)] naked void both() { asm { RET } } \
+    [restores(B)] function void P(); function void All(); P p; All all; \
     H pick() { return on; } H h; G g; D d; N n; O o; R r; A l; Same t; \
     S s; H* hp; H[4] hs; void* v; u16 w; u8 x; bool y;";
 
@@ -49,6 +51,7 @@ fn verify_correct_uses() {
         "t = h; h = t; y = t == h;",
         // A function can promise more than its type, but not less.
         "d = small; n = stop; r = other;",
+        "d = wait; p = wait; p = small; p = keep; all = none; all = keep;",
         "y = h == on; y = on == h; y = h != 0; y = on != h;",
         "h = c ? on : h; h = c ? h : t; h = c ? on : 0;",
         "h(1); hs[1](2); s.h(3); hp = &h; (*hp)(4); hp[0](5); pick()(7);",
@@ -77,12 +80,20 @@ fn verify_differences() {
             "none does not fit H: it has 0 parameters, not 1",
         ),
         ("o = on;", "on does not fit O: it has 1 parameter, not 2"),
-        ("d = big;", "big does not fit D: it also changes HL"),
-        ("p = lose;", "lose does not fit P: it also changes IX"),
+        ("d = big;", "big does not fit D: it can also destroy HL"),
+        // Without naming it, and the largest one: not A.
+        ("d = keep;", "keep does not fit D: it can also destroy DE"),
+        ("d = both;", "both does not fit D: it can also destroy HL"),
+        ("p = both;", "both does not fit P: it can also destroy B"),
+        (
+            "p = none;",
+            "none does not fit P: it promises nothing, so it can destroy \
+             every register",
+        ),
         (
             "d = none;",
-            "none does not fit D: it has no changes, so it can change \
-             anything",
+            "none does not fit D: it promises nothing, so it can destroy \
+             every register",
         ),
         (
             "n = none;",
@@ -172,7 +183,7 @@ fn verify_wrong_uses() {
 fn verify_type_declarations() {
     for source in [
         "function void X(u8, u8 b, out u8);",
-        "[changes(A), noreturn] function void X();",
+        "[destroys(A), noreturn] function void X();",
         "[returns(HL)] function u8* X([stack] u8, [register(DE)] u16);",
         "function void X([atreturnaddress] u8[] b);",
         // A type can stand in itself, and behind its use.

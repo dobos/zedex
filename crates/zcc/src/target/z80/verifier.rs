@@ -27,7 +27,7 @@
 //! Behind an `asm` block, no register is known but `SP`, `IX` and `IY`, which
 //! it has to leave as they were.
 //!
-//! What a call or an insertion changes, the generator says, from `[changes]`
+//! What a call or an insertion changes, the generator says, from `[destroys]`
 //! or for all functions. Also gone is what was pushed for it.
 //!
 //! It also follows `SP`. So it knows if something is stored below the stack,

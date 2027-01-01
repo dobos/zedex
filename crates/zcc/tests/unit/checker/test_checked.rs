@@ -158,8 +158,8 @@ fn verify_variables() {
 /// Verify an `asm` block with its registers.
 #[test]
 fn verify_assembly() {
-    let source = "void f() { [changes(A, HL)] asm {\n  XOR A\n\n  RET\n} }";
-    let expected = "└─ line 1: asm, changes A, HL\n   ├─ XOR A\n   └─ RET";
+    let source = "void f() { [destroys(A, HL)] asm {\n  XOR A\n\n  RET\n} }";
+    let expected = "└─ line 1: asm, destroys A, HL\n   ├─ XOR A\n   └─ RET";
     assert_eq!(draw(source), expected);
 }
 
