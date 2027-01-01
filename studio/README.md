@@ -212,8 +212,10 @@ For `spectrum48` and `spectrum16`, add one of these lines to a configuration:
 "cartridge": "${workspaceFolder}/target/my.rom"
 ```
 
-- The Interface 1 only has its ROM: no Microdrives, network or serial port. The
-  breakpoint `if1:0008` stops at every error in BASIC.
+- The Interface 1 only has its ROM: no Microdrives, network or serial port. To
+  stop when it takes over after an error in BASIC, use the breakpoint `0008`.
+  `if1:0008` does not stop there, because the ROM appears only when the
+  instruction is executed.
 - A cartridge hides the ROM of the machine, so `rom` can be left out.
 
 ### Debug console

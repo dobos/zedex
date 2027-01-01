@@ -3,7 +3,7 @@
 //! Its ports do not answer, because there are no Microdrives, no network and
 //! no serial port. The facts are in `docs/agent/plan/memory_banks.md`.
 
-use crate::device::{Device, DeviceRegister, Effect, FetchSwitch};
+use crate::device::{Device, DeviceRegister, Effect};
 use crate::machine::Machine;
 use crate::memory::{Mapping, Memory, MemoryHandle};
 
@@ -100,16 +100,6 @@ impl Device for Interface1 {
 
     fn is_watching_fetches(&self) -> bool {
         true
-    }
-
-    fn list_fetch_switches(&self) -> Vec<FetchSwitch> {
-        if self.is_visible {
-            return Vec::new();
-        }
-        vec![FetchSwitch {
-            addresses: ENTRY_ADDRESSES.to_vec(),
-            mappings: self.list_possible_mappings(),
-        }]
     }
 
     fn begin_fetch(&mut self, address: u16) -> Effect {

@@ -94,71 +94,100 @@ fn verify_switching() {
     }
 }
 
-/// Verify that the debugger knows from which ROM the next instruction comes.
+/// Build a machine for the debugger: `RST 8` leads to the interface, and its
+/// exit calls a routine in the ROM of the Spectrum.
+///
+/// # Returns
+/// The debugger.
+fn build_debugger() -> Debugger {
+    Debugger::new(build_machine(
+        &[
+            // LD SP,9000; RST 8; HALT.
+            (0, &[0x31, 0x00, 0x90, 0xCF, 0x76]),
+            // LD B,1, which never runs.
+            (8, &[0x06, 0x01]),
+            // POP HL; RET, back to the HALT.
+            (0x10, &[0xE1, 0xC9]),
+        ],
+        // INC A; JP 0700. RST 10 hides the ROM.
+        &[(8, &[0x3C, 0xC3, 0x00, 0x07]), (0x0700, &[0xD7])],
+    ))
+}
+
+/// Verify at which places the debugger stops.
 #[test]
-fn verify_debugger() {
-    // LD SP,9000; RST 8; HALT.
-    let start = [0x31, 0x00, 0x90, 0xCF, 0x76];
-    let build = || {
-        let code: &[(usize, &[u8])] = &[(0, &start), (8, &[0x18, 0xFE])];
-        // LDIR; JP 0700.
-        let routine = [0xED, 0xB0, 0xC3, 0x00, 0x07];
-        let code_1: &[(usize, &[u8])] = &[(8, &routine), (0x700, &[0xC9])];
-        let mut machine = build_machine(code, code_1);
-        machine.cpu.registers.c = 3;
-        machine.cpu.registers.d = 0xA0;
-        Debugger::new(machine)
+fn verify_breakpoints() {
+    let find = |name| {
+        let debugger = build_debugger();
+        let map = debugger.get_machine().get_memory_map();
+        map.find_memory(name).unwrap()
     };
-    let mut debugger = build();
-    let map = debugger.get_machine().get_memory_map();
-    let find = |name| map.find_memory(name).unwrap();
-    let build_place = |name| Place::Visible {
-        address: 8,
+    let build_place = |name, address| Place::Visible {
+        address,
         memory: find(name),
     };
-    let stored = Place::Stored {
-        memory: find("if1"),
-        offset: 8,
+    let build_stored = |name, offset| Place::Stored {
+        memory: find(name),
+        offset,
     };
-    let places = [build_place("if1"), build_place("rom0"), stored];
-    let expected = [true, false, true];
-    for (place, is_stopping) in places.into_iter().zip(expected) {
-        let mut debugger = build();
+    for (place, expected) in [
+        (Place::Address(8), Some(8)),
+        (build_place("rom0", 8), Some(8)),
+        (build_stored("rom0", 8), Some(8)),
+        // Only the fetch makes this ROM visible, which is too late.
+        (build_place("if1", 8), None),
+        (build_stored("if1", 8), None),
+        (build_place("if1", 9), Some(9)),
+        (build_stored("if1", 9), Some(9)),
+    ] {
+        let mut debugger = build_debugger();
         debugger.add_breakpoint(place);
-        let limit = Goal::Cycles(400);
-        let reason = debugger.run(limit, &mut || false);
-        assert_eq!(reason == StopReason::Breakpoint, is_stopping);
-        if is_stopping {
-            assert_eq!(debugger.get_pc(), 8);
-            let instruction = debugger.disassemble_next();
-            assert_eq!(instruction.text, "LDIR");
-            let map = debugger.get_machine().get_memory_map();
-            let memory = map.find_memory("if1");
-            assert_eq!(debugger.locate_next().memory, memory);
-            // The CPU does not see it yet.
-            assert_ne!(debugger.locate(8).memory, memory);
-            assert_eq!(debugger.list_frames()[0].layout, {
-                let call = &debugger.get_calls()[0];
-                assert_ne!(call.layout, call.target_layout);
-                call.target_layout
-            });
-            // A repeated instruction is one step, also at the entry.
-            debugger.step_over(&mut || false);
-            assert_eq!(debugger.get_pc(), 0x000A);
-            let entry = debugger.get_history().back().unwrap();
-            assert_eq!(entry.disassemble().unwrap().text, "LDIR");
-        }
+        let reason = debugger.run(Goal::Cycles(400), &mut || false);
+        let is_stopped = reason == StopReason::Breakpoint;
+        let address = is_stopped.then(|| debugger.get_pc());
+        assert_eq!(address, expected, "{place:?}");
     }
-    // The routine returns to the other ROM, so this is one step, too.
-    debugger.step_over(&mut || false);
+}
+
+/// Verify that the debugger shows what the CPU sees now, and does not say in
+/// advance what the next fetch will change.
+#[test]
+fn verify_debugger() {
+    let mut debugger = build_debugger();
+    let get_name = |debugger: &Debugger, layout| {
+        let map = debugger.get_machine().get_memory_map();
+        let location = map.get_earlier_layout(layout).locate(0);
+        map.get_view(location.memory.unwrap()).name.to_string()
+    };
+    debugger.run(Goal::Steps(2), &mut || false);
+    assert_eq!(debugger.get_pc(), 8);
+    assert_eq!(debugger.disassemble(8).text, "LD B,0x01");
+    assert_eq!(list_visible(debugger.get_machine()), ["rom0", "rom0"]);
+    let accumulator = debugger.get_machine().cpu.registers.a;
+    debugger.run(Goal::Steps(1), &mut || false);
+    // The instruction of the interface ran, and its ROM is there now.
+    let machine = debugger.get_machine();
+    assert_eq!(machine.cpu.registers.a, accumulator.wrapping_add(1));
+    assert_eq!(list_visible(machine), ["if1", "if1"]);
+    let registers = machine.get_devices().iter();
+    let mut registers = registers.flat_map(|device| device.list_registers());
+    assert_eq!(
+        registers.find(|one| one.name == "visible").unwrap().value,
+        1
+    );
+    assert_eq!(debugger.disassemble(9).text, "JP 0x0700");
+    debugger.run(Goal::Steps(2), &mut || false);
+    // This call came from the interface and hid it.
+    assert_eq!(debugger.get_pc(), 0x0010);
+    let call = &debugger.get_calls()[1];
+    assert_eq!(get_name(&debugger, call.layout), "if1");
+    assert_eq!(get_name(&debugger, call.target_layout), "rom0");
+
+    // All of this is one step for the caller.
+    let mut debugger = build_debugger();
+    debugger.run(Goal::Steps(1), &mut || false);
     debugger.step_over(&mut || false);
     assert_eq!(debugger.get_pc(), 4);
-    let entries = debugger.get_history().iter().rev();
-    let entry = entries.clone().find(|entry| entry.address == 8).unwrap();
-    assert_eq!(entry.disassemble().unwrap().text, "LDIR");
-    let map = debugger.get_machine().get_memory_map();
-    let layout = map.get_earlier_layout(entry.layout);
-    assert_eq!(layout.locate(8).memory, map.find_memory("if1"));
 }
 
 /// Verify the original ROMs together: messages, variables and names.
@@ -170,7 +199,7 @@ fn verify_original_rom() {
             program,
             &options,
             &format!("interface1_{name}.png"),
-            "dump 5C53 2\nbreak if1:1708\nbasic OPEN #4,\"s\": CLOSE #4\n\
+            "dump 5C53 2\nbreak if1:1709\nbasic OPEN #4,\"s\": CLOSE #4\n\
              delete all\ncycles #3000000\nbasic CAT 1\ncycles #3000000\n\
              dump 5C53 2",
         );
@@ -207,7 +236,7 @@ fn verify_names() {
     let text = "zasm-debug 1\narea 0 4000\nlabel 0011 behind_print\n";
     fs::write(&names, text).unwrap();
     let commands = format!(
-        "break shadow_error\nbasic CAT 1\nstep\nsymbols {}\n\
+        "break 0008\nbasic CAT 1\nstep\nsymbols {}\n\
          break behind_print",
         names.display()
     );

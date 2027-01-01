@@ -601,9 +601,6 @@ impl DeviceBus {
         let devices = self.devices.iter();
         self.memory
             .refresh(devices.flat_map(|device| device.list_mappings()));
-        for position in 0..self.fetch_watchers.len() {
-            self.refresh_fetch_layouts(self.fetch_watchers[position]);
-        }
         let displayed = self
             .devices
             .iter()
@@ -611,24 +608,6 @@ impl DeviceBus {
             .next_back();
         self.memory.set_displayed_memory(displayed);
         self.refresh_requests();
-    }
-
-    /// Ask a device again what a fetch would make visible.
-    ///
-    /// # Arguments
-    /// * `index` - Position of the device.
-    fn refresh_fetch_layouts(&mut self, index: usize) {
-        for switch in self.devices[index].list_fetch_switches() {
-            let devices = self.devices.iter().enumerate();
-            let mappings = devices.flat_map(|(other, device)| {
-                if other == index {
-                    switch.mappings.clone()
-                } else {
-                    device.list_mappings()
-                }
-            });
-            self.memory.add_fetch_layout(&switch.addresses, mappings);
-        }
     }
 
     /// Ask all devices again for interrupts and their next event.

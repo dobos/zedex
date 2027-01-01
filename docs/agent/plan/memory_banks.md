@@ -115,9 +115,8 @@ So `:` is always followed by a CPU address, `@` by an address in the bank, `0000
 - **Impossible addresses:** a device lists every way in which it can make its memories visible, so the debugger can refuse `0:4123` without knowing the 128.
 - **Without banks** (16K, 48K), no memory is shown and everything is as before.
 
-- **ROMs that appear during a fetch** (Interface 1). At `0008`, the CPU still sees the ROM of the Spectrum, but the next instruction comes from the interface. Devices therefore
-  declare which fetches switch what (`Device::list_fetch_switches`), and the machine keeps the layout ready (`get_fetch_layout`). The debugger uses it for everything about the next
-  instruction: breakpoints, stops, history and calls. For data, it uses what the CPU sees. A call stores both layouts, before it and at its target.
+- **ROMs that appear during a fetch** (Interface 1). The debugger shows what the CPU sees now and does not anticipate what the hardware will do (D323). At `0008` this is `rom0`, and
+  after the step `if1`. What this means for the user is in the [manual](../../debugger.md#quirks). A call stores both layouts, before it and after it.
 
 **Tests:** `tests/integration/debug/places.rs` covers the exit of step 3, unit tests cover layouts and places. Parts of the code were broken on purpose to see whether
 the tests notice; two gaps found in this way are closed. The Interface 1 has tests of its own, with invented and with the
@@ -148,7 +147,7 @@ The 128 comes before the debugger. Only the 128 has hidden RAM and a bank that c
    an interrupt switches banks. **Built.**
 4. **VS Code:** 128 and +2 in the list of machines, function breakpoints, the group with the visible banks.
    *Exit:* a program for the 128 started with `F5`; all three kinds of address in the Breakpoints panel. **Built** as version 0.8.0, tested with the real emulator, but not in a window of VS Code.
-5. **Interface 1 and `--cartridge`**, for 16K and 48K. *Exit:* `CAT 1` answers as above; `break if1:0008` does not stop in the ROM of the 48K; a ZC program loads and runs. **Built**, as version 0.9.0 in VS Code.
+5. **Interface 1 and `--cartridge`**, for 16K and 48K. *Exit:* `CAT 1` answers as above; `break if1:000B` stops after the interface has taken over; a ZC program loads and runs. **Built**, as version 0.9.0 in VS Code.
 6. **+2A and +3:** port `1FFD`, four ROMs, the four layouts without ROM, their contention. *Exit:* as in step 2, for each layout.
 7. **Memory view and disassembly view** in VS Code.
 

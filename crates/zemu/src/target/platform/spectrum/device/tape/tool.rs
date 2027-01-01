@@ -517,8 +517,7 @@ impl TapeTool {
             StopReason::Pause => "paused",
             StopReason::Goal | StopReason::Request => "stopped",
         };
-        let place =
-            format_address(&debugger.get_next_view(), debugger.get_pc());
+        let place = format_address(&debugger.get_view(), debugger.get_pc());
         format!("{reason} at {place}\n{}", self.drive.describe())
     }
 }

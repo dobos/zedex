@@ -31,17 +31,6 @@ pub struct DeviceRegister {
     pub value: u32,
 }
 
-/// A fetch switch tells what a device makes visible when the CPU fetches an
-/// opcode from certain addresses.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FetchSwitch {
-    /// The addresses.
-    pub addresses: Vec<u16>,
-    /// What the device makes visible then, already for this opcode. It
-    /// replaces what `Device::list_mappings` gives now.
-    pub mappings: Vec<Mapping>,
-}
-
 /// An address range tells where a device has registers in memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AddressRange {
@@ -219,19 +208,6 @@ pub trait Device: Send {
     /// True to receive `begin_fetch` and `end_fetch`. Must never change.
     fn is_watching_fetches(&self) -> bool {
         false
-    }
-
-    /// List the fetches that would make something else visible.
-    ///
-    /// # Returns
-    /// What `begin_fetch` would do in the present state. Empty if it would
-    /// change nothing.
-    ///
-    /// # Details
-    /// With this, the debugger knows the next instruction without executing
-    /// it. The machine asks again whenever something has changed.
-    fn list_fetch_switches(&self) -> Vec<FetchSwitch> {
-        Vec::new()
     }
 
     /// Notice that the CPU is about to fetch an opcode.

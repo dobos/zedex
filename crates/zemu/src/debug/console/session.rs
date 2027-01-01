@@ -246,7 +246,7 @@ impl<'a> Session<'a> {
                     let reason = self.debugger.run(Goal::Endless, is_pausing);
                     let state = tool.describe_state();
                     let pc = self.debugger.get_pc();
-                    let view = self.debugger.get_next_view();
+                    let view = self.debugger.get_view();
                     let place = format_address(&view, pc);
                     let reason = match describe_reason(reason).trim_end() {
                         "" => "stopped",
@@ -300,8 +300,8 @@ impl<'a> Session<'a> {
     pub(in crate::debug) fn describe_state(&self) -> String {
         let machine = self.debugger.get_machine();
         let pc = self.debugger.get_pc();
-        let view = self.debugger.get_next_view();
-        let instruction = self.debugger.disassemble_next();
+        let view = self.debugger.get_view();
+        let instruction = self.debugger.disassemble(pc);
         let place = match view.describe_address(pc) {
             Some(name) => format!("{name}:\n"),
             None => String::new(),

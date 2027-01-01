@@ -26,8 +26,7 @@ pub struct CallFrame {
     pub registers: Registers,
     /// What the CPU saw then, for the origin and the return address.
     pub layout: LayoutHandle,
-    /// What the first instruction of the routine sees. The call can have
-    /// switched something.
+    /// What the CPU saw just after it. The call can have switched something.
     pub target_layout: LayoutHandle,
 }
 
@@ -122,9 +121,7 @@ impl CallStack {
             is_interrupt,
             registers: before,
             layout,
-            target_layout: machine
-                .get_memory_map()
-                .get_fetch_layout(registers.pc),
+            target_layout: machine.get_memory_map().get_layout_handle(),
         });
     }
 }

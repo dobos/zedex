@@ -191,13 +191,14 @@ Both can be plugged into the 16K and the 48K Spectrum:
 goes away after the `RET` at `0700`. To see this happen:
 
     cycles #6000000
-    break if1:0008
+    break 0008
     basic CAT 1
     calls
-    history 3
+    step
+    devices
 
 - There are no Microdrives, no network and no serial port. `CAT 1` therefore answers `Microdrive not present`.
-- `break if1:0008` stops before the first instruction of the interface. `dump 8` still shows `rom0` there, because only executing `0008` switches the ROMs, not reading it.
+- The debugger stops at `rom0:0008`. After `step` it is at `if1:000B`, and `devices` shows that `if1` is visible. `break if1:0008` would never stop, see [Quirks](#quirks).
 - **The first error moves the BASIC program** from 23755 to 23813, as on the real machine, because the interface needs memory for its variables. BASIC programs that
   contain machine code for a fixed address can fail then.
 - Addresses show the memory now, `rom0:0010`, as on the 128. See [which bank is meant](#which-bank-is-meant).
@@ -634,6 +635,15 @@ A line that begins with `!` is a command of the shell, as in gdb. So you can ass
 - Each command has a shell of its own, so `!cd` has no lasting effect.
 - It also works in scripts. In a script on the other side, `source remote:FILE`, it is refused, because the port of
   the debugger has no password.
+
+## Quirks
+
+These are not mistakes, but they can be surprising.
+
+- **Hardware that switches memory during a fetch.** The debugger shows what the CPU sees now. It does not guess what the hardware will do next. The Interface 1 puts its ROM in
+  place only while the CPU fetches the instruction at `0008` or `1708`. Before this step, the debugger still shows `rom0`; after it, `if1`. This has two effects:
+  - For this one instruction, the debugger shows the one in `rom0`, also in `calls` and `history`, although the CPU executes the one in `if1`. With the original ROMs both are the same.
+  - `break if1:0008` and `break if1:1708` are accepted but do not stop when the interface takes over. Use `break 0008`, or the instructions behind them: `break if1:000B` and `break if1:1709`.
 
 ## Limits
 

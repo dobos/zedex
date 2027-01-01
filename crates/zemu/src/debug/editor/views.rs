@@ -94,8 +94,9 @@ impl Views {
             stack: debugger.list_frames(),
             ..Self::default()
         };
-        let macros =
-            debugger.symbols.count_macro_starts(debugger.locate_next());
+        let macros = debugger
+            .symbols
+            .count_macro_starts(debugger.locate(debugger.get_pc()));
         for (owner, frame) in views.stack.iter().enumerate() {
             let hidden = match owner {
                 0 => macros.saturating_sub(entered_macros),
