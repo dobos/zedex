@@ -1,5 +1,7 @@
 //! Splitting a line into tokens.
 
+use std::ops::Range;
+
 use zedex::text::{ESCAPE_RULE, describe_character, read_escape};
 
 use crate::messages::{MessageKind, Problem};
@@ -49,25 +51,53 @@ struct Lexer<'a> {
 /// # Errors
 /// Fails if a character has no meaning or a text does not end.
 pub fn read_tokens(line: &[u8]) -> Result<Vec<Token>, Problem> {
+    let tokens = read_placed_tokens(line)?;
+    Ok(tokens.into_iter().map(|(token, _)| token).collect())
+}
+
+/// Split a line into tokens, and say where they are. The compiler `zcc` needs
+/// it to change names.
+///
+/// # Arguments
+/// * `line` - The line without its end.
+///
+/// # Returns
+/// The tokens, each with the bytes of the line that it consists of.
+///
+/// # Errors
+/// Fails if a character has no meaning or a text does not end.
+pub fn read_placed_tokens(
+    line: &[u8],
+) -> Result<Vec<(Token, Range<usize>)>, Problem> {
     let mut lexer = Lexer { rest: line };
     let mut tokens = Vec::new();
-    while let Some(token) = lexer.read_token()? {
+    loop {
+        lexer.skip_spaces();
+        let start = line.len() - lexer.rest.len();
+        let Some(mut token) = lexer.read_token()? else {
+            return Ok(tokens);
+        };
         let is_af = matches!(
             &token,
             Token::Name(name) if name.eq_ignore_ascii_case("AF")
         );
         if is_af && lexer.rest.first() == Some(&b'\'') {
             lexer.rest = &lexer.rest[1..];
-            tokens.push(Token::Name("AF'".to_string()));
-        } else {
-            tokens.push(token);
+            token = Token::Name("AF'".to_string());
         }
+        tokens.push((token, start..line.len() - lexer.rest.len()));
     }
-    Ok(tokens)
 }
 
 impl Lexer<'_> {
-    /// Read the next token.
+    /// Skip spaces.
+    fn skip_spaces(&mut self) {
+        let is_space = |byte: &u8| byte.is_ascii_whitespace() || *byte == 0x0B;
+        let spaces = self.rest.iter().take_while(|byte| is_space(byte)).count();
+        self.rest = &self.rest[spaces..];
+    }
+
+    /// Read the token that begins here.
     ///
     /// # Returns
     /// The token, or nothing at the end of the line or at a comment.
@@ -75,9 +105,6 @@ impl Lexer<'_> {
     /// # Errors
     /// Fails if a character has no meaning or a text does not end.
     fn read_token(&mut self) -> Result<Option<Token>, Problem> {
-        let is_space = |byte: &u8| byte.is_ascii_whitespace() || *byte == 0x0B;
-        let spaces = self.rest.iter().take_while(|byte| is_space(byte)).count();
-        self.rest = &self.rest[spaces..];
         let Some(&first) = self.rest.first() else {
             return Ok(None);
         };

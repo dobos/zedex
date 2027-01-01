@@ -54,6 +54,7 @@ use crate::messages::{
 use crate::program::Program;
 use crate::tree::{AllowanceKind, Override, Storage};
 
+mod assembly;
 mod attributes;
 pub(crate) mod checked;
 mod combinations;

@@ -233,8 +233,16 @@ fn print_failure(failure: &Failure, translation: &Translation) -> ExitCode {
             }
         }
         Failure::Assembler(messages) => {
-            eprintln!("zcc: zasm cannot assemble the instructions:");
-            for message in messages {
+            let (known, others): (Vec<_>, Vec<_>) = messages
+                .iter()
+                .partition(|message| translation.paths.contains(&message.path));
+            for message in known {
+                eprintln!("{message}");
+            }
+            if !others.is_empty() {
+                eprintln!("zcc: zasm cannot assemble the instructions:");
+            }
+            for message in others {
                 eprintln!("{message}");
             }
         }

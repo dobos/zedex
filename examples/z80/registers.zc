@@ -78,7 +78,7 @@ u8 read_border() {
 
     asm {
         IN A,(0xFE)
-        LD (value),A
+        LD (IX+value),A
     }
     return value;
 }

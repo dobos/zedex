@@ -93,9 +93,16 @@ fn verify_many_results() {
     assert_eq!(results.len(), 2);
     assert!(conflicts[results[0]].contains(&results[1]));
 
-    let source = "u8 f(u8 a) { u8 b = 1; asm { NOP } a = 2; return a; }";
-    let functions = translate_text(source);
-    let conflicts = find_conflicts(functions[0].as_ref().unwrap());
-    // The text could use both.
-    assert!(conflicts[0].contains(&1));
+    // Without asm, or if that does not name it, nobody needs b behind a = 2.
+    for (text, is_needed) in [
+        ("asm { NOP }", false),
+        ("asm { INC (IX+a) }", false),
+        ("asm { INC (IX+b) }", true),
+    ] {
+        let source =
+            format!("u8 f(u8 a) {{ u8 b = 1; a = 2; {text} return a; }}");
+        let functions = translate_text(&source);
+        let conflicts = find_conflicts(functions[0].as_ref().unwrap());
+        assert_eq!(conflicts[0].contains(&1), is_needed, "{text}");
+    }
 }

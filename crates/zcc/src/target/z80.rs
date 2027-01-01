@@ -13,6 +13,7 @@
 //!
 //! The underscore of the second set is an apostrophe in assembly: `AF'`.
 
+pub mod assembly;
 pub mod convention;
 mod copies;
 pub mod costs;

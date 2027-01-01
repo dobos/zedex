@@ -54,8 +54,8 @@ fn verify_missing_returns() {
         "for (;;) { break; }",
         "do { if (x > 1) { continue; } return 1; } while (x > 2);",
         "switch (x) { case 1: return 1; default: break; }",
-        "if (x > 1) { asm { RET } }",
-        "asm { LD A,1\nRET }",
+        "if (x > 1) { asm { NOP } }",
+        "asm { LD A,1 }",
     ] {
         assert_eq!(check_function("u8 f(u8 x)", body, ""), [705], "{body}");
         assert_eq!(check_function("void f(u8 x)", body, "").len(), {

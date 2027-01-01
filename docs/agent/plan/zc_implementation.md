@@ -25,6 +25,7 @@ no instruction and no address.
         liveness                which values are needed at the same time?
         optimizer/              rules for every processor, on the intermediate code
         target                  what a processor has to offer: size of a pointer; later names of registers
+        target/z80/assembly     names and labels in asm blocks
         target/z80/generator    simple steps -> Z80 instructions
         target/z80/verifier     are the registers used correctly?
         target/z80/writer       instructions -> text for zasm
@@ -185,11 +186,10 @@ overlap?" is one `&`, and nobody has to write down which pairs do. `checker/regi
 Whether an argument for `[atreturnaddress]` is constant is asked at each call, in `functions.rs`, with the same calculation as for start values of variables: both are bytes in the program. `u8[]` puts the
 content there, `u8*` an address.
 
-**Variables shared with an interrupt (D205)** are not looked for yet. The typed trees have every call and every name, so going through them is a small step. Names in `asm` blocks are only known in step 9. Needed in
+**Variables shared with an interrupt (D205)** are not looked for yet. The typed trees have every call and every name, so going through them is a small step. Names in `asm` blocks are known, too (9e-1). Needed in
 step 11, by the first optimization that keeps a variable in a register.
 
-**Not yet:** names in `asm` blocks (step 9);
-the bytes of a constant such as `0.5` for `f5` (phase 5b).
+**Not yet:** the bytes of a constant such as `0.5` for `f5` (phase 5b).
 
 ## Lowering
 
@@ -278,7 +278,7 @@ knowledge; no source was read. The output of GCC for one function (`-fdump-tree-
 - **Operators of structs** are calls: `a + b` is `add_Point(a, b)`. `a > b` is `is_less_Point(b, a)`, but `a` is still calculated first (D147). So the typed tree says which form a call has, and the check for variables without a value follows the
   same order. Both sides are values: in `first > (first = second)`, the old `first` is saved. A named call with `in` passes the variable itself.
 - **`[atreturnaddress]`:** `call calculate(), then u8 49, 4, 56`. These bytes are a part of the program, so they are written like start values, with the same code.
-- **`asm`** is one step with its text and the registers that it changes: from `[changes]` at the block, otherwise from that at the function. Without both, nobody knows yet; the text is read in step 9. The interpreter stops there.
+- **`asm`** is one step with its text and the registers that it changes: from `[changes]` at the block, otherwise from that at the function. Without both, all can change. Names in it are known since 9e-1. The interpreter stops there.
 - **`[naked]`:** nothing is added, so the function ends with `never comes here`, not with a `return`.
 - **Compared with GCC** (2026-12-28): the random functions for calls got operators, 5760 of them. No difference. Two breaks on purpose were found: the order of the sides, and a side that is not saved.
 
@@ -326,7 +326,7 @@ that travels as a `u16`.
   inverted first, so -128 to 127 become 0 to 255 in the same order. Not chosen: the flags for sign and overflow, which need two jumps.
 - **A comparison as a value:** `LD A,1`, a jump over `LD A,0` if it is true. `LD` does not change the flags.
 - **Blocks** follow each other in the order of the intermediate code, each with a label if something jumps there. A condition is two jumps, `JP C,.then` and `JP .end`. Leaving out a jump to the next line is the optimizer's work.
-- **Missing** is reported as a gap: `asm` in functions that are not `[naked]`, `[interrupt]`, `[atreturnaddress]`, the second set of registers and halves of `IX` and `IY` in attributes (9c), more results than registers.
+- **Missing** is reported as a gap: `[interrupt]`, `[atreturnaddress]`, the second set of registers and halves of `IX` and `IY` in attributes (9c), more results than registers.
 - **Places are shared (7d).** `(IX+d)` only reaches 128 bytes, and with a place for each temporary value, 77 of 480 random functions needed more. Now values that are never needed at the same time share a place. All 800 functions of the same kind fit. An access costs the same as before.
   - *Which are needed at the same time?* `liveness.rs` goes backwards through each block. Reading a value begins its need, writing it ends it. What the next blocks need at their start is needed at the end of this one; because of loops, this is repeated until nothing changes. Whatever is needed while a value is written is in conflict with it. Registers need the same answer (step 11).
   - *Who gets which place?* In the order of the list, each value takes the highest place without a conflict. This is simple, not always the best.
@@ -578,7 +578,7 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **A size that only the running program knows** is possible, so `text = "[" + text + ']'` with a parameter `str text` is no error there.
 - **`release_str` gets the address,** not the size: a stack only has to store it, and a heap could not do anything with a size.
 - **Library:** `strbuffer.zc` for all processors and for the Z80; `errors.zc` with `stop_out_of_memory`, found by the search for platforms: `RST 8` with the original ROM, address 0 otherwise.
-- **A gap found:** `zasm` does not know an `extern` function that only `asm` mentions, as the writer leaves it out. So `z80/errors.zc` has a function with `JP 0`. The same is true for `#define` and for numbers in a `const`.
+- **A gap found:** `zasm` does not know an `extern` function that only `asm` mentions, as the writer leaves it out. So `z80/errors.zc` has a function with `JP 0`. The same was true for `#define` and for numbers in a `const`. Closed with 9e-1; the function in `errors.zc` is still as it was.
 - **Measured** (stack: the deepest point of the whole program):
 
 | Statement | Stack | Library |
@@ -838,8 +838,10 @@ programs before there is any Z80 code, and later both must give the same results
 
 ## Inline assembly
 
+Names are built (9e-1, see below). The registers are for step 11:
+
 - `zcc` reads a block with the parser of `zasm`, to find the registers it changes. It takes the sum over all
-  instructions and does not follow jumps. The text goes to `zasm` unchanged.
+  instructions and does not follow jumps. Only names are changed in the text.
 - `CALL` of a known function counts with its `changes`; an unknown one, a macro or `JP (HL)` counts as everything.
 - `PUSH BC` ... `POP BC` inside a block still counts as changed. `[changes(A)] asm { ... }` corrects this.
 - Whether the code is right is not checked.
@@ -974,7 +976,9 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 9c-5 | Structs and lists: copying, by value, as results. Done | `zcc examples/z80/spectrum/basic48/scores.zc -L library --platform z80/spectrum/basic48 --show instructions`; the same with `--tap FILE` |
 | 9c-6 | Texts: `str`, in five steps (see [zc_strings](zc_strings.md)). Steps 1 to 3, the types, the hidden sizes, and copying, joining and comparing, step 4, values in strings and `print` in pieces, and step 5, strings in the debugger. Done | `zcc examples/z80/spectrum/basic48/people.zc -L library --platform z80/spectrum/basic48 --tap FILE` |
 | 9d | The table of places for variables, `pinned`, `register` (D239, D242), one after the other | the same programs with `--locals` |
-| 9e | `asm` in other functions; `[atreturnaddress]`; `[interrupt]`; the second set of registers. The order is open | `calls.zc`, `pointers.zc` |
+| 9e-1 | `asm` in normal functions, see below. Done | `zcc examples/z80/spectrum/speaker.zc --tap FILE`; the same with `--show instructions` |
+| 9e-2 | The second set of registers in attributes of `extern` and `[naked]` functions | |
+| later | `[interrupt]` and `[atreturnaddress]`: put off by the owner (2027-01-01) | `calls.zc`, `pointers.zc`, `line_editor.zc` |
 | 10 | `inline`, the rest of sections (`noload`, `[at]` without `extern`), banks: first discuss the block `bank (NAME) { }` with the owner, see [zc_banks](zc_banks.md#agenda-the-block-bank-name--) | the samples run |
 | after 10 | Switching banks with function pointers, see below | an example for the 128 |
 | 11 | Optimizations one by one, registers first | code before and after |
@@ -1033,6 +1037,39 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 **To do before the work on the compiler ends: capitals (owner, 2027-01-01).** Check what has capitals and what small letters: names of sections, registers, constants, attributes, words behind `#pragma`.
 
 **Found: `pointers.zc` is no whole program (owner, 2027-01-01).** It was written for `--run`, before programs could be translated. It has no `main`, does not import `rom.zc`, so it has no section, and declares `print_char` itself, which collides with that of `rom.zc`. `[atreturnaddress]` in `add_numbers` cannot be translated before 9e. Without this part, a copy with a `main` runs on the emulator (tried). What to do is a question to the owner.
+
+**`asm` in normal functions (9e-1, D336, 2027-01-01).** Built. Answers question 25 of [zc_discussion](zc_discussion.md). The rules are in [zc-grammar](../../zc-grammar.md#asm), the example is `speaker.zc`.
+
+    asm {                                   the target finds the names       target/z80/assembly.rs
+        LD   B,(IX+pause)                   the checker says what they are   checker/assembly.rs
+    .high:                                  -> text, number, local, name
+        DJNZ .high                          lowering finds the variable
+    }                                       the generator writes (IX-4)      target/z80/generator.rs
+
+- *Local variables and parameters* are written `(IX+pause)` (owner). `zcc` puts the distance there, `(IX-4)`. Not as a constant for `zasm`: constants are global there, so a second function with `pause` is an error (tried).
+- *`(pause)` without `IX`* is an error, `C0816`. Tried with a constant: `zasm` takes -1 for the address 0xFFFF and says nothing.
+- *Not chosen:* `(pause)`, for which `zcc` finds the right instruction. `LD B,(nn)` and `INC (nn)` do not exist, so a block could stop working if the variable gets another place.
+- *`RET`, `RETI`, `RETN`* are errors except in `[naked]` functions (owner), as they would take a variable for the return address. A subroutine inside the block is not possible either.
+- *`#define`, `const` with numbers, `extern`* can be used by name, which also closes the gap in `[naked]` functions. The parser takes the numbers of `#define`, because nothing is left of them in the tree.
+- *A name that nobody knows* stays. It can be a label of another function. Otherwise `zasm` reports it.
+- *Labels:* if a block has `.end`, that of the compiler becomes `.end_`. So the text of the block never changes.
+- *Registers:* nothing is kept in a register between statements, so a block can change all but `SP`, `IX` and `IY`. That it leaves these is not checked.
+- *The verifier* forgets all other registers and the arrays in the frame. Each variable that the block names has to be at its place before, and has a new value behind it. A test found that a copy (`a = b;`) still counted as equal afterwards.
+- *Liveness* asks the block for its variables. Before, all of the function counted.
+- *Messages of `zasm`* about a block have the file and line of the ZC source now, also for `[naked]` functions. Before, they had those of the assembly. The lines were also wrong if the `{` was not in the line of `asm` or its attributes.
+- *`C1013`* also finds blocks inside of loops and conditions.
+- *Measured* by hand with the speaker, 100 clicks: 537,272 T-states with `asm`, 539,119 with a call of a `[naked]` function, so 18 for each click. The program has 158 and 156 bytes.
+- *Checked:* the tapes of all 11 programs that could be compiled before are the same.
+- *Open, asked by the owner:* a variable that `asm` names stays in the frame, also with `--locals pinned` and `register` of 9d. Can attributes control this? Three ways, none decided: `[register(B)]` at the variable, a fixed address at the variable, or attributes at the block that say which variable comes in and goes out in which register (proposed by the agent).
+- *Possible, not done:* with the names known, a block could count as setting only the variables that it names, instead of all (D181).
+
+**To do, not now: all example programs have to compile and run (owner, 2027-01-01).** Tried 2027-01-01 with the library and the platform `basic48`: 11 of 34 files become a tape.
+
+- *No `main`, otherwise not known to be wrong:* `calls`, `conditions`, `memory`, `steps`, `structures`, `z80/foreign`, `z80/spectrum/instructions`. They are for `--run` and `--show`. `pointers` needs more, see above.
+- *Only parts of programs:* `z80/spectrum/sprite`, `circle/library/counter`. `circle/ping` and `circle/pong` need `-L` with their own library.
+- *Wait for a step:* `curve` (numbers with a fraction), `line_editor` (`[at]` without `extern` and `noload`, step 10), `pointers` (`[atreturnaddress]`, put off).
+- *Mistakes on purpose, to show messages:* `messages`, `names`, `statements`, `types`, `z80/attributes`, `z80/combinations`, `z80/function_types`, `z80/registers`, `z80/spectrum/sections`. They cannot compile; a place of their own would make this clear.
+- A test should compile and start every program, so that this stays so.
 
 **To do: names in the library (owner, 2026-12-30).** Go through all names in `library/` and free those that programs typically want for themselves.
 

@@ -372,6 +372,7 @@ impl Translator<'_> {
             word: "",
             known: Some(KnownType::new(kind)),
             value: None,
+            is_static: false,
             depth: 0,
         });
         let locals: Vec<_> = locals.collect();

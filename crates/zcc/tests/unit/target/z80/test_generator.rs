@@ -223,7 +223,6 @@ fn verify_gaps() {
              u16 c, [register(IX)] u16 d);",
             "a function pointer with arguments in BC, DE, HL and IX",
         ),
-        ("void f() { [changes(A)] asm { NOP } }", "asm"),
         (
             "void f() { g(1); } extern void g([register(B_)] u8 a);",
             "the second set of registers, and halves of IX and IY",
@@ -320,6 +319,125 @@ fn verify_naked_functions() {
         list_instructions(source).as_deref(),
         Ok("LD A,B ; the result; RET")
     );
+}
+
+/// Verify that an `asm` block finds the variables of its function, and that
+/// labels of the compiler get another name if the block has them.
+#[test]
+fn verify_assembly() {
+    for (source, expected) in [
+        (
+            "void f(u8 a) { asm { INC (IX+a) } }",
+            "PUSH AF; INC (IX-1); LD SP,IX",
+        ),
+        // The fifth argument is above IX.
+        (
+            "void f(u16 a, u16 b, u16 c, u16 d) { asm {\n LD L,(IX + d)\n \
+             LD H,(IX+1+d)\n } }",
+            "LD L,(IX +4); LD H,(IX+1+4)",
+        ),
+        // Not in comments, and not behind a minus.
+        (
+            "void f(u8 a) { asm { XOR (IX+a) ; (IX+a)\n } }",
+            "XOR (IX-1) ; (IX+a)",
+        ),
+        // Numbers have no name for the assembler.
+        (
+            "#define ONE -1\nconst i8 TWO = -2;\nvoid f() { asm {\n\
+             LD A,ONE-TWO ; ONE\n LD (IX+ONE),A\n } }",
+            "LD A,-1--2 ; ONE; LD (IX+-1),A",
+        ),
+        // A register can only be a variable where no register is possible.
+        ("void f(u8 B) { asm { LD B,(IX+B) } }", "LD B,(IX-1)"),
+        (
+            "void f() { u8[3] a; asm { LD (IX+a+2),B } }",
+            "LD (IX-3+2),B",
+        ),
+        (
+            "void f(u8 a) { while (a > 0) { asm {\n.body: DJNZ .body\n\
+             .end_: NOP\n.end: } } }",
+            ".body: DJNZ .body; .end_: NOP; .end:; JP .test; .test:",
+        ),
+        (
+            "void f(u8 a) { while (a > 0) { asm {\n.body: DJNZ .body\n\
+             .end_: NOP\n.end: } } }",
+            "JP C,.body_; JP .end__; .end__:",
+        ),
+        (
+            "void f() { asm { .jump_HL: } F p = &f; p(); } function void F();",
+            "CALL .jump_HL_",
+        ),
+    ] {
+        let found = list_instructions(source).unwrap();
+        assert!(found.contains(expected), "{expected} is not in\n{found}");
+    }
+}
+
+/// Verify `asm` blocks on the emulator: they get values of all sizes, give
+/// back results, and change all registers.
+#[test]
+fn verify_assembly_results() {
+    let source = "\
+        const u8 STEP = 3; u8 last;
+        u8 multiply(u8 left, u8 right) {
+            u8 result = 0;
+            while (right != 0) {
+                right--;
+                asm {
+                    LD   A,(IX+result)
+                    ADD  A,(IX+left)
+                    LD   (IX+result),A
+                    LD   BC,0
+                    LD   DE,0
+                    LD   HL,0
+                    EXX
+                }
+            }
+            return result;
+        }
+        u16 add(u16 left, u16 right, u16 more, u16 most) {
+            u16 result;
+            asm {
+                LD   L,(IX+left)
+                LD   H,(IX+left+1)
+                LD   E,(IX+right)
+                LD   D,(IX+right+1)
+                ADD  HL,DE
+                LD   E,(IX+most)
+                LD   D,(IX+most+1)
+                ADD  HL,DE
+                LD   (IX+result),L
+                LD   (IX+result+1),H
+            }
+            return result + more;
+        }
+        u8 sum(u8 count) {
+            u8[5] line;
+            u8* place = line;
+            for (u8 i = 0; i < 5; i++) { line[i] = i; }
+            asm {
+                LD   L,(IX+place)
+                LD   H,(IX+place+1)
+                INC  (HL)
+                LD   A,(IX+line+4)
+                ADD  A,(IX+count)
+                ADD  A,STEP
+                LD   (IX+line+1),A
+                LD   (last),A
+                CALL clear
+            }
+            return line[0] + line[1] + last;
+        }
+        void clear() { asm { XOR A } }";
+    let program = translate_file(source);
+    for (name, arguments, expected) in [
+        ("multiply", &[7, 6][..], 42),
+        ("multiply", &[7, 0], 0),
+        ("add", &[1000, 200, 30, 4], 1234),
+        ("sum", &[10], 1 + 17 + 17),
+    ] {
+        assert_eq!(run_function(&program, name, arguments), expected, "{name}");
+    }
 }
 
 /// Verify shifts by constants and by variables, also by more bits than there

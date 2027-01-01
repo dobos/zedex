@@ -27,8 +27,8 @@
 //! - A call is one step, too: `t1 = call mix(ink, 6)`. It takes values, and
 //!   can write several variables, as a function can have further results. Where
 //!   the values travel is decided later.
-//! - An `asm` block is one step as well. Nobody here understands its text, so
-//!   it can read and write everything.
+//! - An `asm` block is one step as well. Nobody here understands its text, but
+//!   the variables in it are known. It can read and write these.
 //! - A *temporary* variable, such as `t1`, is one that the source does not
 //!   have. On each way through the function, it is written before it is read.
 //! - Steps are in *blocks*. A block runs from its first step to its end, and
@@ -39,12 +39,13 @@
 //! Such steps are known as *three-address code*, textbook knowledge. GCC does
 //! the same and calls it GIMPLE.
 
+use std::collections::BTreeSet;
 use std::fmt::{self, Display, Formatter};
 
 use crate::messages::Place;
 pub use crate::target::ADDRESS_TYPE;
 use crate::target::Register;
-use crate::tree::{BinaryOperation, UnaryOperation};
+use crate::tree::{BinaryOperation, UnaryOperation, list_assembly_lines};
 
 /// How many columns a step has before the line of the source.
 const LINE_COLUMN: usize = 39;
@@ -472,9 +473,69 @@ pub enum StepKind {
     Callback(String, Value, Value),
     /// A function runs.
     Call(Call),
-    /// Text for the assembler, with the registers that it changes if they are
-    /// listed.
-    Assembly(Option<Vec<String>>, Vec<u8>),
+    /// An `asm` block.
+    Assembly(Assembly),
+}
+
+/// An assembly is the text of an `asm` block for the assembler.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Assembly {
+    /// The registers that it changes, if they are listed.
+    pub changes: Option<Vec<String>>,
+    /// The text, in pieces.
+    pub parts: Vec<AssemblyPart>,
+    /// The line of the source in which the text begins.
+    pub line: usize,
+}
+
+/// An assembly part is a piece of the text, or what the compiler puts there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AssemblyPart {
+    /// Text that stays as it is.
+    Text(String),
+    /// How far a variable is from the start of the frame, with a sign.
+    Variable(usize),
+    /// The same for an item of the function.
+    Item(usize),
+    /// The address of a function or of data.
+    Address(String),
+}
+
+impl Assembly {
+    /// List the variables that it can read and write.
+    ///
+    /// # Returns
+    /// Their places on the list of the function, each once.
+    pub fn list_variables(&self) -> BTreeSet<usize> {
+        let parts = self.parts.iter();
+        let variables = parts.filter_map(|part| match part {
+            AssemblyPart::Variable(variable) => Some(*variable),
+            _ => None,
+        });
+        variables.collect()
+    }
+
+    /// Describe the text.
+    ///
+    /// # Arguments
+    /// * `function` - The function.
+    ///
+    /// # Returns
+    /// The text with names, as the source has it.
+    pub fn describe_text(&self, function: &Function) -> String {
+        let parts = self.parts.iter();
+        let texts = parts.map(|part| match part {
+            AssemblyPart::Text(text) => text.clone(),
+            AssemblyPart::Variable(variable) => {
+                format!("+{}", function.variables[*variable].name)
+            }
+            AssemblyPart::Item(item) => {
+                format!("+{}", function.items[*item].name)
+            }
+            AssemblyPart::Address(name) => name.clone(),
+        });
+        texts.collect()
+    }
 }
 
 /// The function of the library that gives a string as one piece. It gets the
@@ -761,8 +822,8 @@ impl Function {
                 return format!("callback {name}({value}, ...) at {address}");
             }
             StepKind::Call(call) => return self.describe_call(call),
-            StepKind::Assembly(changes, _) => {
-                let changes = changes.as_ref();
+            StepKind::Assembly(assembly) => {
+                let changes = assembly.changes.as_ref();
                 let changes = changes
                     .map(|names| format!(", changes {}", names.join(", ")));
                 return format!("asm{}", changes.unwrap_or_default());
@@ -1011,10 +1072,9 @@ impl Display for Function {
             writeln!(formatter, "{}:", block.name)?;
             let steps = block.steps.iter().flat_map(|step| {
                 let mut lines = vec![self.describe_step(step)];
-                if let StepKind::Assembly(_, text) = &step.kind {
-                    let text = String::from_utf8_lossy(text);
-                    let texts = text.lines().map(str::trim);
-                    let texts = texts.filter(|line| !line.is_empty());
+                if let StepKind::Assembly(assembly) = &step.kind {
+                    let texts = assembly.describe_text(self);
+                    let texts = list_assembly_lines(&texts).into_iter();
                     lines.extend(texts.map(|line| format!("  {line}")));
                 }
                 lines.into_iter().map(|line| (line, step.place.line))

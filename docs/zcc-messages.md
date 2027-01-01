@@ -92,6 +92,7 @@ Every message has a number that never changes, even if its text does:
 | `C0813` | Something needs a place in memory, but nothing says where it is: there is no section for a function, a variable or a string, or a function or variable that is `extern` has no `[at(0x...)]`. This is only reported when `zcc` writes a program, not when it checks a file. |
 | `C0814` | A tape needs a function `main`, where the program starts. |
 | `C0815` | The Z80 has no instruction for `*`, `/` and `%`, and the program has no function for it, such as `multiply_u16`. `import <arithmetic.zc>;` has all of them, with `-L library`, and faster ones with `--platform z80`. The same for strings: `=`, `+`, `+=`, `==` and `$"..."` need functions such as `append_str`, which are in `import <strings.zc>;`, and `#pragma strbuffer(library)` needs `reserve_str` and `release_str` from `import <strbuffer.zc>;`. This is only reported when `zcc` writes a program. |
+| `C0816` | An `asm` block has something that is not possible there. A variable of the function has no fixed address, so it is written `(IX+count)`, directly behind a `+`; `(count)` is only right for global and `static` variables. In a `[naked]` function, parameters are only in their registers. `RET`, `RETI` and `RETN` are only possible in `[naked]` functions: in all others, variables are on the stack, and the block ends at its `}`. |
 
 ## Files
 

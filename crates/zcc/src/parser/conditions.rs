@@ -23,7 +23,7 @@
 use super::Parser;
 use crate::directives::find_line_end;
 use crate::lexer::TokenKind;
-use crate::messages::{MessageKind, Problem};
+use crate::messages::{MessageKind, Place, Problem};
 use crate::tree::{Expression, ExpressionKind, UnaryOperation};
 
 impl Parser<'_> {
@@ -139,11 +139,41 @@ impl Parser<'_> {
         &self,
         name: &str,
     ) -> Result<ExpressionKind, Problem> {
-        let definition = self.directives.get_definition(name);
-        let Some(definition) = definition.filter(|_| self.is_used()) else {
+        let place = self.find_place();
+        let Some(value) = self.find_number(name, place)? else {
             return Ok(ExpressionKind::Name(name.to_string()));
         };
-        let place = self.find_place();
+        // -5 is an operation, as if it were written here.
+        Ok(match value.checked_neg() {
+            Some(positive) if value < 0 => {
+                let kind = ExpressionKind::Number(positive);
+                let inner = Box::new(Expression { kind, place });
+                ExpressionKind::Unary(UnaryOperation::Negate, inner)
+            }
+            _ => ExpressionKind::Number(value),
+        })
+    }
+
+    /// Find the number for a name from `#define`.
+    ///
+    /// # Arguments
+    /// * `name` - The name. It is in the next token.
+    /// * `place` - Where it is.
+    ///
+    /// # Returns
+    /// The number, or nothing if the name is not from a `#define`.
+    ///
+    /// # Errors
+    /// Fails if its `#define` only comes later.
+    pub(super) fn find_number(
+        &self,
+        name: &str,
+        place: Place,
+    ) -> Result<Option<i64>, Problem> {
+        let definition = self.directives.get_definition(name);
+        let Some(definition) = definition.filter(|_| self.is_used()) else {
+            return Ok(None);
+        };
         if !definition.is_known(self.position) {
             let place_text = definition.describe();
             return Err(Problem::new(
@@ -155,16 +185,7 @@ impl Parser<'_> {
                 ),
             ));
         }
-        // -5 is an operation, as if it were written here.
-        let value = definition.value;
-        Ok(match value.checked_neg() {
-            Some(positive) if value < 0 => {
-                let kind = ExpressionKind::Number(positive);
-                let inner = Box::new(Expression { kind, place });
-                ExpressionKind::Unary(UnaryOperation::Negate, inner)
-            }
-            _ => ExpressionKind::Number(value),
-        })
+        Ok(Some(definition.value))
     }
 
     /// Take the name of something new.

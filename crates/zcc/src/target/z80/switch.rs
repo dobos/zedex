@@ -45,7 +45,7 @@
 //! A value with 16 bits is in `HL`. Its two bytes are compared separately, and
 //! the upper one only if the lower one fits.
 
-use super::generator::{Generator, name_block};
+use super::generator::Generator;
 use super::instructions::RegisterName::{A, DE, H, HL, L};
 use super::instructions::{Condition, Content, Line, Operand, Operation};
 use crate::intermediate::{NumberType, Value};
@@ -195,7 +195,7 @@ impl Generator<'_> {
             let mut cases = cases.iter();
             let found = cases.find(|(case, _)| *case == number);
             let block = found.map_or(others, |(_, block)| *block);
-            name_block(&self.function.blocks[block].name)
+            self.name_block(&self.function.blocks[block])
         });
         let blocks = blocks.collect();
         self.lines.push(Line::Table(table, blocks));

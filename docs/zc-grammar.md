@@ -193,6 +193,40 @@ case           = ( "case" expression { "," expression } | "default" ) ":"
 - A `local` cannot be the `body` of an `if` or a loop, as in C#. It would end at once.
 - Every `case` with statements ends with `break`, `continue`, `return` or `goto`. An empty one shares those of the next. A `default` is required, unless there is a case for each value, as with a `bool`. `#pragma fallthrough on` allows both.
 
+### `asm`
+
+The text in an `asm` block is for [zasm](assembler.md). `zcc` only changes names of the program in it:
+
+```
+void wait(u8 count) {
+    while (count != 0) {
+        asm {
+            LD   B,(IX+count)
+        .loop:
+            DJNZ .loop
+        }
+        count--;
+    }
+}
+```
+
+| Name | Written as | What `zasm` gets |
+|---|---|---|
+| parameter, local variable | `LD B,(IX+count)` | its distance, `(IX-1)` |
+| the same with 16 bits | `LD L,(IX+length)` and `LD H,(IX+length+1)` | |
+| element of a local array | `LD A,(IX+line+3)` | |
+| global or `static` variable | `LD A,(border)`, `LD HL,table` | its address |
+| function, also `extern` | `CALL wait` | its address |
+| `#define`, constant number | `LD A,SIZE` | the number |
+
+- The distance has a sign of its own, so the name has to stand directly behind a `+`, in brackets that begin with `IX`. For a parameter that is an array, a `str` or an `in` struct, its address is in this place.
+- Registers come first: a global variable `a` cannot be used in `asm`. A local one can, since `(IX+a)` has no other meaning.
+- A name that the block defines itself, as a label or with `equ`, is left alone. So is one that `zcc` does not know.
+- The block can change all registers except for `SP`, `IX` and `IY`. Nothing that the program needs is in the others.
+- To give back a value, store it in a variable: `LD (IX+result),A`, and behind the block `return result;`.
+- Labels with a point belong to the function. All its blocks share them.
+- The block ends at its `}`. `RET` is an error, because variables are on the stack. Only in a `[naked]` function does `zcc` add nothing: there, `RET` is needed, parameters are in their registers, and there are no variables.
+
 ## Lines with `#`
 
 They decide which text is compiled. Each begins and ends with its line, without `;`. There is no `#ifndef`.

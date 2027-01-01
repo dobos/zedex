@@ -184,6 +184,10 @@ fn verify_changed_registers() {
             "[naked] void h() { asm {\n    CALL f ; twice\n RET } }",
             true,
         ),
+        (
+            "void h(u8 a) { while (a > 0) { if (a > 1) { asm { CALL f } } } }",
+            true,
+        ),
         // Another name, a place in the function itself, and a comment.
         ("[naked] void h() { asm { JP f2 } }", false),
         ("[naked] void h() { asm {\n .f:\n JP .f\n } }", false),

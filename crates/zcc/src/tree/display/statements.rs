@@ -178,11 +178,9 @@ fn build_statement_node(statement: &Statement) -> Node {
         Kind::Goto(Some(value)) => Node::new("goto case", &[value]),
         Kind::Goto(None) => Node::new("goto default", &[]),
         Kind::Assembly(attributes, text) => {
-            let text = String::from_utf8_lossy(text);
-            let lines = text.lines().map(str::trim);
-            let lines = lines.filter(|line| !line.is_empty());
+            let lines = text.list_lines();
             let mut children = build_attribute_nodes(attributes);
-            children.extend(lines.map(|line| Node::new(line, &[])));
+            children.extend(lines.iter().map(|line| Node::new(line, &[])));
             Node {
                 label: "asm".to_string(),
                 children,
@@ -243,7 +241,8 @@ impl Display for Statement {
             Kind::Goto(None) => formatter.write_str("goto default;"),
             Kind::Assembly(attributes, text) => {
                 write_attributes(formatter, attributes)?;
-                write!(formatter, "asm {{{}}}", String::from_utf8_lossy(text))
+                let text = String::from_utf8_lossy(&text.bytes);
+                write!(formatter, "asm {{{text}}}")
             }
         }
     }

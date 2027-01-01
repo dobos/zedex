@@ -17,11 +17,14 @@ mod z80;
 /// The character for `\n` in a string of the program.
 pub use zedex::platform::spectrum::rom::LINE_END as TEXT_LINE_END;
 
+pub use z80::assembly::{
+    AssemblyReading, describe_frame_operand, read_assembly,
+};
 pub use z80::costs::{is_buffer_smaller, is_callback_function_shorter};
 pub use z80::generator::{generate_function, is_function_needed};
 pub use z80::instructions::Code;
 pub use z80::verifier::{CodeMistake, describe_contents, verify_code};
-pub use z80::writer::{Fault, find_start, write_program};
+pub use z80::writer::{Fault, find_assembly_source, find_start, write_program};
 pub use z80::{
     ADDRESS_TYPE, CALLBACK_HEAD_SIZE, CALLBACK_SIZE, KEPT_REGISTERS,
     POINTER_SIZE, RESULT_REGISTERS, find_register, list_registers,

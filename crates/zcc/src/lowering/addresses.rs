@@ -44,12 +44,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::calls::Wanted;
-use super::structures::is_known;
 use super::{FRACTIONS, Gap, Translator, name_local};
 use crate::checker::checked::{
     CheckedFunction, CheckedKind, CheckedStatement, NewVariable,
 };
-use crate::checker::scopes::Local;
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
@@ -100,7 +98,9 @@ impl MemoryUse {
         for statement in statements {
             if let CheckedKind::Variables(variables) = &statement.kind {
                 let variables = variables.iter();
-                for new in variables.filter(|n| is_static(n, source.locals)) {
+                for new in
+                    variables.filter(|n| source.locals[n.local].is_static)
+                {
                     let name = name_local(source.locals, new.local);
                     let name = format!("{}.{name}", source.name);
                     self.statics.insert(new.local, name);
@@ -209,22 +209,6 @@ impl Distance<'_> {
         };
         known.get_range().is_none_or(|(least, _)| least < 0)
     }
-}
-
-/// Check whether a variable of a function is always there.
-///
-/// # Arguments
-/// * `new` - The variable.
-/// * `locals` - All locals of the function.
-///
-/// # Returns
-/// True if it is `static`, or if it would get the same value each time and
-/// never changes.
-fn is_static(new: &NewVariable, locals: &[Local]) -> bool {
-    let known = locals[new.local].known.as_ref();
-    new.is_static
-        || (known.is_some_and(|known| known.is_read_only())
-            && new.value.as_ref().is_some_and(is_known))
 }
 
 /// A destination is where an assignment stores its value.

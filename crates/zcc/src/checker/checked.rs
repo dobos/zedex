@@ -80,9 +80,8 @@ pub(crate) enum CheckedKind {
     Continue,
     /// A jump to the case with this value, or to `default` without one.
     Goto(Option<i64>),
-    /// Text for the target, with the registers that it changes if they are
-    /// listed.
-    Assembly(Option<Vec<String>>, Vec<u8>),
+    /// An `asm` block.
+    Assembly(CheckedAssembly),
 }
 
 impl CheckedKind {
@@ -154,6 +153,30 @@ pub(crate) struct NewVariable {
     pub placement: Option<Placement>,
     /// Its start value, if it has one.
     pub value: Option<Typed>,
+}
+
+/// A checked assembly is an `asm` block whose names have a meaning.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CheckedAssembly {
+    /// The registers that it changes, if they are listed.
+    pub changes: Option<Vec<String>>,
+    /// The text, in pieces.
+    pub parts: Vec<CheckedPart>,
+    /// The line of the source in which the text begins.
+    pub line: usize,
+}
+
+/// A checked part is a piece of an `asm` block.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum CheckedPart {
+    /// Text for the target. Constant numbers are a part of it.
+    Text(String),
+    /// A local variable, by its place among the locals of the function. If it
+    /// is static, this is its address, and otherwise its distance in the frame
+    /// with a sign.
+    Local(usize),
+    /// The address of something with a name outside of functions.
+    Name(String),
 }
 
 /// A checked branch is a condition with what it decides about.

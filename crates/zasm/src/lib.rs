@@ -29,7 +29,7 @@ pub mod debug_file;
 mod expression;
 pub mod header;
 pub mod interface;
-mod lexer;
+pub mod lexer;
 pub mod listing;
 mod macros;
 pub mod messages;

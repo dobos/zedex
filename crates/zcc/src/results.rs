@@ -20,7 +20,7 @@ use zasm::results::{
 use zasm::sizes::build_size_report;
 
 use crate::lowering::Translation;
-use crate::target::{Fault, find_start, write_program};
+use crate::target::{Fault, find_assembly_source, find_start, write_program};
 
 /// Result settings say what the compiler writes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -38,8 +38,9 @@ pub struct ResultSettings {
 pub enum Failure {
     /// Something in the program is wrong or not possible yet.
     Faults(Vec<Fault>),
-    /// The assembler does not accept the text. This is a mistake in the
-    /// compiler, unless a section is too small.
+    /// The assembler does not accept the text. If the message has a file of
+    /// the program, this is about an `asm` block. Otherwise it is a mistake in
+    /// the compiler, unless a section is too small.
     Assembler(Vec<SourceMessage>),
     /// A file is wrong or cannot be written.
     Files(Box<dyn Error>),
@@ -96,7 +97,15 @@ pub fn write_files(
     let read_file = |_: &Path| Ok(text.clone().into_bytes());
     let code = match assemble(&path, &read_file) {
         Ok(code) => code,
-        Err(messages) => {
+        Err(mut messages) => {
+            for message in &mut messages {
+                if let Some((file, line)) =
+                    find_assembly_source(program, &text, message.line)
+                {
+                    message.path = file.to_path_buf();
+                    message.line = line;
+                }
+            }
             write_results(&results, &sources).map_err(Failure::Files)?;
             return Err(Failure::Assembler(messages));
         }

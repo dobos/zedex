@@ -62,7 +62,6 @@
 //! `a > b` is `is_less(b, a)`, but `a` is calculated first (D147).
 
 use super::addresses::Destination;
-use super::structures::is_known;
 use super::{ADDRESS_TYPE, FRACTIONS, Gap, Translator};
 use crate::checker::functions::KnownParameter;
 use crate::checker::typed::{CallForm, Typed, TypedKind};
@@ -420,7 +419,7 @@ impl Translator<'_> {
             && parameter.direction == Direction::Copy;
         let mut address = match (&value.kind, kind) {
             (TypedKind::List(_) | TypedKind::StringConstant(_), _)
-                if is_known(value) && (is_copy || is_kept) =>
+                if value.is_known() && (is_copy || is_kept) =>
             {
                 let parts = self.list_data(value, kind)?;
                 self.add_constant(parts, size)

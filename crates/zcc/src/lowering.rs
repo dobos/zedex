@@ -53,15 +53,16 @@ use std::path::PathBuf;
 
 use crate::checker::Checker;
 use crate::checker::checked::{
-    CheckedFunction, CheckedKind, CheckedStatement, NewVariable,
+    CheckedAssembly, CheckedFunction, CheckedKind, CheckedPart,
+    CheckedStatement, NewVariable,
 };
 use crate::checker::scopes::Local;
 use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
-    ADDRESS_TYPE, Calculation, Data, End, ExternalFunction, Function, Item,
-    Location, NumberType, Parameter, Section, SourceType, SourceVariable, Step,
-    StepKind, Value, Variable,
+    ADDRESS_TYPE, Assembly, AssemblyPart, Calculation, Data, End,
+    ExternalFunction, Function, Item, Location, NumberType, Parameter, Section,
+    SourceType, SourceVariable, Step, StepKind, Value, Variable,
 };
 use crate::messages::Place;
 use crate::operators::Operators;
@@ -543,14 +544,70 @@ impl<'a> Translator<'a> {
                 self.leave_target(|target| target.find_case(*value));
                 Ok(())
             }
-            CheckedKind::Assembly(changes, text) => {
-                // Without a list of its own, that of the function counts.
-                let changes = changes.as_ref().or(self.source.changes.as_ref());
-                let kind = StepKind::Assembly(changes.cloned(), text.clone());
-                self.add_step_kind(kind);
+            CheckedKind::Assembly(assembly) => {
+                let assembly = self.translate_assembly(assembly)?;
+                self.add_step_kind(StepKind::Assembly(assembly));
                 Ok(())
             }
         }
+    }
+
+    /// Translate an `asm` block. Its variables get their places.
+    ///
+    /// # Arguments
+    /// * `assembly` - The block.
+    ///
+    /// # Returns
+    /// The same for the assembler.
+    ///
+    /// # Errors
+    /// Fails at a gap.
+    fn translate_assembly(
+        &mut self,
+        assembly: &CheckedAssembly,
+    ) -> Result<Assembly, Gap> {
+        let mut parts = Vec::new();
+        for part in &assembly.parts {
+            parts.push(match part {
+                CheckedPart::Text(text) => AssemblyPart::Text(text.clone()),
+                CheckedPart::Name(name) => AssemblyPart::Address(name.clone()),
+                CheckedPart::Local(local) => {
+                    self.translate_assembly_local(*local)?
+                }
+            });
+        }
+        // Without a list of its own, that of the function counts.
+        let changes = assembly.changes.as_ref();
+        let changes = changes.or(self.source.changes.as_ref());
+        Ok(Assembly {
+            changes: changes.cloned(),
+            parts,
+            line: assembly.line,
+        })
+    }
+
+    /// Translate a local variable in an `asm` block.
+    ///
+    /// # Arguments
+    /// * `local` - Its place among the locals.
+    ///
+    /// # Returns
+    /// Its address if it is static, otherwise where it is in the frame. For a
+    /// parameter that comes as an address, this is the place of the address.
+    ///
+    /// # Errors
+    /// Fails at a gap.
+    fn translate_assembly_local(
+        &mut self,
+        local: usize,
+    ) -> Result<AssemblyPart, Gap> {
+        if let Some(name) = self.memory.find_static(local) {
+            return Ok(AssemblyPart::Address(name.to_string()));
+        }
+        if self.is_in_memory(local) && !self.is_address_parameter(local) {
+            return Ok(AssemblyPart::Item(self.find_local_item(local)));
+        }
+        self.find_variable(local).map(AssemblyPart::Variable)
     }
 
     /// Translate a declaration. Only a start value needs a step.

@@ -46,6 +46,27 @@ fn find_mistake(function: &Function, code: &Code) -> String {
     result.err().map_or(String::new(), |mistake| mistake.text)
 }
 
+/// Verify that nothing is known about registers behind an `asm` block, and
+/// that it needs the variables that it names.
+#[test]
+fn verify_assembly() {
+    let source = "u8 f(u8 a, u8 b) { a = b; asm { INC (IX+a) } return a; }";
+    let (function, mut code) = generate_source(source);
+    assert_eq!(find_mistake(&function, &code), "");
+    let text = describe_contents(&function, &code);
+    // It is not equal to b any more.
+    assert!(text.contains("LD A,(IX-1)         ; A = a\n"), "{text}");
+    // Without the last load, A would be the value from before the block.
+    exchange_instruction(&mut code, "LD A,(IX-1)", &[]);
+    let expected = "A should hold a, but it holds ?";
+    assert_eq!(find_mistake(&function, &code), expected);
+    // The block would find the old value.
+    let (function, mut code) = generate_source(source);
+    exchange_instruction(&mut code, "LD (IX-1),A", &[]);
+    let expected = "(IX-1) should hold a, but it holds ?";
+    assert_eq!(find_mistake(&function, &code), expected);
+}
+
 /// Verify mistakes that an optimizer could make.
 #[test]
 fn verify_mistakes() {

@@ -13,7 +13,8 @@
 
 use super::attributes::{Owner, find_attribute};
 use super::checked::{
-    CheckedBranch, CheckedKind, CheckedLoop, CheckedStatement, NewVariable,
+    CheckedAssembly, CheckedBranch, CheckedKind, CheckedLoop, CheckedStatement,
+    NewVariable,
 };
 use super::scopes::Local;
 use super::typed::Typed;
@@ -78,6 +79,7 @@ impl Checker<'_> {
                 },
                 known,
                 value: None,
+                is_static: false,
                 depth: 0,
             };
             // Without a block, nothing can be hidden by the name.
@@ -182,7 +184,11 @@ impl Checker<'_> {
                 self.check_attributes(attributes, Owner::Assembly, 1);
                 self.check_changes(attributes);
                 self.follow_assembly();
-                CheckedKind::Assembly(list_changes(attributes), text.clone())
+                CheckedKind::Assembly(CheckedAssembly {
+                    changes: list_changes(attributes),
+                    parts: self.check_assembly(text),
+                    line: text.place.line,
+                })
             }
         };
         Some(CheckedStatement { kind, place })
@@ -446,6 +452,9 @@ impl Checker<'_> {
             } else {
                 "variable"
             };
+            let is_static = storage == Storage::Static
+                || (is_read_only
+                    && stored.as_ref().is_some_and(Typed::is_known));
             let is_known = value.is_some() || stored.is_some();
             if known.is_none() || (variable.value.is_some() && !is_known) {
                 checked = None;
@@ -465,6 +474,7 @@ impl Checker<'_> {
                 word,
                 known,
                 value,
+                is_static,
                 depth: 0,
             });
             if variable.value.is_some() {

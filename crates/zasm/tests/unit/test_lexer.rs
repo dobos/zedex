@@ -63,3 +63,12 @@ fn verify_special_characters() {
     assert!(error.text.contains("0xA3"), "{error}");
     assert!(read_tokens(b"LD A,#5").unwrap_err().text.contains('#'));
 }
+
+/// Verify the places of tokens.
+#[test]
+fn verify_token_places() {
+    let line = b"  EX AF,AF' ; (x)";
+    let found = read_placed_tokens(line).unwrap().into_iter();
+    let found: Vec<_> = found.map(|(_, range)| &line[range]).collect();
+    assert_eq!(found, [&b"EX"[..], b"AF", b",", b"AF'"]);
+}

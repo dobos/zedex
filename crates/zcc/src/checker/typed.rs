@@ -246,6 +246,28 @@ impl Typed {
         ) || self.list_parts().into_iter().any(Self::has_effect)
     }
 
+    /// Check whether it is known when compiling, as a start value.
+    ///
+    /// # Returns
+    /// True for numbers, strings, addresses of strings and functions, and
+    /// lists of them. Addresses of variables do not count here, they only cost
+    /// one step.
+    pub fn is_known(&self) -> bool {
+        match &self.kind {
+            TypedKind::Constant(_)
+            | TypedKind::StringConstant(_)
+            | TypedKind::Function(_) => true,
+            TypedKind::Convert(inner) => {
+                matches!(
+                    inner.kind,
+                    TypedKind::StringConstant(_) | TypedKind::Function(_)
+                )
+            }
+            TypedKind::List(values) => values.iter().all(Self::is_known),
+            _ => false,
+        }
+    }
+
     /// Check whether it is something in memory.
     ///
     /// # Returns

@@ -164,6 +164,13 @@ fn verify_curves() {
     }
 }
 
+/// Verify `asm` blocks between other statements: the scale is played, and BASIC
+/// goes on.
+#[test]
+fn verify_speaker() {
+    run_example("z80/spectrum/speaker");
+}
+
 /// Verify both ways to compile a `switch`.
 #[test]
 fn verify_months() {

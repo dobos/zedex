@@ -7,12 +7,13 @@
 use std::fmt::Write;
 
 use super::Checker;
-use super::checked::{CheckedKind, CheckedStatement};
+use super::checked::{CheckedKind, CheckedPart, CheckedStatement};
 use super::scopes::Local;
 use super::typed::{CallForm, Typed, TypedKind};
 use super::types::KnownKind;
 use crate::lexer::write_escaped;
 use crate::tree::display::Node;
+use crate::tree::list_assembly_lines;
 
 impl Checker<'_> {
     /// Draw all functions and start values with their types, file by file.
@@ -152,16 +153,23 @@ fn build_statement(
             return (format!("goto case {value}"), vec![]);
         }
         CheckedKind::Goto(None) => ("goto default", vec![]),
-        CheckedKind::Assembly(changes, text) => {
+        CheckedKind::Assembly(assembly) => {
             let mut label = "asm".to_string();
-            if let Some(changes) = changes {
+            if let Some(changes) = &assembly.changes {
                 label += &format!(", changes {}", changes.join(", "));
             }
-            let text = String::from_utf8_lossy(text);
-            let lines = text.lines().map(str::trim);
-            let lines = lines.filter(|line| !line.is_empty());
+            let parts = assembly.parts.iter();
+            let texts = parts.map(|part| match part {
+                CheckedPart::Text(text) => text.clone(),
+                CheckedPart::Local(local) if !locals[*local].is_static => {
+                    format!("+{}", locals[*local].name)
+                }
+                CheckedPart::Local(local) => locals[*local].name.clone(),
+                CheckedPart::Name(name) => name.clone(),
+            });
+            let lines = list_assembly_lines(&texts.collect::<String>());
             let nodes =
-                lines.map(|line| Node::from_label(line.to_string(), vec![]));
+                lines.into_iter().map(|line| Node::from_label(line, vec![]));
             return (label, nodes.collect());
         }
     };

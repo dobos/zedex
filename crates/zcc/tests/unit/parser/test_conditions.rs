@@ -79,6 +79,9 @@ fn verify_names() {
 fn verify_wrong_names() {
     let late = "u8 a = B;\n#define B 1";
     verify_mistake(late, (MessageKind::UnknownName, 1, 8));
+    // The same in asm, with the place of the name.
+    let late = "void f() {\n asm {\n  LD A,LATE } }\n#define LATE 5";
+    verify_mistake(late, (MessageKind::UnknownName, 3, 8));
     for source in [
         "#define B 1\nu8 B;",
         "u8 a, B;\n#define B 1",

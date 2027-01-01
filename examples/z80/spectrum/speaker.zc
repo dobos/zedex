@@ -1,0 +1,56 @@
+// Assembly between the statements of a function:
+//
+//     zcc examples/z80/spectrum/speaker.zc --tap target/speaker.tap
+//
+// It plays a scale on the speaker and returns to BASIC. To see where the
+// variables are, use --show instructions instead of --tap.
+
+[at(0x8000), size(0x7F58), default]
+section PROGRAM;
+
+// Each OUT to this port sets the border with its lower 3 bits, and the speaker
+// with the bit above them.
+#define ULA 254
+#define SPEAKER 0x10
+
+// A global variable has an address, so a block uses it as (border).
+u8 border = 7;
+
+// Moves the speaker out and back, so many times.
+void play(u8 count, u8 pause) {
+    while (count != 0) {
+        // The variables of a function are on the stack, and IX leads to them.
+        // A block can use all registers but SP, IX and IY, and has no RET.
+        asm {
+            LD   A,(border)
+            OR   SPEAKER
+            OUT  (ULA),A
+            LD   B,(IX+pause)
+        .out:                       ; belongs to this function
+            DJNZ .out
+            XOR  SPEAKER
+            OUT  (ULA),A
+            LD   B,(IX+pause)
+        .back:
+            DJNZ .back
+        }
+        count--;
+    }
+}
+
+const u8 TONES = 8;
+
+// How long the pauses are for C with 1046 hertz up to the next C, and how many
+// rounds take an eighth of a second. The instructions around both pauses need
+// 176 T-states, and each DJNZ needs 13.
+const u8[TONES] PAUSES = { 122, 108, 95, 90, 79, 70, 61, 58 };
+const u8[TONES] COUNTS = { 131, 147, 165, 175, 196, 220, 247, 255 };
+
+void main() {
+    for (u8 tone = 0; tone < TONES; tone++) {
+        // The interrupt would stop the tone 50 times each second.
+        asm { DI }
+        play(COUNTS[tone], PAUSES[tone]);
+        asm { EI }
+    }
+}

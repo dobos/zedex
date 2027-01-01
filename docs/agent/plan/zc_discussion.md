@@ -608,7 +608,7 @@ Details of `out`, settled:
 
 ## Round 6: inline assembly
 
-**25. What `asm` can use.** Status: open
+**25. What `asm` can use.** Settled: B, without offsets of structs (D336). Local variables are written `(IX+name)`.
 - A: only global names.
 - B*: also local variables, parameters and struct offsets, and `CALL` of ZC functions. The block itself puts the
   arguments into their registers.

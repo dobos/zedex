@@ -54,18 +54,22 @@
 //!
 //! What cannot be translated yet is a gap, as in lowering.
 
+use std::collections::BTreeSet;
+
 use zasm::target::z80::effects::{self, IXH, IXL, IYH, IYL};
 
+use super::assembly::read_assembly;
 use super::convention::{Slot, assign_slots, get_pair, get_parts};
 use super::copies::compute_padded_size;
 use super::frame::Frame;
 use super::instructions::{
     Claim, Code, Condition, Content, Instruction, Line, Operand, Operation,
-    RegisterName,
+    Piece, RegisterName,
 };
 use crate::intermediate::{
-    ADDRESS_TYPE, Calculation, Call, CallArgument, Called, Comparison,
-    Convention, End, Function, NumberType, Route, Step, StepKind, Value,
+    ADDRESS_TYPE, Assembly, AssemblyPart, Block, Calculation, Call,
+    CallArgument, Called, Comparison, Convention, End, Function, NumberType,
+    Route, Step, StepKind, Value,
 };
 use crate::lowering::Gap;
 use crate::messages::Place;
@@ -90,6 +94,8 @@ pub(super) struct Generator<'a> {
     frame: Frame,
     /// The code so far.
     pub(super) lines: Vec<Line>,
+    /// The labels in `asm` blocks.
+    assembly_labels: BTreeSet<String>,
     /// How many labels it has that no block has.
     labels: usize,
     /// How many results inside of steps have a number.
@@ -164,6 +170,7 @@ pub fn generate_function(function: &Function) -> Result<Code, Gap> {
         function,
         frame,
         lines: vec![],
+        assembly_labels: list_assembly_labels(function),
         labels: 0,
         works: 0,
         jumps: vec![],
@@ -173,7 +180,7 @@ pub fn generate_function(function: &Function) -> Result<Code, Gap> {
     let targets: Vec<usize> = ends.flat_map(End::list_targets).collect();
     for (index, block) in function.blocks.iter().enumerate() {
         if targets.contains(&index) {
-            let label = name_block(&block.name);
+            let label = generator.name_block(block);
             generator.lines.push(Line::Label(label));
         }
         for step in &block.steps {
@@ -207,26 +214,70 @@ pub fn generate_function(function: &Function) -> Result<Code, Gap> {
 fn generate_naked(function: &Function) -> Result<Code, Gap> {
     let mut lines = vec![];
     for step in function.blocks.iter().flat_map(|block| &block.steps) {
-        let StepKind::Assembly(_, text) = &step.kind else {
+        let StepKind::Assembly(assembly) = &step.kind else {
             return Err(Gap {
                 name: function.name.clone(),
                 text: "a naked function with other statements",
                 place: step.place,
             });
         };
-        let text = String::from_utf8_lossy(text);
-        for (index, line) in text.lines().enumerate() {
-            if !line.trim().is_empty() {
-                let number = step.place.line + index;
-                lines.push(Line::Assembly(line.trim_end().into(), number));
-            }
-        }
+        // The checker allows no variables here.
+        lines.extend(split_assembly(assembly, |_| None));
     }
     Ok(Code {
         name: function.name.clone(),
         lines,
         frame: Frame::default(),
     })
+}
+
+/// Split the text of an `asm` block into lines.
+///
+/// # Arguments
+/// * `assembly` - The block.
+/// * `find_distance` - Says how far something is from the start of the frame.
+///
+/// # Returns
+/// The lines without those that are empty. What has no distance is left out.
+fn split_assembly(
+    assembly: &Assembly,
+    find_distance: impl Fn(&AssemblyPart) -> Option<i64>,
+) -> Vec<Line> {
+    let mut lines = vec![vec![]];
+    for part in &assembly.parts {
+        let text = match part {
+            AssemblyPart::Text(text) => text.clone(),
+            AssemblyPart::Address(name) => {
+                let line = lines.last_mut().expect("the first line");
+                line.push(Piece::Address(name.clone()));
+                continue;
+            }
+            AssemblyPart::Variable(_) | AssemblyPart::Item(_) => {
+                let distance = find_distance(part);
+                distance.map_or(String::new(), |found| format!("{found:+}"))
+            }
+        };
+        for (index, text) in text.split('\n').enumerate() {
+            if index > 0 {
+                lines.push(vec![]);
+            }
+            let line = lines.last_mut().expect("the first line");
+            match line.last_mut() {
+                Some(Piece::Text(before)) => before.push_str(text),
+                _ => line.push(Piece::Text(text.to_string())),
+            }
+        }
+    }
+    let lines = lines.into_iter().enumerate();
+    let lines = lines.filter_map(|(index, mut line)| {
+        if let Some(Piece::Text(text)) = line.last_mut() {
+            text.truncate(text.trim_end().len());
+        }
+        let is_empty = |piece: &Piece| *piece == Piece::Text(String::new());
+        let has_text = !line.iter().all(is_empty);
+        has_text.then(|| Line::Assembly(line, assembly.line + index))
+    });
+    lines.collect()
 }
 
 impl Generator<'_> {
@@ -367,7 +418,7 @@ impl Generator<'_> {
     /// * `condition` - When to jump, or nothing for always.
     /// * `target` - The block, by its place on the list of the function.
     pub(super) fn jump(&mut self, condition: Option<Condition>, target: usize) {
-        let label = name_block(&self.function.blocks[target].name);
+        let label = self.name_block(&self.function.blocks[target]);
         let label = Operand::Label(label);
         match condition {
             Some(condition) => self
@@ -448,9 +499,47 @@ impl Generator<'_> {
             // `operators` has made calls of them.
             StepKind::String(operation, ..) => return Err(operation.get_name()),
             StepKind::Call(call) => self.generate_call(call)?,
-            StepKind::Assembly(..) => return Err("asm"),
+            StepKind::Assembly(assembly) => self.add_assembly(assembly),
         }
         Ok(())
+    }
+
+    /// Add an `asm` block.
+    ///
+    /// # Arguments
+    /// * `assembly` - The block.
+    ///
+    /// # Details
+    /// Nothing is in a register here, so nothing has to be saved. The claims
+    /// say that the variables are where the block looks for them, and that
+    /// they have new values behind it. For `asm { INC (IX+count) }`:
+    ///
+    /// ```text
+    ///   needs (IX-1) = count
+    /// INC (IX-1)
+    ///   (IX-1) has count now
+    /// ```
+    fn add_assembly(&mut self, assembly: &Assembly) {
+        let variables = assembly.list_variables().into_iter();
+        let places = variables.map(|variable| {
+            let distance = self.frame.variables[variable];
+            (Operand::Frame(distance), Value::Variable(variable))
+        });
+        let places: Vec<_> = places.collect();
+        for (operand, value) in &places {
+            self.assert_content(operand.clone(), *value);
+        }
+        let lines = split_assembly(assembly, |part| match part {
+            AssemblyPart::Variable(variable) => {
+                Some(self.frame.variables[*variable])
+            }
+            AssemblyPart::Item(item) => self.frame.items[*item],
+            AssemblyPart::Text(_) | AssemblyPart::Address(_) => None,
+        });
+        self.lines.extend(lines);
+        for (operand, value) in places {
+            self.announce(operand, value);
+        }
     }
 
     /// Generate a call.
@@ -508,7 +597,7 @@ impl Generator<'_> {
                 if !self.jumps.contains(&register) {
                     self.jumps.push(register);
                 }
-                Operand::Label(name_jump(register))
+                Operand::Label(self.name_jump(register))
             }
         };
         let changes = find_changes(convention, &results);
@@ -621,7 +710,8 @@ impl Generator<'_> {
     /// function that is called finds all as its caller left it.
     fn add_jumps(&mut self) {
         for register in std::mem::take(&mut self.jumps) {
-            self.lines.push(Line::Label(name_jump(register)));
+            let label = self.name_jump(register);
+            self.lines.push(Line::Label(label));
             if matches!(register, HL | IX) {
                 self.add(Operation::Jump, [Operand::Pointed(register)]);
             } else {
@@ -1503,7 +1593,45 @@ impl Generator<'_> {
     /// The name, such as `shift_1`.
     pub(super) fn name_label(&mut self, word: &str) -> String {
         self.labels += 1;
-        format!("{word}_{}", self.labels)
+        self.find_free_label(format!("{word}_{}", self.labels))
+    }
+
+    /// Name the label of a block.
+    ///
+    /// # Arguments
+    /// * `block` - The block, with a name such as `end.2`.
+    ///
+    /// # Returns
+    /// The same with characters that a label can have, `end_2`. `case -3`
+    /// becomes `case_minus_3`.
+    pub(super) fn name_block(&self, block: &Block) -> String {
+        let name = block.name.replace(['.', ' '], "_");
+        self.find_free_label(name.replace('-', "minus_"))
+    }
+
+    /// Name the label of a jump for calls through pointers.
+    ///
+    /// # Arguments
+    /// * `register` - The register with the address.
+    ///
+    /// # Returns
+    /// The name, such as `jump_HL`.
+    fn name_jump(&self, register: RegisterName) -> String {
+        self.find_free_label(format!("jump_{register:?}"))
+    }
+
+    /// Find a label that no `asm` block of the function has.
+    ///
+    /// # Arguments
+    /// * `label` - The label of the compiler. None of them ends with `_`.
+    ///
+    /// # Returns
+    /// The same one, with `_` behind it if the block has it.
+    fn find_free_label(&self, mut label: String) -> String {
+        while self.assembly_labels.contains(&label) {
+            label.push('_');
+        }
+        label
     }
 }
 
@@ -1554,15 +1682,23 @@ fn find_jump_register(slots: &[Slot]) -> Result<RegisterName, &'static str> {
     free.ok_or("a function pointer with arguments in BC, DE, HL and IX")
 }
 
-/// Name the label of a jump for calls through pointers.
+/// List the labels in the `asm` blocks of a function.
 ///
 /// # Arguments
-/// * `register` - The register with the address.
+/// * `function` - The function.
 ///
 /// # Returns
-/// The name, such as `jump_HL`.
-fn name_jump(register: RegisterName) -> String {
-    format!("jump_{register:?}")
+/// The labels that belong to the function, without their point.
+fn list_assembly_labels(function: &Function) -> BTreeSet<String> {
+    let steps = function.blocks.iter().flat_map(|block| &block.steps);
+    let labels = steps.filter_map(|step| match &step.kind {
+        StepKind::Assembly(assembly) => {
+            let text = assembly.describe_text(function);
+            Some(read_assembly(text.as_bytes()).labels)
+        }
+        _ => None,
+    });
+    labels.flatten().collect()
 }
 
 /// Find out what a called function changes.
@@ -1602,18 +1738,6 @@ fn split_pair(register: RegisterName) -> (RegisterName, RegisterName) {
         BC => (B, C),
         _ => unreachable!("{register:?} has no halves here"),
     }
-}
-
-/// Name the label of a block.
-///
-/// # Arguments
-/// * `name` - The name of the block, such as `end.2`.
-///
-/// # Returns
-/// The same with characters that a label can have, `end_2`. `case -3` becomes
-/// `case_minus_3`.
-pub(super) fn name_block(name: &str) -> String {
-    name.replace(['.', ' '], "_").replace('-', "minus_")
 }
 
 #[cfg(test)]

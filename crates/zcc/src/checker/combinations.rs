@@ -17,7 +17,9 @@
 use super::Checker;
 use super::attributes::find_attribute;
 use crate::messages::MessageKind;
-use crate::tree::{Direction, Function, Parameter, Statement, StatementKind};
+use crate::tree::{
+    AssemblyText, Direction, Function, Parameter, Statement, StatementKind,
+};
 
 /// The attributes that say where a parameter travels.
 const PLACES: [&str; 3] = ["register", "stack", "atreturnaddress"];
@@ -57,7 +59,7 @@ impl Checker<'_> {
         if naked.is_some() {
             self.check_naked_body(function, body);
         } else if let Some(changes) = find_attribute(attributes, "changes")
-            && !has_assembly(body)
+            && !has_assembly(body, &|_| true)
         {
             let text = format!(
                 "the compiler knows itself what {} changes; this is only for \
@@ -146,33 +148,38 @@ impl Checker<'_> {
     }
 }
 
-/// Check whether there is an `asm` block in statements, at any depth.
+/// Check whether there is a certain `asm` block in statements, at any depth.
 ///
 /// # Arguments
 /// * `statements` - The statements.
+/// * `is_wanted` - Says whether it is this one.
 ///
 /// # Returns
 /// True if there is one.
-fn has_assembly(statements: &[Statement]) -> bool {
+pub(super) fn has_assembly(
+    statements: &[Statement],
+    is_wanted: &dyn Fn(&AssemblyText) -> bool,
+) -> bool {
     statements.iter().any(|statement| match &statement.kind {
-        StatementKind::Assembly(..) => true,
-        StatementKind::Block(statements) => has_assembly(statements),
+        StatementKind::Assembly(_, text) => is_wanted(text),
+        StatementKind::Block(statements) => has_assembly(statements, is_wanted),
         StatementKind::If(branches, otherwise) => {
             let mut bodies = branches.iter().map(|branch| &branch.body);
-            bodies.any(|body| has_assembly(std::slice::from_ref(body)))
+            bodies
+                .any(|body| has_assembly(std::slice::from_ref(body), is_wanted))
                 || otherwise.as_ref().is_some_and(|body| {
-                    has_assembly(std::slice::from_ref(body))
+                    has_assembly(std::slice::from_ref(body), is_wanted)
                 })
         }
         StatementKind::While(_, body) | StatementKind::DoWhile(body, _) => {
-            has_assembly(std::slice::from_ref(body))
+            has_assembly(std::slice::from_ref(body), is_wanted)
         }
         StatementKind::For(parts) => {
-            has_assembly(std::slice::from_ref(&parts.body))
+            has_assembly(std::slice::from_ref(&parts.body), is_wanted)
         }
-        StatementKind::Switch(_, cases) => {
-            cases.iter().any(|case| has_assembly(&case.statements))
-        }
+        StatementKind::Switch(_, cases) => cases
+            .iter()
+            .any(|case| has_assembly(&case.statements, is_wanted)),
         StatementKind::Variables(_)
         | StatementKind::Action(_)
         | StatementKind::Return(_)

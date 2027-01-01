@@ -32,6 +32,9 @@ pub(crate) struct Local {
     pub known: Option<KnownType>,
     /// Its value, if it is a constant number.
     pub value: Option<i64>,
+    /// Whether it is always there, and not only while the function runs. It is
+    /// `static`, or it would get the same value each time and never changes.
+    pub is_static: bool,
     /// In how many blocks it is.
     pub depth: usize,
 }

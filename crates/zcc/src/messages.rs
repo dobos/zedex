@@ -137,6 +137,8 @@ pub enum MessageKind {
     MissingStart = 814,
     /// The program has no function for an operator that needs one.
     MissingOperator = 815,
+    /// Something in an `asm` block that is not possible there.
+    WrongAssembly = 816,
 
     // Files.
     /// A file that cannot be read.

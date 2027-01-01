@@ -19,10 +19,14 @@
 //! belongs to the nearest one, as in C and C#.
 
 use super::Parser;
+use std::collections::BTreeMap;
+
 use crate::lexer::TokenKind;
 use crate::messages::{MessageKind, Problem};
+use crate::target::read_assembly;
 use crate::tree::{
-    Attribute, Branch, Case, Expression, ForLoop, Statement, StatementKind,
+    AssemblyText, Attribute, Branch, Case, Expression, ForLoop, Statement,
+    StatementKind,
 };
 use crate::words::{Keyword, Sign};
 
@@ -371,20 +375,31 @@ impl Parser<'_> {
     /// * `attributes` - Its attributes, which are read already.
     ///
     /// # Returns
-    /// The statement. Its text is not looked at.
+    /// The statement. In its text, only names from `#define` are looked up.
     ///
     /// # Errors
-    /// Fails if there is no block.
+    /// Fails if there is no block, or if a `#define` only comes later.
     pub(super) fn parse_assembly(
         &mut self,
         attributes: Vec<Attribute>,
     ) -> Result<StatementKind, Problem> {
         self.take_required_sign(Sign::OpenBrace)?;
-        let Some(TokenKind::Assembly(text)) = self.peek(0) else {
+        let Some(TokenKind::Assembly(bytes)) = self.peek(0) else {
             return Err(self.report_unexpected("assembly"));
         };
+        let mut text = AssemblyText {
+            bytes: bytes.clone(),
+            place: self.find_place(),
+            numbers: BTreeMap::new(),
+        };
+        for found in read_assembly(bytes).names {
+            let place = text.find_place(found.range.start);
+            if let Some(number) = self.find_number(&found.name, place)? {
+                text.numbers.insert(found.name, number);
+            }
+        }
         self.position += 1;
         self.take_required_sign(Sign::CloseBrace)?;
-        Ok(StatementKind::Assembly(attributes, text.clone()))
+        Ok(StatementKind::Assembly(attributes, text))
     }
 }

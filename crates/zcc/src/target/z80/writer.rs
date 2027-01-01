@@ -39,11 +39,11 @@ use zasm::is_reserved;
 use zedex::text::write_escaped;
 
 use super::generator::generate_function;
-use super::instructions::{Code, Line, Operand, Operation};
+use super::instructions::{Code, Line, Operand, Operation, Piece};
 use super::verifier::{CodeMistake, verify_code};
 use crate::intermediate::{
-    Called, Data, DataKind, DataPart, Function, Home, Location, Placement,
-    Section, SourceType, StepKind,
+    AssemblyPart, Called, Data, DataKind, DataPart, Function, Home, Location,
+    Placement, Section, SourceType, StepKind,
 };
 use crate::lowering::{Gap, Translation};
 use crate::messages::{MessageKind, Place, Problem};
@@ -370,7 +370,14 @@ impl<'a> Writer<'a> {
             match &mut line {
                 // These were for the verifier.
                 Line::Claim(_) => continue,
-                Line::Assembly(_, number) => text += &go_to_line(*number),
+                Line::Assembly(pieces, number) => {
+                    text += &go_to_line(*number);
+                    for piece in pieces {
+                        if let Piece::Address(name) = piece {
+                            *name = self.names[&**name].clone();
+                        }
+                    }
+                }
                 Line::Note(_, Some(place)) => {
                     text += &go_to_line(place.line);
                     let new = self.find_homes(function, code, *place);
@@ -527,6 +534,42 @@ impl<'a> Writer<'a> {
     }
 }
 
+/// Find where a line from an `asm` block is in the source.
+///
+/// # Arguments
+/// * `program` - The program.
+/// * `text` - Its text for the assembler.
+/// * `number` - The line in this text, counted from 1.
+///
+/// # Returns
+/// The path of the file and the line there. Nothing if the line is from the
+/// compiler.
+///
+/// # Details
+/// Only in front of such a line is there directly a `line`, or the note of the
+/// block if it is in the same line. All others have a note of their own.
+pub fn find_assembly_source<'a>(
+    program: &'a Translation,
+    text: &str,
+    number: usize,
+) -> Option<(&'a Path, usize)> {
+    let lines: Vec<_> = text.lines().take(number.checked_sub(1)?).collect();
+    let before = lines.last()?;
+    let start = "    line ";
+    let is_note = ["    ; asm ", "    ; asm,"]
+        .iter()
+        .any(|note| before.starts_with(note));
+    let place = if is_note {
+        lines.iter().rev().find_map(|line| line.strip_prefix(start))
+    } else {
+        before.strip_prefix(start)
+    };
+    let (path, line) = place?.rsplit_once(", ")?;
+    let mut paths = program.paths.iter();
+    let path = paths.find(|p| write_path(&find_whole_path(p)) == path)?;
+    Some((path, line.parse().ok()?))
+}
+
 /// Tell the debugger what has changed about the variables.
 ///
 /// # Arguments
@@ -552,7 +595,8 @@ fn change_homes<'a>(
     text
 }
 
-/// List the functions that a function calls by their names.
+/// List the functions that a function calls by their names, and all that its
+/// `asm` blocks name.
 ///
 /// # Arguments
 /// * `function` - The function.
@@ -561,13 +605,21 @@ fn change_homes<'a>(
 /// The names, some of them more than once.
 fn list_called(function: &Function) -> impl Iterator<Item = &str> {
     let steps = function.blocks.iter().flat_map(|block| &block.steps);
-    steps.filter_map(|step| match &step.kind {
+    steps.flat_map(|step| match &step.kind {
         StepKind::Call(call) => match &call.function {
-            Called::Function(name) => Some(&**name),
-            Called::Pointer(_) => None,
+            Called::Function(name) => vec![&**name],
+            Called::Pointer(_) => vec![],
         },
-        StepKind::Callback(name, ..) => Some(&**name),
-        _ => None,
+        StepKind::Callback(name, ..) => vec![&**name],
+        StepKind::Assembly(assembly) => {
+            let parts = assembly.parts.iter();
+            let names = parts.filter_map(|part| match part {
+                AssemblyPart::Address(name) => Some(&**name),
+                _ => None,
+            });
+            names.collect()
+        }
+        _ => vec![],
     })
 }
 

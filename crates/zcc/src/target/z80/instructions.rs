@@ -166,7 +166,7 @@ pub enum Line {
     /// What the generator believes here.
     Claim(Claim),
     /// A line of an `asm` block, with its number in the source.
-    Assembly(String, usize),
+    Assembly(Vec<Piece>, usize),
     /// A table for `switch`: its label, and the labels whose addresses are in
     /// it. The instruction before it is the jump to one of them.
     Table(String, Vec<String>),
@@ -196,6 +196,15 @@ pub enum Content {
     Value(Value),
     /// A result inside of a step, which has no name but a number.
     Work(usize),
+}
+
+/// A piece is a part of a line from an `asm` block.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Piece {
+    /// Text that stays as it is.
+    Text(String),
+    /// The name of a function or of data, which can be another one for `zasm`.
+    Address(String),
 }
 
 /// Code is a function in instructions.
@@ -303,7 +312,13 @@ impl Display for Line {
                 write!(formatter, "    {instruction}")
             }
             Self::Claim(claim) => write!(formatter, "    ; {claim:?}"),
-            Self::Assembly(text, _) => write!(formatter, "{text}"),
+            Self::Assembly(pieces, _) => {
+                pieces.iter().try_for_each(|piece| match piece {
+                    Piece::Text(text) | Piece::Address(text) => {
+                        formatter.write_str(text)
+                    }
+                })
+            }
             Self::Table(name, targets) => {
                 write!(formatter, ".{name}:")?;
                 for targets in targets.chunks(TABLE_WIDTH) {

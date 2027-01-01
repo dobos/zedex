@@ -340,6 +340,62 @@ fn verify_externals() {
     assert_eq!(bytes[bytes.len() - 2..], [0x6B, 0x0D]);
 }
 
+/// Verify names in `asm` blocks: external ones get their address, changed ones
+/// their new name.
+#[test]
+fn verify_assembly_names() {
+    let text = write_source(
+        "[at(0x5C48)] extern u8 border;\n\
+         [at(0x5C00)] extern u8 unused;\n\
+         [at(0x0D6B)] extern void clear();\n\
+         u8 low;\n\
+         [naked] void go() { asm {\n JP clear ; unused\n } }\n\
+         void main() { static u8 total; asm {\n\
+         LD HL,(border)\n LD (total),A\n CALL go\n } }\n",
+    );
+    let lines: Vec<_> = text.lines().take(3).collect();
+    let expected = ["", "extern border = 0x5C48", "extern clear = 0x0D6B"];
+    assert_eq!(lines, expected);
+    for expected in ["LD (main_total),A", "CALL go", "JP clear ; unused"] {
+        assert!(text.contains(expected), "{text}");
+    }
+    assemble_text(&text);
+}
+
+/// Verify that lines of `asm` blocks are found in the source, and no others.
+#[test]
+fn verify_assembly_sources() {
+    let source = "void f(u8 a) {\n    a++; asm { LD B,1 }\n\
+                  [changes(C)]\n    asm\n    {\n\n LD C,2\n LD D,3 }\n}\n\
+                  [naked] void main() { asm { LD E,4\n RET } }";
+    let program = translate_file(&format!("{SECTION}{source}"));
+    for has_variables in [false, true] {
+        let text = write_program(&program, has_variables).unwrap();
+        let found: Vec<_> = (1..)
+            .zip(text.lines())
+            // The assembler never finds a mistake in the others.
+            .filter(|(_, line)| !line.contains([';', '"']))
+            .filter_map(|(number, line)| {
+                let (path, place) =
+                    find_assembly_source(&program, &text, number)?;
+                assert_eq!(path, program.paths[0]);
+                // The section is in front of the first line.
+                let first = SECTION.matches('\n').count();
+                Some((line.trim().to_string(), place - first))
+            })
+            .collect();
+        let expected = [
+            ("LD B,1", 2),
+            ("LD C,2", 7),
+            ("LD D,3", 8),
+            ("LD E,4", 10),
+            ("RET", 11),
+        ];
+        let expected = expected.map(|(text, line)| (text.to_string(), line));
+        assert_eq!(found, expected, "{text}");
+    }
+}
+
 /// Verify that everything goes to its section, and that an empty one is left
 /// out.
 #[test]

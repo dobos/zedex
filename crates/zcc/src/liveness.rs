@@ -60,9 +60,9 @@ pub fn find_conflicts(function: &Function) -> Vec<VariableSet> {
     for (index, block) in function.blocks.iter().enumerate() {
         let mut needed = find_needed_end(&block.end, &starts);
         for step in block.steps.iter().rev() {
-            let written = list_written(function, step);
+            let written = list_written(step);
             add_written(&written, &needed);
-            handle_step(function, step, &written, &mut needed);
+            handle_step(step, &written, &mut needed);
         }
         if index == 0 {
             // The caller has written the arguments, all at once.
@@ -87,8 +87,8 @@ fn find_needed_starts(function: &Function) -> Vec<VariableSet> {
         for (index, block) in function.blocks.iter().enumerate().rev() {
             let mut needed = find_needed_end(&block.end, &starts);
             for step in block.steps.iter().rev() {
-                let written = list_written(function, step);
-                handle_step(function, step, &written, &mut needed);
+                let written = list_written(step);
+                handle_step(step, &written, &mut needed);
             }
             if needed != starts[index] {
                 starts[index] = needed;
@@ -128,21 +128,15 @@ fn find_needed_end(end: &End, starts: &[VariableSet]) -> VariableSet {
 /// Go from behind a step to the place in front of it.
 ///
 /// # Arguments
-/// * `function` - The function.
 /// * `step` - The step.
 /// * `written` - What it writes.
 /// * `needed` - What is needed behind it, and then in front of it.
-fn handle_step(
-    function: &Function,
-    step: &Step,
-    written: &[usize],
-    needed: &mut VariableSet,
-) {
+fn handle_step(step: &Step, written: &[usize], needed: &mut VariableSet) {
     // An `asm` block only may write, so the old value can still be needed.
     if !matches!(step.kind, StepKind::Assembly(..)) {
         needed.retain(|variable| !written.contains(variable));
     }
-    needed.extend(list_read(function, step));
+    needed.extend(list_read(step));
 }
 
 /// List the variables that have a value when the function begins.
@@ -166,13 +160,11 @@ fn list_arguments(function: &Function) -> Vec<usize> {
 /// List the variables that a step writes.
 ///
 /// # Arguments
-/// * `function` - The function.
 /// * `step` - The step.
 ///
 /// # Returns
-/// The variables. For `asm`, all that the source has, because nobody
-/// understands its text.
-fn list_written(function: &Function, step: &Step) -> Vec<usize> {
+/// The variables. For `asm`, all that it names.
+fn list_written(step: &Step) -> Vec<usize> {
     match &step.kind {
         StepKind::Calculate(target, _) => vec![*target],
         StepKind::Call(Call { results, .. })
@@ -184,19 +176,20 @@ fn list_written(function: &Function, step: &Step) -> Vec<usize> {
         | StepKind::CopyString(..)
         | StepKind::Callback(..)
         | StepKind::Clear(..) => vec![],
-        StepKind::Assembly(..) => list_named(function),
+        StepKind::Assembly(assembly) => {
+            assembly.list_variables().into_iter().collect()
+        }
     }
 }
 
 /// List the variables that a step reads.
 ///
 /// # Arguments
-/// * `function` - The function.
 /// * `step` - The step.
 ///
 /// # Returns
-/// The variables. For `asm`, all that the source has.
-fn list_read(function: &Function, step: &Step) -> Vec<usize> {
+/// The variables. For `asm`, all that it names.
+fn list_read(step: &Step) -> Vec<usize> {
     let values = match &step.kind {
         StepKind::Calculate(_, calculation) => match *calculation {
             Calculation::Copy(value)
@@ -226,22 +219,11 @@ fn list_read(function: &Function, step: &Step) -> Vec<usize> {
             }
             values
         }
-        StepKind::Assembly(..) => return list_named(function),
+        StepKind::Assembly(assembly) => {
+            return assembly.list_variables().into_iter().collect();
+        }
     };
     values.into_iter().filter_map(get_variable).collect()
-}
-
-/// List the variables that the source has.
-///
-/// # Arguments
-/// * `function` - The function.
-///
-/// # Returns
-/// All except for temporary ones.
-fn list_named(function: &Function) -> Vec<usize> {
-    let variables = function.variables.iter().enumerate();
-    let named = variables.filter(|(_, variable)| !variable.is_temporary);
-    named.map(|(index, _)| index).collect()
 }
 
 /// Get the variable that a value is.

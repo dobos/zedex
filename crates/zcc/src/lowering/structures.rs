@@ -40,31 +40,6 @@ use crate::intermediate::{
 };
 use crate::tree::BinaryOperation;
 
-/// Check whether a start value is known when compiling.
-///
-/// # Arguments
-/// * `value` - The value.
-///
-/// # Returns
-/// True for numbers, strings, addresses of strings and functions, and lists of
-/// them. Addresses
-/// of variables do not count here, they only cost one step.
-pub(super) fn is_known(value: &Typed) -> bool {
-    match &value.kind {
-        TypedKind::Constant(_)
-        | TypedKind::StringConstant(_)
-        | TypedKind::Function(_) => true,
-        TypedKind::Convert(inner) => {
-            matches!(
-                inner.kind,
-                TypedKind::StringConstant(_) | TypedKind::Function(_)
-            )
-        }
-        TypedKind::List(values) => values.iter().all(is_known),
-        _ => false,
-    }
-}
-
 /// A number part is a piece of a list that has only numbers.
 enum NumberPart<'a> {
     /// How many bytes are in front of it, its type, and the number.
@@ -166,7 +141,7 @@ impl Translator<'_> {
         if matches!(
             value.kind,
             TypedKind::List(_) | TypedKind::StringConstant(_)
-        ) && is_known(value)
+        ) && value.is_known()
         {
             let parts = self.list_data(value, kind)?;
             if parts.iter().all(is_zero) {
@@ -224,7 +199,7 @@ impl Translator<'_> {
     ) -> Result<(), Gap> {
         let size = self.checker.get_size(kind);
         let needs_place = match &value.kind {
-            TypedKind::List(_) if !is_known(value) => {
+            TypedKind::List(_) if !value.is_known() => {
                 let mut parts = Vec::new();
                 if self.list_numbers(value, kind, 0, &mut parts) {
                     return self.store_numbers(&parts, target);

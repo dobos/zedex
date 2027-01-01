@@ -24,6 +24,9 @@
 //! 4. Behind a label, only that is known which is the same on all ways to it.
 //!    A loop comes back to its label, so all is repeated until nothing changes.
 //!
+//! Behind an `asm` block, no register is known but `SP`, `IX` and `IY`, which
+//! it has to leave as they were.
+//!
 //! What a call changes, the generator says, from `[changes]` or for all
 //! functions. Also gone is what was pushed for it.
 //!
@@ -227,8 +230,9 @@ impl<'a> Verifier<'a> {
             match line {
                 Line::Note(_, place) => self.place = place.or(self.place),
                 Line::Assembly(..) => {
-                    self.report("nobody knows what this asm does".into());
-                    state = None;
+                    if let Some(state) = &mut state {
+                        self.remove_assembly_changes(state);
+                    }
                 }
                 Line::Label(name) => {
                     if let Some(state) = &state {
@@ -338,6 +342,12 @@ impl<'a> Verifier<'a> {
                         _ => true,
                     });
                 }
+                if matches!(target, Operand::Frame(_)) {
+                    // An asm block has changed it, so it is no copy any more.
+                    for (location, _) in &new {
+                        state.facts.remove(location);
+                    }
+                }
                 for (location, fact) in new {
                     state.facts.entry(location).or_default().insert(fact);
                 }
@@ -347,6 +357,29 @@ impl<'a> Verifier<'a> {
             Claim::Copies(most) => state.most = Some(*most),
         }
         Some(state)
+    }
+
+    /// Remove what an `asm` block can change.
+    ///
+    /// # Arguments
+    /// * `state` - What is known before it, and then behind it.
+    ///
+    /// # Details
+    /// It can use all registers but `SP`, `IX` and `IY`, and everything that
+    /// is in memory. Of the other variables in the frame, it only changes
+    /// those that it names. Claims say which these are.
+    fn remove_assembly_changes(&self, state: &mut State) {
+        let items = self.code.frame.items.iter().zip(&self.function.items);
+        let items = items.filter_map(|(place, item)| {
+            place.map(|place| place..place + item.size)
+        });
+        let items: Vec<_> = items.collect();
+        state.facts.retain(|location, _| match location {
+            Location::Part(part) => part & (IXH | IXL | IYH | IYL) != 0,
+            Location::Frame(place) => {
+                !items.iter().any(|item| item.contains(place))
+            }
+        });
     }
 
     /// List the facts that a claim consists of.
@@ -362,7 +395,15 @@ impl<'a> Verifier<'a> {
         target: &Operand,
         content: &Content,
     ) -> Vec<(Location, Fact)> {
-        let locations = list_locations(target).into_iter().enumerate();
+        let mut locations = list_locations(target);
+        if let (Operand::Frame(_), Content::Value(Value::Variable(variable))) =
+            (target, content)
+        {
+            // A place in the frame does not say how large it is.
+            let kind = self.function.variables[*variable].kind;
+            locations.truncate(kind.get_size() as usize);
+        }
+        let locations = locations.into_iter().enumerate();
         let facts = locations.map(|(byte, location)| {
             let fact = match content {
                 Content::Work(work) => Fact::Work(*work),

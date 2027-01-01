@@ -32,10 +32,11 @@
 use super::attributes::{
     find_attribute, find_removed_attribute, is_section_attribute,
 };
+use super::combinations::has_assembly;
 use super::names::{Symbol, SymbolKind};
 use super::{Checker, Position};
 use crate::messages::{MessageKind, Place};
-use crate::tree::{Attribute, Function, Override, StatementKind, Storage};
+use crate::tree::{Attribute, Function, Override, Storage};
 
 /// A function override is a function with `override` and the one that is gone.
 struct FunctionOverride {
@@ -410,11 +411,9 @@ fn has_assembly_name(function: &Function, name: &str) -> bool {
     let is_part = |character: char| {
         character.is_ascii_alphanumeric() || "_.".contains(character)
     };
-    function.body.iter().flatten().any(|statement| {
-        let StatementKind::Assembly(_, text) = &statement.kind else {
-            return false;
-        };
-        let text = String::from_utf8_lossy(text);
+    let body = function.body.as_deref().unwrap_or_default();
+    has_assembly(body, &|text| {
+        let text = String::from_utf8_lossy(&text.bytes);
         text.lines().any(|line| {
             let code = line.split(';').next().unwrap_or_default();
             code.split(|c| !is_part(c)).any(|word| word == name)

@@ -23,6 +23,8 @@
 //!
 //! `display` shows a tree, either like this or as text with all brackets.
 
+use std::collections::BTreeMap;
+
 use crate::messages::{MessageKind, Place, Problem};
 
 pub(crate) mod display;
@@ -452,7 +454,62 @@ pub enum StatementKind {
     /// `goto case x`, or `goto default` without a value.
     Goto(Option<Expression>),
     /// `asm { ... }`: its attributes, and the text between the brackets.
-    Assembly(Vec<Attribute>, Vec<u8>),
+    Assembly(Vec<Attribute>, AssemblyText),
+}
+
+/// An assembly text is what stands between the brackets of an `asm` block.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AssemblyText {
+    /// The text as it was written.
+    pub bytes: Vec<u8>,
+    /// Where it begins, behind the `{`.
+    pub place: Place,
+    /// The names from `#define` in it, with their numbers.
+    pub numbers: BTreeMap<String, i64>,
+}
+
+impl AssemblyText {
+    /// Find a place in the file.
+    ///
+    /// # Arguments
+    /// * `position` - The place in the text, in bytes.
+    ///
+    /// # Returns
+    /// The same place, with its line and column.
+    pub fn find_place(&self, position: usize) -> Place {
+        let before = &self.bytes[..position];
+        let lines = before.iter().filter(|byte| **byte == b'\n').count();
+        let line = before.rsplit(|byte| *byte == b'\n').next();
+        // In UTF-8, all but the first byte of a character begin with 10.
+        let is_start = |byte: &&u8| **byte & 0b1100_0000 != 0b1000_0000;
+        let count = line.unwrap_or_default().iter().filter(is_start).count();
+        let first = if lines == 0 { self.place.column } else { 1 };
+        Place {
+            line: self.place.line + lines,
+            column: first + count,
+        }
+    }
+
+    /// List the lines of the text.
+    ///
+    /// # Returns
+    /// The lines without the spaces around them. Empty ones are left out.
+    pub fn list_lines(&self) -> Vec<String> {
+        list_assembly_lines(&String::from_utf8_lossy(&self.bytes))
+    }
+}
+
+/// List the lines of assembly.
+///
+/// # Arguments
+/// * `text` - The text.
+///
+/// # Returns
+/// The lines without the spaces around them. Empty ones are left out.
+pub fn list_assembly_lines(text: &str) -> Vec<String> {
+    let lines = text.lines().map(str::trim);
+    let lines = lines.filter(|line| !line.is_empty());
+    lines.map(str::to_string).collect()
 }
 
 /// A branch is a condition of an `if` with what it decides about.

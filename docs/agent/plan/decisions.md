@@ -373,3 +373,4 @@ Move each item to "Settled", with the date, once agreed.
 | D333 | ZC: `print_at_str` and `set_cursor` in `rom.zc` (owner, also the names). **Built** | 2027-01-01 |
 | D334 | ZC: a section is declared with attributes, `[at(0x8000), size(0x4000), default] section PROGRAM;`, and not with `{ start = ...; }` (owner). Replaces the form in D107 and D330; what is in `{ }` there is an attribute now. **Built** | 2027-01-01 |
 | D335 | ZC: `[!default]` at an `override` takes an attribute away, without brackets behind it, also if the attribute has values (owner). **Built** | 2027-01-01 |
+| D336 | ZC: in `asm`, a local variable is written `(IX+pause)`, and the compiler puts its distance there. `RET` is an error except in `[naked]` functions (owner agreed to both proposals). All other rules in [zc_implementation](zc_implementation.md) are choices of the agent. **Built** | 2027-01-01 |
