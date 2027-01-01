@@ -106,11 +106,11 @@ void move_bat() {
 }
 
 void show_score() {
-    print_at(0, 0, "Score ");
+    print_at_str(0, 0, "Score ");
     print_small_u16(score);
-    print_at(0, 12, "Lives ");
+    print_at_str(0, 12, "Lives ");
     print_small_u16(lives);
-    print_at(0, 22, "Best ");
+    print_at_str(0, 22, "Best ");
     print_small_u16(best_score);
 }
 

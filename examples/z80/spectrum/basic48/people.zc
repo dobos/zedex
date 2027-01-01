@@ -52,10 +52,10 @@ void shorten(str line, u8 count) {
 }
 
 void print_row(u8 row) {
-    print_at(row, 0, names[row]);
-    print_at(row, LENGTH_COLUMN, "");
+    print_at_str(row, 0, names[row]);
+    set_cursor(row, LENGTH_COLUMN);
     print_small_u16(count_characters(names[row]));
-    print_at(row, SIZE_COLUMN, TITLES[row]);
+    print_at_str(row, SIZE_COLUMN, TITLES[row]);
 }
 
 void main() {
@@ -70,27 +70,27 @@ void main() {
 
     planet[0] = 'H';                    // the buffer is our own
     planet[4] = '\x00';                 // now the text ends here
-    print_at(4, 0, planet);
-    print_at(4, LENGTH_COLUMN, "");
+    print_at_str(4, 0, planet);
+    set_cursor(4, LENGTH_COLUMN);
     print_small_u16(count_characters(planet));
-    print_at(4, SIZE_COLUMN, "of ");
+    print_at_str(4, SIZE_COLUMN, "of ");
     print_small_u16(sizeof(planet));
 
-    print_at(6, 0, "Longest: ");
+    print_at_str(6, 0, "Longest: ");
     print_str(find_longest(TITLES[0], TITLES[1]));
 
     str[24] full = join(TITLES[1], names[1]);
     str[15] card = full;                // cut off after 14 characters
 
-    print_at(8, 0, full);
-    print_at(9, 0, card);
+    print_at_str(8, 0, full);
+    print_at_str(9, 0, card);
 
     // += goes on behind the text, and == compares the characters.
     shorten(card, 4);
     card += '.';
     card += " " + names[1];
-    print_at(10, 0, card);
-    print_at(11, 0, card == "Rear. Grace" ? "as expected" : "wrong");
+    print_at_str(10, 0, card);
+    print_at_str(11, 0, card == "Rear. Grace" ? "as expected" : "wrong");
 
     // $ puts values into a text. What does not fit is cut off, also of a
     // number.
@@ -99,12 +99,12 @@ void main() {
     str[10] narrow = $"Miles {distance}";
 
     print_at(13, 0, $"{names[1]} uses {count_characters(names[1])} of 9");
-    print_at(14, 0, wide);
-    print_at(15, 0, narrow);
+    print_at_str(14, 0, wide);
+    print_at_str(15, 0, narrow);
 
 // From here on, stars show that a number does not fit. This costs some time
 // and memory, but only where it can happen.
 #pragma stroverflow(stars)
     narrow = $"Miles {distance}";
-    print_at(16, 0, narrow);
+    print_at_str(16, 0, narrow);
 }

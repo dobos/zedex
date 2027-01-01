@@ -35,4 +35,5 @@ void main() {
     print_str("hello\n");
     print($"{lives} keys");
     print_at(5, 10, $"{lives} lives");
+    print_at_str(6, 10, "the end");
 }

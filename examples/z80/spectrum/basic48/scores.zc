@@ -39,9 +39,9 @@ score_entry make_entry(char letter, u16 score) {
 // Both structs are copies on the stack. The function can change its own one,
 // and the caller does not notice it.
 void print_entry(screen_place place, score_entry entry) {
-    print_at(place.row, place.column, entry.name);
+    print_at_str(place.row, place.column, entry.name);
     place.column += SCORE_COLUMN;
-    print_at(place.row, place.column, "");
+    set_cursor(place.row, place.column);
     print_small_u16(entry.score);
 }
 

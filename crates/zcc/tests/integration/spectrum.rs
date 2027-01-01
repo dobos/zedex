@@ -265,10 +265,12 @@ fn verify_print() {
             print(TITLE);
             print(name);
             print_at(2, 3, name + \"-\" + TITLE);
-            print_at(3, 0, \"\");
+            set_cursor(3, 0);
             print($\"{name}{name}\");
             show(5, name, 65535, &name[1]);
             forward($\"{name}{TITLE}\");
+            print_at_str(14, 3, TITLE);
+            print_at_str(15, 31, name);
             print_at(12, 2, count);
             print_at(21, 31, \"x\");
         }";
@@ -289,6 +291,9 @@ fn verify_print() {
         // The rest goes on in the next line.
         (10, "daDr.AdaDr."),
         (12, "  01234567891011"),
+        (14, "   Dr."),
+        (15, "                               A"),
+        (16, "da"),
         (21, "                               x"),
     ] {
         assert_eq!(read_line(machine, &rom, row), expected, "{row}");
@@ -330,6 +335,7 @@ fn verify_overrides() {
     assert_eq!(read_line(machine, &rom, 0), "HELLO");
     assert_eq!(read_line(machine, &rom, 1), "3 KEYS");
     assert_eq!(read_line(machine, &rom, 5), "          3 LIVES");
+    assert_eq!(read_line(machine, &rom, 6), "          THE END");
 
     let source = "import <rom.zc>;
         import <multiply.zc>;

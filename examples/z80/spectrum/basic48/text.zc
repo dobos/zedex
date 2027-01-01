@@ -21,19 +21,19 @@ void main() {
     clear_screen();
     set_border(5);
     open_stream(SCREEN);
-    print_at(1, 4, "Hello from ZC!");
+    print_at_str(1, 4, "Hello from ZC!");
 
     // One result in BC.
-    print_at(4, 0, "Free for BASIC: ");
+    print_at_str(4, 0, "Free for BASIC: ");
     print_u16(count_free_basic_memory());
 
     // Two results, in DE and BC.
     find_next_basic_line(basic_program, out size);
-    print_at(5, 0, "First line of BASIC: ");
+    print_at_str(5, 0, "First line of BASIC: ");
     print_u16(size);
     print_str(" bytes");
 
-    print_at(7, 0, "Powers of 2:");
+    print_at_str(7, 0, "Powers of 2:");
     print_char(NEW_LINE);
     for (u16 power = 1; power < 1000; power <<= 1) {
         print_small_u16(power);

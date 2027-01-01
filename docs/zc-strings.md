@@ -193,7 +193,7 @@ show(wrap(name));
 
 **`print` and `print_at` of the Spectrum are such functions,** so all of this works with them. They are in `<rom.zc>`. A function that gets a `str_callback` can also pass it on, as `print_centered` in [centered.zc](../examples/z80/spectrum/basic48/centered.zc): it measures the string, and then calls `print_at(row, column, get_piece)`.
 
-**For a string that exists already, `print_str` is better:** `print_str("hello")`, `print_str(name)`. It takes a `const str`, so the compiler makes no callback: a program that prints one `"hello"` has 20 bytes instead of 51, and a function that prints its parameter `const str text` 23 instead of 58. For a string with values, use `print`: `print_str($"{n}!")` works, but always needs a buffer.
+**For a string that exists already, `print_str` is better:** `print_str("hello")`, `print_str(name)`. It takes a `const str`, so the compiler makes no callback: a program that prints one `"hello"` has 20 bytes instead of 51, and a function that prints its parameter `const str text` 23 instead of 58. For a string with values, use `print`: `print_str($"{n}!")` works, but always needs a buffer. In the same way, `print_at_str(row, column, "hello")` belongs to `print_at`. For a place without a string, there is `set_cursor(row, column)`.
 
 A `const char*` is not a string for the compiler, as it can also lead to a single character. The cast `(const str)` says that there is a 0 at the end.
 
@@ -643,7 +643,7 @@ And `print` of the Spectrum, which prints with the ROM. The first four have no v
 | `print(wrap(name));` | 14774 | 47 | 13174 | 52 |
 | `print_at(1, 2, "hello");` | 11245 | 45 | 9820 | 34 |
 
-Since then, `print` leaves the characters to `print_str`. It has 21 bytes and `print_str` 7. With `hello`, this takes 6 T-states more than in the table and 2 bytes more of the stack. `print_str("hello")` itself takes 300 T-states less than `print("hello")` in the table.
+Since then, `print` leaves the characters to `print_str`. It has 21 bytes and `print_str` 7. With `hello`, this takes 6 T-states more than in the table and 2 bytes more of the stack. `print_str("hello")` itself takes 300 T-states less than `print("hello")` in the table. `print_at` sets the place with `set_cursor`, which takes 44 T-states more than in the table.
 
 In the program, a string needs a few bytes more than before: a constant 3, and a `name` outside of functions 6, once for all calls with it. A `name` in the function needs 21 for each call, as its callback is written to the stack, and 17 once for the routine that does this.
 

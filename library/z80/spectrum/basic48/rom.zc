@@ -11,7 +11,9 @@
 //
 //     print_str("Lives: ")          a string that exists already; the shortest
 //     print($"{lives} of {max}")    any string, also with values
-//     print_at(5, 10, $"{lives}")   the same at a place
+//     print_at_str(5, 10, "Lives")  the same two at a place: row 5, column 10
+//     print_at(5, 10, $"{lives}")
+//     set_cursor(5, 10)             only the place, for all that follows
 //     print_char('!')               one character
 //     print_small_u16(lives)        a number up to 9999
 //     print_u16(points)             any u16, slower
@@ -199,7 +201,48 @@ void print(
     }
 }
 
-// The same at a place. With "", only the place changes.
+// The next character appears here: row 0 to 21, column 0 to 31.
+//
+// There is no [changes], although only AF changes: the functions below keep
+// what they need on the stack, so an override can change all registers.
+[naked]
+void set_cursor(
+    [register(A)]
+    u8 row,
+    [register(L)]
+    u8 column
+) {
+    asm {
+        PUSH AF
+        LD A,0x16           ; row and column follow as two more characters
+        RST 0x10
+        POP AF
+        RST 0x10
+        LD A,L
+        RST 0x10
+        RET
+    }
+}
+
+// The same as print_str at a place.
+[naked]
+void print_at_str(
+    [register(A)]
+    u8 row,
+    [register(L)]
+    u8 column,
+    [register(DE)]
+    const str text
+) {
+    asm {
+        PUSH DE
+        CALL set_cursor
+        POP HL
+        JP print_str
+    }
+}
+
+// The same as print at a place.
 [naked]
 void print_at(
     [register(A)]
@@ -210,14 +253,9 @@ void print_at(
     str_callback get_piece
 ) {
     asm {
-        PUSH AF
-        LD A,0x16           ; row and column follow as two more characters
-        RST 0x10
-        POP AF
-        RST 0x10
-        LD A,L
-        RST 0x10
-        EX DE,HL
+        PUSH DE
+        CALL set_cursor
+        POP HL
         JP print
     }
 }
