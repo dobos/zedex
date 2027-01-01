@@ -3,9 +3,9 @@
 //     zcc examples/z80/spectrum/basic48/override.zc \
 //         --tap target/override.tap -L library --platform z80/spectrum/basic48
 //
-// All texts appear in capital letters, also those of print_at. It is in the
-// library, and its assembly jumps to print. The print of the library is not in
-// the program at all.
+// All texts appear in capital letters, also those of print and print_at. They
+// are in the library, and their assembly gets to print_str. The print_str of
+// the library is not in the program at all.
 
 import <rom.zc>;
 
@@ -21,20 +21,15 @@ char to_capital(char letter) {
     return is_small ? (char)(letter - 32) : letter;
 }
 
-// Without override, this would be an error: there is a print already. It has
-// to fit all calls that were written for the other one, so the types and the
-// register are the same. Assembly relies on them.
-override void print(
+// Without override, this would be an error: there is a print_str already. It
+// has to fit all calls that were written for the other one, so the types and
+// the register are the same. Assembly relies on them.
+override void print_str(
     [register(HL)]
-    str_callback get_piece
+    const str text
 ) {
-    const char* text;
-
-    for (u8 i = 0; get_piece(i, out text); i++) {
-        while (*text != '\x00') {
-            print_char(to_capital(*text));
-            text++;
-        }
+    for (const char* next = text; *next != '\x00'; next++) {
+        print_char(to_capital(*next));
     }
 }
 
@@ -43,6 +38,7 @@ void main() {
 
     clear_screen();
     open_stream(2);
-    print("hello\n");
+    print_str("hello\n");
+    print($"{lives} keys");
     print_at(5, 10, $"{lives} lives");
 }

@@ -85,7 +85,7 @@ void main() {
     print_small_u16(sizeof(planet));
 
     print_at(6, 0, "Longest: ");
-    print(find_longest(TITLES[0], TITLES[1]));
+    print_str(find_longest(TITLES[0], TITLES[1]));
 
     str[24] full = join(TITLES[1], names[1]);
     str[15] card = full;                // cut off after 14 characters

@@ -982,6 +982,18 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 
 **Before step 11: three places for local variables (D239).** `--locals stack|pinned|register`; see [optimizations](optimizations.md#variables-at-fixed-addresses). The default is the stack (D240).
 
+**Done: `print_str` (owner, 2027-01-01, D325).** Prints a string that exists already, without a callback. `print` calls it for each piece, so an `override` of `print_str` changes all output. It has no `[changes]`, as otherwise only a naked function could be an override.
+
+**To discuss: a hint that `print_str` is better (owner, 2027-01-01).** `print("hello")` could give a warning. The compiler must not know the library. Proposed, not decided: an attribute at `print` that names the better function, so the knowledge stays in the library.
+
+**To do: less to write in each program (owner, 2027-01-01, D326).** The library of the ROM says where programs can be, so that they need no section of their own. Found: `use section` in the program is not enough, because the files of the library have no section either; the section needs `default`. Open: what happens if the program defines a `default`, too. Today this is `C0806`. Proposed, not decided: the one of the program wins over one in a library, and a section of the library that nobody uses does not count for overlaps.
+
+**To do: `import <strings.zc> use section SLOW;` (owner, 2027-01-01, D327),** together with the [banks](zc_banks.md). Proposed, not decided: an import without it says nothing; two that name different sections are an error; `use section` and `[section]` in the file are stronger; `[at]` always is; files that the imported one imports are not affected.
+
+**To discuss: moving a function of a library without repeating it (idea of the owner, 2027-01-01).** `override` with another `[section]` works, but needs the whole function again. Proposed, not decided: `[section(FAST)] override print_at;`, only the name, without types and without a block. Everything else stays as in the library.
+
+**To do before the work on the compiler ends: capitals (owner, 2027-01-01).** Check what has capitals and what small letters: names of sections, registers, constants, attributes, entries of sections, words behind `#pragma`.
+
 **To do: names in the library (owner, 2026-12-30).** Go through all names in `library/` and free those that programs typically want for themselves.
 
 - *Global names* are taken as soon as the file is imported. Candidates: `display`, `colors`, `plot`, `beep`, `BRIGHT`, `FLASH`.

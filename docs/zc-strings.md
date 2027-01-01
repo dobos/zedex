@@ -193,6 +193,8 @@ show(wrap(name));
 
 **`print` and `print_at` of the Spectrum are such functions,** so all of this works with them. They are in `<rom.zc>`. A function that gets a `str_callback` can also pass it on, as `print_centered` in [centered.zc](../examples/z80/spectrum/basic48/centered.zc): it measures the string, and then calls `print_at(row, column, get_piece)`.
 
+**For a string that exists already, `print_str` is better:** `print_str("hello")`, `print_str(name)`. It takes a `const str`, so the compiler makes no callback: a program that prints one `"hello"` has 20 bytes instead of 51, and a function that prints its parameter `const str text` 23 instead of 58. For a string with values, use `print`: `print_str($"{n}!")` works, but always needs a buffer.
+
 A `const char*` is not a string for the compiler, as it can also lead to a single character. The cast `(const str)` says that there is a 0 at the end.
 
 The compiler sees that a string is given where such a function is expected, and makes the function itself, a *callback*. A function can go through the string as often as it wants, for example to measure it first and then print it in the middle.
@@ -640,6 +642,8 @@ And `print` of the Spectrum, which prints with the ROM. The first four have no v
 | `print(name);` | 9993 | 37 | 8737 | 36 |
 | `print(wrap(name));` | 14774 | 47 | 13174 | 52 |
 | `print_at(1, 2, "hello");` | 11245 | 45 | 9820 | 34 |
+
+Since then, `print` leaves the characters to `print_str`. It has 21 bytes and `print_str` 7. With `hello`, this takes 6 T-states more than in the table and 2 bytes more of the stack. `print_str("hello")` itself takes 300 T-states less than `print("hello")` in the table.
 
 In the program, a string needs a few bytes more than before: a constant 3, and a `name` outside of functions 6, once for all calls with it. A `name` in the function needs 21 for each call, as its callback is written to the stack, and 17 once for the routine that does this.
 

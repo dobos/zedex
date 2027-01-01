@@ -111,7 +111,7 @@ other meanings later, such as `use section LOW_RAM for variables;`.
 **R18. How to add another file.** **`import "keyboard.zc";` (D112).** Each file is read once, the order does not matter, files can import
 each other, and what is set for one file ends with it.
 
-**R19. Is `in NAME` needed when adding a file?** **No (D112).** A file without `use section` goes to the `default` section. If no
+**R19. Is `in NAME` needed when adding a file?** **No (D112)**, changed by D327: `import "help.zc" use section SLOW;` will be possible. A file without `use section` goes to the `default` section. If no
 section is marked `default`, a function without a section is an error.
 
 **R20. How far does `#define` reach?** **To the end of its file (D113).** `-D` on the command line is for all files. A `const` is known in the whole

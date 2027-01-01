@@ -260,7 +260,8 @@ fn verify_print() {
         void main() {
             clear_screen();
             open_stream(2);
-            print(\"first\");
+            print_str(\"fir\");
+            print(\"st\");
             print(\"\");
             print(TITLE);
             print(name);
@@ -328,6 +329,7 @@ fn verify_overrides() {
     let machine = debugger.get_machine();
     let rom: Vec<u8> = (0..0x4000).map(|at| machine.peek_memory(at)).collect();
     assert_eq!(read_line(machine, &rom, 0), "HELLO");
+    assert_eq!(read_line(machine, &rom, 1), "3 KEYS");
     assert_eq!(read_line(machine, &rom, 5), "          3 LIVES");
 
     let source = "import <rom.zc>;

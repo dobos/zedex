@@ -73,8 +73,8 @@ void main() {
             print_char(' ');
         }
     }
-    print("\n\n");
+    print_str("\n\n");
     print_digits(number);
-    print(" / 7 = ");
+    print_str(" / 7 = ");
     print_digits(number / SIZE);
 }

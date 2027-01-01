@@ -120,7 +120,30 @@ extern u8* find_next_basic_line(
     out u16 size
 );
 
-// Print a string of any kind: print("hello"), print(name), print($"{n}!").
+// Print a string that exists already: print_str("hello"), print_str(name). This
+// needs less memory than print. All text of print and print_at comes here, too,
+// so an override changes all of them.
+//
+// There is no [changes], although only AF and HL change. With it, only a naked
+// function could be an override.
+[naked]
+void print_str(
+    [register(HL)]
+    const str text
+) {
+    asm {
+    .next:
+        LD A,(HL)
+        INC HL
+        OR A
+        RET Z
+        RST 0x10            ; print_char keeps HL
+        JR .next
+    }
+}
+
+// Print a string of any kind, piece by piece: print($"{n}!"), and also
+// print("hello") and print(name).
 //
 // The compiler makes a function of it that says where its pieces are; see
 // str_callback in <strings.zc>. A const char* needs a cast:
@@ -138,14 +161,7 @@ void print(
         CALL .ask           ; HL = the piece; A = 0: there are no more
         OR A
         JR Z,.end
-    .character:
-        LD A,(HL)
-        INC HL
-        OR A
-        JR Z,.done
-        RST 0x10            ; print_char keeps HL
-        JR .character
-    .done:
+        CALL print_str
         POP AF
         POP HL
         INC A

@@ -342,7 +342,7 @@ void print_at(u8 row, u8 column, str_callback get_piece) {
 
 | | ZC today | Assembly |
 |---|---|---|
-| `print` | about 150 bytes | 26 bytes |
+| `print` | about 150 bytes | 26 bytes; since 2027-01-01 21, and 7 for `print_str` |
 
 What the assembly does, and the compiler would have to find: `text` stays in `HL` in the inner loop, as `[changes(AF)]` allows it; `i` and `get_piece` only go to the stack around the inner loop, with `PUSH` and `POP` instead of a frame with `IX`; the comparison with 0 is an `OR A`; the call at the end is a jump. If the result is good enough, the version in ZC can replace the assembly.
 

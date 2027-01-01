@@ -39,7 +39,7 @@ void main() {
     find_next_basic_line(basic_program, out size);
     print_at(5, 0, "First line of BASIC: ");
     print_u16(size);
-    print(" bytes");
+    print_str(" bytes");
 
     print_at(7, 0, "Powers of 2:");
     print_char(NEW_LINE);

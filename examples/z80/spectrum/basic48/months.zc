@@ -35,43 +35,43 @@ u8 count_days(u8 month) {
 void print_month(u8 month) {
     switch (month) {
         case 1:
-            print("January");
+            print_str("January");
             break;
         case 2:
-            print("February");
+            print_str("February");
             break;
         case 3:
-            print("March");
+            print_str("March");
             break;
         case 4:
-            print("April");
+            print_str("April");
             break;
         case 5:
-            print("May");
+            print_str("May");
             break;
         case 6:
-            print("June");
+            print_str("June");
             break;
         case 7:
-            print("July");
+            print_str("July");
             break;
         case 8:
-            print("August");
+            print_str("August");
             break;
         case 9:
-            print("September");
+            print_str("September");
             break;
         case 10:
-            print("October");
+            print_str("October");
             break;
         case 11:
-            print("November");
+            print_str("November");
             break;
         case 12:
-            print("December");
+            print_str("December");
             break;
         default:
-            print("?");
+            print_str("?");
             break;
     }
 }
