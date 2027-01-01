@@ -312,6 +312,8 @@ Manual: `studio/README.md`. The adapter already used the same lines as `zdb`, so
 - Not done: conditions at breakpoints in the source, through the menu of VS Code. For ZC, one would expect conditions with variables there.
 - **Exit:** the owner starts a program on the 128 with `F5` and stops at each of the three kinds of address.
 
+Since 0.9.0, `interface1` and `cartridge` in `launch.json` plug in the ROM of an Interface 1 or a cartridge.
+
 ## Highlighting for ZC
 
 Wish of the owner, 2026-12-27: colors for `.zc` files, as soon as the syntax is settled. Like the words of `zasm`, the

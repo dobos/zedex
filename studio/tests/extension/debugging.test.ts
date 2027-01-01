@@ -24,13 +24,14 @@ const locate = (path: string, base: URL): string =>
 const buildDirectory = locate("build/", EXTENSION_DIRECTORY);
 const toolsDirectory = locate("target/release", PROJECT_DIRECTORY);
 const rom = locate("third_party/spectrum-roms/48.rom", PROJECT_DIRECTORY);
+const interface1 = join(dirname(rom), "if1-2.rom");
 const roms128 = ["128-0.rom", "128-1.rom"].map((name) =>
     join(dirname(rom), name),
 );
 const hasEmulator =
-    ["spectrum48", "spectrum128"].every((name) =>
+    ["spectrum48", "spectrum16", "spectrum128"].every((name) =>
         existsSync(join(toolsDirectory, name)),
-    ) && [rom, ...roms128].every((path) => existsSync(path));
+    ) && [rom, interface1, ...roms128].every((path) => existsSync(path));
 
 mkdirSync(buildDirectory, { recursive: true });
 const directory = mkdtempSync(join(buildDirectory, "test-"));
@@ -253,6 +254,11 @@ test("what is missing is explained", async () => {
     assert.equal(await resolveConfiguration({ ...launch, rom: [] }), undefined);
     assert.match(world.errors.pop() ?? "", /needs a ROM/);
     // Without a program, only the ROM runs.
+    const plugged = { ...launch, rom: [], cartridge: "c.rom" };
+    assert.equal(
+        (await resolveConfiguration(plugged))?.["cartridge"],
+        join(directory, "c.rom"),
+    );
     const complete = await resolveConfiguration(launch);
     assert.deepEqual(complete?.["rom"], [join(directory, "48.rom")]);
     const wrong = { ...launch, program: "demo.txt" };
@@ -293,6 +299,12 @@ const PROGRAMS = [
         line: 3,
         hasVariables: false,
         launch: { machine: "spectrum128", rom: roms128 },
+    },
+    {
+        name: "demo.asm",
+        line: 3,
+        hasVariables: false,
+        launch: { machine: "spectrum16", interface1 },
     },
 ];
 
@@ -360,7 +372,7 @@ for (const { name, line, hasVariables, launch } of PROGRAMS) {
             sendRequest(socket, "scopes", { frameId: 0 });
             await waitFor(/"command":"scopes"/);
             assert.equal(received.includes("Local variables"), hasVariables);
-            const hasBanks = machine === "spectrum128";
+            const hasBanks = machine !== "spectrum48";
             assert.equal(received.includes("Visible memory"), hasBanks);
 
             const closed = new Promise((resolve) =>

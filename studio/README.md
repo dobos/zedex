@@ -200,6 +200,22 @@ They need both ROMs, in this order:
 - A breakpoint at a source line stops only in the bank of the program.
 - For `F5` without `launch.json`, the machine is always a Spectrum with 48K.
 
+### Interface 1 and cartridges
+
+For `spectrum48` and `spectrum16`, add one of these lines to a configuration:
+
+```json
+"interface1": "${workspaceFolder}/third_party/spectrum-roms/if1-2.rom"
+```
+
+```json
+"cartridge": "${workspaceFolder}/target/my.rom"
+```
+
+- The Interface 1 only has its ROM: no Microdrives, network or serial port. The
+  breakpoint `if1:0008` stops at every error in BASIC.
+- A cartridge hides the ROM of the machine, so `rom` can be left out.
+
 ### Debug console
 
 The debug console takes [the commands of `zdb`](https://github.com/dobos/zedex/blob/master/docs/debugger.md). They also
@@ -265,6 +281,8 @@ choose the ROM in the list at the top of the _Run and Debug_ view:
 | `stopOnEntry`       | stop at the label `main`, in ZC at its first statement                      | `false`           |
 | `machine`           | the emulator: `spectrum48`, `spectrum16`, `spectrum128` or `spectrum_plus2` | `spectrum48`      |
 | `rom`               | the ROM, or a list of ROMs                                                  | `zedex.rom`       |
+| `interface1`        | the ROM of an Interface 1, which is plugged in then                         | none              |
+| `cartridge`         | a ROM cartridge, used instead of `rom`                                      | none              |
 | `display`           | show the screen and run at the speed of the real machine                    | `true`            |
 | `displayPort`       | port of the page with the screen                                            | `8048`            |
 | `contention`        | the ULA makes the CPU wait, as on the real machine                          | `true`            |

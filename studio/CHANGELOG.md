@@ -1,5 +1,9 @@
 # Changes
 
+## 0.9.0
+
+- `"interface1"` in `launch.json` plugs in an Interface 1, and `"cartridge"` a ROM cartridge. Only for the Spectrum with 16K or 48K.
+
 ## 0.8.0
 
 - `"machine": "spectrum128"` and `"spectrum_plus2"` in `launch.json`. They need two ROMs: `"rom": ["128-0.rom", "128-1.rom"]`.

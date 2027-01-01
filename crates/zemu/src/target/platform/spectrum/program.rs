@@ -8,12 +8,16 @@ use std::process::ExitCode;
 
 use zedex::shell::options::{Options, UsageError};
 
+use crate::debug::LoadedProgram;
 use crate::host::files::{FileAccess, UserFile};
 use crate::host::pictures::encode_screenshot;
 use crate::host::running::{RunLimit, read_file, write_file};
 use crate::host::{RunSettings, run_program};
 use crate::target::platform::spectrum::device::tape::{
     RecordMode, TapeDrive, TapeTool,
+};
+use crate::target::platform::spectrum::extension::interface1::{
+    self, Interface1,
 };
 use crate::target::platform::spectrum::model::{Model, Setup};
 use crate::target::platform::spectrum::rom::ROM_SIZE;
@@ -35,6 +39,13 @@ const OPTIONS: &str =
   --tape FILE        TAP file from which programs load
   --record FILE      new TAP file for everything that programs save";
 
+/// Description of the options for what can be plugged in.
+const EXTENSION_OPTIONS: &str = "
+  --interface1 FILE  8K ROM of an Interface 1, which is plugged in then;
+                     without Microdrives, network and serial port
+  --cartridge FILE   16K ROM cartridge; it hides the built-in ROM, so --rom
+                     can be left out";
+
 /// Emulated seconds if no limit is given: long enough to boot the original
 /// ROMs.
 const DEFAULT_SECONDS: u64 = 3;
@@ -51,8 +62,14 @@ pub fn run_model(model: &Model) -> ExitCode {
         program,
         title,
         rom_count,
+        has_extensions,
         ..
     } = model;
+    let extension_options = if *has_extensions {
+        EXTENSION_OPTIONS
+    } else {
+        ""
+    };
     let (rom, description) = if *rom_count == 1 {
         ("FILE", "FILE         16K ROM image to boot".to_string())
     } else {
@@ -69,7 +86,7 @@ pub fn run_model(model: &Model) -> ExitCode {
          [--cycles N | --seconds S | --debug MODE] OPTIONS\n\n\
          Emulates a {title}. Without a limit it runs for \
          {DEFAULT_SECONDS} emulated seconds.\n\n  \
-         --rom {description}\n{OPTIONS}"
+         --rom {description}\n{OPTIONS}{extension_options}"
     );
     run_program(program, &usage, |options| run_spectrum(model, options))
 }
@@ -92,7 +109,10 @@ fn run_spectrum(
         .into_iter()
         .map(PathBuf::from)
         .collect();
-    let Some(last_rom_path) = rom_paths.last() else {
+    let extensions = Extensions::take_from(model, &mut options)?;
+    let Some(last_rom_path) =
+        extensions.cartridge.as_ref().or(rom_paths.last())
+    else {
         return Err(UsageError::new("--rom is missing".to_string()).into());
     };
     let default_limit =
@@ -106,33 +126,29 @@ fn run_spectrum(
     let setup = Setup {
         has_ula: take_switch(&mut options, "--ula")?,
         has_contention: take_switch(&mut options, "--contention")?,
+        has_cartridge: extensions.cartridge.is_some(),
     };
     let tape_path = options.take_value("--tape").map(PathBuf::from);
     let record_path = options.take_value("--record");
     options.check_all_taken()?;
 
-    let mut rom = Vec::new();
-    for path in &rom_paths {
-        rom.extend(read_file(path)?);
-    }
-    let size = model.rom_count * ROM_SIZE;
-    if rom.len() != size {
-        let found = rom.len();
-        return Err(format!(
-            "the ROM of the {} has {size} bytes, but --rom gives {found}",
-            model.title
-        )
-        .into());
-    }
+    let rom = read_rom(model, &rom_paths, extensions.cartridge.as_deref())?;
     let mut machine = model.build_machine_with(rom, setup)?;
+    if let Some(path) = &extensions.interface1 {
+        Interface1::connect(&mut machine, read_file(path)?)?;
+    }
     let files = FileAccess::default();
     let drive = TapeDrive::connect(&mut machine, &files);
     // On larger models, the last ROM is the BASIC that programs call.
-    let mut programs = vec![last_rom_path.as_path()];
+    let build_program = |path, memory| LoadedProgram { path, memory };
+    let mut programs = vec![build_program(last_rom_path.as_path(), None)];
+    if let Some(path) = &extensions.interface1 {
+        programs.push(build_program(path, Some(interface1::ROM_NAME)));
+    }
     if let Some(path) = &tape_path {
         drive.find_rom(&machine)?;
         drive.insert_tape(&UserFile::new(path))?;
-        programs.push(path);
+        programs.push(build_program(path, None));
     }
     if let Some(path) = record_path {
         drive.find_rom(&machine)?;
@@ -158,6 +174,96 @@ fn run_spectrum(
         write_file(Path::new(&path), &picture)?;
     }
     Ok(())
+}
+
+/// Extensions are what the user has plugged in.
+#[derive(Default)]
+struct Extensions {
+    /// File with the ROM of an Interface 1.
+    interface1: Option<PathBuf>,
+    /// File with a cartridge.
+    cartridge: Option<PathBuf>,
+}
+
+impl Extensions {
+    /// Take the options for them.
+    ///
+    /// # Arguments
+    /// * `model` - The model. Without extensions, the options stay and are
+    ///   reported as unknown.
+    /// * `options` - Options of the command line.
+    ///
+    /// # Returns
+    /// The extensions.
+    ///
+    /// # Errors
+    /// Fails if both are given.
+    fn take_from(
+        model: &Model,
+        options: &mut Options,
+    ) -> Result<Self, UsageError> {
+        if !model.has_extensions {
+            return Ok(Self::default());
+        }
+        let mut take = |name| options.take_value(name).map(PathBuf::from);
+        let extensions = Self {
+            interface1: take("--interface1"),
+            cartridge: take("--cartridge"),
+        };
+        // Both want to replace the ROM. What the hardware does then is not
+        // known.
+        if extensions.interface1.is_some() && extensions.cartridge.is_some() {
+            return Err(UsageError::new(
+                "--interface1 and --cartridge cannot be used together"
+                    .to_string(),
+            ));
+        }
+        Ok(extensions)
+    }
+}
+
+/// Read what the CPU finds as its ROM.
+///
+/// # Arguments
+/// * `model` - The model.
+/// * `paths` - Files with its ROMs.
+/// * `cartridge` - File with a cartridge, which is used instead.
+///
+/// # Returns
+/// The contents, one ROM behind the other.
+///
+/// # Errors
+/// Fails if a file cannot be read or the size is wrong.
+fn read_rom(
+    model: &Model,
+    paths: &[PathBuf],
+    cartridge: Option<&Path>,
+) -> Result<Vec<u8>, Box<dyn Error>> {
+    let mut rom = Vec::new();
+    if let Some(path) = cartridge {
+        rom = read_file(path)?;
+        if rom.len() != ROM_SIZE {
+            let size = rom.len();
+            let text = format!(
+                "a cartridge has {ROM_SIZE} bytes, but the file has {size}"
+            );
+            return Err(text.into());
+        }
+        return Ok(rom);
+    }
+    for path in paths {
+        rom.extend(read_file(path)?);
+    }
+    let size = model.rom_count * ROM_SIZE;
+    if rom.len() != size {
+        let found = rom.len();
+        return Err(format!(
+            "the ROM of the {} has {size} bytes, but --rom gives {found}",
+            model.title
+        )
+        .into());
+    }
+    Ok(rom)
 }
 
 /// Take an option that is `on` or `off`.

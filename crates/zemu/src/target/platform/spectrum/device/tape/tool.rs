@@ -415,7 +415,7 @@ impl TapeTool {
         if !self.debug_files.contains(&debug_file) {
             self.debug_files.push(debug_file);
         }
-        load_matching_symbols(debugger, &self.files, tape)
+        load_matching_symbols(debugger, &self.files, tape, None)
     }
 
     /// Find the first instruction of the program on the tape.
@@ -517,7 +517,8 @@ impl TapeTool {
             StopReason::Pause => "paused",
             StopReason::Goal | StopReason::Request => "stopped",
         };
-        let place = format_address(&debugger.get_view(), debugger.get_pc());
+        let place =
+            format_address(&debugger.get_next_view(), debugger.get_pc());
         format!("{reason} at {place}\n{}", self.drive.describe())
     }
 }

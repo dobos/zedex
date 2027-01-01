@@ -76,7 +76,7 @@ fn verify_boot_without_ula() {
     let path = get_path("memory.png");
     let setup = Setup {
         has_ula: false,
-        has_contention: true,
+        ..Setup::default()
     };
     for (model, _, last) in MODELS {
         let mut machine = model.build_machine_with(rom.clone(), setup).unwrap();

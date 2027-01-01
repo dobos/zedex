@@ -93,12 +93,34 @@ impl Place {
     pub fn is_reached(self, map: &MemoryMap, pc: u16) -> bool {
         match self {
             Self::Address(address) => pc == address,
-            Self::Visible { address, memory } => {
-                pc == address
-                    && map.get_layout().locate(pc).memory == Some(memory)
+            Self::Visible { address, .. } if pc != address => false,
+            _ => {
+                let layout = map.get_fetch_layout(pc);
+                self.is_at(map.get_earlier_layout(layout), pc)
+            }
+        }
+    }
+
+    /// Check whether an address leads to this place.
+    ///
+    /// # Arguments
+    /// * `layout` - What the CPU sees.
+    /// * `address` - Address of the CPU.
+    ///
+    /// # Returns
+    /// True if this place is there.
+    fn is_at(self, layout: &MemoryLayout, address: u16) -> bool {
+        match self {
+            Self::Address(other) => address == other,
+            Self::Visible {
+                address: other,
+                memory,
+            } => {
+                address == other
+                    && layout.locate(address).memory == Some(memory)
             }
             Self::Stored { memory, offset } => {
-                map.locate_address(pc) == Some((memory, offset))
+                layout.find_byte(address) == Some((memory, offset))
             }
         }
     }
@@ -114,7 +136,7 @@ impl Place {
         let addresses = self.list_addresses(map).into_iter();
         addresses
             .into_iter()
-            .any(|address| self.is_reached(map, address))
+            .any(|address| self.is_at(map.get_layout(), address))
     }
 
     /// Find the byte in its memory.
@@ -148,7 +170,8 @@ impl Place {
     pub fn build_layout(self, map: &MemoryMap) -> Option<(u16, MemoryLayout)> {
         let addresses = self.list_addresses(map);
         let mut visible = addresses.iter();
-        let visible = visible.find(|address| self.is_reached(map, **address));
+        let visible =
+            visible.find(|address| self.is_at(map.get_layout(), **address));
         let address = *visible.or(addresses.first())?;
         let mut layout = map.get_layout().clone();
         if visible.is_none()

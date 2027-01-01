@@ -2,7 +2,7 @@
 
 mod drive;
 
-use zemu::device::{AddressRange, Device, Effect};
+use zemu::device::{AddressRange, Device, Effect, FetchSwitch};
 use zemu::machine::Machine;
 use zemu::memory::{Mapping, Memory, MemoryHandle, MemoryMap};
 
@@ -73,6 +73,17 @@ impl Device for ShadowRom {
 
     fn is_watching_fetches(&self) -> bool {
         true
+    }
+
+    fn list_fetch_switches(&self) -> Vec<FetchSwitch> {
+        let visible = Self {
+            memory: self.memory,
+            is_visible: true,
+        };
+        vec![FetchSwitch {
+            addresses: vec![0x0008],
+            mappings: visible.list_mappings(),
+        }]
     }
 
     fn begin_fetch(&mut self, address: u16) -> Effect {
@@ -319,9 +330,20 @@ fn verify_shadow_rom() {
         memory: memory.unwrap(),
         is_visible: false,
     });
+    // The machine knows before each step what the instruction will see.
+    let mut names = Vec::new();
     while !machine.cpu.is_halted {
+        let pc = machine.cpu.registers.pc;
+        let map = machine.get_memory_map();
+        let layout = map.get_earlier_layout(map.get_fetch_layout(pc));
+        let (memory, _) = layout.find_byte(pc).unwrap();
+        names.push(map.get_view(memory).name.to_string());
         machine.step();
     }
+    let changes = names.chunk_by(|one, other| one == other);
+    let counts = changes.map(|names| (names[0].as_str(), names.len()));
+    let counts: Vec<_> = counts.collect();
+    assert_eq!(counts, [("rom", 2), ("shadow", 0x06F9), ("rom", 1)]);
     assert_eq!(machine.cpu.registers.pc, 0x0003);
     // INC A ran from 0008 to 06FF.
     assert_eq!(machine.cpu.registers.a, (0x0700_u16 - 0x0008) as u8);

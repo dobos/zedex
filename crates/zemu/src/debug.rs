@@ -20,7 +20,7 @@ pub mod variables;
 pub use calls::{CallFrame, StackFrame};
 pub use console::{hold_keys, load_matching_symbols};
 pub use history::{HistoryEntry, HistoryEvent};
-pub use mode::{DebugMode, debug_machine};
+pub use mode::{DebugMode, LoadedProgram, debug_machine};
 pub use places::{AddressView, Condition, Place};
 pub use text::{format_address, parse_address};
 pub use tool::{Suggestion, Tool, ToolError};
@@ -275,6 +275,40 @@ impl Debugger {
         self.machine.get_memory_map().get_layout().locate(address)
     }
 
+    /// Get what the next instruction sees.
+    ///
+    /// # Returns
+    /// The handle of the layout. It differs from what the CPU sees now if a
+    /// device switches something as soon as the instruction is fetched.
+    fn get_next_layout(&self) -> LayoutHandle {
+        let map = self.machine.get_memory_map();
+        map.get_fetch_layout(self.get_pc())
+    }
+
+    /// Find the next instruction.
+    ///
+    /// # Returns
+    /// PC and the memory from which the instruction will come.
+    pub fn locate_next(&self) -> Location {
+        self.get_next_view().locate(self.get_pc())
+    }
+
+    /// Get names and memories as the next instruction sees them.
+    ///
+    /// # Returns
+    /// The view. For values in registers, `get_view` is meant.
+    pub fn get_next_view(&self) -> AddressView<'_> {
+        self.get_earlier_view(self.get_next_layout())
+    }
+
+    /// Disassemble the next instruction.
+    ///
+    /// # Returns
+    /// The instruction.
+    pub fn disassemble_next(&self) -> Disassembly {
+        self.disassemble_with(self.get_next_view().layout, self.get_pc())
+    }
+
     /// Get names and memories as the CPU sees them now.
     ///
     /// # Returns
@@ -329,7 +363,7 @@ impl Debugger {
     pub fn list_frames(&self) -> Vec<StackFrame> {
         let mut address = self.get_pc();
         let mut registers = &self.machine.cpu.registers;
-        let mut layout = self.machine.get_memory_map().get_layout_handle();
+        let mut layout = self.get_next_layout();
         let mut stack_start = registers.sp;
         let mut frames = Vec::new();
         for call in self.calls.get_frames().iter().rev() {
@@ -397,28 +431,28 @@ impl Debugger {
         layout: &MemoryLayout,
         address: u16,
     ) -> Disassembly {
+        let read = |address| self.read_with(layout, address);
+        Disassembly::decode(&read, address)
+    }
+
+    /// Read a byte that the CPU may not see now.
+    ///
+    /// # Arguments
+    /// * `layout` - What is visible for this purpose.
+    /// * `address` - Address of the byte.
+    ///
+    /// # Returns
+    /// The byte, or `FF` where no memory is.
+    fn read_with(&self, layout: &MemoryLayout, address: u16) -> u8 {
         let map = self.machine.get_memory_map();
-        let read = |address| match layout.find_byte(address) {
+        match layout.find_byte(address) {
             // The machine also knows registers in memory.
             byte if byte == map.locate_address(address) => {
                 self.machine.peek_memory(address)
             }
             Some((memory, offset)) => map.get_bytes(memory)[offset],
             None => u8::MAX,
-        };
-        Disassembly::decode(&read, address)
-    }
-
-    /// Disassemble one instruction in memory.
-    ///
-    /// # Arguments
-    /// * `address` - Address of the instruction.
-    ///
-    /// # Returns
-    /// The instruction.
-    pub fn disassemble(&self, address: u16) -> Disassembly {
-        let read = |address| self.machine.peek_memory(address);
-        Disassembly::decode(&read, address)
+        }
     }
 
     /// Run until a goal is reached, but at least one step.
@@ -495,7 +529,7 @@ impl Debugger {
     ) -> StopReason {
         self.machine.go_on();
         let start = self.get_pc();
-        let is_block = self.is_repeated_block(start);
+        let is_block = self.is_at_repeated_block();
         loop {
             let depth = self.calls.get_frames().len();
             let result = self.execute_step();
@@ -550,12 +584,12 @@ impl Debugger {
         }
         self.machine.go_on();
         let start = self.get_pc();
-        let is_block = self.is_repeated_block(start);
-        let start_line = self.symbols.find_line_code(self.locate(start));
+        let is_block = self.is_at_repeated_block();
+        let start_line = self.symbols.find_line_code(self.locate_next());
         let start_macro = match mode {
             LineMode::Into => None,
             LineMode::Over { entered_macros } => {
-                let start = self.locate(start);
+                let start = self.locate_next();
                 let code = self.symbols.find_macro_code(start, entered_macros);
                 code.filter(|_| start_line.is_some())
             }
@@ -582,7 +616,7 @@ impl Debugger {
             // An interrupt can come before the first instruction.
             is_started |= !is_interrupt;
             let pc = self.get_pc();
-            let location = self.locate(pc);
+            let location = self.locate_next();
             let line = self.symbols.find_line_code(location);
             has_source = line.is_some();
             let is_waiting = self.machine.cpu.is_halted
@@ -663,10 +697,8 @@ impl Debugger {
         let pc = before.pc;
         let is_halted = self.machine.cpu.is_halted;
         // The instruction can change it.
-        let layout = self.machine.get_memory_map().get_layout_handle();
-        let bytes: [u8; 4] = std::array::from_fn(|offset| {
-            self.machine.peek_memory(pc.wrapping_add(offset as u16))
-        });
+        let layout = self.get_next_layout();
+        let bytes = self.read_next_bytes(layout);
         let result = self.machine.step();
         if is_in_interrupt
             || result == StepResult::Executed(StepOutcome::Interrupt)
@@ -699,17 +731,34 @@ impl Debugger {
         result
     }
 
-    /// Check for an instruction such as `LDIR`.
+    /// Read the bytes from PC on.
     ///
     /// # Arguments
-    /// * `address` - Address of the instruction.
+    /// * `layout` - What the next instruction sees.
     ///
     /// # Returns
-    /// True if the instruction there repeats itself.
-    fn is_repeated_block(&self, address: u16) -> bool {
-        is_repeated_block([
-            self.machine.peek_memory(address),
-            self.machine.peek_memory(address.wrapping_add(1)),
-        ])
+    /// As many bytes as the longest instruction has.
+    fn read_next_bytes(&self, layout: LayoutHandle) -> [u8; 4] {
+        let pc = self.get_pc();
+        let map = self.machine.get_memory_map();
+        let is_visible = layout == map.get_layout_handle();
+        std::array::from_fn(|offset| {
+            let address = pc.wrapping_add(offset as u16);
+            // This is faster, and nearly always right.
+            if is_visible {
+                self.machine.peek_memory(address)
+            } else {
+                self.read_with(map.get_earlier_layout(layout), address)
+            }
+        })
+    }
+
+    /// Check for an instruction such as `LDIR`.
+    ///
+    /// # Returns
+    /// True if the next instruction repeats itself.
+    fn is_at_repeated_block(&self) -> bool {
+        let bytes = self.read_next_bytes(self.get_next_layout());
+        is_repeated_block([bytes[0], bytes[1]])
     }
 }

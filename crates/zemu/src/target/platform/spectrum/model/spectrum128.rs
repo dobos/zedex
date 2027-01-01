@@ -25,6 +25,7 @@ pub const SPECTRUM_128: Model = Model {
     clock_rate: CLOCK_RATE,
     frame_length: TIMING_128.frame_length,
     rom_count: ROM_COUNT,
+    has_extensions: false,
     builder: build_machine,
 };
 

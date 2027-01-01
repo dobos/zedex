@@ -79,6 +79,17 @@ impl DebugMode {
     }
 }
 
+/// A loaded program is a file that is in the memory of a machine from the
+/// start, such as its ROM.
+#[derive(Clone, Copy, Debug)]
+pub struct LoadedProgram<'a> {
+    /// The file.
+    pub path: &'a Path,
+    /// Name of the memory that holds it, or nothing if it is where programs
+    /// usually are.
+    pub memory: Option<&'a str>,
+}
+
 /// Run a machine under the debugger until the user quits.
 ///
 /// # Arguments
@@ -98,15 +109,17 @@ impl DebugMode {
 pub fn debug_machine(
     machine: Machine,
     mut tools: Vec<Box<dyn Tool>>,
-    programs: &[&Path],
+    programs: &[LoadedProgram],
     mode: DebugMode,
     display: Option<&LiveDisplay>,
     files: &FileAccess,
 ) -> Result<Machine, Box<dyn Error>> {
     let mut debugger = Debugger::new(machine);
     for program in programs {
-        let file = UserFile::new(program);
-        print!("{}", load_matching_symbols(&mut debugger, files, &file));
+        let file = UserFile::new(program.path);
+        let text =
+            load_matching_symbols(&mut debugger, files, &file, program.memory);
+        print!("{text}");
     }
     match mode {
         DebugMode::Console(history_path) => {

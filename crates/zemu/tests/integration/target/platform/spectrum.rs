@@ -12,6 +12,9 @@ mod device {
     mod tape;
     mod ula;
 }
+mod extension {
+    mod interface1;
+}
 mod model {
     mod spectrum128;
     mod spectrum48;
@@ -178,9 +181,29 @@ pub(crate) fn run_commands_on(
     name: &str,
     commands: &str,
 ) -> (Vec<String>, String) {
+    run_commands_with(program, &["--rom", ROM_FILE], name, commands)
+}
+
+/// Run debugger commands on a model with certain ROMs.
+///
+/// # Arguments
+/// * `program` - Path of the program of the model.
+/// * `options` - Options with its ROMs.
+/// * `name` - Name of the screenshot file to write at the end.
+/// * `commands` - Commands, one per line.
+///
+/// # Returns
+/// The text on the screen and the output of the debugger.
+pub(crate) fn run_commands_with(
+    program: &str,
+    options: &[&str],
+    name: &str,
+    commands: &str,
+) -> (Vec<String>, String) {
     let path = get_path(name);
     let mut child = Command::new(program)
-        .args(["--rom", ROM_FILE, "--debug", "console"])
+        .args(options)
+        .args(["--debug", "console"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

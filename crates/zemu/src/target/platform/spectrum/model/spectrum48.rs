@@ -12,6 +12,9 @@ const CLOCK_RATE: u32 = 3_500_000;
 /// Size of the lower RAM, which begins with the screen.
 const LOWER_SIZE: usize = 0x4000;
 
+/// Name of a ROM from a cartridge.
+const CARTRIDGE_NAME: &str = "cart";
+
 /// The Spectrum with 16K of RAM.
 ///
 /// Nothing answers from `8000` to `FFFF`: it reads as `FF`, and what is
@@ -23,6 +26,7 @@ pub const SPECTRUM_16: Model = Model {
     clock_rate: CLOCK_RATE,
     frame_length: TIMING_48.frame_length,
     rom_count: 1,
+    has_extensions: true,
     builder: |rom, setup| build_machine(rom, 0, setup),
 };
 
@@ -33,6 +37,7 @@ pub const SPECTRUM_48: Model = Model {
     clock_rate: CLOCK_RATE,
     frame_length: TIMING_48.frame_length,
     rom_count: 1,
+    has_extensions: true,
     builder: |rom, setup| build_machine(rom, 0x8000, setup),
 };
 
@@ -59,7 +64,12 @@ fn build_machine(
 ) -> Result<Machine, MemorySizeError> {
     let mut machine = Machine::new(CLOCK_RATE);
     machine.set_line_end(LINE_END);
-    machine.add_memory_at(0x0000, Memory::create_rom("rom0", rom))?;
+    let name = if setup.has_cartridge {
+        CARTRIDGE_NAME
+    } else {
+        "rom0"
+    };
+    machine.add_memory_at(0x0000, Memory::create_rom(name, rom))?;
     let has_contention = setup.has_ula && setup.has_contention;
     let lower =
         Memory::create_ram("low", LOWER_SIZE).set_contended(has_contention);

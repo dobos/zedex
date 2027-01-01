@@ -317,7 +317,7 @@ impl<'a> Adapter<'a> {
             } => {
                 let has_sources = debugger.symbols.has_sources();
                 let is_passed = |debugger: &Debugger| {
-                    let location = debugger.locate(debugger.get_pc());
+                    let location = debugger.locate_next();
                     let code = macro_code.as_ref();
                     code.is_some_and(|code| {
                         debugger.symbols.is_in_macro(location, code)
@@ -332,7 +332,7 @@ impl<'a> Adapter<'a> {
                     let goal = Goal::FramesBelow(depth + 1);
                     let reason = debugger.run(goal, is_pausing);
                     let pc = debugger.get_pc();
-                    let location = debugger.locate(pc);
+                    let location = debugger.locate_next();
                     let code = debugger.symbols.find_line_code(location);
                     let is_new_line = code.as_ref().is_some_and(|code| {
                         let line = line.as_ref();
@@ -461,7 +461,7 @@ impl<'a> Adapter<'a> {
             Action::Complete { text } => Reply::Endings(self.complete(&text)),
             Action::Continue => self.start_run(Run::Endless)?,
             Action::StepIn => {
-                let pc = self.debugger.locate(self.debugger.get_pc());
+                let pc = self.debugger.locate_next();
                 let macros = self.debugger.symbols.count_macro_starts(pc);
                 if self.run.is_none() && self.entered_macros < macros {
                     // Nothing runs: the user only looks into the macro.
@@ -475,7 +475,7 @@ impl<'a> Adapter<'a> {
                 self.start_run(Run::StepIn)?
             }
             Action::StepOver => {
-                let pc = self.debugger.locate(self.debugger.get_pc());
+                let pc = self.debugger.locate_next();
                 let symbols = &self.debugger.symbols;
                 self.start_run(Run::StepOver {
                     depth: self.debugger.get_calls().len(),
@@ -543,7 +543,7 @@ impl<'a> Adapter<'a> {
     /// # Returns
     /// An event if the machine stays paused.
     fn begin(&mut self) -> Option<Event> {
-        let pc = self.debugger.locate(self.debugger.get_pc());
+        let pc = self.debugger.locate_next();
         self.start_time = self.debugger.get_run_time();
         // An earlier user may have seen the request, but this one has not.
         self.debugger.take_new_request();
@@ -631,7 +631,7 @@ impl<'a> Adapter<'a> {
             return 0;
         }
         let address = self.debugger.get_pc();
-        let pc = self.debugger.locate(address);
+        let pc = self.debugger.locate_next();
         let map = self.debugger.get_machine().get_memory_map();
         let symbols = &self.debugger.symbols;
         let macros = symbols.count_macro_starts(pc);

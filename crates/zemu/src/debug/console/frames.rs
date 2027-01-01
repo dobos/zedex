@@ -4,12 +4,14 @@ use super::commands::{
     CommandResult, DEFAULT_LINES, check_count, parse_optional, take_raw_option,
 };
 use super::session::Session;
+use crate::debug::calls::CallFrame;
 use crate::debug::stack::list_stack;
+use crate::debug::symbols::Symbols;
 use crate::debug::text::{
     format_address, format_instruction, format_source_lines,
     format_source_places, parse_number,
 };
-use crate::debug::{AddressView, StackFrame};
+use crate::debug::{AddressView, Debugger, StackFrame};
 
 /// Carry out `calls`.
 ///
@@ -41,7 +43,7 @@ pub fn show_calls(session: &mut Session, arguments: &[&str]) -> CommandResult {
         text += &match &frame.entry {
             Some(call) => format!(
                 "{}  {} {}, returns to {}\n",
-                format_address(&view, call.target),
+                format_target(debugger, symbols, call),
                 if call.is_interrupt {
                     "interrupted at"
                 } else {
@@ -57,6 +59,25 @@ pub fn show_calls(session: &mut Session, arguments: &[&str]) -> CommandResult {
         };
     }
     Ok(text)
+}
+
+/// Format the address of a routine that was called.
+///
+/// # Arguments
+/// * `debugger` - The debugger.
+/// * `symbols` - Names, perhaps none.
+/// * `call` - The call.
+///
+/// # Returns
+/// The address with the memory and the name, if there are any.
+fn format_target(
+    debugger: &Debugger,
+    symbols: &Symbols,
+    call: &CallFrame,
+) -> String {
+    let mut view = debugger.get_earlier_view(call.target_layout);
+    view.symbols = symbols;
+    format_address(&view, call.target)
 }
 
 /// Carry out `up`.

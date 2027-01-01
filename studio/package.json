@@ -2,7 +2,7 @@
   "name": "zedex",
   "displayName": "Zedex Studio",
   "description": "Z80 assembly and ZC for the ZX Spectrum with the tools of the zedex project",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "publisher": "dobos",
   "license": "MIT",
   "repository": {
@@ -406,6 +406,14 @@
                   "type": "string"
                 },
                 "description": "ROM of the machine, or a list of its ROMs in the order of their numbers. Starts at the directory of the project. Without it, the setting zedex.rom counts."
+              },
+              "interface1": {
+                "type": "string",
+                "description": "ROM of an Interface 1, which is plugged in then. Only for spectrum48 and spectrum16. It has no Microdrives, network and serial port."
+              },
+              "cartridge": {
+                "type": "string",
+                "description": "A ROM cartridge. It hides the ROM of the machine, so rom can be left out. Only for spectrum48 and spectrum16."
               },
               "display": {
                 "type": "boolean",

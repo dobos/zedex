@@ -1,6 +1,6 @@
 # Memory banks and the ROMs of the interfaces
 
-Status: steps 1 to 4 are built (128 and +2, their addresses in the debugger, VS Code), the rest is planned. Wanted by the owner on 2026-12-31 (D309, D315). Without sound, Microdrives and disk drives; programs come from TAP files.
+Status: steps 1 to 5 are built (128 and +2, their addresses in the debugger, VS Code, Interface 1 and cartridges), the rest is planned. Wanted by the owner on 2026-12-31 (D309, D315). Without sound, Microdrives and disk drives; programs come from TAP files.
 The directories are agreed, see [structure](../../structure.md#larger-models-and-interfaces). Related: [contention](contention.md),
 [hardware tricks](hardware-tricks.md).
 
@@ -56,7 +56,8 @@ differ only in the ROM. The clock is 3.5469 MHz. The banks are called `0` to `7`
 **ROM files.** `--rom` takes one file with 32K or 64K, or several files of 16K in order: `--rom 128-0.rom 128-1.rom` (D317).
 The original ROMs come in this form. So an option may have several values; one that takes a single value reports the second as a mistake.
 
-**Interfaces.** `extension/interface1.rs` is a device that watches instruction fetches; a test of today has such a device. Its ports stay unanswered. It fits 16K and 48K
+**Interfaces.** `extension/interface1.rs` is a device that watches instruction fetches. Its ports stay unanswered. A cartridge needs no device: it is the ROM at `0000` under
+the name `cart`. Both together are refused, because it is not known what the hardware does then. Interface 1 fits 16K and 48K
 first. To check before the 128 gets it: what it does while ROM 0 is visible. The interfaces do not fit the +2A and +3, as far as known: these lack the signal that switches the
 ROM off (not looked up).
 
@@ -114,9 +115,13 @@ So `:` is always followed by a CPU address, `@` by an address in the bank, `0000
 - **Impossible addresses:** a device lists every way in which it can make its memories visible, so the debugger can refuse `0:4123` without knowing the 128.
 - **Without banks** (16K, 48K), no memory is shown and everything is as before.
 
+- **ROMs that appear during a fetch** (Interface 1). At `0008`, the CPU still sees the ROM of the Spectrum, but the next instruction comes from the interface. Devices therefore
+  declare which fetches switch what (`Device::list_fetch_switches`), and the machine keeps the layout ready (`get_fetch_layout`). The debugger uses it for everything about the next
+  instruction: breakpoints, stops, history and calls. For data, it uses what the CPU sees. A call stores both layouts, before it and at its target.
+
 **Tests:** `tests/integration/debug/places.rs` covers the exit of step 3, unit tests cover layouts and places. Parts of the code were broken on purpose to see whether
-the tests notice; two gaps found in this way are closed. One change stays unnoticed: whether a call notes the layout before or after it is executed. This makes no difference as long as a call
-cannot switch memory. **To check with Interface 1**, whose ROM appears by a fetch.
+the tests notice; two gaps found in this way are closed. The Interface 1 has tests of its own, with invented and with the
+original ROMs.
 
 ### In VS Code
 
@@ -143,7 +148,7 @@ The 128 comes before the debugger. Only the 128 has hidden RAM and a bank that c
    an interrupt switches banks. **Built.**
 4. **VS Code:** 128 and +2 in the list of machines, function breakpoints, the group with the visible banks.
    *Exit:* a program for the 128 started with `F5`; all three kinds of address in the Breakpoints panel. **Built** as version 0.8.0, tested with the real emulator, but not in a window of VS Code.
-5. **Interface 1 and `--cartridge`**, for 16K and 48K. *Exit:* `CAT 1` answers as above; `break if1:0008` does not stop in the ROM of the 48K; a ZC program loads and runs.
+5. **Interface 1 and `--cartridge`**, for 16K and 48K. *Exit:* `CAT 1` answers as above; `break if1:0008` does not stop in the ROM of the 48K; a ZC program loads and runs. **Built**, as version 0.9.0 in VS Code.
 6. **+2A and +3:** port `1FFD`, four ROMs, the four layouts without ROM, their contention. *Exit:* as in step 2, for each layout.
 7. **Memory view and disassembly view** in VS Code.
 

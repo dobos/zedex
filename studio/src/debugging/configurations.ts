@@ -20,6 +20,10 @@ export interface LaunchConfiguration extends vscode.DebugConfiguration {
     machine?: string;
     /** One file, or several in the order of their numbers. */
     rom?: string | string[];
+    /** ROM of an Interface 1. */
+    interface1?: string;
+    /** A ROM cartridge, which hides the ROM of the machine. */
+    cartridge?: string;
     display?: boolean;
     displayPort?: number;
     contention?: boolean;
@@ -127,16 +131,23 @@ export class ConfigurationProvider
             project ? resolvePath(project.uri, path) : vscode.Uri.file(path);
         const rom = configuration.rom ?? readSettings(project).get("rom", "");
         const roms = listRoms(rom);
-        if (roms.length === 0) {
+        const { interface1, cartridge } = configuration;
+        if (roms.length === 0 && cartridge === undefined) {
             throw new Error(
                 'The emulator needs a ROM. Name it as "rom" in launch.json, ' +
                     "or for all configurations in the setting zedex.rom.",
             );
         }
-        const complete = {
+        const complete: LaunchConfiguration = {
             ...configuration,
             rom: roms.map((path) => locate(path).fsPath),
         };
+        if (interface1 !== undefined) {
+            complete.interface1 = locate(interface1).fsPath;
+        }
+        if (cartridge !== undefined) {
+            complete.cartridge = locate(cartridge).fsPath;
+        }
         if (configuration.program === undefined) {
             return complete;
         }

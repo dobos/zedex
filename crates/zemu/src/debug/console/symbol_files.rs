@@ -73,6 +73,8 @@ fn build_usual_layout(debugger: &Debugger) -> Option<MemoryLayout> {
 /// * `files` - Access to the files of the user.
 /// * `program` - File of the program. The debug file has the same name with
 ///   the ending `dbg`.
+/// * `memory` - Name of the memory that holds the whole program, or nothing
+///   if it is where programs usually are.
 ///
 /// # Returns
 /// Text to show; empty if there is no debug file.
@@ -80,8 +82,17 @@ pub fn load_matching_symbols(
     debugger: &mut Debugger,
     files: &FileAccess,
     program: &UserFile,
+    memory: Option<&str>,
 ) -> String {
-    let layout = build_usual_layout(debugger);
+    let mut layout = build_usual_layout(debugger);
+    let map = debugger.get_machine().get_memory_map();
+    if let Some(layout) = &mut layout
+        && let Some(memory) = memory.and_then(|name| map.find_memory(name))
+    {
+        for mapping in map.list_possible_mappings(memory) {
+            layout.insert(&mapping);
+        }
+    }
     load_program_symbols(debugger, files, program, None, layout)
 }
 

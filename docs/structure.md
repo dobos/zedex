@@ -70,8 +70,8 @@ There are two sides: the **target** is the computer that is emulated, the **host
         device/tape/profile.rs                   what the drive asks any ROM
         rom/basic48.rs                           the answers of the original 48K ROM: its addresses
         rom/basic48/basic.rs, keywords.rs
-        extension/interface1.rs                  later: its ROM, then Microdrives and the serial port
-        extension/interface2.rs                  later: ROM cartridges and two joysticks
+        extension/interface1.rs                  its ROM; later Microdrives and the serial port
+        extension/interface2.rs                  later: two joysticks; its cartridges work already
 
 **Names:** `spectrum` is what all models share, `spectrum48` is the board of the 48K, which the 16K has, too. The programs `bin/spectrum16.rs` and
 `bin/spectrum48.rs` start the two models of `model/spectrum48.rs`. See [larger models](#larger-models-and-interfaces) for the rule.
@@ -85,7 +85,7 @@ So the program can be in `zemu/src/bin`, too.
 
 ### Larger models and interfaces
 
-The 128 and the +2 are built. The +3 and the ROMs of the interfaces 1 and 2 follow (D309, D310). There are no empty
+The 128, the +2 and the ROMs of the interfaces 1 and 2 are built. The +3 follows (D309, D310). There are no empty
 files for them; this section says where things go, and [memory banks](agent/plan/memory_banks.md) has the steps.
 
 **The rule:** three things change independently, so each has its own directory.
@@ -100,7 +100,8 @@ files for them; this section says where things go, and [memory banks](agent/plan
 - `basic48` is not part of a model: the larger ones have the BASIC of the 48K as their last ROM, number 1 of 0 and 1, or 3 of 0 to 3.
 - **Interface 1** has 8K of ROM. It appears when the CPU fetches an instruction from `0008` or `1708`, and disappears after the fetch from `0700`.
 - **Interface 2** has no ROM of its own. Its cartridge replaces the built-in ROM. It is one way to run our ROM on a real 48K.
-- Both are options of every model that they fit, such as `--interface1 FILE` and `--cartridge FILE`. They do not need memory banks, so they can come first.
+- Both are options of the models that they fit: `--interface1 FILE` and `--cartridge FILE`. **Built** for 16K and 48K. A cartridge needs no file of its own yet: the model
+  only gives the ROM another name.
 
 **With memory banks:**
 

@@ -24,8 +24,11 @@ pub struct CallFrame {
     pub is_interrupt: bool,
     /// All registers just before the call or interrupt.
     pub registers: Registers,
-    /// What the CPU saw then. All three addresses mean this memory.
+    /// What the CPU saw then, for the origin and the return address.
     pub layout: LayoutHandle,
+    /// What the first instruction of the routine sees. The call can have
+    /// switched something.
+    pub target_layout: LayoutHandle,
 }
 
 /// A stack frame is a routine that has not ended, with its part of the stack.
@@ -119,6 +122,9 @@ impl CallStack {
             is_interrupt,
             registers: before,
             layout,
+            target_layout: machine
+                .get_memory_map()
+                .get_fetch_layout(registers.pc),
         });
     }
 }

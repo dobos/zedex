@@ -165,6 +165,8 @@ pub struct MemoryMap {
     layouts: Vec<(Vec<Mapping>, MemoryLayout)>,
     /// The layout that the CPU sees now.
     layout: LayoutHandle,
+    /// The layouts that a fetch from certain addresses would switch to.
+    fetch_layouts: Vec<(u16, LayoutHandle)>,
     /// Everything that devices can ever make visible.
     possible_mappings: Vec<Mapping>,
     /// What programs find if they switch nothing, if this was chosen.
@@ -189,6 +191,7 @@ impl MemoryMap {
             displayed: None,
             layouts: vec![(Vec::new(), MemoryLayout::new(&[]))],
             layout: LayoutHandle(0),
+            fetch_layouts: Vec::new(),
             possible_mappings: Vec::new(),
             program_mappings: Vec::new(),
         }
@@ -288,6 +291,18 @@ impl MemoryMap {
                 self.contended_pages[page] = entry.is_contended;
             }
         }
+        self.layout = self.add_layout(mappings);
+        self.fetch_layouts.clear();
+    }
+
+    /// Keep a layout.
+    ///
+    /// # Arguments
+    /// * `mappings` - The mappings from which it is made.
+    ///
+    /// # Returns
+    /// Its handle, which is the old one if it is known already.
+    fn add_layout(&mut self, mappings: Vec<Mapping>) -> LayoutHandle {
         let mut layouts = self.layouts.iter();
         let number = layouts.position(|(other, _)| *other == mappings);
         let number = number.unwrap_or_else(|| {
@@ -295,7 +310,41 @@ impl MemoryMap {
             self.layouts.push((mappings, layout));
             self.layouts.len() - 1
         });
-        self.layout = LayoutHandle(number as u16);
+        LayoutHandle(number as u16)
+    }
+
+    /// Set what a fetch from certain addresses would make visible. It is
+    /// forgotten when the tables are built again.
+    ///
+    /// # Arguments
+    /// * `addresses` - The addresses.
+    /// * `mappings` - What the devices would make visible, as for `refresh`.
+    pub(crate) fn add_fetch_layout(
+        &mut self,
+        addresses: &[u16],
+        mappings: impl IntoIterator<Item = Mapping>,
+    ) {
+        let fixed_mappings = self.fixed_mappings.iter().copied();
+        let mappings = fixed_mappings.chain(mappings).collect();
+        let layout = self.add_layout(mappings);
+        let addresses = addresses.iter();
+        self.fetch_layouts
+            .extend(addresses.map(|address| (*address, layout)));
+    }
+
+    /// Get the layout that an instruction sees.
+    ///
+    /// # Arguments
+    /// * `address` - Address of the instruction.
+    ///
+    /// # Returns
+    /// The handle. It differs from the layout that the CPU sees now if a
+    /// device switches something when the opcode is fetched.
+    #[inline]
+    pub fn get_fetch_layout(&self, address: u16) -> LayoutHandle {
+        let mut layouts = self.fetch_layouts.iter();
+        let layout = layouts.find(|(other, _)| *other == address);
+        layout.map_or(self.layout, |(_, layout)| *layout)
     }
 
     /// Set what devices can ever make visible.
@@ -358,11 +407,9 @@ impl MemoryMap {
     /// # Returns
     /// The layout.
     pub fn build_program_layout(&self) -> MemoryLayout {
-        let mut layout = self.get_layout().clone();
-        for mapping in &self.program_mappings {
-            layout.insert(mapping);
-        }
-        layout
+        let mut mappings = self.fixed_mappings.clone();
+        mappings.extend(&self.program_mappings);
+        MemoryLayout::new(&mappings)
     }
 
     /// List where a memory can be, whether it is there now or not.

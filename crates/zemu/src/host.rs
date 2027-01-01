@@ -11,14 +11,13 @@ pub mod running;
 pub mod speed;
 
 use std::error::Error;
-use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
 use std::{env, thread};
 
 use zedex::shell::options::{Options, UsageError, report_error};
 
-use crate::debug::{DebugMode, Tool, debug_machine};
+use crate::debug::{DebugMode, LoadedProgram, Tool, debug_machine};
 use crate::machine::Machine;
 use display::{LiveDisplay, take_display_port};
 use files::FileAccess;
@@ -132,7 +131,7 @@ impl RunSettings {
         self,
         mut machine: Machine,
         tools: Vec<Box<dyn Tool>>,
-        programs: &[&Path],
+        programs: &[LoadedProgram],
         files: &FileAccess,
     ) -> Result<Machine, Box<dyn Error>> {
         let display = match self.display_port {

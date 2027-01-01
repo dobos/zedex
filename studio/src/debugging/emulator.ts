@@ -108,7 +108,9 @@ export class EmulatorStarter
         const folder =
             session.workspaceFolder ?? vscode.workspace.workspaceFolders?.[0];
         const roms = listRoms(configuration.rom);
-        const directory = folder?.uri.fsPath ?? dirname(roms[0] ?? "");
+        const directory =
+            folder?.uri.fsPath ??
+            dirname(roms[0] ?? configuration.cartridge ?? "");
         const command = await locateTool(
             configuration.machine ?? "spectrum48",
             readSettings(folder).get("toolsDirectory", ""),
@@ -120,6 +122,8 @@ export class EmulatorStarter
                 : (configuration.displayPort ?? DEFAULT_DISPLAY_PORT);
         const options = listEmulatorOptions({
             roms,
+            interface1: configuration.interface1,
+            cartridge: configuration.cartridge,
             displayPort,
             hasContention: configuration.contention !== false,
             arguments: configuration.emulatorArguments ?? [],

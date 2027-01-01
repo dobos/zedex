@@ -22,6 +22,13 @@ test("the emulator gets its options", () => {
     );
     const fast = listEmulatorOptions({ ...settings, hasContention: false });
     assert.ok(fast.join(" ").endsWith("--contention off --x"));
+    const plugged = listEmulatorOptions({ ...settings, interface1: "/i.rom" });
+    assert.ok(plugged.join(" ").includes("/b.rom --interface1 /i.rom --debug"));
+    const cartridge = { ...settings, roms: [], cartridge: "/c.rom" };
+    assert.equal(
+        listEmulatorOptions(cartridge).slice(0, 3).join(" "),
+        "--cartridge /c.rom --debug",
+    );
     const hidden = listEmulatorOptions({ ...settings, displayPort: undefined });
     assert.ok(!hidden.includes("--display"));
 });

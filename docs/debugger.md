@@ -181,6 +181,34 @@ The names of the 48K ROM also fit ROM 1 of the 128 and the +2:
 
 This stops at `rom1:0556`, and the menu in `rom0` shows no wrong names. **Do not trust names between `386E` and `3CFF`:** that part of the ROM is different.
 
+## Interface 1 and cartridges
+
+Both can be plugged into the 16K and the 48K Spectrum:
+
+    target/release/spectrum48 --rom third_party/spectrum-roms/48.rom --interface1 third_party/spectrum-roms/if1-2.rom --debug console
+
+**The Interface 1** has a ROM of its own, `if1`. It replaces the ROM of the Spectrum when the CPU executes `0008` (an error in BASIC) or `1708` (closing a stream), and
+goes away after the `RET` at `0700`. To see this happen:
+
+    cycles #6000000
+    break if1:0008
+    basic CAT 1
+    calls
+    history 3
+
+- There are no Microdrives, no network and no serial port. `CAT 1` therefore answers `Microdrive not present`.
+- `break if1:0008` stops before the first instruction of the interface. `dump 8` still shows `rom0` there, because only executing `0008` switches the ROMs, not reading it.
+- **The first error moves the BASIC program** from 23755 to 23813, as on the real machine, because the interface needs memory for its variables. BASIC programs that
+  contain machine code for a fixed address can fail then.
+- Addresses show the memory now, `rom0:0010`, as on the 128. See [which bank is meant](#which-bank-is-meant).
+- A debug file next to the ROM of the interface gives it names, as for any [ROM](#names-instead-of-addresses).
+
+**A cartridge** hides the ROM of the Spectrum completely, so `--rom` is not needed:
+
+    target/release/spectrum48 --cartridge my.rom --debug console
+
+Its memory is called `cart`. Everything else is as with `--rom my.rom`. An Interface 1 and a cartridge cannot be used together yet.
+
 ## Two kinds of pictures
 
 | Command | What it saves |

@@ -4,6 +4,10 @@
 export interface LaunchSettings {
     /** The ROMs in their order. */
     roms: readonly string[];
+    /** ROM of an Interface 1, if one is plugged in. */
+    interface1?: string | undefined;
+    /** A ROM cartridge, if one is plugged in. */
+    cartridge?: string | undefined;
     /** TCP port of the display, or nothing for none. */
     displayPort: number | undefined;
     /** False if the CPU never waits for the ULA. */
@@ -26,9 +30,11 @@ export function listEmulatorOptions(settings: LaunchSettings): string[] {
         displayPort === undefined
             ? []
             : ["--display", "web", "--display-port", String(displayPort)];
+    const { roms, interface1, cartridge } = settings;
     return [
-        "--rom",
-        ...settings.roms,
+        ...(roms.length === 0 ? [] : ["--rom", ...roms]),
+        ...(interface1 === undefined ? [] : ["--interface1", interface1]),
+        ...(cartridge === undefined ? [] : ["--cartridge", cartridge]),
         "--debug",
         "wait",
         "--debug-port",
