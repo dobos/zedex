@@ -94,6 +94,37 @@ void main() {
 }
 ";
 
+/// A compiled program with function pointers. The address of `mix` is in IX
+/// during the call, because its arguments need the other registers. `load`
+/// gets a value in IX.
+const POINTER_SOURCE: &str = "\
+section PROGRAM { start = 0x8000; size = 0x1000; default; }
+function u8 change_callback(u8 value);
+function u16 mix_callback(u16 a, u16 b, u16 c);
+u16 total;
+u8 double(u8 value) {
+    return value + value;
+}
+u16 mix(u16 a, u16 b, u16 c) {
+    return a + b + c;
+}
+[naked] void load([register(IX)] u16 address) {
+    asm {
+        RET
+    }
+}
+void apply(change_callback change, mix_callback join) {
+    u8 count = 5;
+    count = change(count);
+    total = join(count, 2, 3);
+    load(0x1234);
+    total++;
+}
+void main() {
+    apply(double, mix);
+}
+";
+
 /// A compiled program with strings. The tests know its lines, too.
 const STRING_SOURCE: &str = "\
 section PROGRAM { start = 0x8000; size = 0x1000; default; }
@@ -1084,6 +1115,53 @@ fn verify_compiled_variables() {
     }
     let machine = editor.quit();
     assert_eq!(machine.cpu.registers.get_hl(), 0x1234);
+}
+
+/// Verify calls through pointers: names, steps and variables of the caller.
+#[test]
+fn verify_compiled_pointers() {
+    let program = compile_program("compiled_pointers", POINTER_SOURCE, false);
+    let mut editor = Editor::connect();
+    // The jumps are behind the last statement of `apply`, but a breakpoint
+    // there does not stop at them.
+    editor.start_program(&program, &[18, 21], false);
+    let stop = editor.wait_for_stop();
+    assert_eq!(skip_rom(stop), build_stop("breakpoint", &[18, 24]));
+    let stop = editor.go("stepIn");
+    assert_eq!(skip_rom(stop), build_stop("step", &[5, 18, 24]));
+    let text = editor.enter("calls");
+    assert!(text.starts_with("> 0  8000 double  called from"), "{text}");
+    let stop = editor.go("stepOut");
+    assert_eq!(skip_rom(stop), build_stop("step", &[18, 24]));
+    assert_eq!(skip_rom(editor.go("next")), build_stop("step", &[19, 24]));
+
+    editor.set_breakpoints(&program, &[9]);
+    let stop = editor.go("continue");
+    assert_eq!(skip_rom(stop), build_stop("breakpoint", &[9, 19, 24]));
+    let frames = editor.list_frames();
+    assert_eq!(frames[0]["name"], "mix");
+    assert_eq!(frames[1]["name"], "apply");
+    assert_eq!(editor.read_value("a", 0), "10 (0x000A)");
+    assert_eq!(editor.read_value("count", 1), "10 (0x0A)");
+    assert!(editor.read_value("change", 1).ends_with(" double"));
+    assert!(editor.read_value("join", 1).ends_with(" mix"));
+    // The variables follow a register that the user changes, in both ways.
+    let pointer = editor.read_value("$ix", 0);
+    let pointer = pointer.split(' ').next().unwrap();
+    editor.change(0, 2, "IX", "0x8000");
+    assert_ne!(editor.read_value("a", 0), "10 (0x000A)");
+    editor.enter(&format!("set ix {pointer}"));
+    assert_eq!(editor.read_value("a", 0), "10 (0x000A)");
+
+    // A routine in assembly gets a value in IX.
+    editor.set_breakpoints(&program, &[20]);
+    let stop = editor.go("continue");
+    assert_eq!(skip_rom(stop), build_stop("breakpoint", &[20, 24]));
+    let stop = editor.go("stepIn");
+    assert_eq!(skip_rom(stop), build_stop("step", &[13, 20, 24]));
+    assert!(editor.read_value("$ix", 0).starts_with("0x1234"));
+    assert_eq!(editor.read_value("count", 1), "10 (0x0A)");
+    editor.quit();
 }
 
 /// Verify what an editor shows for the strings of a compiled program.

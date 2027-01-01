@@ -22,7 +22,6 @@ use crate::debug::variables::{
     SourceVariable, VariableField, VariablePlace, VariableTable, VariableType,
 };
 use crate::debug::{Debugger, StackFrame};
-use crate::target::get_frame_pointer;
 
 /// How many elements of an array are shown.
 const SHOWN_ELEMENTS: u16 = 16;
@@ -561,7 +560,7 @@ impl<'a> ObjectReader<'a> {
         table: usize,
         variable: &SourceVariable,
     ) -> Object {
-        let base = get_frame_pointer(&self.frame.registers);
+        let base = self.frame.frame_pointer;
         let address = match variable.place {
             VariablePlace::Address(address) => address,
             VariablePlace::Frame(distance) => {

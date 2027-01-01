@@ -12,9 +12,13 @@ pub mod platform;
 pub(crate) use cpu::z80::RETURN_SIZE;
 pub(crate) use cpu::z80::block::is_repeated_block;
 pub use cpu::z80::bus::Bus;
+pub use cpu::z80::conventions::get_frame_pointer;
+pub(crate) use cpu::z80::conventions::{
+    CONVENTION_SIZE, count_jump_steps, is_frame_start,
+};
 pub use cpu::z80::disassembler::{AddressUse, Disassembly};
 pub use cpu::z80::register_list::{
     PROCESSOR_NAME, REGISTER_GROUPS, REGISTER_LINES, REGISTERS, STACK_POINTERS,
-    TIME_UNIT, describe_interrupts, get_frame_pointer,
+    TIME_UNIT, describe_interrupts,
 };
 pub use cpu::z80::{Cpu, Registers, StepOutcome};

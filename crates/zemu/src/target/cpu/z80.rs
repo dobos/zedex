@@ -8,6 +8,7 @@ mod arithmetic;
 mod bit_operations;
 pub(crate) mod block;
 pub mod bus;
+pub mod conventions;
 pub mod disassembler;
 mod execute;
 pub mod flags;

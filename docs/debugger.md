@@ -559,6 +559,8 @@ machine runs or you change PC or SP, frame 0 is selected again.
 - **Registers of a caller:** `up`, then `registers` shows what it had just before the call. The called routine may have
   changed them since. `$hl` and `set` always mean the registers of now.
 - `dump $sp 40` shows the same memory as bytes.
+- **Calls through a register,** such as through a function pointer in ZC: `calls` shows the routine that was reached, and not the
+  `JP (HL)` in between. `line` passes over this jump in ZC and stops at it in assembly.
 - Return addresses are known only for recorded calls. A return address that a program pushes itself is shown as a value.
 - `changed from` means that the program has overwritten the return address of a call, as the calculator of the ROM does.
 

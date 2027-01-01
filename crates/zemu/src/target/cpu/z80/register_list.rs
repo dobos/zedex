@@ -110,17 +110,6 @@ const fn build(
     }
 }
 
-/// Get the address from which a compiled function counts to its variables.
-///
-/// # Arguments
-/// * `registers` - The registers while the function runs.
-///
-/// # Returns
-/// The address. `zcc` keeps it in IX.
-pub fn get_frame_pointer(registers: &Registers) -> u16 {
-    registers.ix
-}
-
 /// Describe whether the processor accepts interrupts.
 ///
 /// # Arguments

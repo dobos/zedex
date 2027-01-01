@@ -93,6 +93,8 @@ Proposal: later, when our language wants to load parts from tape. Nothing in the
 11. **Syntax:** a new keyword, or something that exists, such as an attribute in front of a block, `[bank(LEVEL_1)] { }`? Attributes in front of `asm` exist already.
 12. **Is the block needed at all,** or are `[banked]` functions of step 4 enough? The block saves switches if several calls follow each other.
 
+13. **Or function pointers?** (owner, 2027-01-01) Each bank begins with the same table of function pointers, see "switching banks with function pointers" in [zc_implementation](zc_implementation.md). A step of its own.
+
 ## Questions
 
 1. Steps 1 and 2 with step 10 of the compiler, steps 3 and 4 afterwards?

@@ -30,9 +30,12 @@ use std::collections::{BTreeMap, VecDeque};
 use crate::device::drive::Request;
 use crate::machine::{Machine, StepResult};
 use crate::memory::{LayoutHandle, Location, MemoryLayout};
-use crate::target::{Disassembly, RETURN_SIZE, StepOutcome, is_repeated_block};
+use crate::target::{
+    Disassembly, RETURN_SIZE, StepOutcome, get_frame_pointer, is_repeated_block,
+};
 use calls::CallStack;
 use history::History;
+use registers::{Register, RegisterKind};
 use symbols::Symbols;
 
 /// Steps between two checks for a pause request.
@@ -165,6 +168,27 @@ impl Debugger {
     /// The machine.
     pub fn get_machine_mut(&mut self) -> &mut Machine {
         &mut self.machine
+    }
+
+    /// Change a register on behalf of the user.
+    ///
+    /// # Arguments
+    /// * `register` - The register.
+    /// * `value` - New value.
+    ///
+    /// # Returns
+    /// True if the register can hold the value.
+    ///
+    /// # Details
+    /// With another address in a register, such as that of the next
+    /// instruction, the current routine can be another one. So nobody knows
+    /// any more where its variables are, except from the registers.
+    pub fn write_register(&mut self, register: &Register, value: u16) -> bool {
+        let is_changed = register.write(&mut self.machine.cpu, value);
+        if matches!(register.kind, RegisterKind::Word | RegisterKind::Code) {
+            self.calls.remove_frame_pointer();
+        }
+        is_changed
     }
 
     /// Get the address of the next instruction.
@@ -333,11 +357,14 @@ impl Debugger {
         let mut stack_start = registers.sp;
         let mut frames = Vec::new();
         for call in self.calls.get_frames().iter().rev() {
+            let frame_pointer = call.frame_pointer;
             frames.push(StackFrame {
                 address,
                 stack_start,
                 registers: registers.clone(),
                 layout,
+                frame_pointer: frame_pointer
+                    .unwrap_or_else(|| get_frame_pointer(registers)),
                 entry: Some(call.clone()),
             });
             address = call.origin;
@@ -350,6 +377,7 @@ impl Debugger {
             stack_start,
             registers: registers.clone(),
             layout,
+            frame_pointer: get_frame_pointer(registers),
             entry: None,
         });
         frames
@@ -585,6 +613,10 @@ impl Debugger {
             let location = self.locate(pc);
             let line = self.symbols.find_line_code(location);
             has_source = line.is_some();
+            // A compiler puts the jump of a call through a register somewhere
+            // else. In assembly, it is a line of its own.
+            let is_on_the_way =
+                self.calls.is_jumping() && self.symbols.is_compiled(location);
             let is_waiting = self.machine.cpu.is_halted
                 || !is_started
                 || is_block && pc == start;
@@ -599,7 +631,7 @@ impl Debugger {
                         start.is_none_or(|start| start.is_left_for(&line, pc))
                     }
                 };
-                if is_new_line {
+                if is_new_line && !is_on_the_way {
                     return Some(StopReason::Goal);
                 }
                 if self.is_at_breakpoint() {
@@ -695,7 +727,9 @@ impl Debugger {
                 self.history.record(clock, pc, layout, event);
             }
         }
-        self.calls.update(&self.machine, outcome, before, layout);
+        let start = [bytes[0], bytes[1]];
+        self.calls
+            .update(&self.machine, outcome, before, layout, start);
         result
     }
 

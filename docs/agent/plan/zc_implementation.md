@@ -425,7 +425,7 @@ The Z80 has no `CALL (HL)`. So the address of the function travels like one more
 - **Corrected in the checker:** a function with `[changes(IX)]` did fit a type without `[changes]`. But the caller relies on `IX` then, which has the address of its frame. Now it is an error, `C0601`. The same for `IY`.
 - **An empty pointer** calls the address 0, which restarts the machine (D229).
 - **Tested** (2026-12-29): in the random programs, about every fourth call goes through a pointer, some of them to one of two functions. Four runs with 60 programs each on the emulator and two against GCC: no difference. Four breaks on purpose were all found.
-- **Open, in the debugger:** `calls` in the console shows `main.jump_HL` instead of the name of the function. `line` stops there, too, and shows the last line of the function instead of that with the call. And while `IX` has the address, `up` shows wrong values for the variables of the caller. That also happens with ROM routines that get a value in `IX`.
+- **In the debugger,** see "Call frames" in [debugger](debugger.md).
 
 ### Strings (9c-6)
 
@@ -976,6 +976,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 9d | The table of places for variables, `pinned`, `register` (D239, D242), one after the other | the same programs with `--locals` |
 | 9e | `asm` in other functions; `[atreturnaddress]`; `[interrupt]`; the second set of registers. The order is open | `calls.zc`, `pointers.zc` |
 | 10 | `inline`, the rest of sections (`noload`, `[at]` without `extern`), banks: first discuss the block `bank (NAME) { }` with the owner, see [zc_banks](zc_banks.md#agenda-the-block-bank-name--) | the samples run |
+| after 10 | Switching banks with function pointers, see below | an example for the 128 |
 | 11 | Optimizations one by one, registers first | code before and after |
 
 `game.zc` and other programs in `examples/z80/spectrum` also need `-L library --platform z80/spectrum/basic48`.
@@ -984,7 +985,11 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 
 **Done: `print_str` (owner, 2027-01-01, D325).** Prints a string that exists already, without a callback. `print` calls it for each piece, so an `override` of `print_str` changes all output. It has no `[changes]`, as otherwise only a naked function could be an override.
 
-**To discuss: printing at a place (owner, 2027-01-01).** A fast `print_at`, mostly for strings. Proposed, not decided: `print_str_at(row, column, text)`, and for all other types `set_cursor(row, column)` with the `print_*` functions that exist, instead of a second version of each. Measured, whole program: three times `"hello"` at a place 105 bytes with `print_at`, 68 with `print_str_at`, 74 with `set_cursor` and `print_str`; a `u16` 218 with `print_at` and `$"{n}"`, 84 with `set_cursor` and `print_u16`.
+**Done: printing at a place (owner, 2027-01-01, D333).** `print_at_str(row, column, text)` for strings that exist already, and `set_cursor(row, column)` for everything else, in front of any `print_*` function. So there is no second version of each.
+
+- *Measured, whole program:* three times `"hello"` at a place, 110 bytes with `print_at` and 73 with `print_at_str`; a `u16`, 223 with `print_at` and `$"{n}"`, 84 with `set_cursor` and `print_u16`.
+- `print_at` and `print_at_str` call `set_cursor`. They keep the address of the text on the stack and not in `DE`, which costs one byte more: then an `override` of `set_cursor` can change every register.
+- *Examples:* `months` 500 and 455 bytes, `text` 533 and 498, `game` 3845 and 3813. `centered`, which only has `print_at`, 875 and 880.
 
 **To do, low priority: a hint that `print_str` is better (owner, 2027-01-01).** `print("hello")` could give a warning. It changes no code. The compiler must not know the library, so `print` gets an attribute that names the better function. The name of the attribute is open; not `single`, which may be needed for numbers with single precision (owner). Until then, the comment in `rom.zc` says which function prints what.
 
@@ -999,13 +1004,30 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 
 **Decided: routines behind `RST` are written in assembly (owner, 2027-01-01, D332).** They only exist on the Z80, and ZC should fit other processors later. No attribute for a jump at an address. What is needed is `[naked, at(0x0010)]`, step 10.
 
-**To discuss with step 10: functions at fixed addresses that collide (owner, 2027-01-01).** Only `zasm` knows the sizes, and it reports bytes at the same address. It fills a section from its start on and does not go around a function in the middle. Each bank can have the same entries without it: a table of function pointers at its start, in a struct, so that the types are checked:
+**To discuss: overrides that assembly calls (owner, 2027-01-01).** The owner wants more insight first. The facts:
+
+- `divide_i8` has the signs in `D` and `E` while it calls `divide_u8`. Two versions of `divide_u8` in ZC were tried, both right when called alone. One only uses `u8` variables and leaves `DE` alone: `-9 / 2` is -4, by luck. The other one uses a `u16`: `-9 / 2` is 4.
+- There is a second effect: `[changes]` of `divide_i8` itself is not true any more, so its callers in ZC can go wrong, too. The same for all functions of the library that end with a jump to another one, as `format_u8` does with `format_u16`.
+- Today, there is only the warning `C1013`.
+- *Ways out:* the compiler saves in the new function what the old one kept, about 21 T and 2 bytes for each pair. Not trivial: with the rest in `L` and a promise for `H`, `PUSH HL` and `POP HL` are wrong. Best with the registers of step 11. Or the assembly of the library relies on nothing, as `print_at` does since D333; that does not help with the second effect. Or such an override is an error again.
+
+**To do as a step of its own: switching banks with function pointers (owner, 2027-01-01).** Each bank begins with the same table of function pointers, in a struct, so that the types are checked. The program calls through the table, whichever bank is visible. The sizes of the functions do not matter, unlike with functions at fixed addresses.
 
     struct level_entries { draw_callback draw; count_callback count; }
     [section(TABLE_1)] const level_entries LEVEL_1_ENTRIES = { draw_1, count_1 };
     [at(0xC000)] extern const level_entries entries;        // entries.draw(3);
 
-Compiles today (tried 2027-01-01). The table needs a section of 4 bytes of its own, with the same `file`, because constants stand behind the code of a section. `[at]` without `extern` makes this simpler.
+- Compiles today (tried 2027-01-01), but never ran with real banks. The table needs a section of 4 bytes of its own, with the same `file`, because constants stand behind the code of a section. `[at]` without `extern` (step 10) makes this simpler.
+- To do: an example for the 128 that switches and calls, measure a call, and compare it with the block `bank (NAME) { }`, see [zc_banks](zc_banks.md#agenda-the-block-bank-name--).
+
+**Functions at fixed addresses that collide:** only `zasm` knows the sizes, and it reports bytes at the same address (`Z0607`, tried 2027-01-01). It fills a section from its start on and does not go around a function in the middle.
+
+**To discuss: sections with attributes (idea of the owner, 2027-01-01).** `[at(0x8000), size(0x4000), default] section PROGRAM;` instead of `section PROGRAM { start = 0x8000; ... }`. An override gives only the attributes that change: `[at(0x8100)] override section PROGRAM;`, as with functions.
+
+- *For it:* `name = value;` in braces exists nowhere else in ZC. `start` and `at` are two words for one thing. One rule for all overrides. `zcc` gets smaller, as attributes are read and checked already.
+- *Against it:* in `zasm`, `section NAME` without values means "from here on, all goes there", and so the same line has another meaning in ZC. An attribute without a value, such as `default`, cannot be taken back in an override; the same with braces.
+- *The rest would be* `file("level.bin")`, `variables(RAM)`, `readonly`, `noload`, later `bank(3)`. `at` and `size` have to be there, except in an override.
+- *If yes, before banks,* which add more entries. Proposed by the agent, not decided.
 
 **To do before the work on the compiler ends: capitals (owner, 2027-01-01).** Check what has capitals and what small letters: names of sections, registers, constants, attributes, entries of sections, words behind `#pragma`.
 
@@ -1032,7 +1054,7 @@ Proposed, not decided: a local name only collides with global names of its own f
 - Exactly one function with `override` and exactly one without it. Anything else is an error, so the order of the files never matters. This keeps the reason for D116: never a silent choice. None without: `C0505`. Two with: `C0502`.
 - The new function has to fit the calls of the old one: types, registers of the parameters and of the result, `[noreturn]`, otherwise it is `C0601` (`find_call_difference` in `function_types.rs`). `[interrupt]` has to be at both or at none.
 - *`[changes]` does not have to match* (owner, 2027-01-01, D328): for direct calls from ZC, the compiler looks at the new function. Assembly relies on the old registers: `divide_i8` has the signs in `D` and `E` while it calls `divide_u8`. Tried: a `divide_u8` in ZC that uses a `u16` changes `DE`, and `-9 / 2` is 4. Besides, the `[changes]` of `divide_i8` itself is not true any more, so its callers in ZC can go wrong, too. So there is the warning `C1013` if the new function changes more and the name is in the assembly of a function that is left. It looks for the name as a word, outside of comments, and only in blocks directly in the function; with `asm` in other functions (9e), nested ones have to be added.
-- **Proposed, not decided: the compiler keeps the promise.** If assembly calls the function, the new one saves all registers that the old one kept and that it changes itself. This costs about 21 T and 2 bytes for each pair. Not trivial: with the rest in `L` and a promise for `H`, `PUSH HL` and `POP HL` are wrong. Best with the registers of step 11, which needs to know anyway what each function changes.
+- What to do about it is open, see "To discuss: overrides that assembly calls" above.
 - *How:* `checker/overrides.rs`, right behind round 1, before any name is looked up. First all names move to the new functions, then each is compared with its old one: a type such as `u8[get_size()]` can depend on a function that is replaced. Later parts of the compiler know nothing about it.
 - The old function is as if it were not there: no code, and mistakes inside of it are not reported. `--show names` calls it *replaced*.
 - `override`, `extern` and `inline` can stand in any order.

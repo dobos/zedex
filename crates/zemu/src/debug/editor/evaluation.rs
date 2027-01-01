@@ -223,7 +223,7 @@ impl Adapter<'_> {
         let machine = self.debugger.get_machine_mut();
         let is_changed = match &target {
             Target::Register(register) => {
-                register.write(&mut machine.cpu, value)
+                self.debugger.write_register(register, value)
             }
             Target::Flag(register, flag) if value <= 1 => {
                 let bit = u16::from(flag.bit);

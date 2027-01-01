@@ -683,7 +683,7 @@ fn set_register(session: &mut Session, arguments: &[&str]) -> CommandResult {
         return Err(format!("no register {name}; there are: {names}").into());
     };
     let is_changed = u16::try_from(number)
-        .is_ok_and(|value| register.write(&mut machine.cpu, value));
+        .is_ok_and(|value| session.debugger.write_register(register, value));
     if !is_changed {
         return Err(format!("{} is too large for {name}", arguments[1]).into());
     }

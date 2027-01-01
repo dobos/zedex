@@ -24,7 +24,8 @@ The emulator is for the Z80 only: a `Machine` has a `Cpu`, which is a Z80. The d
 |---|---|
 | `zemu/src/target/cpu/z80.rs`, `z80/` | the processor and its bus |
 | `zemu/src/target/cpu/z80/disassembler.rs` | the disassembler |
-| `zemu/src/target/cpu/z80/register_list.rs` | the only list of registers; their groups in VS Code, their lines in the console, the flags; which ones point to the stack; the register for frames; the names `Z80` and `T-states` |
+| `zemu/src/target/cpu/z80/register_list.rs` | the only list of registers; their groups in VS Code, their lines in the console, the flags; which ones point to the stack; the names `Z80` and `T-states` |
+| `zemu/src/target/cpu/z80/conventions.rs` | how programs call an address in a register, and where a compiled function has its variables |
 | `zemu/src/target.rs` | the only door for the general part |
 | `zemu/src/debug/registers.rs` | `Register`, `RegisterKind`, `Flag`, `RegisterGroup`: what both sides exchange |
 

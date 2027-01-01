@@ -7,6 +7,7 @@ mod places;
 mod registers;
 mod symbols;
 
+use zemu::debug::registers::find_register;
 use zemu::debug::{Debugger, Goal, StopReason};
 use zemu::device::{Device, Effect};
 use zemu::machine::Machine;
@@ -166,6 +167,105 @@ fn verify_calls() {
     debugger.add_breakpoint(0x0100);
     assert_eq!(debugger.step_over(pause), StopReason::Breakpoint);
     assert_eq!(debugger.get_pc(), 0x0100);
+}
+
+/// Verify that a call through a register belongs to the routine it reaches.
+#[test]
+fn verify_calls_through_registers() {
+    let mut debugger = build_debugger(&[
+        // EI; CALL 0100; CALL 0110; CALL 0120
+        (0x0000, &[0xFB, 0xCD, 0x00, 0x01]),
+        (0x0004, &[0xCD, 0x10, 0x01, 0xCD, 0x20, 0x01]),
+        // JP (HL)
+        (0x0100, &[0xE9]),
+        // PUSH DE; RET
+        (0x0110, &[0xD5, 0xC9]),
+        // JP (IX)
+        (0x0120, &[0xDD, 0xE9]),
+        // RET
+        (0x0200, &[0xC9]),
+        (0x0210, &[0xC9]),
+        (0x0220, &[0xC9]),
+        // EI; RET
+        (0x0038, &[0xFB, 0xC9]),
+    ]);
+    let registers = &mut debugger.get_machine_mut().cpu.registers;
+    registers.interrupt_mode = 1;
+    registers.set_hl(0x0200);
+    registers.set_de(0x0210);
+    registers.ix = 0x0220;
+    // The first interrupt comes before the first jump.
+    debugger.get_machine_mut().add_device(Pulse {
+        time: Some(5),
+        is_active: false,
+    });
+    let pause = &mut is_never_pausing;
+    let mut targets = Vec::new();
+    for _ in 0..15 {
+        debugger.run(Goal::Steps(1), pause);
+        let calls = debugger.get_calls().iter().map(|call| call.target);
+        targets.push((debugger.get_pc(), calls.collect::<Vec<_>>()));
+    }
+    let expected = [
+        (0x0001, vec![]),
+        (0x0100, vec![0x0100]),
+        (0x0038, vec![0x0100, 0x0038]),
+        (0x0039, vec![0x0100, 0x0038]),
+        (0x0100, vec![0x0100]),
+        (0x0200, vec![0x0200]),
+        (0x0004, vec![]),
+        (0x0110, vec![0x0110]),
+        // Between PUSH and RET.
+        (0x0111, vec![0x0110]),
+        (0x0210, vec![0x0210]),
+        (0x0007, vec![]),
+        (0x0120, vec![0x0120]),
+        (0x0220, vec![0x0220]),
+        (0x000A, vec![]),
+        (0x000B, vec![]),
+    ];
+    assert_eq!(targets, expected);
+}
+
+/// Verify that a routine keeps its frame pointer while IX has another value.
+#[test]
+fn verify_frame_pointers() {
+    let mut debugger = build_debugger(&[
+        // CALL 0100
+        (0x0000, &[0xCD, 0x00, 0x01]),
+        // PUSH IX; LD IX,0000; ADD IX,SP
+        (0x0100, &[0xDD, 0xE5, 0xDD, 0x21, 0x00, 0x00, 0xDD, 0x39]),
+        // LD IX,1234; CALL 0200
+        (0x0108, &[0xDD, 0x21, 0x34, 0x12, 0xCD, 0x00, 0x02]),
+        // RET
+        (0x0200, &[0xC9]),
+    ]);
+    debugger.get_machine_mut().cpu.registers.ix = 0x5555;
+    let pause = &mut is_never_pausing;
+    debugger.run(Goal::Place(0x0100.into()), pause);
+    let list_pointers = |debugger: &Debugger| -> Vec<u16> {
+        let frames = debugger.list_frames();
+        frames.iter().map(|frame| frame.frame_pointer).collect()
+    };
+    // Until a routine says something else, it is what IX has.
+    assert_eq!(list_pointers(&debugger), [0x5555, 0x5555]);
+    debugger.run(Goal::Place(0x010C.into()), pause);
+    assert_eq!(list_pointers(&debugger), [0xFFFC, 0x5555]);
+    debugger.run(Goal::Place(0x0200.into()), pause);
+    assert_eq!(list_pointers(&debugger), [0x1234, 0xFFFC, 0x5555]);
+    // The registers themselves stay as they are.
+    assert_eq!(debugger.list_frames()[1].registers.ix, 0x1234);
+
+    // The variables follow what the user changes, but not in other routines.
+    debugger.run(Goal::Steps(1), pause);
+    assert_eq!(list_pointers(&debugger), [0xFFFC, 0x5555]);
+    let mut change = |name: &str, value: u16| {
+        let register = find_register(name).unwrap();
+        assert!(debugger.write_register(register, value));
+        list_pointers(&debugger)
+    };
+    assert_eq!(change("hl", 0x4321), [0xFFFC, 0x5555]);
+    assert_eq!(change("ix", 0x4321), [0x4321, 0x5555]);
 }
 
 /// Verify that `PUSH` and `RET` used as a jump is not taken for a call.

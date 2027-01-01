@@ -261,6 +261,51 @@ fn verify_line_with_block() {
     assert_eq!(debugger.get_run_time(), expected);
 }
 
+/// Verify steps into a call through a register. Its jump is a line only in
+/// the assembly.
+#[test]
+fn verify_line_through_register() {
+    // CALL 0104; HALT. At 0104: PUSH DE and RET. At 0108: NOP and RET.
+    let mut debugger = build_debugger(&[
+        (0x0100, &[0xCD, 0x04, 0x01, 0x76]),
+        (0x0104, &[0xD5, 0xC9]),
+        (0x0108, &[0x00, 0xC9]),
+    ]);
+    let text = "zasm-debug 1\nproc 0100 A main\n\
+                file 1 a.asm\nfile 2 a.zc\n\
+                code 0100 3 1 1\norigin 0100 3 2 1\n\
+                code 0103 1 1 2\norigin 0103 1 2 2\n\
+                code 0104 1 1 3\norigin 0104 1 2 3\n\
+                code 0105 1 1 4\norigin 0105 1 2 3\n\
+                code 0108 1 1 5\norigin 0108 1 2 4\n\
+                code 0109 1 1 6\norigin 0109 1 2 5\n";
+    let mut table = SymbolTable::from_text(text).unwrap();
+    table.set_source_text("a.asm", "the text");
+    table.set_source_text("a.zc", "the text");
+    debugger.symbols.add_table("test", table, None);
+    let restart = |debugger: &mut Debugger| {
+        let registers = &mut debugger.get_machine_mut().cpu.registers;
+        registers.pc = 0x0100;
+        registers.sp = 0;
+        registers.set_de(0x0108);
+    };
+    restart(&mut debugger);
+    let steps = [(0x0108, 17 + 11 + 10), (0x0109, 4), (0x0103, 10)];
+    verify_steps(&mut debugger, LineMode::Into, &steps);
+    // A breakpoint at the jump still counts.
+    restart(&mut debugger);
+    debugger.add_breakpoint(0x0104);
+    let reason = debugger.step_line(LineMode::Into, &mut || false);
+    assert_eq!(reason, Some(StopReason::Breakpoint));
+    verify_steps(&mut debugger, LineMode::Into, &[(0x0108, 11 + 10)]);
+    debugger.remove_breakpoint(0x0104);
+
+    debugger.symbols.level = LineLevel::Assembly;
+    restart(&mut debugger);
+    let steps = [(0x0104, 17), (0x0105, 11), (0x0108, 10)];
+    verify_steps(&mut debugger, LineMode::Into, &steps);
+}
+
 /// Verify steps through lines of a compiler, whose code is not in one piece.
 #[test]
 fn verify_compiled_lines() {

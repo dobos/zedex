@@ -40,6 +40,11 @@ The return addresses need no agreed calling convention. The debugger watches the
   setting SP. Code that drops return addresses, as the original ROM does, is therefore
   handled. `PUSH` followed by `RET`, used as a jump, adds no frame.
 - Code that switches between several stacks can confuse this.
+- **Calls through a register** (2027-01-01): the Z80 has no `CALL (HL)`, so `zcc` calls a `JP (HL)`, and the original ROM does,
+  too. If a routine is only such a jump, or `PUSH DE` and `RET`, its frame belongs to the routine that it reaches, as soon as it is
+  there. Before, `calls` showed `main.jump_HL`. `line` does not stop at the jump, whose place in the source is the last
+  statement of the function; in the lines of an assembly it does. Breakpoints there always count. What these
+  instructions are is in `zemu/src/target/cpu/z80/conventions.rs`.
 - Recording is always on under `--debug`, so calls are known even if someone attaches late.
 
 Arguments and local variables do depend on the ZC calling convention. They come with the
@@ -81,6 +86,7 @@ All paths are below `crates/`.
 | `zemu/src/debug.rs`, `debug/` | Core: running, breakpoints, calls, history, registers |
 | `zemu/src/debug/places.rs` | Addresses with a memory bank, and conditions, see [memory banks](memory_banks.md#how-it-works) |
 | `zemu/src/debug/registers.rs` | What the debugger can know about a register: name, kind, flags, how to read and write it |
+| `zemu/src/target/cpu/z80/conventions.rs` | How programs call an address in a register, and where `zcc` has the variables of a function |
 | `zemu/src/target/cpu/z80/register_list.rs` | The list of the Z80 registers, their groups and lines. Console and VS Code show what it says |
 | `zemu/src/target/cpu/z80/disassembler.rs` | Disassembler; uses the instruction decoder of the CPU |
 | `zemu/src/debug/console.rs`, `console/` | Console, commands |
@@ -207,7 +213,7 @@ and the call that began it; VS Code needs the same for its call stack. The comma
 ## Local variables of ZC
 
 **Built 2026-12-28, for variables in the frame and at fixed addresses.** Since 7a, every variable has its place in the frame
-(`IX+n`), so an outer frame needs only its `IX`, which the call frame has. The records are described in "Debug
+(`IX+n`), so an outer frame needs only its `IX`. The records are described in "Debug
 information of ZC" in [assembler](assembler.md).
 
 1. `zcc/src/lowering/variables.rs` gives each type a number and finds the scope of each variable: from the statement
@@ -217,6 +223,13 @@ information of ZC" in [assembler](assembler.md).
 3. `zemu/src/debug/variables.rs` reads types and variables. It knows no memory, so it can be tested alone.
 4. `zemu/src/debug/console/variables.rs` reads `balls[2].x` from left to right. Each part goes from an address with a type to
    another one. The type at the end says how to show the bytes. The views of VS Code can use the same `ObjectReader`.
+
+**`IX` can have something else during a call** (corrected 2027-01-01): the address of a function, or a value for a routine of the ROM.
+`zcc` saves it before and gets it back afterwards. Until then, the variables of the caller were read at a wrong place. So
+the debugger does not look at `IX` any more, but remembers in the call frame what `ADD IX,SP` at the beginning of
+the function gave. If it has not seen one, as after loading a state or if no call is known, it takes `IX` as before, and
+also after the user has changed `IX`, `SP` or `PC` (`Debugger::write_register`). Where
+the return address is does not help: `USR` starts a program without a `CALL`, so `main` has none of its own.
 
 The notes below are for step 11, when variables move into registers.
 
