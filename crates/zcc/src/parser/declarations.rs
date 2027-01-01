@@ -61,10 +61,12 @@ impl Parser<'_> {
         let is_inline = words.contains(&Keyword::Inline);
         let is_naked = words.contains(&Keyword::Naked);
         let is_alone = words == [Keyword::Override];
-        if is_alone && self.has_keyword(Keyword::Section) {
+        let has_own_code = is_inline || is_naked;
+        if !has_own_code && self.has_keyword(Keyword::Section) {
             let description = self.parse_description(&attributes)?;
             if let Some(DeclarationKind::Section(mut section)) = description {
-                section.is_override = true;
+                section.is_override = is_override;
+                section.is_external = is_external;
                 let kind = DeclarationKind::Section(section);
                 return Ok(Declaration { kind, place });
             }

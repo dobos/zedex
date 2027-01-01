@@ -132,7 +132,7 @@ pub enum MessageKind {
     /// Settings of a section that are wrong or missing.
     WrongSection = 608,
     /// Bytes in a section that only reserves memory.
-    BytesInReservedSection = 609,
+    BytesInExternalSection = 609,
     /// Addresses that change each time the assembler calculates them.
     UnsettledAddresses = 610,
 

@@ -351,6 +351,9 @@ pub struct Section {
     pub name: String,
     /// Whether it overrides attributes of the other section with its name.
     pub is_override: bool,
+    /// Whether it is `extern`: it only gives addresses and is not stored. For
+    /// an override, false says nothing.
+    pub is_external: bool,
     /// Where its name is.
     pub place: Place,
 }

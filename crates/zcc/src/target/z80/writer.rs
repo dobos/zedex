@@ -27,6 +27,9 @@
 //! If something in a section has a fixed address, as with `[at(0x0038)]`, all
 //! that is in this section stands in a `place`. Then `zasm` fills the gaps.
 //!
+//! An `extern` section is not stored. Each variable in it is only a name and
+//! its size, `space 2`.
+//!
 //! A `naked inline` function becomes a macro, and each call of it a use of this
 //! macro. So every copy has local labels of its own, and the text stays as it
 //! is:
@@ -222,13 +225,14 @@ impl<'a> Writer<'a> {
         let functions = self.codes.iter();
         let functions =
             functions.filter(|(function, _)| !function.is_inserted());
-        let mut contents: Vec<(&str, &Location)> = functions
-            .map(|(function, _)| (&*function.name, &function.location))
+        let mut contents: Vec<(&str, &Location, Option<&Data>)> = functions
+            .map(|(function, _)| (&*function.name, &function.location, None))
             .collect();
-        let data = self.data.iter();
+        let data = self.data.iter().copied();
         let data = data.filter(|data| data.kind != DataKind::External);
-        contents.extend(data.map(|data| (&*data.name, &data.location)));
-        for (name, location) in contents {
+        contents
+            .extend(data.map(|data| (&*data.name, &data.location, Some(data))));
+        for (name, location, data) in contents {
             let section = match &location.placement {
                 Some(
                     Placement::Section(section) | Placement::Fixed(section, _),
@@ -253,12 +257,39 @@ impl<'a> Writer<'a> {
                     continue;
                 }
             };
-            let mut sections = self.program.sections.iter();
-            if sections.any(|s| s.name == *section && s.is_unloaded) {
-                let text = "something in a section with noload";
-                self.add_gap(name, location, text);
+            if !self.is_external_section(section) {
+                continue;
+            }
+            match data {
+                Some(data) if data.kind == DataKind::Variable => {
+                    if data.has_start_value() {
+                        let text = "a start value other than 0 in an extern \
+                                    section";
+                        self.add_gap(name, location, text);
+                    }
+                }
+                _ => {
+                    let text = format!(
+                        "{} would be in {section}, which is extern and not \
+                         stored; it needs another section",
+                        describe_name(name)
+                    );
+                    self.add_mistake(location, text);
+                }
             }
         }
+    }
+
+    /// Check whether a section is `extern`.
+    ///
+    /// # Arguments
+    /// * `name` - Its name.
+    ///
+    /// # Returns
+    /// True if nothing in it is stored.
+    fn is_external_section(&self, name: &str) -> bool {
+        let mut sections = self.program.sections.iter();
+        sections.any(|section| section.name == name && section.is_external)
     }
 
     /// Verify that the compiler itself needs no address of a `naked inline`
@@ -381,7 +412,16 @@ impl<'a> Writer<'a> {
         });
         let data = self.data.iter();
         let data = data.filter(|data| is_inside(&data.location));
-        let data = data.map(|data| (&data.location, self.write_data(data)));
+        let data = data.map(|data| {
+            let text = if section.is_external {
+                // zasm takes no bytes here, not even zeros.
+                let name = &self.names[&*data.name];
+                format!("\n{name}:\n    space {}\n", data.size)
+            } else {
+                self.write_data(data)
+            };
+            (&data.location, text)
+        });
         let contents: Vec<_> = functions.chain(data).collect();
         let has_fixed = contents
             .iter()
@@ -402,6 +442,9 @@ impl<'a> Writer<'a> {
         let mut text = format!(
             "\nsection {name}, start = 0x{start:04X}, size = 0x{size:X}"
         );
+        if section.is_external {
+            text += ", extern";
+        }
         if let Some(file) = &section.file {
             text += &format!(", file = {}", write_path(file));
         }

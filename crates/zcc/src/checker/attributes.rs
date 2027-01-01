@@ -23,6 +23,8 @@ use crate::tree::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Owner {
     Function,
+    /// A function with `override`. It can have all that a function can.
+    FunctionOverride,
     /// The type of a function pointer.
     FunctionType,
     Parameter,
@@ -46,7 +48,7 @@ impl Owner {
     /// The word with its article.
     fn describe(self) -> &'static str {
         match self {
-            Self::Function => "a function",
+            Self::Function | Self::FunctionOverride => "a function",
             Self::FunctionType => "the type of a function pointer",
             Self::Parameter => "a parameter",
             Self::Variable => "a global or static variable",
@@ -64,7 +66,25 @@ impl Owner {
     /// # Returns
     /// True if it can take some away.
     fn is_override(self) -> bool {
-        matches!(self, Self::Override | Self::SectionOverride)
+        matches!(
+            self,
+            Self::Override | Self::SectionOverride | Self::FunctionOverride
+        )
+    }
+
+    /// Check whether a rule is for this owner.
+    ///
+    /// # Arguments
+    /// * `rule` - The rule.
+    ///
+    /// # Returns
+    /// True if the attribute can stand here.
+    fn is_possible(self, rule: &Rule) -> bool {
+        let owner = match self {
+            Self::FunctionOverride => Self::Function,
+            owner => owner,
+        };
+        rule.owners.contains(&owner)
     }
 }
 
@@ -100,7 +120,7 @@ struct Rule {
 const BANANA: &str = "banana";
 
 /// All attributes, in the order of the alphabet.
-const RULES: [Rule; 18] = [
+const RULES: [Rule; 17] = [
     Rule {
         name: "at",
         owners: &[
@@ -165,12 +185,6 @@ const RULES: [Rule; 18] = [
         owners: &[Owner::Function],
         demand: Demand::Nothing,
         example: "[interrupt]",
-    },
-    Rule {
-        name: "noload",
-        owners: &[Owner::Section, Owner::SectionOverride],
-        demand: Demand::Nothing,
-        example: "[noload]",
     },
     Rule {
         name: "noreturn",
@@ -241,7 +255,11 @@ impl Checker<'_> {
             for declaration in &file.file.declarations {
                 match &declaration.kind {
                     DeclarationKind::Function(function) => {
-                        let owner = Owner::Function;
+                        let owner = if function.is_override {
+                            Owner::FunctionOverride
+                        } else {
+                            Owner::Function
+                        };
                         self.check_function_attributes(function, owner);
                     }
                     DeclarationKind::FunctionType(function) => {
@@ -294,7 +312,7 @@ impl Checker<'_> {
         for parameter in &function.parameters {
             self.check_parameter_place(function, parameter);
         }
-        if owner == Owner::Function {
+        if owner != Owner::FunctionType {
             self.check_combinations(function);
         }
         let result = self.resolve_type(&function.result);
@@ -309,7 +327,7 @@ impl Checker<'_> {
             );
             self.report(attribute.place, MessageKind::WrongAttribute, text);
         }
-        if owner == Owner::Function
+        if owner != Owner::FunctionType
             && let Some(attribute) = find_attribute(attributes, "interrupt")
             && (has_result || !function.parameters.is_empty())
         {
@@ -373,7 +391,7 @@ impl Checker<'_> {
                 self.report(attribute.place, kind, text.to_string());
                 continue;
             }
-            if !rule.owners.contains(&owner) {
+            if !owner.is_possible(rule) {
                 let owners = rule.owners.iter().filter(|o| !o.is_override());
                 let owners = owners.map(|owner| owner.describe());
                 let owners = owners.collect::<Vec<_>>().join(" or ");
@@ -421,6 +439,13 @@ impl Checker<'_> {
             format!(
                 "[!{name}] takes {name} away from something that is declared \
                  somewhere else, so it needs override; here, leave it out"
+            )
+        } else if owner == Owner::FunctionOverride
+            && !["at", "section"].contains(&name.as_str())
+        {
+            format!(
+                "a function with override keeps only [at] and [section] of \
+                 the other one, so there is no {name} to take away"
             )
         } else if !attribute.values.is_empty() {
             format!("to take {name} away, write only [!{name}]")

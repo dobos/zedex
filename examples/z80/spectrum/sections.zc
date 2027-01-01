@@ -10,9 +10,9 @@
 [at(0x0000), size(0x4000), readonly, default, variables(RAM)]
 section ROM;
 
-// There are addresses, but no bytes.
-[at(0x5C00), size(0x0100), noload]
-section RAM;
+// Only for variables: they get addresses, but nothing is stored.
+[at(0x5C00), size(0x0100)]
+extern section RAM;
 
 // Two levels at the same place: only one is loaded at a time.
 [at(0xC000), size(0x1000), file("level1.bin")]
@@ -21,8 +21,8 @@ section LEVEL_1;
 [at(0xC000), size(0x1000), file("level2.bin")]
 section LEVEL_2;
 
-[at(0x4000), size(0x2000), noload]
-section SCREEN;                             // C0806: into the RAM at 0x5C00
+[at(0x4000), size(0x2000)]
+extern section SCREEN;                       // C0806: into the RAM at 0x5C00
 
 [size(0x4000), apples(4)]                   // C0801: not in memory
 section BANK;                               // C0804: where does it start?

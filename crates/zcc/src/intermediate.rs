@@ -109,6 +109,17 @@ pub struct Data {
     pub parts: Option<Vec<DataPart>>,
 }
 
+impl Data {
+    /// Check whether somebody has to write a start value.
+    ///
+    /// # Returns
+    /// True if not all of it is 0.
+    pub fn has_start_value(&self) -> bool {
+        let mut parts = self.parts.iter().flatten();
+        parts.any(|part| !part.is_zero())
+    }
+}
+
 /// A location says where something is: in memory and in the source.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Location {
@@ -155,8 +166,8 @@ pub struct Section {
     pub start: i64,
     /// How many bytes it has.
     pub size: i64,
-    /// Whether nothing is loaded there, so that it only gives addresses.
-    pub is_unloaded: bool,
+    /// Whether it is not stored, so that it only gives addresses.
+    pub is_external: bool,
     /// The file for its bytes, if they do not go to the main one.
     pub file: Option<String>,
 }
@@ -214,6 +225,19 @@ impl DataPart {
             Self::Address(other, _) | Self::Callback(other) => other == name,
             Self::Jump(function, other, _) => function == name || other == name,
             Self::Number(..) | Self::String(_) | Self::Zeros(_) => false,
+        }
+    }
+
+    /// Check whether it consists of zeros.
+    ///
+    /// # Returns
+    /// True if all its bytes are 0.
+    pub fn is_zero(&self) -> bool {
+        match self {
+            Self::Number(_, number) => *number == 0,
+            Self::String(characters) => characters.iter().all(|b| *b == 0),
+            Self::Address(..) | Self::Callback(_) | Self::Jump(..) => false,
+            Self::Zeros(_) => true,
         }
     }
 }

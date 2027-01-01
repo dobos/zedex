@@ -121,7 +121,7 @@ import         = "import" ( STRING | LIBRARY_PATH ) ";" ;
 declaration    = enumeration | alias
                | { attributes } ( section | structure | function_type | function | name_override | variable ) ;
 
-section        = [ "override" ] "section" NAME ";" ;
+section        = [ "override" ] [ "extern" ] "section" NAME ";" ;
 enumeration    = "enum" "{" {# enum_value "," } enum_value [ "," {# enum_value "," } ] "}" ;
 enum_value     = NAME [ "=" expression ] ;
 alias          = "typedef" type NAME ";" ;
@@ -151,10 +151,15 @@ attribute      = [ "!" ] ( NAME | "section" | "default" ) [ "(" expression { ","
 - `inline`: `zcc` may insert the code instead of calling it. So the address of the function can never be used, with or without `naked`: it can only be called by its name, and not from `asm`. Today, `zcc` inserts only `naked inline` functions.
 - A `name_override` such as `[section(FAST)] override print_at;` gives other attributes to a function or variable that is declared somewhere else. Everything else about it stays.
 - A section is declared with its attributes: `[at(0x8000), size(0x4000), default] section PROGRAM;`. `[size(0x2000)] override section PROGRAM;` changes those that are named there. The others stay.
+- `[at(0x5C00), size(0x0100)] extern section RAM;` is a section that is not stored (D346). Only variables can be in it. They get their addresses as everywhere else, but no bytes in the file. This is for the variables of a ROM, and for large buffers such as a second screen.
+  - **Nobody sets these variables yet,** not even to 0, so they have random values at the start. A start value other than 0 cannot be translated yet.
+  - Variables go there with `[section(RAM)]`, with `use section RAM;`, or all of them with `[variables(RAM)]` at the section of the code.
+  - At an `override`, `extern` makes a stored section one that is not stored. There is no way back.
 - `[at(0x0038)]` at a function with a block, or at a variable without `extern`, gives it a fixed address. It has to be inside of a section, because only what is in a section is stored. The rest of the section goes around it.
   - The section is found by the address. If several have this address, `[section(NAME)]` beside `[at]` says which one is meant.
   - With `extern`, `[at]` only says where something is that exists already. This needs no section.
-- `[!default]` takes an attribute away, without brackets behind it. It is only possible at an `override` of a section or with only a name, which is checked later.
+- A function with `override` is where the other one was: it keeps `[at]` and `[section]`, unless it gives others (D348). So a routine for an interrupt stays at its address. A function that overrides a routine of the original ROM needs `[!at]`, because nobody could store it there. All other attributes depend on the code and are not kept.
+- `[!default]` takes an attribute away, without brackets behind it. It is only possible at an `override`, which is checked later. At a function with a block, only `[!at]` and `[!section]` are possible.
 - A `function_type` is the type of a function pointer: `function void key_callback(u8 key);`, then `key_callback handler = on_key;` and `handler(5);`. Its parameters need no names (D227).
 - Without parameters, the brackets are empty: `void f()`. `(void)`, as in C, is an error, also in a `function_type`.
 - `[destroys(AF)] [at(0)]` and `[destroys(AF), at(0)]` mean the same. The same attribute twice is an error, which is checked later.

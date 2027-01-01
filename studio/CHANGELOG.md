@@ -1,5 +1,9 @@
 # Changes
 
+## 0.10.7
+
+- Assembly: `extern` replaces `noload` in the first line of a section. ZC has `extern section RAM;`.
+
 ## 0.10.6
 
 - ZC: the registers in `[destroys(AF)]` and `[restores(BC)]` have colors. Both replace `[changes(...)]`.

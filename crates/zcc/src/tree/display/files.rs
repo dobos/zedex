@@ -149,6 +149,9 @@ impl Display for Section {
         if self.is_override {
             formatter.write_str("override ")?;
         }
+        if self.is_external {
+            formatter.write_str("extern ")?;
+        }
         write!(formatter, "section {};", self.name)
     }
 }

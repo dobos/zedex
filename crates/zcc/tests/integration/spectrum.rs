@@ -493,6 +493,31 @@ fn verify_ticks() {
     assert_eq!(machine.peek_memory(0x8182), 0x2A);
 }
 
+/// Verify the second screen: it is not on the tape, and the program draws on
+/// it first.
+#[test]
+fn verify_second_screen() {
+    let debugger = run_example("z80/spectrum/second_screen");
+    let machine = debugger.get_machine();
+    for offset in 0..0x1800 {
+        // Three thirds with eight rows of eight lines.
+        let row = (offset >> 8 & 0x18) | (offset >> 5 & 7);
+        let y = row << 3 | (offset >> 8 & 7);
+        let column = offset & 31;
+        let pixels = (0..8).filter(|x| (column << 3 | x) & y == 0);
+        let expected: u8 = pixels.map(|x| 0x80_u8 >> x).sum();
+        assert_eq!(machine.peek_memory(0xC000 + offset), expected);
+        // BASIC prints its report into the last two rows.
+        if row < 22 {
+            assert_eq!(machine.peek_memory(0x4000 + offset), expected);
+        }
+    }
+    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let tape =
+        fs::metadata(directory.join("z80_spectrum_second_screen.tap")).unwrap();
+    assert!(tape.len() < 1000, "{}", tape.len());
+}
+
 /// Verify that the first program draws its stripes and returns to BASIC.
 #[test]
 fn verify_colors() {

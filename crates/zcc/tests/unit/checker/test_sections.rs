@@ -4,8 +4,8 @@ use crate::checker::tests::{NO_NUMBERS, list_mistakes, list_names};
 
 /// Three sections as in a ROM.
 const SECTIONS: &str = "[at(0), size(0x4000), readonly, default, \
-     variables(RAM)] section ROM; [at(0x5C00), size(256), noload] \
-     section RAM; [at(0x6000), size(BIG)] section SLOW; \
+     variables(RAM)] section ROM; [at(0x5C00), size(256)] \
+     extern section RAM; [at(0x6000), size(BIG)] section SLOW; \
      const u16 BIG = 0x1000; ";
 
 /// List the mistakes in a program.
@@ -88,13 +88,15 @@ fn verify_wrong_attributes() {
         ("at(0), size(0)", 408),
         ("at(0), size(0x10001)", 408),
         ("at(0xC000), size(0x4001)", 806),
-        ("at(0), size(5), noload, file(\"a.bin\")", 806),
+        ("at(0), size(5), noload", 801),
     ] {
         let source = format!("[{attributes}] section A;");
         assert_eq!(check(&source), [number], "{source}");
     }
     let whole = "[at(0), size(0x10000), file(\"a.bin\")] section A;";
     assert_eq!(check(whole), NO_NUMBERS);
+    let external = "[at(0), size(5), file(\"a.bin\")] extern section A;";
+    assert_eq!(check(external), [806]);
 }
 
 /// Verify sections that do not go together.
@@ -104,7 +106,6 @@ fn verify_section_pairs() {
         ("at(0), size(5)", "at(5), size(5)", 0),
         ("at(0), size(6)", "at(5), size(5)", 1),
         ("at(5), size(1)", "at(0), size(9)", 1),
-        ("at(0), size(5), noload", "at(0), size(5)", 1),
         (
             "at(0), size(5), file(\"a\")",
             "at(0), size(5), file(\"b\")",
@@ -116,6 +117,10 @@ fn verify_section_pairs() {
         let source = format!("[{first}] section A; [{second}] section B;");
         assert_eq!(check(&source), vec![806; count], "{source}");
     }
+    // What is not stored needs its memory, too.
+    let source = "[at(0), size(5)] extern section A; \
+                  [at(0), size(5)] section B;";
+    assert_eq!(check(source), [806]);
 }
 
 /// Verify what cannot be in a section, and names of sections that do not

@@ -144,7 +144,7 @@ impl Translator<'_> {
         ) && value.is_known()
         {
             let parts = self.list_data(value, kind)?;
-            if parts.iter().all(is_zero) {
+            if parts.iter().all(DataPart::is_zero) {
                 self.add_step_kind(StepKind::Clear(size, target));
             } else {
                 let source = self.add_constant(parts, size);
@@ -359,26 +359,6 @@ impl Translator<'_> {
             parts: Some(parts),
         }));
         Value::Address(self.find_item(&name, size, false), 0)
-    }
-}
-
-/// Check whether a part of a start value consists of zeros.
-///
-/// # Arguments
-/// * `part` - The part.
-///
-/// # Returns
-/// True if all its bytes are 0.
-fn is_zero(part: &DataPart) -> bool {
-    match part {
-        DataPart::Number(_, number) => *number == 0,
-        DataPart::String(characters) => {
-            characters.iter().all(|byte| *byte == 0)
-        }
-        DataPart::Address(..) | DataPart::Callback(_) | DataPart::Jump(..) => {
-            false
-        }
-        DataPart::Zeros(_) => true,
     }
 }
 

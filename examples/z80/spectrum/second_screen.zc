@@ -1,0 +1,66 @@
+// A second screen: draw where nobody sees it, and show it at once.
+//
+//     zcc examples/z80/spectrum/second_screen.zc -L library
+//         --platform z80/spectrum --tap target/second_screen.tap
+//
+// The second screen has 6144 bytes, but the tape only has the program, about
+// 600 bytes. The screen is a variable in an extern section: it gets an
+// address, but it is not stored, and so not loaded.
+
+import <hardware.zc>;
+
+[at(0x8000), size(0x4000), default]
+section PROGRAM;
+
+// What is here has random values at the start: nobody sets them to 0 yet. This
+// program writes every byte before it reads one.
+[at(0xC000), size(0x1800)]
+extern section SECOND_SCREEN;
+
+[section(SECOND_SCREEN)]
+u8[6144] hidden;
+
+// A triangle of 8 by 8 pixels: pixel x of line y is set if x & y is 0.
+const u8[8] TRIANGLE = {
+    0b11111111,
+    0b10101010,
+    0b11001100,
+    0b10001000,
+    0b11110000,
+    0b10100000,
+    0b11000000,
+    0b10000000
+};
+
+// The same rule for all pixels makes triangles of triangles.
+void draw_triangles() {
+    for (u8 y = 0; y < 192; y++) {
+        // The bytes are in the same order as those of the real screen.
+        u16 offset = (u16)find_pixel(0, y) - (u16)display;
+        u8* place = &hidden[offset];
+
+        for (u8 column = 0; column < 32; column++) {
+            bool is_empty = (column & y >> 3) != 0;
+
+            *place = is_empty ? 0 : TRIANGLE[y & 7];
+            place++;
+        }
+    }
+}
+
+// A loop in ZC would be slow enough to watch.
+[destroys(BC, DE, HL, AF)]
+naked void show_hidden() {
+    asm {
+        LD   HL,hidden
+        LD   DE,display
+        LD   BC,6144
+        LDIR
+        RET
+    }
+}
+
+void main() {
+    draw_triangles();
+    show_hidden();
+}

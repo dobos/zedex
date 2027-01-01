@@ -113,6 +113,8 @@ pub struct Checker<'a> {
     /// Those that say where something is, by the symbol of the function or
     /// variable.
     overridden_places: BTreeMap<usize, (usize, &'a Override)>,
+    /// For each function with `override`, the symbol of the one that is gone.
+    overridden_functions: BTreeMap<usize, usize>,
 
     // Answers, by the place on the list. Nothing stands for a mistake.
     types: BTreeMap<usize, Option<KnownType>>,
@@ -217,6 +219,7 @@ impl<'a> Checker<'a> {
             section_overrides: vec![],
             attribute_overrides: vec![],
             overridden_places: BTreeMap::new(),
+            overridden_functions: BTreeMap::new(),
             types: BTreeMap::new(),
             values: BTreeMap::new(),
             layouts: BTreeMap::new(),

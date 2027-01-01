@@ -305,11 +305,6 @@ fn verify_moved_functions() {
         ),
         ("[!section] void f() {}", 804, "needs override"),
         (
-            "void f() {} [!at] override void f() {}",
-            804,
-            "needs override",
-        ),
-        (
             "void f() {} [careful] override f;",
             802,
             "an override with only",
@@ -364,6 +359,71 @@ fn verify_moved_functions() {
         "[section(C)] override f;",
     ]);
     assert_eq!((found.len(), found[0].0, found[0].1), (1, 1, 501));
+}
+
+/// Verify that a function with `override` is where the other one was, unless
+/// it says something else.
+#[test]
+fn verify_kept_places() {
+    let sections = "[at(0), size(0x40), default] section A; \
+                    [at(0x40), size(0x40)] section B; ";
+    for (old, new, expected) in [
+        ("[at(5)]", "", "in A at 0x0005"),
+        ("[at(0x45)]", "", "in B at 0x0045"),
+        ("[at(5)]", "[at(0x46)]", "in B at 0x0046"),
+        ("[at(5)]", "[!at]", "in A"),
+        ("[section(B)]", "", "in B"),
+        ("[section(B)]", "[section(A)]", "in A"),
+        ("[section(B)]", "[!section]", "in A"),
+        ("[section(B)]", "[at(5)]", "in A at 0x0005"),
+        ("[at(5), section(A)]", "[!at]", "in A"),
+        ("[at(0x45), section(B)]", "[!at]", "in B"),
+        ("[at(0x45), section(B)]", "[!at, section(A)]", "in A"),
+        ("[at(5)]", "[!at, section(B)]", "in B"),
+    ] {
+        for body in ["void f() {}", "extern void f();"] {
+            let old = match body {
+                "void f() {}" => format!("{old} {body}"),
+                // What exists already has no section.
+                _ if old.contains("section") => continue,
+                _ => format!("{old} {body}"),
+            };
+            let new = format!("{new} override void f() {{}}");
+            let source = format!("{sections}{old} {new}");
+            let names = list_names(&source);
+            let name = format!("function void f {expected}");
+            assert!(names.contains(&name), "{source}: {names:?}");
+            assert_eq!(check(&[&format!("{sections}{old}"), &new]), []);
+        }
+    }
+    // An extern function stays one, with the old address or a new one.
+    let old = "void f() {}";
+    for (new, expected) in [("", "at 0x0005"), ("[at(6)]", "at 0x0006")] {
+        let source = format!("[at(5)] {old} {new} override extern void f();");
+        let names = list_names(&source);
+        assert!(names.contains(&format!("extern void f {expected}")));
+    }
+    for (old, new, number, source, expected) in [
+        ("[at(0x90)] extern void f();", "", 807, 1, "[!at] in front"),
+        ("[at(N)] void f() {}", "", 501, 0, "N"),
+        ("[section(C)] void f() {}", "", 501, 0, "no section C"),
+        ("[at(5)] void f() {}", "[section(B)]", 804, 1, "[!at] takes"),
+        ("void f() {}", "[!at]", 505, 1, "no at to take away"),
+        ("void f() {}", "[!section]", 505, 1, "no section to take"),
+        ("[at(5)] void f() {}", "[!at(5)]", 804, 1, "only [!at]"),
+        ("void f() {}", "[!destroys]", 804, 1, "keeps only [at]"),
+        ("void f() {}", "[!default]", 802, 1, "not to a function"),
+    ] {
+        let old = format!("{sections}{old}");
+        let found = check(&[&old, &format!("{new} override void f() {{}}")]);
+        assert_eq!(found.len(), 1, "{old}, {new}: {found:?}");
+        assert_eq!((found[0].0, found[0].1), (source, number), "{old}, {new}");
+        assert!(found[0].2.contains(expected), "{}", found[0].2);
+    }
+    // A copy at each call has no address.
+    let old = format!("{sections}[at(0x90)] extern void f();");
+    let new = "override naked inline void f() { asm { NOP } }";
+    assert_eq!(check(&[&old, new]), []);
 }
 
 /// Verify that an override changes single entries of a section.
@@ -430,7 +490,7 @@ fn verify_sections() {
         ("[!sise] override section A;", 801, "no attribute sise"),
         ("[!careful] override section A;", 802, "not to the override"),
         (
-            "[noload, file(\"a\")] override section A;",
+            "[file(\"a\")] extern override section A;",
             806,
             "no bytes for a file",
         ),
@@ -452,19 +512,15 @@ fn verify_sections() {
 #[test]
 fn verify_removed_attributes() {
     let base = "[at(0), size(9), default, readonly, variables(B)] section A; \
-                [at(9), size(9), noload] section B; ";
+                [at(9), size(9)] extern section B; ";
     for (source, expected) in [
         // Without a change, all is right.
         ("u8 a;", vec![]),
         ("[!variables] override section A; u8 a;", vec![807]),
         ("[!variables, !readonly] override section A; u8 a;", vec![]),
         ("[section(B)] void f() {}", vec![807]),
-        (
-            "[!noload] override section B; [section(B)] void f() {}",
-            vec![],
-        ),
+        ("override extern section A; void f() {}", vec![807]),
         ("[file(\"b\")] override section B;", vec![806]),
-        ("[file(\"b\"), !noload] override section B;", vec![]),
     ] {
         let found = check(&[&format!("{base}{source}")]);
         let numbers: Vec<_> = found.iter().map(|found| found.1).collect();

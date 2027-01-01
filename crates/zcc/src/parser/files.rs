@@ -172,7 +172,7 @@ impl Parser<'_> {
     /// Parse what stands behind `section`, with its `;`.
     ///
     /// # Returns
-    /// The section, without attributes and `override`.
+    /// The section, without attributes, `override` and `extern`.
     ///
     /// # Errors
     /// Fails at the first mistake.
@@ -191,6 +191,7 @@ impl Parser<'_> {
             attributes: vec![],
             name,
             is_override: false,
+            is_external: false,
             place,
         })
     }

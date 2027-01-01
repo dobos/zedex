@@ -22,6 +22,11 @@
 //! The function of the library is gone then, also for the library itself. This
 //! happens before any name is looked up, so nothing else has to know about it.
 //!
+//! The new function is where the old one was: it keeps `[at]` and `[section]`,
+//! unless it gives others or takes them away. So a routine for an interrupt
+//! stays at its address. Who replaces a routine of the ROM writes `[!at]`.
+//! Nothing else is kept, as it depends on the code, like `[destroys]`.
+//!
 //! The new function has to fit the calls of the old one: the same types, and
 //! the same registers for them; see `function_types`. Assembly can have such a
 //! call. Which registers it *destroys* can be different, as the compiler looks
@@ -228,7 +233,35 @@ impl<'a> Checker<'a> {
             );
             return Some((*place, MessageKind::WrongAttribute, text));
         }
-        let own = self.list_own_attributes(index);
+        if let Some(section) = find_attribute(attributes, "section")
+            && is_external
+        {
+            let text = format!(
+                "{name} is extern, {location}: it exists already, so it only \
+                 has an address, [at(ADDRESS)]"
+            );
+            return Some((section.place, MessageKind::WrongAttribute, text));
+        }
+        self.find_wrong_place(index, name, attributes)
+    }
+
+    /// Find the mistake in the attributes that say where something is instead.
+    ///
+    /// # Arguments
+    /// * `old` - The symbol of what is overridden.
+    /// * `name` - Its name.
+    /// * `attributes` - Those of the override.
+    ///
+    /// # Returns
+    /// The place, kind and text of the message, or nothing if all is right.
+    fn find_wrong_place(
+        &self,
+        old: usize,
+        name: &str,
+        attributes: &[Attribute],
+    ) -> Option<(Place, MessageKind, String)> {
+        let own = self.list_own_attributes(old);
+        let location = self.locate_symbol(old);
         for other in ["at", "section"] {
             if let Some(found) = find_removed_attribute(attributes, other)
                 && find_attribute(own, other).is_none()
@@ -239,23 +272,16 @@ impl<'a> Checker<'a> {
             }
         }
         let section = find_attribute(attributes, "section")?;
-        let text = if is_external {
-            format!(
-                "{name} is extern, {location}: it exists already, so it only \
-                 has an address, [at(ADDRESS)]"
-            )
-        } else if find_attribute(own, "at").is_some()
+        let has_address = find_attribute(own, "at").is_some()
             && find_attribute(attributes, "at").is_none()
-            && find_removed_attribute(attributes, "at").is_none()
-        {
-            format!(
+            && find_removed_attribute(attributes, "at").is_none();
+        has_address.then(|| {
+            let text = format!(
                 "{name} has [at(...)], {location}, which is stronger than a \
                  section; [!at] takes it away"
-            )
-        } else {
-            return None;
-        };
-        Some((section.place, MessageKind::WrongAttribute, text))
+            );
+            (section.place, MessageKind::WrongAttribute, text)
+        })
     }
 
     /// List the attributes with which something is declared.
@@ -267,7 +293,8 @@ impl<'a> Checker<'a> {
     /// The attributes, without what an override changes.
     pub(super) fn list_own_attributes(&self, index: usize) -> &'a [Attribute] {
         match self.symbols[index].kind {
-            SymbolKind::Function(function) => &function.attributes,
+            SymbolKind::Function(function)
+            | SymbolKind::Overridden(function) => &function.attributes,
             SymbolKind::Variable(variables, _) => &variables.attributes,
             SymbolKind::Section(section) => &section.attributes,
             _ => &[],
@@ -308,7 +335,7 @@ impl<'a> Checker<'a> {
                 self.report(place, MessageKind::NothingOverridden, text);
                 continue;
             };
-            if section.attributes.is_empty() {
+            if section.attributes.is_empty() && !section.is_external {
                 let text = format!(
                     "this changes nothing; attributes in front, such as \
                      [size(0x1000)], say what is different in {name}"
@@ -377,7 +404,14 @@ impl<'a> Checker<'a> {
             self.report(place, MessageKind::WrongType, text);
             self.names.insert(name, old);
         } else if let SymbolKind::Function(function) = self.symbols[old].kind {
+            let attributes = self.list_own_attributes(new);
+            if let Some((place, kind, text)) =
+                self.find_wrong_place(old, name, attributes)
+            {
+                self.report(place, kind, text);
+            }
             self.symbols[old].kind = SymbolKind::Overridden(function);
+            self.overridden_functions.insert(new, old);
         }
     }
 

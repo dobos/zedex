@@ -83,7 +83,7 @@ faster tables, and the interrupt table of mode 2 needs a page of its own.
 
 | Statement | Purpose |
 |---|---|
-| `section NAME, start, size [, noload] [, file]` | an area with a limit; `noload` gives addresses without bytes; `file` writes it to its own file, for parts that are loaded later and may share addresses |
+| `section NAME, start, size [, extern] [, file]` | an area with a limit; `extern` (D346, was `noload`) gives addresses without bytes; `file` writes it to its own file, for parts that are loaded later and may share addresses |
 | `proc NAME ... end` | scope of local labels; name and size for debugger and size report |
 | `optional proc` | left out if nothing uses it, so runtime files can be included whole |
 | `struct`, `sizeof` | offsets with names, also for stack frames |

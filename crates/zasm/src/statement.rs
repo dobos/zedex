@@ -96,7 +96,7 @@ pub struct SectionSettings {
     /// The largest size.
     pub size: Expression,
     /// True for variables, which get addresses but no bytes.
-    pub is_unloaded: bool,
+    pub is_external: bool,
     /// Name of a file of its own.
     pub file: Option<String>,
 }
@@ -477,7 +477,7 @@ fn parse_section(tokens: &[Token]) -> Result<Statement, Problem> {
     }
     let mut start = None;
     let mut size = None;
-    let mut is_unloaded = false;
+    let mut is_external = false;
     let mut file = None;
     let mut has_settings = false;
     for item in items {
@@ -503,11 +503,11 @@ fn parse_section(tokens: &[Token]) -> Result<Statement, Problem> {
                 }
                 file.replace(name).is_some()
             }
-            ("noload", []) => std::mem::replace(&mut is_unloaded, true),
+            ("extern", []) => std::mem::replace(&mut is_external, true),
             _ => {
                 return Err(MessageKind::WrongSection.describe(
                     "a section has the settings start = ADDRESS, \
-                     size = BYTES, noload and file = \"NAME\"",
+                     size = BYTES, extern and file = \"NAME\"",
                 ));
             }
         };
@@ -519,9 +519,9 @@ fn parse_section(tokens: &[Token]) -> Result<Statement, Problem> {
     if !has_settings {
         return Ok(Statement::Section(name, None));
     }
-    if is_unloaded && file.is_some() {
+    if is_external && file.is_some() {
         return Err(MessageKind::WrongSection
-            .describe("a section with noload has no bytes for a file"));
+            .describe("an extern section has no bytes for a file"));
     }
     let settings = SectionSettings {
         start: start.ok_or_else(|| {
@@ -531,7 +531,7 @@ fn parse_section(tokens: &[Token]) -> Result<Statement, Problem> {
         size: size.ok_or_else(|| {
             MessageKind::WrongSection.describe("the section needs size = BYTES")
         })?,
-        is_unloaded,
+        is_external,
         file,
     };
     Ok(Statement::Section(name, Some(settings)))

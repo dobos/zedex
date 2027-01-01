@@ -9,8 +9,8 @@ import <keyboard.zc>;
 section ROM;
 
 // Only addresses: nothing is stored.
-[at(0x5C00), size(0x0100), noload]
-section RAM;
+[at(0x5C00), size(0x0100)]
+extern section RAM;
 
 const u8 LINE_SIZE = 31;                    // leaves a place for the cursor
 const u8 LINE_ROW = 23;

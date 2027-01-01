@@ -7,7 +7,7 @@ const UPPER_SCREEN = 2
 const SHOW_COUNT = 1            ; 0 leaves out the last line
 
 section code, start = 0x8000, size = 0x0200
-section variables, start = 0x9000, size = 0x0010, noload
+section variables, start = 0x9000, size = 0x0010, extern
 
 section variables
 printed:    space 1             ; how many messages were printed

@@ -4,8 +4,8 @@
 //! [at(0), size(0x4000), readonly, default, variables(RAM)]
 //! section ROM;
 //!
-//! [at(0x5C00), size(0x0100), noload]
-//! section RAM;
+//! [at(0x5C00), size(0x0100)]
+//! extern section RAM;
 //! ```
 //!
 //! First the attributes of each section are checked, then whether two sections
@@ -25,13 +25,16 @@
 //! `[size(0x2000), !default] override section ROM;` changes single attributes
 //! of a section, usually of one in a library, before anything is compared.
 //!
+//! An `extern` section is not stored, so only variables can be in it. They get
+//! their addresses like all others.
+//!
 //! What has none of these has no place. That is only a mistake when code is
 //! generated, so that a file of a library can be checked alone.
 
 use super::attributes::{
     find_attribute, find_name, find_removed_attribute, find_text,
 };
-use super::names::SymbolKind;
+use super::names::{Symbol, SymbolKind};
 use super::types::{KnownKind, KnownType};
 use super::values::is_constant_number;
 use super::{Checker, Position};
@@ -51,8 +54,8 @@ pub(super) struct Area {
     is_default: bool,
     /// Whether the program cannot change it.
     is_read_only: bool,
-    /// Whether it only gives addresses, without bytes in the output.
-    is_unloaded: bool,
+    /// Whether it is `extern`: it only gives addresses and is not stored.
+    is_external: bool,
     /// Where its variables go instead, as a symbol.
     variables: Option<usize>,
     /// The output file of its own.
@@ -70,7 +73,6 @@ impl Area {
             "size" => self.size = None,
             "default" => self.is_default = false,
             "readonly" => self.is_read_only = false,
-            "noload" => self.is_unloaded = false,
             "variables" => self.variables = None,
             "file" => self.file = None,
             _ => {}
@@ -195,10 +197,10 @@ impl Checker<'_> {
         }
         area.is_default |= find("default").is_some();
         area.is_read_only |= find("readonly").is_some();
-        area.is_unloaded |= find("noload").is_some();
-        if area.is_unloaded && area.file.is_some() {
+        area.is_external |= section.is_external;
+        if area.is_external && area.file.is_some() {
             let text = format!(
-                "{} has noload, so there are no bytes for a file",
+                "{} is extern and not stored, so there are no bytes for a file",
                 section.name
             );
             self.report(section.place, MessageKind::WrongSection, text);
@@ -370,30 +372,28 @@ impl Checker<'_> {
         let mut overridden = None;
         if let Some((source, found)) = self.overridden_places.get(&index) {
             let own = self.list_own_attributes(index);
-            let find = |name| find_attribute(&found.attributes, name);
-            let keep = |name| {
-                let removed = find_removed_attribute(&found.attributes, name);
-                find_attribute(own, name).filter(|_| removed.is_none())
-            };
-            // A new address can be in any section. An old one is stronger.
-            let chosen = match (find("at"), keep("at"), find("section")) {
-                (Some(address), _, section) => vec![Some(address), section],
-                (None, Some(address), _) => {
-                    vec![Some(address), keep("section")]
-                }
-                (None, None, Some(section)) => vec![Some(section)],
-                (None, None, None) => vec![keep("section")],
-            };
-            let chosen: Vec<_> = chosen.into_iter().flatten().collect();
+            let (chosen, is_kept) = select_places(own, &found.attributes);
             // What stays is in the file of the symbol, with its mistakes.
-            let is_kept = chosen.iter().any(|attribute| {
-                own.iter().any(|other| std::ptr::eq(*attribute, other))
-            });
             if !is_kept {
                 self.position.source = *source;
                 place = found.place;
             }
-            overridden = Some(chosen.into_iter().cloned().collect::<Vec<_>>());
+            overridden = Some(chosen);
+        } else if let Some(old) = self.overridden_functions.get(&index).copied()
+            && !self.get_function(index).is_some_and(|f| f.is_inserted())
+        {
+            let own = self.list_own_attributes(old);
+            let new = self.list_own_attributes(index);
+            let (chosen, is_kept) = select_places(own, new);
+            if is_kept {
+                // What stays is in the file of the other function.
+                self.position.source = self.symbols[old].source;
+                if self.has_kept_wrong_address(index, old, &chosen) {
+                    return None;
+                }
+                place = self.symbols[old].place;
+            }
+            overridden = Some(chosen);
         }
         let overridden = overridden.as_deref();
         match symbol.kind {
@@ -422,6 +422,54 @@ impl Checker<'_> {
             }
             _ => None,
         }
+    }
+
+    /// Check whether a function keeps an address that is wrong for it, usually
+    /// because nobody would store it there, and report it.
+    ///
+    /// # Arguments
+    /// * `index` - The symbol of the function with `override`.
+    /// * `old` - That of the other one, in the current file.
+    /// * `chosen` - The attributes that say where it is.
+    ///
+    /// # Returns
+    /// True if this is so. It usually means that it overrides a routine of the
+    /// ROM.
+    fn has_kept_wrong_address(
+        &mut self,
+        index: usize,
+        old: usize,
+        chosen: &[Attribute],
+    ) -> bool {
+        let has_block =
+            self.get_function(index).is_some_and(|f| f.body.is_some());
+        // The program may have no sections yet.
+        if !has_block || self.areas.is_empty() {
+            return false;
+        }
+        let Some(value) = find_attribute(chosen, "at")
+            .and_then(|attribute| attribute.values.first())
+        else {
+            return false;
+        };
+        let known = KnownType::new(KnownKind::U16);
+        // A mistake in it is reported now, and only once.
+        let Some(address) = self.calculate_for(value, &known) else {
+            return true;
+        };
+        if self.find_section_around(address, None, None) != Ok(None) {
+            return false;
+        }
+        self.enter_symbol_file(index);
+        let Symbol { name, place, .. } = self.symbols[index];
+        let text = format!(
+            "{name} keeps the address 0x{address:04X} of the one that it \
+             overrides, declared {}, and no section is there; [!at] in front \
+             takes it away",
+            self.locate_symbol(old)
+        );
+        self.report(place, MessageKind::WrongContents, text);
+        true
     }
 
     /// Find where all goes in the current file that has no attribute.
@@ -532,7 +580,7 @@ impl Checker<'_> {
                 name: self.symbols[*index].name.to_string(),
                 start: area.start?,
                 size: area.size?,
-                is_unloaded: area.is_unloaded,
+                is_external: area.is_external,
                 file: area.file.clone(),
             })
         });
@@ -673,12 +721,13 @@ impl Checker<'_> {
                 "{name} would be in {section_name}, which is readonly; \
                  [variables(NAME)] at this section sends them to another one"
             )
-        } else if contents.has_bytes && area.is_unloaded && !contents.is_changed
+        } else if contents.has_bytes && area.is_external && !contents.is_changed
         {
             // The start value of a variable is copied by boot() (D223).
             format!(
-                "{name} would be in {section_name}, which is noload, so there \
-                 are no bytes for it; it needs another section"
+                "{name} would be in {section_name}, which is extern and not \
+                 stored, so there are no bytes for it; it needs another \
+                 section"
             )
         } else {
             return Some(match address {
@@ -746,6 +795,38 @@ impl Checker<'_> {
             (None, found) => Ok(found.first().copied()),
         }
     }
+}
+
+/// Select the attributes that say where something with an `override` is.
+///
+/// # Arguments
+/// * `own` - Those of what is overridden.
+/// * `new` - Those of the override.
+///
+/// # Returns
+/// `[at]` and `[section]`, if there are some, and whether one of `own` is left.
+fn select_places(
+    own: &[Attribute],
+    new: &[Attribute],
+) -> (Vec<Attribute>, bool) {
+    let find = |name| find_attribute(new, name);
+    let keep = |name| {
+        let removed = find_removed_attribute(new, name);
+        find_attribute(own, name).filter(|_| removed.is_none())
+    };
+    // A new address can be in any section. An old one is stronger.
+    let (chosen, is_kept) = match (find("at"), keep("at"), find("section")) {
+        (Some(address), _, section) => (vec![Some(address), section], false),
+        (None, Some(address), _) => {
+            (vec![Some(address), keep("section")], true)
+        }
+        (None, None, Some(section)) => (vec![Some(section)], false),
+        (None, None, None) => {
+            let section = keep("section");
+            (vec![section], section.is_some())
+        }
+    };
+    (chosen.into_iter().flatten().cloned().collect(), is_kept)
 }
 
 /// Find the memory that two sections both need.

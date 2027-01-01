@@ -917,7 +917,7 @@ This is how checkers such as Clippy for Rust are built: many small rules, each w
 - **Lines:** `line "PATH", N` in front of the code of each source line, with the whole path. The debugger goes through these lines.
 - **Variables:** with `--debug-file`, `debug_type` and `debug_variable` tell the debugger types and places, see "Local variables of ZC" in [debugger](debugger.md).
 - **Mistakes** that only matter now: no section (D192) and an `extern` without an address (D208), both `C0813`, and a tape without `main`, `C0814`. All are reported at once, also gaps. If `zasm` rejects the text, `--assembly` still writes it. A full section is found by `zasm`, too.
-- **Missing:** variables in a `noload` section (10.3).
+- **Missing:** start values in an `extern` section (10.4).
 - **Tested** (2026-12-28): 36 random programs with 28,800 calls, with start values of all kinds, went through writer and assembler to the emulator. No difference to the interpreter; a wrong start value on purpose was found. `crates/zcc/tests/integration/spectrum.rs` loads `colors.zc` from a tape
   in the emulated Spectrum, compares the colors and waits for the `0 OK` of BASIC.
 - **Measured:** `colors.zc` has 236 bytes and needs 415,000 T-states to draw the 768 places once, so 540 T for each.
@@ -984,8 +984,8 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | later | `[interrupt]` and `[atreturnaddress]`: put off by the owner (2027-01-01) | `calls.zc`, `pointers.zc`, `line_editor.zc` |
 | 10.1 | `[destroys]` and `[restores]` instead of `[changes]`, see below. Done | `zcc examples/z80/registers.zc`, `zcc examples/z80/function_types.zc` for the messages; `zcc examples/z80/spectrum/stripes.zc --show contents` |
 | 10.2 | `[at]` without `extern`, see below. Done | `zcc examples/z80/spectrum/basic48/ticks.zc -L library --platform z80/spectrum/basic48 --listing FILE`; the same with `--tap` |
-| 10.3 | Variables in `noload` sections: only addresses, nothing is stored | a program with a second screen |
-| 10.4 | `boot()` sets the start values of variables in a ROM (D222 to D225) | `line_editor.zc` as a ROM |
+| 10.3 | `extern section` instead of `noload` (D346): variables in it get addresses, nothing is stored. Done | `zcc examples/z80/spectrum/second_screen.zc -L library --platform z80/spectrum --tap FILE` |
+| 10.4 | The variables of a ROM get their start values (D222 to D225), and where a ROM starts. See [zc_rom](zc_rom.md) | `line_editor.zc` as a ROM |
 | 10.5 | Normal `inline` functions are inserted, and their address can be taken (D342) | code before and after |
 | after 10.5 | Banks: first discuss the block `bank (NAME) { }` with the owner, see [zc_banks](zc_banks.md#agenda-the-block-bank-name--) | the samples run |
 | after 10 | Switching banks with function pointers, see below | an example for the 128 |
@@ -1036,7 +1036,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 
 **Done: sections with attributes, and `[!name]` (owner, 2027-01-01, D334, D335).** `[at(0x8000), size(0x4000), default] section PROGRAM;` instead of `section PROGRAM { start = 0x8000; ... }`, which is gone. `[at(0x8100), !default] override section PROGRAM;` changes the address, takes `default` away, and leaves the rest.
 
-- *Attributes:* `at`, `size`, `default`, `readonly`, `noload`, `variables(RAM)` and `file("level.bin")`, later `bank(3)`. They are in `RULES` in `checker/attributes.rs` as all others. `check_area` in `sections.rs` reads what they say. The message `C0805` is gone; its number stays free.
+- *Attributes:* `at`, `size`, `default`, `readonly`, `variables(RAM)` and `file("level.bin")`, later `bank(3)`. They are in `RULES` in `checker/attributes.rs` as all others. `check_area` in `sections.rs` reads what they say. The message `C0805` is gone; its number stays free.
 - *`[!name]`* has no values. It works for every attribute of a section, and for `[at]` and `[section]` at an `override` with only a name. In the tree, an attribute has `is_removed`. `find_attribute` does not see these, `find_removed_attribute` only these.
 - *Choices of the agent:* `[!name]` is an error if there is nothing to take away, as an `override` without anything to override. `[section(FAST)] override f;` is an error if `f` has `[at]`, which is stronger: it needs `[!at, section(FAST)]`. Before, `[at]` was dropped without saying so. An `override` without any attribute is an error for sections, too.
 - *Lost:* `#if` could be between the entries of a section. It cannot be between attributes, but around the whole declaration.
@@ -1113,13 +1113,22 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 - *Library:* `read_port` and `write_port` are `naked inline` (agreed by the owner), so `game.zc` has 4 bytes less. `load_block` also destroys `AF_`, since the routine begins with `INC D` and `EX AF,AF'`; its list did not say so.
 - *Not built:* a warning if the assembly contradicts the promise (D241: an idea for later).
 
-**Proposed, not decided: step 10.3 in parts (2027-01-01).** Variables in a `[noload]` section get addresses, and nothing is stored.
+**Done: `extern section` (10.3, owner, D346).** `[at(0xC000), size(0x1800)] extern section SECOND_SCREEN;` instead of `[noload]`, which is gone. In `zasm`, the word behind the comma is `extern`, too. What comes next is in [zc_rom](zc_rom.md#order).
 
-- *Name:* the owner wants another one than `noload`. Facts: D201 took `noload` instead of `reserve`, and names such as `uninitialized` are wrong, because `boot()` sets the variables (D222, D223). Proposed by the agent: `[nofile]`, as the opposite of `[file("level.bin")]`. `zasm` has the same word (D201).
-- *10.3a* the new name in `zcc`, `zasm`, Studio, examples and documents. *10.3b* the writer: `space` for each variable, also with `[at]`; a start value other than 0 stays a gap until 10.4. *10.3c* a warning that nobody sets the variables to 0; since 10.4 only if the program never calls `boot()` (G5). *10.3d* an example with a second screen on tape. *10.3e* `line_editor.zc` as a ROM, tested on the emulator.
-- *Tried in a scratch copy:* only the gap removed and `noload` written. `line_editor.zc` gives a ROM with 2556 bytes, starts and takes keys. It sets all its variables itself. The font came from the original ROM.
-- *Measured:* a second screen of 6144 bytes in `PROGRAM` makes a tape of 6269 bytes, as an `extern` variable with `[at]` 125.
-- *Known:* if a section with bytes lies behind a `noload` one, the tape or ROM file goes through and has zeros there.
+- *Parser:* `override` and `extern` can stand in front of `section`, in any order. In the tree, a section has `is_external`.
+- *Writer:* each variable is a name and `space SIZE`, also with `place` around it. `zasm` takes no bytes there, not even zeros. Without a variable, the section is left out, as all others.
+- *Start values:* 0 is accepted, also `{ 0, 0 }` and `""`, but nobody writes it yet. Everything else is a gap until 10.4 (`Data::has_start_value`).
+- *A string in it* is `C0813`. This happens with `use section RAM;` for a whole file, where the strings of its variables go to the same section.
+- *Measured:* a second screen of 6144 bytes: the tape has 635 bytes.
+- *Known:* if a section with bytes lies behind an `extern` one, the tape or ROM file goes through and has zeros there.
+- *Not built:* a warning that nobody sets the variables. It comes with the routine that does it (10.4a).
+
+**Done: an `override` with a block keeps the place (owner, D348).** `[at]` and `[section]` stay, as in an `override` with only a name. Found with an interrupt routine: without this, it moved away from 0x0038 without a message.
+
+- *How:* `overridden_functions` has the old function for each new one. `select_places` in `checker/sections.rs` is used for both kinds of `override`.
+- *A routine of the original ROM* keeps its address as well, where the program has no section. This is `C0807`, with the advice `[!at]`. Before, no `[!at]` was needed.
+- *`naked inline`* functions have no place, so they keep nothing.
+- *Not kept:* all other attributes, as they describe the code. An old `[destroys]` could be wrong for the new one (D328).
 
 **To do: the best tiling of a section (owner, 2027-01-01).** If some functions have fixed addresses, the rest goes into the first gap that is large enough, in the order of the source. Find out whether a smarter order leaves fewer gaps. See [optimizations](optimizations.md#the-best-tiling-of-a-section).
 
@@ -1134,7 +1143,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 
 - *No `main`, otherwise not known to be wrong:* `calls`, `conditions`, `memory`, `steps`, `structures`, `z80/foreign`, `z80/spectrum/instructions`. They are for `--run` and `--show`. `pointers` needs more, see above.
 - *Only parts of programs:* `z80/spectrum/sprite`, `circle/library/counter`. `circle/ping` and `circle/pong` need `-L` with their own library.
-- *Wait for a step:* `curve` (numbers with a fraction), `line_editor` (variables in `noload`, step 10.3), `pointers` (`[atreturnaddress]`, put off).
+- *Wait for a step:* `curve` (numbers with a fraction), `line_editor` (can be translated since 10.3; as a ROM with `boot()` in step 10.4), `pointers` (`[atreturnaddress]`, put off).
 - *Mistakes on purpose, to show messages:* `messages`, `names`, `statements`, `types`, `z80/attributes`, `z80/combinations`, `z80/function_types`, `z80/registers`, `z80/spectrum/sections`. They cannot compile; a place of their own would make this clear.
 - A test should compile and start every program, so that this stays so.
 

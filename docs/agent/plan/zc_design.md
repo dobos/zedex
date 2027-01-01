@@ -152,7 +152,7 @@ Rules for `out`:
 | Names of sections in capitals, `section SLOW` (D167) | A convention, as for constants; the compiler does not ask for it. The names are apart from all others, since they only stand where a section is meant | `.text` of GCC: no name in ZC. `__code`: looks like a part of the compiler |
 | Any file can define a section, each once; an undefined one is an error (D107, D115) | The layout of a machine is a file that is imported. The compiler knows no machine | Sections built into the compiler; guards |
 | One section is the `default`; without one, a function without a section is an error (D98, D112) | Each program chooses between comfortable and strict | |
-| `noload` for a section without bytes in the output (D201) | A ROM cannot contain the RAM. Says what happens; the linker of GNU has the same word | `reserve`: means single variables elsewhere. `bss`: also promises 0 |
+| `extern section` for one that is not stored (D346) | A ROM cannot contain the RAM. The word exists already, and always means that the image does not have it | `noload` (D201), the word of the linker of GNU. `reserve`: means single variables elsewhere. `bss`: also promises 0 |
 | `[at(...)]` is stronger than every section (D194) | Who gives an address means it | An error if both are there |
 | `[variables(RAM)]` at a section (D98) | One word makes any file usable in a ROM | An attribute at each variable |
 | Start values are loaded with the program (D120) | The program decides where its variables are, so their place is known. They are not set again at a second start | |

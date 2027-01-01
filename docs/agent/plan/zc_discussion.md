@@ -748,7 +748,7 @@ Questions:
 
 - **F1. A program without any section.** Settled: an error only when code is generated (D192).
 - **F2. `[at(0x0038)]` at a function with a body.** Settled: it overrides every section (D194). `zasm` has to report overlaps.
-- **F3. Entries of a section.** (Attributes since D334, with `at` instead of `start`.) Settled: `start`, `size` (both required), `default`, `readonly`, `noload` (D201), `variables`, `file` (D198); `bank` and `same_as` later (D195).
+- **F3. Entries of a section.** (Attributes since D334, with `at` instead of `start`.) Settled: `start`, `size` (both required), `default`, `readonly`, `noload` (D201, since D346 `extern` in front), `variables`, `file` (D198); `bank` and `same_as` later (D195).
 - **F4. `IX` and `IY` for parameters.** Settled: only for `extern` and `[naked]` (D196).
 - **F5. `[naked]` functions.** Settled (D197).
 - **F6. `noreturn`** and **`interrupt`** (R35, R36). Settled (D199, D200).
@@ -781,7 +781,7 @@ Questions:
 - **G2. Where is the condition of a loop?** Settled: behind the body (D215).
 - **G3. `switch`.** Settled: one step, the target chooses how (D216).
 - **G4. A global variable without a start value.** Settled: 0 (D222).
-- **G5. The routine for variables in `noload` sections.** Settled: it clears those that are 0 and copies the start values of all others from the ROM (D223), with two blocks for each section (D225). It is `boot()`, and the program calls it (D224). A warning if the call
+- **G5. The routine for variables in `extern` sections** (D346, was `noload`). Settled: it clears those that are 0 and copies the start values of all others from the ROM (D223), with two blocks for each section (D225). It is `boot()`, and the program calls it (D224). A warning if the call
   is missing comes with the generator.
 - **G6. When does a function write a result that is a struct?** Settled: at the very end, when it has read all that it needs. So `x = multiply(x, y)` needs no second place, although `x` is argument and result (R44 had a temporary place here).
   At each `return`, the compiler takes care of it. For `extern` and `[naked]` functions, it expects the same; `[careful]` makes a copy (D228).

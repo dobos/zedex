@@ -91,7 +91,7 @@ Every message has a number that never changes, even if its text does:
 | `Z0606` | The section or the memory is full. |
 | `Z0607` | Two lines need the same memory. |
 | `Z0608` | A setting of a section is wrong or missing. |
-| `Z0609` | The section is `noload`: it only gives addresses and cannot have bytes. |
+| `Z0609` | The section is `extern`: it only gives addresses and cannot have bytes. |
 | `Z0610` | The addresses are different after each calculation, because an `if` depends on them. |
 
 ## Macros and repetitions

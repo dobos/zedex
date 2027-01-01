@@ -33,7 +33,7 @@ fn run_calls(source: &str, calls: &[&str]) -> Vec<String> {
 #[test]
 fn verify_zeros() {
     let source = "[at(0), size(100), default, variables(RAM)] \
-        section ROM; [at(200), size(100), noload] section RAM; \
+        section ROM; [at(200), size(100)] extern section RAM; \
         u16 a; u8[20] b; u8 f() { static u8 n; return n++; } \
         u16 get() { return a + b[19]; }";
     let results = run_calls(source, &["get()", "f()", "f()"]);

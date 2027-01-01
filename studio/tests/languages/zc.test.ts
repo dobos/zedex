@@ -139,6 +139,11 @@ test("types are found by their place", async () => {
                 "override=modifier section=storage.type.section A=section",
         ],
         [
+            "[at(5)]\nextern section A;",
+            "at=attribute 5=number " +
+                "extern=modifier section=storage.type.section A=section",
+        ],
+        [
             "override naked inline void stop() {",
             "override=modifier naked=modifier inline=modifier void=type " +
                 "stop=function",
