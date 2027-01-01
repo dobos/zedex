@@ -119,9 +119,9 @@ type_name      = "void" | "bool" | "char" | "str" | "u8" | "i8" | "u16" | "i16" 
 file           = {# import } [ "use" "section" NAME ";" ] {# declaration } ;
 import         = "import" ( STRING | LIBRARY_PATH ) ";" ;
 declaration    = section | enumeration | alias
-               | { attributes } ( structure | function_type | function | adjustment | variable ) ;
+               | { attributes } ( structure | function_type | function | name_override | variable ) ;
 
-section        = "section" NAME "{" {# section_entry } "}" ;
+section        = [ "override" ] "section" NAME "{" {# section_entry } "}" ;
 section_entry  = ( NAME | "default" ) [ "=" expression ] ";" ;
 enumeration    = "enum" "{" {# enum_value "," } enum_value [ "," {# enum_value "," } ] "}" ;
 enum_value     = NAME [ "=" expression ] ;
@@ -134,7 +134,7 @@ function       = [ "override" ] ( "extern" function_head ";" | [ "inline" ] func
 function_head  = type NAME "(" [ parameter { "," parameter } ] ")" ;
 parameter      = { attributes } [ "in" | "out" ] type NAME ;
 
-adjustment     = "override" NAME ";" ;
+name_override  = "override" NAME ";" ;
 
 function_type  = "function" type NAME
                  "(" [ type_parameter { "," type_parameter } ] ")" ";" ;
@@ -147,8 +147,9 @@ attribute      = ( NAME | "section" ) [ "(" expression { "," expression } ")" ] 
 - No `;` stands behind the `}` of `struct`, `enum` and `section`.
 - Attributes are words, not keywords: `[at(0x1601), register(HL)]`. Which ones exist, and where, is checked later.
 - An `extern` function has no block, because it exists already. No other function can be declared without one: the order of declarations does not matter.
-- `override` replaces the function with the same name, usually one of a library (D290). It can also stand behind `extern` or `inline`, as the order of such words does not matter in C#.
-- An `adjustment` such as `[section(FAST)] override print_at;` moves a function that is declared somewhere else. Everything else about it stays.
+- `override` in front of a function means that it counts instead of the other one with the same name, usually one of a library (D290). It can also stand behind `extern` or `inline`, as the order of such words does not matter in C#.
+- A `name_override` such as `[section(FAST)] override print_at;` gives other attributes to a function or variable that is declared somewhere else. Everything else about it stays.
+- `override section PROGRAM { size = 0x4000; }` changes the entries that are named there. The others stay.
 - A `function_type` is the type of a function pointer: `function void key_callback(u8 key);`, then `key_callback handler = on_key;` and `handler(5);`. Its parameters need no names (D227).
 - Without parameters, the brackets are empty: `void f()`. `(void)`, as in C, is an error, also in a `function_type`.
 - `[naked] [at(0)]` and `[naked, at(0)]` mean the same. The same attribute twice is an error, which is checked later.

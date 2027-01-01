@@ -9,12 +9,6 @@
 
 import <rom.zc>;
 
-section PROGRAM {
-    start = 0x8000;
-    size = 0x7F58;
-    default;
-}
-
 char to_capital(char letter) {
     bool is_small = letter >= 'a' && letter <= 'z';
 

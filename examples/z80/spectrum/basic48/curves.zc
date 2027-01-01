@@ -9,14 +9,6 @@
 import <arithmetic.zc>;
 import <rom.zc>;
 
-// Beside BASIC, a program can have this part of the memory; see
-// ../instructions.zc.
-section PROGRAM {
-    start = 0x8000;
-    size = 0x7F58;
-    default;
-}
-
 // The height of a curve at x. 0 is at the bottom.
 function u8 curve_callback(u8 x);
 

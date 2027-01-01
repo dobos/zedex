@@ -52,7 +52,7 @@ use crate::messages::{
     MessageKind, Place, Problem, apply_levels, combine_problems,
 };
 use crate::program::Program;
-use crate::tree::{Adjustment, AllowanceKind, Storage};
+use crate::tree::{AllowanceKind, Override, Storage};
 
 mod attributes;
 pub(crate) mod checked;
@@ -105,11 +105,14 @@ pub struct Checker<'a> {
     /// The same for sections, whose names are only used for sections.
     sections: BTreeMap<&'a str, usize>,
     /// All functions with `override`.
-    overrides: Vec<usize>,
+    function_overrides: Vec<usize>,
+    /// All sections with `override`.
+    section_overrides: Vec<usize>,
     /// Each `override` with only a name, and its file.
-    adjustments: Vec<(usize, &'a Adjustment)>,
-    /// The same by the symbol of the function, without mistakes.
-    adjusted: BTreeMap<usize, (usize, &'a Adjustment)>,
+    attribute_overrides: Vec<(usize, &'a Override)>,
+    /// Those that say where something is, by the symbol of the function or
+    /// variable.
+    overridden_places: BTreeMap<usize, (usize, &'a Override)>,
 
     // Answers, by the place on the list. Nothing stands for a mistake.
     types: BTreeMap<usize, Option<KnownType>>,
@@ -210,9 +213,10 @@ impl<'a> Checker<'a> {
             symbols: vec![],
             names: BTreeMap::new(),
             sections: BTreeMap::new(),
-            overrides: vec![],
-            adjustments: vec![],
-            adjusted: BTreeMap::new(),
+            function_overrides: vec![],
+            section_overrides: vec![],
+            attribute_overrides: vec![],
+            overridden_places: BTreeMap::new(),
             types: BTreeMap::new(),
             values: BTreeMap::new(),
             layouts: BTreeMap::new(),
@@ -232,8 +236,8 @@ impl<'a> Checker<'a> {
             problems: vec![vec![]; program.sources.len()],
         };
         checker.collect_names();
-        checker.exchange_functions();
-        checker.apply_adjustments();
+        checker.apply_function_overrides();
+        checker.apply_attribute_overrides();
         for index in 0..checker.symbols.len() {
             checker.resolve_symbol(index);
         }

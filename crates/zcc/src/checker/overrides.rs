@@ -1,4 +1,16 @@
-//! Functions that replace others.
+//! `override`: changing what is declared somewhere else, usually in a library.
+//!
+//! | Written as | What it changes |
+//! |---|---|
+//! | `override void print(...) { ... }` | the whole function |
+//! | `[section(FAST)] override print_at;` | where a function or variable is |
+//! | `override section PROGRAM { size = 0x4000; }` | single entries |
+//!
+//! Each time, there has to be exactly one declaration with `override` and
+//! exactly one without. So the order of the files never decides, and what an
+//! override does not mention stays as it is.
+//!
+//! # Whole functions
 //!
 //! ```text
 //! import <rom.zc>;                                has a function print
@@ -8,28 +20,21 @@
 //! The function of the library is gone then, also for the library itself. This
 //! happens before any name is looked up, so nothing else has to know about it.
 //!
-//! There has to be exactly one function with `override` and exactly one
-//! without. So the order of the files never decides.
-//!
 //! The new function has to fit the calls of the old one: the same types, and
 //! the same registers for them; see `function_types`. Assembly can have such a
 //! call. Which registers *change* can be different, as the compiler looks at
-//! the new function for each call. Only assembly does not, so there is a
+//! the new function for each call. Assembly does not, and neither does the
+//! `[changes]` of a function whose assembly calls it, so there is a
 //! warning if it calls the function.
-//!
-//! An `override` with only a name keeps the function and moves it:
-//!
-//! ```text
-//! [section(FAST)] override print_at;
-//! ```
 
-use super::names::SymbolKind;
+use super::attributes::find_attribute;
+use super::names::{Symbol, SymbolKind};
 use super::{Checker, Position};
 use crate::messages::{MessageKind, Place};
-use crate::tree::{Function, StatementKind};
+use crate::tree::{Function, Override, StatementKind, Storage};
 
-/// A replacement is a function with `override` and the one that it replaces.
-struct Replacement {
+/// A function override is a function with `override` and the one that is gone.
+struct FunctionOverride {
     /// The symbol of the new function.
     new: usize,
     /// The symbol of the old one.
@@ -39,30 +44,30 @@ struct Replacement {
 }
 
 impl Checker<'_> {
-    /// Replace all functions for which there is one with `override`.
+    /// Give the names of functions to those with `override`.
     ///
     /// # Details
-    /// All names move first. A type can depend on a function that is replaced,
-    /// as `u8[get_size()]` does, so nothing can be compared before.
-    pub(super) fn exchange_functions(&mut self) {
-        let mut replacements: Vec<Replacement> = Vec::new();
-        for new in self.overrides.clone() {
+    /// All names move first. A type can depend on a function that is
+    /// overridden, as `u8[get_size()]` does, so nothing can be compared before.
+    pub(super) fn apply_function_overrides(&mut self) {
+        let mut overrides: Vec<FunctionOverride> = Vec::new();
+        for new in self.function_overrides.clone() {
             let place = self.enter_override(new);
             let name = self.symbols[new].name;
             let Some(old) = self.names.get(name).copied() else {
                 let text = format!(
-                    "there is no other function {name} that this one could \
-                     replace; is an import missing?"
+                    "there is no other function {name} to override; is an \
+                     import missing?"
                 );
-                self.report(place, MessageKind::NothingReplaced, text);
+                self.report(place, MessageKind::NothingOverridden, text);
                 self.names.insert(name, new);
                 continue;
             };
             let location = self.locate_symbol(old);
             let SymbolKind::Function(function) = self.symbols[old].kind else {
                 let text = format!(
-                    "{name} is {}, declared {location}; override only \
-                     replaces a function",
+                    "{name} is {}, declared {location}, so a function \
+                     cannot override it",
                     self.symbols[old].kind.describe()
                 );
                 self.report(place, MessageKind::TakenName, text);
@@ -77,28 +82,28 @@ impl Checker<'_> {
                 continue;
             }
             self.names.insert(name, new);
-            replacements.push(Replacement {
+            overrides.push(FunctionOverride {
                 new,
                 old,
                 lost: self.find_change_difference(new, old),
             });
         }
-        for replacement in &replacements {
-            self.verify_replacement(replacement);
+        for found in &overrides {
+            self.verify_override(found);
         }
         // Only now it is known which functions are left.
-        for replacement in &replacements {
-            self.warn_lost_registers(replacement);
+        for found in &overrides {
+            self.warn_lost_registers(found);
         }
     }
 
     /// Warn if assembly calls a function that changes more registers than the
-    /// one that it replaces.
+    /// one that it overrides.
     ///
     /// # Arguments
-    /// * `replacement` - Both functions.
-    fn warn_lost_registers(&mut self, replacement: &Replacement) {
-        let Replacement { new, lost, .. } = replacement;
+    /// * `found` - Both functions.
+    fn warn_lost_registers(&mut self, found: &FunctionOverride) {
+        let FunctionOverride { new, lost, .. } = found;
         let new = *new;
         let name = self.symbols[new].name;
         if self.names.get(name) != Some(&new) {
@@ -126,84 +131,150 @@ impl Checker<'_> {
         self.warn(place, MessageKind::LostRegister, text);
     }
 
-    /// Find the functions that an `override` with only a name moves.
-    pub(super) fn apply_adjustments(&mut self) {
-        for (source, adjustment) in self.adjustments.clone() {
+    /// Find what each `override` with only a name belongs to.
+    pub(super) fn apply_attribute_overrides(&mut self) {
+        for (source, changed) in self.attribute_overrides.clone() {
             self.position = Position {
                 source,
                 ..Position::default()
             };
-            let name = &adjustment.name;
-            let place = adjustment.place;
-            let Some((index, symbol)) = self.find_symbol(name) else {
-                let text = format!(
-                    "there is no function {name} that could be moved; is an \
-                     import missing?"
-                );
-                self.report(place, MessageKind::NothingReplaced, text);
+            if let Some((place, kind, text)) = self.find_wrong_override(changed)
+            {
+                self.report(place, kind, text);
                 continue;
-            };
-            let location = self.locate_symbol(index);
-            let (kind, text) = match symbol.kind {
-                SymbolKind::Function(_)
-                    if let Some((_, other)) = self.adjusted.get(&index) =>
-                {
-                    let text = format!(
-                        "there is another override for {name} with the name \
-                         alone, in line {}; only one is possible",
-                        other.place.line
-                    );
-                    (MessageKind::TakenName, text)
-                }
-                SymbolKind::Function(function) if function.is_override => {
-                    let text = format!(
-                        "{name} has an override already, {location}; write \
-                         the attribute there"
-                    );
-                    (MessageKind::TakenName, text)
-                }
-                SymbolKind::Function(function) if function.body.is_none() => {
-                    let text = format!(
-                        "{name} is extern, {location}: its code exists \
-                         already and cannot be moved"
-                    );
-                    (MessageKind::WrongName, text)
-                }
-                SymbolKind::Function(_) if adjustment.attributes.is_empty() => {
-                    let text = format!(
-                        "this changes nothing; [section(NAME)] in front says \
-                         where {name} goes, and a new function needs a type, \
-                         parameters and a block"
-                    );
-                    (MessageKind::WrongAttribute, text)
-                }
-                SymbolKind::Function(_) => {
-                    self.adjusted.insert(index, (source, adjustment));
-                    continue;
-                }
-                kind => {
-                    let text = format!(
-                        "{name} is {}, declared {location}; override is only \
-                         for functions",
-                        kind.describe()
-                    );
-                    (MessageKind::WrongName, text)
-                }
-            };
-            self.report(place, kind, text);
+            }
+            let has_place = ["at", "section"].iter().any(|name| {
+                find_attribute(&changed.attributes, name).is_some()
+            });
+            if has_place
+                && let Some((index, _)) = self.find_symbol(&changed.name)
+            {
+                self.overridden_places.insert(index, (source, changed));
+            }
         }
     }
 
-    /// Check that a function fits all calls of the one that it replaces.
+    /// Find the mistake in an `override` with only a name.
     ///
     /// # Arguments
-    /// * `replacement` - Both functions.
+    /// * `changed` - The override, in the current file.
+    ///
+    /// # Returns
+    /// The place, kind and text of the message, or nothing if it is right.
+    fn find_wrong_override(
+        &mut self,
+        changed: &Override,
+    ) -> Option<(Place, MessageKind, String)> {
+        let Override {
+            attributes,
+            name,
+            place,
+        } = changed;
+        let Some((index, symbol)) = self.find_symbol(name) else {
+            let text = format!(
+                "there is no {name} to override; is an import missing?"
+            );
+            return Some((*place, MessageKind::NothingOverridden, text));
+        };
+        let location = self.locate_symbol(index);
+        let is_external = match symbol.kind {
+            SymbolKind::Function(function) if function.is_override => {
+                let text = format!(
+                    "{name} has an override already, {location}; write the \
+                     attributes there"
+                );
+                return Some((*place, MessageKind::TakenName, text));
+            }
+            SymbolKind::Function(function) => function.body.is_none(),
+            SymbolKind::Variable(variables, _)
+                if !self.is_number_constant(index) =>
+            {
+                variables.storage == Storage::External
+            }
+            kind => {
+                let text = format!(
+                    "{name} is {}, declared {location}, and has no place in \
+                     memory",
+                    kind.describe()
+                );
+                return Some((*place, MessageKind::WrongName, text));
+            }
+        };
+        if let Some((other, found)) = self.overridden_places.get(&index) {
+            let path = self.program.sources[*other].path.display();
+            let text = format!(
+                "there is another override for {name}, in {path}:{}; only \
+                 one is possible",
+                found.place.line
+            );
+            return Some((*place, MessageKind::TakenName, text));
+        }
+        if attributes.is_empty() {
+            let text = format!(
+                "this changes nothing; [section(NAME)] or [at(ADDRESS)] in \
+                 front says where {name} is"
+            );
+            return Some((*place, MessageKind::WrongAttribute, text));
+        }
+        let section = find_attribute(attributes, "section")?;
+        is_external.then(|| {
+            let text = format!(
+                "{name} is extern, {location}: it exists already, so it only \
+                 has an address, [at(ADDRESS)]"
+            );
+            (section.place, MessageKind::WrongAttribute, text)
+        })
+    }
+
+    /// Change the entries of each section for which there is an `override`.
+    pub(super) fn apply_section_overrides(&mut self) {
+        let mut earlier: Vec<usize> = Vec::new();
+        for new in self.section_overrides.clone() {
+            let Symbol {
+                name, place, kind, ..
+            } = self.symbols[new];
+            self.enter_symbol_file(new);
+            let SymbolKind::Section(section) = kind else {
+                continue;
+            };
+            let mut others = earlier.iter().copied();
+            if let Some(other) =
+                others.find(|other| self.symbols[*other].name == name)
+            {
+                let text = format!(
+                    "there is another override for {name} {}; only one is \
+                     possible",
+                    self.locate_symbol(other)
+                );
+                self.report(place, MessageKind::TakenName, text);
+                continue;
+            }
+            earlier.push(new);
+            let old = self.sections.get(name).copied();
+            let area = old.and_then(|old| self.areas.get(&old)).cloned();
+            let (Some(old), Some(area)) = (old, area) else {
+                let text = format!(
+                    "there is no other section {name} to override; is an \
+                     import missing?"
+                );
+                self.report(place, MessageKind::NothingOverridden, text);
+                continue;
+            };
+            let area = self.check_entries(section, area);
+            self.areas.insert(old, area);
+        }
+    }
+
+    /// Check that a function fits all calls of the one that it overrides.
+    ///
+    /// # Arguments
+    /// * `found` - Both functions.
     ///
     /// # Details
     /// If it does not fit, that is reported, and the old one gets its name
     /// back. Otherwise each of its calls would be reported, too.
-    fn verify_replacement(&mut self, replacement: &Replacement) {
-        let Replacement { new, old, .. } = *replacement;
+    fn verify_override(&mut self, found: &FunctionOverride) {
+        let FunctionOverride { new, old, .. } = *found;
         let place = self.enter_override(new);
         let name = self.symbols[new].name;
         let is_interrupt = self.has_attribute(new, "interrupt");
@@ -218,12 +289,12 @@ impl Checker<'_> {
         if let Some(difference) = difference {
             let location = self.locate_symbol(old);
             let text = format!(
-                "this {name} cannot replace the one {location}: {difference}"
+                "this {name} cannot override the one {location}: {difference}"
             );
             self.report(place, MessageKind::WrongType, text);
             self.names.insert(name, old);
         } else if let SymbolKind::Function(function) = self.symbols[old].kind {
-            self.symbols[old].kind = SymbolKind::Replaced(function);
+            self.symbols[old].kind = SymbolKind::Overridden(function);
         }
     }
 
@@ -235,12 +306,8 @@ impl Checker<'_> {
     /// # Returns
     /// Where its name is.
     fn enter_override(&mut self, index: usize) -> Place {
-        let symbol = self.symbols[index];
-        self.position = Position {
-            source: symbol.source,
-            ..Position::default()
-        };
-        symbol.place
+        self.enter_symbol_file(index);
+        self.symbols[index].place
     }
 }
 

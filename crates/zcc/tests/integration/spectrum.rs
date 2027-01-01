@@ -234,7 +234,6 @@ fn verify_centered() {
 #[test]
 fn verify_print() {
     let source = "import <rom.zc>;
-        section PROGRAM { start = 0x8000; size = 0x7F58; default; }
         const str TITLE = \"Dr.\";
         str[8] name = \"Ada\"; struct Entry { str[6] title; u8 count; }
         Entry entry = { \"abc\", 7 };
@@ -321,7 +320,7 @@ fn verify_people() {
     }
 }
 
-/// Verify functions that replace those of the library. Its own assembly and
+/// Verify functions that override those of the library. Its own assembly and
 /// the operators call them, too.
 #[test]
 fn verify_overrides() {
@@ -334,15 +333,18 @@ fn verify_overrides() {
 
     let source = "import <rom.zc>;
         import <multiply.zc>;
-        section PROGRAM { start = 0x8000; size = 0x4000; default; }
+        override section PROGRAM { size = 0x4000; }
         section FAST { start = 0xC000; size = 0x100; }
         [section(FAST)] override print_str;
+        [section(FAST)] override TABLE;
+        const u8[2] TABLE = { 9, 2 };
         [naked, changes(AF)] override u8 multiply_u8(
             [register(A)] u8 left, [register(L)] u8 right
         ) { asm { SUB L
                   RET } }
         void print_product(u8 left, u8 right) { print($\"{left * right}\"); }
-        void main() { clear_screen(); open_stream(2); print_product(9, 2); }";
+        void main() { clear_screen(); open_stream(2);
+            print_product(TABLE[0], TABLE[1]); }";
     let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     let path = directory.join("override_operator.zc");
     fs::write(&path, source).unwrap();
@@ -352,6 +354,8 @@ fn verify_overrides() {
     assert_eq!(read_line(machine, &rom, 0), "7");
     // LD A,(HL), the first instruction of print_str.
     assert_eq!(machine.peek_memory(0xC000), 0x7E);
+    // The table is behind it.
+    assert_eq!(machine.peek_memory(0xC007), 9);
 }
 
 /// Verify second buffers from the library, and that BASIC has the last word if
@@ -365,7 +369,6 @@ fn verify_second_buffers() {
             import <rom.zc>;
             import <strings.zc>;
             import <strbuffer.zc>;
-            section PROGRAM {{ start = 0x8000; size = 0x7F58; default; }}
             str[200] line = \"Ada\";
             void frame(str text) {{ text = \"[\" + text + ']'; }}
             void nest(u8 depth) {{

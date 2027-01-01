@@ -3,12 +3,6 @@
 import <rom.zc>;
 import <float.zc>;
 
-section PROGRAM {
-    start = 0x8000;
-    size = 0x1000;
-    default;
-}
-
 const float STEP = 0.02454;                 // a full circle has 256 steps
 
 void main() {

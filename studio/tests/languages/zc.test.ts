@@ -130,6 +130,14 @@ test("types are found by their place", async () => {
         ],
         ["read(out key);", "read=function out=modifier key=name"],
         [
+            "[section(A)] override f;",
+            "section=attribute A=section override=modifier f=name",
+        ],
+        [
+            "override section A {\n    size = 9;\n}",
+            "override=modifier section=storage.type.section A=section size=member 9=number",
+        ],
+        [
             "override inline void stop() {",
             "override=modifier inline=modifier void=type stop=function",
         ],

@@ -288,16 +288,18 @@ pub enum DeclarationKind {
     /// `section ROM { start = 0; }`
     Section(Section),
     /// `[section(ROM)] override f;`
-    Adjustment(Adjustment),
+    Override(Override),
 }
 
-/// An adjustment moves a function that is declared somewhere else, usually in
-/// a library. Everything else about the function stays.
+/// An override with only a name gives other attributes to a function or a
+/// variable that is declared somewhere else, usually in a library. Everything
+/// else about it stays. An override of a whole function is a `Function`, and
+/// one of a section is a `Section`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Adjustment {
-    /// The attributes in front, which count instead of those of the function.
+pub struct Override {
+    /// The attributes in front.
     pub attributes: Vec<Attribute>,
-    /// The name of the function.
+    /// The name of the function or variable.
     pub name: String,
     /// Where its name is.
     pub place: Place,
@@ -345,6 +347,8 @@ pub struct Section {
     pub name: String,
     /// What it is like, such as `start = 0x8000` or `default`.
     pub entries: Vec<NamedValue>,
+    /// Whether it overrides entries of the other section with its name.
+    pub is_override: bool,
     /// Where its name is.
     pub place: Place,
 }
@@ -356,7 +360,7 @@ pub struct Function {
     pub attributes: Vec<Attribute>,
     /// Whether its code replaces each call.
     pub is_inline: bool,
-    /// Whether it replaces the other function with its name.
+    /// Whether it overrides the other function with its name.
     pub is_override: bool,
     /// The type of its result, `void` for none.
     pub result: Type,

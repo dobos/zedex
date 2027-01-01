@@ -19,6 +19,9 @@
 //! A variable that is found by 3 or 4 goes on to the section behind
 //! `variables =`, if there is one. Constants stay with the functions.
 //!
+//! `override section ROM { size = 0x2000; }` changes single entries of a
+//! section, usually of one in a library, before anything is compared.
+//!
 //! What has none of these has no place. That is only a mistake when code is
 //! generated, so that a file of a library can be checked alone.
 
@@ -78,15 +81,18 @@ impl Checker<'_> {
     pub(super) fn check_sections(&mut self) {
         let program = self.program;
         for index in 0..self.symbols.len() {
-            if let SymbolKind::Section(section) = self.symbols[index].kind {
+            if let SymbolKind::Section(section) = self.symbols[index].kind
+                && !section.is_override
+            {
                 self.enter_symbol_file(index);
-                let area = self.check_entries(section);
+                let area = self.check_entries(section, Area::default());
                 // A second one with this name was reported with the names.
                 if self.sections.get(&*section.name) == Some(&index) {
                     self.areas.insert(index, area);
                 }
             }
         }
+        self.apply_section_overrides();
         self.verify_areas();
         for (source, file) in program.sources.iter().enumerate() {
             self.position = Position {
@@ -109,7 +115,7 @@ impl Checker<'_> {
     ///
     /// # Arguments
     /// * `index` - The symbol.
-    fn enter_symbol_file(&mut self, index: usize) {
+    pub(super) fn enter_symbol_file(&mut self, index: usize) {
         self.position = Position {
             source: self.symbols[index].source,
             ..Position::default()
@@ -120,11 +126,16 @@ impl Checker<'_> {
     ///
     /// # Arguments
     /// * `section` - The section.
+    /// * `area` - What is known without them. For an override, that is what
+    ///   the entries of the other section say.
     ///
     /// # Returns
-    /// What they say.
-    fn check_entries(&mut self, section: &Section) -> Area {
-        let mut area = Area::default();
+    /// The same with what they say.
+    pub(super) fn check_entries(
+        &mut self,
+        section: &Section,
+        mut area: Area,
+    ) -> Area {
         let mut found: Vec<&str> = Vec::new();
         for entry in &section.entries {
             if found.contains(&&*entry.name) {
@@ -136,7 +147,7 @@ impl Checker<'_> {
             self.check_entry(entry, &mut area);
         }
         for name in ["start", "size"] {
-            if !found.contains(&name) {
+            if !found.contains(&name) && !section.is_override {
                 let text = format!("{} needs a {name}", section.name);
                 self.report(section.place, MessageKind::WrongEntry, text);
             }
@@ -248,17 +259,17 @@ impl Checker<'_> {
         let indexes: Vec<_> = self.areas.keys().copied().collect();
         let mut default: Option<usize> = None;
         for (count, index) in indexes.iter().copied().enumerate() {
-            self.enter_symbol_file(index);
-            let symbol = self.symbols[index];
             let area = self.areas[&index].clone();
             if area.is_default {
                 if let Some(first) = default {
+                    let (own, other) = self.select_reported(index, first);
                     let text = format!(
-                        "{} is the default already, declared {}",
-                        self.symbols[first].name,
-                        self.locate_symbol(first)
+                        "{} is the default already, {}",
+                        self.symbols[other].name,
+                        self.locate_section(other)
                     );
-                    self.report(symbol.place, MessageKind::WrongSection, text);
+                    let place = self.symbols[own].place;
+                    self.report(place, MessageKind::WrongSection, text);
                 } else {
                     default = Some(index);
                 }
@@ -269,17 +280,72 @@ impl Checker<'_> {
                 else {
                     continue;
                 };
+                let (own, other) = self.select_reported(index, other);
                 let text = format!(
-                    "{} and {}, declared {}, need the same memory: \
-                     0x{start:04X} to 0x{end:04X}",
-                    symbol.name,
+                    "{} needs the same memory as {}, 0x{start:04X} to \
+                     0x{end:04X}; {} is {}",
+                    self.symbols[own].name,
                     self.symbols[other].name,
-                    self.locate_symbol(other)
+                    self.symbols[other].name,
+                    self.locate_section(other)
                 );
-                self.report(symbol.place, MessageKind::WrongSection, text);
+                let place = self.symbols[own].place;
+                self.report(place, MessageKind::WrongSection, text);
             }
         }
         self.default_section = default;
+    }
+
+    /// Select which of two sections gets a message about both, and go to its
+    /// file. It is not the one of a library, which is right for others.
+    ///
+    /// # Arguments
+    /// * `index` - The symbol of one section.
+    /// * `other` - That of the other one, which comes first on the list.
+    ///
+    /// # Returns
+    /// The symbol for the message, and that of the other one.
+    fn select_reported(
+        &mut self,
+        index: usize,
+        other: usize,
+    ) -> (usize, usize) {
+        let is_swapped = self.is_in_library(index);
+        let (own, other) = if is_swapped && !self.is_in_library(other) {
+            (other, index)
+        } else {
+            (index, other)
+        };
+        self.enter_symbol_file(own);
+        (own, other)
+    }
+
+    /// Check whether a symbol is declared in a library.
+    ///
+    /// # Arguments
+    /// * `index` - The symbol.
+    ///
+    /// # Returns
+    /// True if it is.
+    fn is_in_library(&self, index: usize) -> bool {
+        self.program.sources[self.symbols[index].source].is_library
+    }
+
+    /// Describe where a section is declared, and how to change it if it is in
+    /// a library.
+    ///
+    /// # Arguments
+    /// * `index` - The symbol.
+    ///
+    /// # Returns
+    /// Words such as `declared in line 5`.
+    fn locate_section(&self, index: usize) -> String {
+        let text = format!("declared {}", self.locate_symbol(index));
+        if !self.is_in_library(index) {
+            return text;
+        }
+        let name = self.symbols[index].name;
+        format!("{text}; override section {name} {{ ... }} can change it")
     }
 
     /// Find a section by its name.
@@ -309,19 +375,19 @@ impl Checker<'_> {
     fn find_placement(&mut self, index: usize) -> Option<Placement> {
         let symbol = self.symbols[index];
         let base = self.find_base_section();
+        let mut place = symbol.place;
+        let mut overridden = None;
+        if let Some((source, found)) = self.overridden_places.get(&index) {
+            self.position.source = *source;
+            place = found.place;
+            overridden = Some(&found.attributes[..]);
+        }
         match symbol.kind {
             SymbolKind::Function(function) => {
-                let mut place = symbol.place;
-                let mut attributes = &function.attributes;
-                if let Some((source, found)) = self.adjusted.get(&index) {
-                    self.position.source = *source;
-                    place = found.place;
-                    attributes = &found.attributes;
-                }
                 let contents = Contents {
                     name: symbol.name,
                     place,
-                    attributes,
+                    attributes: overridden.unwrap_or(&function.attributes),
                     is_changed: false,
                     has_bytes: true,
                 };
@@ -333,7 +399,8 @@ impl Checker<'_> {
                 let is_external = variables.storage == Storage::External;
                 self.place_variable(
                     variable,
-                    &variables.attributes,
+                    place,
+                    overridden.unwrap_or(&variables.attributes),
                     known.as_ref(),
                     base,
                     is_external,
@@ -473,13 +540,15 @@ impl Checker<'_> {
             Some(Placement::Section(section)) => Some(*section),
             _ => self.find_base_section(),
         };
-        self.place_variable(variable, attributes, known, base, false)
+        let place = variable.place;
+        self.place_variable(variable, place, attributes, known, base, false)
     }
 
     /// Find the place of a variable.
     ///
     /// # Arguments
     /// * `variable` - Its name and value.
+    /// * `place` - Where mistakes are reported, in the current file.
     /// * `attributes` - Its attributes.
     /// * `known` - Its type, or nothing after a mistake.
     /// * `base` - Where all goes that has no attribute.
@@ -490,6 +559,7 @@ impl Checker<'_> {
     fn place_variable(
         &mut self,
         variable: &NamedValue,
+        place: Place,
         attributes: &[Attribute],
         known: Option<&KnownType>,
         base: Option<usize>,
@@ -508,7 +578,7 @@ impl Checker<'_> {
         }
         let contents = Contents {
             name: &variable.name,
-            place: variable.place,
+            place,
             attributes,
             is_changed,
             has_bytes: variable.value.is_some(),

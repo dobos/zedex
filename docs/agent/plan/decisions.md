@@ -367,3 +367,6 @@ Move each item to "Settled", with the date, once agreed.
 | D327 | ZC: `import <strings.zc> use section SLOW;` puts a file into a section (owner). To be built together with the banks. Changes D112, where only the file itself could say it | 2027-01-01 |
 | D328 | ZC: `[changes]` of a function with `override` does not have to match that of the old one (owner). Changes D290 in this point. The agent added the warning `C1013` for functions that assembly calls. **Built** | 2027-01-01 |
 | D329 | ZC: `[section(FAST)] override print_at;` moves a function of a library without repeating it (owner agreed to the proposal). What else can be changed in this way is open. **Built** | 2027-01-01 |
+| D330 | ZC: the section `PROGRAM` is in `rom.zc`, and `override section PROGRAM { size = 0x4000; }` changes only the entries that it names (owner). Answers the open point of D326. **Built** | 2027-01-01 |
+| D331 | ZC: an `override` with only a name also works for variables and tables, and only changes the attributes that it gives (owner). That only `[section]` and `[at]` are possible is the choice of the agent. One word for everything: override (owner). **Built** | 2027-01-01 |
+| D332 | ZC has nothing of its own for `RST`: who uses the Z80 in this way writes assembly (owner), because ZC should fit more modern processors later | 2027-01-01 |

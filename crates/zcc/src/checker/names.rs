@@ -7,8 +7,8 @@
 //! declared again, the first one counts, and the other one is reported. It is
 //! on the list all the same, so that mistakes in it are found.
 //!
-//! A function with `override` is on the list, too, but its name is not taken.
-//! It gets it in `overrides`, when all names are known.
+//! A function or section with `override` is on the list, too, but its name is
+//! not taken. What it means is found in `overrides`, when all names are known.
 //!
 //! Sections have a table of their own. Their names only stand where nothing
 //! else is possible, such as in `[section(CODE)]`, so `code` can still be the
@@ -40,9 +40,9 @@ pub(super) struct Symbol<'a> {
 pub(super) enum SymbolKind<'a> {
     /// A function.
     Function(&'a Function),
-    /// A function that another one with `override` replaces. It is as if it
-    /// were not there.
-    Replaced(&'a Function),
+    /// A function for which there is another one with `override`. It is as if
+    /// it were not there.
+    Overridden(&'a Function),
     /// The type of a function pointer.
     FunctionType(&'a Function),
     /// A variable or a `const`. The declaration can have others, too.
@@ -64,7 +64,7 @@ impl SymbolKind<'_> {
     /// The word with its article.
     pub fn describe(self) -> &'static str {
         match self {
-            Self::Function(_) | Self::Replaced(_) => "a function",
+            Self::Function(_) | Self::Overridden(_) => "a function",
             Self::Variable(variables, _) if variables.wanted.is_read_only() => {
                 "a constant"
             }
@@ -130,8 +130,9 @@ impl<'a> Checker<'a> {
                 let kind = SymbolKind::Section(section);
                 self.add_symbol(&section.name, section.place, kind);
             }
-            DeclarationKind::Adjustment(adjustment) => {
-                self.adjustments.push((self.position.source, adjustment));
+            DeclarationKind::Override(changed) => {
+                let source = self.position.source;
+                self.attribute_overrides.push((source, changed));
             }
         }
     }
@@ -155,9 +156,16 @@ impl<'a> Checker<'a> {
             place,
             kind,
         });
-        if matches!(kind, SymbolKind::Function(own) if own.is_override) {
-            self.overrides.push(index);
-            return;
+        match kind {
+            SymbolKind::Function(own) if own.is_override => {
+                self.function_overrides.push(index);
+                return;
+            }
+            SymbolKind::Section(own) if own.is_override => {
+                self.section_overrides.push(index);
+                return;
+            }
+            _ => {}
         }
         let table = if matches!(kind, SymbolKind::Section(_)) {
             &mut self.sections
@@ -170,9 +178,13 @@ impl<'a> Checker<'a> {
                 self.report_versions(source, place);
                 return;
             }
+            let reason = if matches!(kind, SymbolKind::Section(_)) {
+                format!("override section {name} {{ ... }} changes entries")
+            } else {
+                "all files share their names".to_string()
+            };
             let text = format!(
-                "{name} is {} already, declared {}; all files share their \
-                 names",
+                "{name} is {} already, declared {}; {reason}",
                 self.symbols[first].kind.describe(),
                 self.locate_symbol(first)
             );

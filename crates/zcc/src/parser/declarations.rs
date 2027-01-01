@@ -19,7 +19,7 @@ use super::Parser;
 use crate::lexer::TokenKind;
 use crate::messages::Problem;
 use crate::tree::{
-    Adjustment, Attribute, Declaration, DeclarationKind, Direction, Function,
+    Attribute, Declaration, DeclarationKind, Direction, Function, Override,
     Parameter, Storage, Type,
 };
 use crate::words::{Keyword, Sign};
@@ -51,15 +51,23 @@ impl Parser<'_> {
         let is_external = self.take_keyword(Keyword::Extern);
         let is_inline = !is_external && self.take_keyword(Keyword::Inline);
         is_override = is_override || self.take_keyword(Keyword::Override);
-        let is_alone = !is_external && !is_inline;
-        if is_override && is_alone && self.has_sign(1, Sign::Semicolon) {
-            let adjustment = Adjustment {
+        let is_alone = is_override && !is_external && !is_inline;
+        if is_alone && self.has_keyword(Keyword::Section) {
+            let description = self.parse_description(&attributes)?;
+            if let Some(DeclarationKind::Section(mut section)) = description {
+                section.is_override = true;
+                let kind = DeclarationKind::Section(section);
+                return Ok(Declaration { kind, place });
+            }
+        }
+        if is_alone && self.has_sign(1, Sign::Semicolon) {
+            let changed = Override {
                 attributes,
                 place: self.find_place(),
                 name: self.take_free_name()?,
             };
             self.take_end()?;
-            let kind = DeclarationKind::Adjustment(adjustment);
+            let kind = DeclarationKind::Override(changed);
             return Ok(Declaration { kind, place });
         }
         if let Some(TokenKind::Name(name)) = self.peek(0) {
@@ -81,9 +89,13 @@ impl Parser<'_> {
             DeclarationKind::Function(function)
         } else {
             if is_inline || is_override {
-                let word = if is_inline { "inline" } else { "override" };
-                let text = format!("only a function can be {word}");
-                return Err(self.report_text(&text));
+                let text = if is_inline {
+                    "only a function can be inline"
+                } else {
+                    "the override of a variable has only its name, as \
+                     [section(FAST)] override name;"
+                };
+                return Err(self.report_text(text));
             }
             let storage = if is_external {
                 Storage::External

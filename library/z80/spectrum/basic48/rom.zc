@@ -18,6 +18,21 @@
 
 import <strings.zc>;
 
+// The memory that a program can have beside BASIC. Below are the variables of
+// the ROM (from 0x5C00), the BASIC program and the stack; the loader moves the
+// stack below 0x8000 with CLEAR. The 168 bytes from 0xFF58 are the characters
+// that the user of BASIC can draw.
+//
+// Everything without a section of its own goes here. A program can change it,
+// for example to make room for another section:
+//
+//     override section PROGRAM { size = 0x4000; }
+section PROGRAM {
+    start = 0x8000;
+    size = 0x7F58;
+    default;
+}
+
 [at(0x0010), changes(AF)]
 extern void print_char(
     [register(A)]

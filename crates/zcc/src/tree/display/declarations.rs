@@ -43,12 +43,16 @@ impl Declaration {
                 &[],
             ),
             DeclarationKind::Section(section) => Node {
-                label: format!("section {}", section.name),
+                label: if section.is_override {
+                    format!("override section {}", section.name)
+                } else {
+                    format!("section {}", section.name)
+                },
                 children: build_value_nodes(&section.entries),
             },
-            DeclarationKind::Adjustment(adjustment) => Node {
-                label: format!("override {}", adjustment.name),
-                children: build_attribute_nodes(&adjustment.attributes),
+            DeclarationKind::Override(changed) => Node {
+                label: format!("override {}", changed.name),
+                children: build_attribute_nodes(&changed.attributes),
             },
         };
         let mut text = String::new();
@@ -181,9 +185,9 @@ impl Display for Declaration {
             DeclarationKind::Section(section) => {
                 write!(formatter, "{section}")
             }
-            DeclarationKind::Adjustment(adjustment) => {
-                write_attributes(formatter, &adjustment.attributes)?;
-                write!(formatter, "override {};", adjustment.name)
+            DeclarationKind::Override(changed) => {
+                write_attributes(formatter, &changed.attributes)?;
+                write!(formatter, "override {};", changed.name)
             }
         }
     }

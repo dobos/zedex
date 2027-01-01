@@ -10,8 +10,6 @@
 import <rom.zc>;
 import <strings.zc>;
 
-section PROGRAM { start = 0x8000; size = 0x7F58; default; }
-
 const u8 COLUMNS = 32;
 
 const str TITLE = "ZEDEX";

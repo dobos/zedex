@@ -50,8 +50,8 @@ impl Checker<'_> {
                 let word = get_word(function);
                 (word, format!("{} {name}", function.result))
             }
-            SymbolKind::Replaced(function) => {
-                ("replaced", format!("{} {name}", function.result))
+            SymbolKind::Overridden(function) => {
+                ("overridden", format!("{} {name}", function.result))
             }
             SymbolKind::FunctionType(function) => {
                 ("pointer", format!("{} {name}", function.result))
@@ -81,7 +81,9 @@ impl Checker<'_> {
                 ("typedef", describe_variable("typedef", name, known, None))
             }
             SymbolKind::Section(_) => {
-                let area = self.areas.get(&index);
+                // Also for an override, which only has some of the entries.
+                let index = self.sections.get(name);
+                let area = index.and_then(|index| self.areas.get(index));
                 let range = area.and_then(|a| a.start.zip(a.size));
                 let range = range.map(|(start, size)| {
                     format!("0x{start:04X} to 0x{:04X}", start + size - 1)
@@ -99,7 +101,7 @@ impl Checker<'_> {
             }
             None => String::new(),
         };
-        writeln!(text, "{word:<10}{description}{placement}")
+        writeln!(text, "{word:<12}{description}{placement}")
             .unwrap_or_default();
         if let Some(Some(layout)) = self.layouts.get(&index) {
             for field in &layout.fields {
@@ -185,6 +187,6 @@ fn draw_local(local: &Local, text: &mut String) {
         local.known.as_ref(),
         local.value,
     );
-    writeln!(text, "{space}{:<10}{description}", local.word)
+    writeln!(text, "{space}{:<12}{description}", local.word)
         .unwrap_or_default();
 }

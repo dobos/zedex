@@ -1,9 +1,9 @@
-//! Tests of functions that replace others.
+//! Tests of `override`: whole functions, attributes, and sections.
 
 use crate::checker::Checker;
 use crate::checker::tests::{NO_NUMBERS, build_program, list_names};
 
-/// A library with a function that the others here replace.
+/// A library with a function that the others here override.
 const LIBRARY: &str = "u8 get([register(A)] u8 a, out u8 b) \
     { b = a; return 1; } u8 call() { u8 x; return get(5, out x); }";
 
@@ -35,7 +35,7 @@ fn list_numbers(texts: &[&str]) -> Vec<u16> {
     check(texts).iter().map(|(_, number, _)| *number).collect()
 }
 
-/// Verify that a function is replaced in every order of the files.
+/// Verify that a function is overridden in every order of the files.
 #[test]
 fn verify_order() {
     let new = "override u8 get([register(A)] u8 c, out u8 d) \
@@ -55,7 +55,7 @@ fn verify_order() {
     assert_eq!(functions.collect::<Vec<_>>(), ["get", "call"]);
 }
 
-/// Verify which functions can replace others.
+/// Verify which functions can override others.
 #[test]
 fn verify_fitting_functions() {
     for source in [
@@ -166,7 +166,7 @@ fn verify_counts() {
 #[test]
 fn verify_shown_names() {
     let names = list_names("void f() {} override void f() {}");
-    assert_eq!(names, ["replaced void f", "function void f"]);
+    assert_eq!(names, ["overridden void f", "function void f"]);
 }
 
 /// Verify that a function can change other registers than the one before. Only
@@ -218,7 +218,8 @@ fn verify_changed_registers() {
     assert_eq!(check(&[old, caller, &quiet]), []);
 }
 
-/// Verify that a function can be moved with its name alone.
+/// Verify that functions, variables and constants get another place with their
+/// name alone.
 #[test]
 fn verify_moved_functions() {
     let sections = "section A { start = 0; size = 9; default; } \
@@ -236,18 +237,40 @@ fn verify_moved_functions() {
             "[section(B)] void f() {} [section(A)] override f;",
             "function void f in A",
         ),
+        ("u8 a, b; [section(B)] override b;", "variable u8 b in B"),
+        ("u8 a, b; [section(B)] override b;", "variable u8 a in A"),
+        (
+            "const u8[2] T = {1, 2}; [section(B)] override T;",
+            "const u8[2] T in B",
+        ),
+        // An address is stronger, so it has to go as well.
+        (
+            "[at(5)] u8 a; [section(B)] override a;",
+            "variable u8 a in B",
+        ),
+        (
+            "[section(B)] u8 a; [at(0x20)] override a;",
+            "variable u8 a at 0x0020",
+        ),
+        (
+            "void f() {} [at(0x20)] override f;",
+            "function void f at 0x0020",
+        ),
+        (
+            "[at(5)] extern void f(); [at(6)] override f;",
+            "extern void f at 0x0006",
+        ),
+        (
+            "[at(5)] extern u8 a; [at(6)] override a;",
+            "extern u8 a at 0x0006",
+        ),
     ] {
         let names = list_names(&format!("{sections}{source}"));
         assert!(names.iter().any(|n| n == expected), "{source}: {names:?}");
     }
     for (source, number, expected) in [
-        ("[section(B)] override f;", 505, "no function f"),
+        ("[section(B)] override f;", 505, "there is no f"),
         ("void f() {} override f;", 804, "this changes nothing"),
-        (
-            "void f() {} [at(5)] override f;",
-            802,
-            "an override with only",
-        ),
         (
             "void f() {} [naked] override f;",
             802,
@@ -256,10 +279,26 @@ fn verify_moved_functions() {
         ("void f() {} [section(C)] override f;", 501, "no section C"),
         (
             "[at(5)] extern void f(); [section(B)] override f;",
-            503,
+            804,
             "extern",
         ),
-        ("u8 f; [section(B)] override f;", 503, "f is a variable"),
+        (
+            "[at(5)] extern u8 f; [section(B)] override f;",
+            804,
+            "extern",
+        ),
+        (
+            "const u8 f = 5; [section(B)] override f;",
+            503,
+            "has no place",
+        ),
+        ("enum { f } [section(B)] override f;", 503, "has no place"),
+        (
+            "struct f { u8 a; } [section(B)] override f;",
+            503,
+            "f is a type",
+        ),
+        ("[section(B)] override A;", 505, "there is no A"),
         (
             "void f() {} [section(B)] override f; [section(A)] override f;",
             502,
@@ -282,4 +321,110 @@ fn verify_moved_functions() {
         "[section(C)] override f;",
     ]);
     assert_eq!((found.len(), found[0].0, found[0].1), (1, 1, 501));
+}
+
+/// Verify that an override changes single entries of a section.
+#[test]
+fn verify_sections() {
+    let base = "section A { start = 0x10; size = 0x10; default; } ";
+    for (source, expected) in [
+        (
+            "override section A { size = 8; }",
+            "section A: 0x0010 to 0x0017",
+        ),
+        (
+            "override section A { start = 0; }",
+            "section A: 0x0000 to 0x000F",
+        ),
+        (
+            "const u8 N = 4; override section A { size = N * 2; } \
+             section B { start = 0x18; size = 8; }",
+            "section A: 0x0010 to 0x0017",
+        ),
+        // It is still the default.
+        (
+            "override section A { size = 8; } u8 a;",
+            "variable u8 a in A",
+        ),
+        (
+            "section B { start = 0; size = 8; } \
+             override section A { variables = B; } u8 a;",
+            "variable u8 a in B",
+        ),
+        ("override section A { }", "section A: 0x0010 to 0x001F"),
+    ] {
+        for text in [format!("{base}{source}"), format!("{source}{base}")] {
+            let names = list_names(&text);
+            assert!(names.iter().any(|n| n == expected), "{text}: {names:?}");
+        }
+    }
+    for (source, number, expected) in [
+        (
+            "override section B { size = 8; }",
+            505,
+            "no other section B",
+        ),
+        (
+            "override section A { size = 8; } override section A { size = 9; }",
+            502,
+            "another override for A in line 1",
+        ),
+        (
+            "section A { start = 0; size = 8; }",
+            502,
+            "override section A",
+        ),
+        ("override section A { size = 0; }", 408, "0 is not possible"),
+        (
+            "override section A { start = 0xFFF8; }",
+            806,
+            "behind the memory",
+        ),
+        (
+            "override section A { size = 8; size = 9; }",
+            805,
+            "here already",
+        ),
+        ("override section A { sise = 8; }", 805, "has no sise"),
+        (
+            "override section A { noload; file = \"a\"; }",
+            806,
+            "no bytes for a file",
+        ),
+        (
+            "section B { start = 0x28; size = 8; } \
+             override section A { size = 0x20; }",
+            806,
+            "same memory",
+        ),
+    ] {
+        let found = check(&[&format!("{base}{source}")]);
+        assert_eq!(found.len(), 1, "{source}: {found:?}");
+        assert_eq!(found[0].1, number, "{source}");
+        assert!(found[0].2.contains(expected), "{}", found[0].2);
+    }
+}
+
+/// Verify that a section of a library is right in a message about two: it is
+/// for the program, and says how to change the other one.
+#[test]
+fn verify_library_sections() {
+    let library = "section A { start = 0; size = 9; default; }";
+    for own in [
+        "section B { start = 5; size = 9; }",
+        "section B { start = 9; size = 9; default; }",
+    ] {
+        for texts in [[own, library], [library, own]] {
+            let mut program = build_program(&texts);
+            let source = usize::from(texts[1] == own);
+            program.sources[1 - source].is_library = true;
+            let checker = Checker::check(&program);
+            assert_eq!(checker.collect_problems(1 - source), []);
+            let found = checker.collect_problems(source);
+            assert_eq!(found.len(), 1, "{own}: {found:?}");
+            assert_eq!(found[0].kind as u16, 806);
+            let text = &found[0].text;
+            assert!(text.contains("; override section A { ... }"), "{text}");
+        }
+    }
 }

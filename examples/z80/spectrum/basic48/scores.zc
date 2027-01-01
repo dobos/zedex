@@ -8,14 +8,6 @@
 
 import <rom.zc>;
 
-// Beside BASIC, a program can have this part of the memory; see
-// ../instructions.zc.
-section PROGRAM {
-    start = 0x8000;
-    size = 0x7F58;
-    default;
-}
-
 const u8 SCREEN = 2;
 const u8 COUNT = 5;
 const u8 SCORE_COLUMN = 10;

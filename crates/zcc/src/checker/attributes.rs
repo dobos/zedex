@@ -29,8 +29,8 @@ pub(super) enum Owner {
     Local,
     Structure,
     Assembly,
-    /// An `override` with nothing but the name of a function.
-    Adjustment,
+    /// An `override` with nothing but a name.
+    Override,
 }
 
 impl Owner {
@@ -47,7 +47,7 @@ impl Owner {
             Self::Local => "a local variable",
             Self::Structure => "a struct",
             Self::Assembly => "an asm block",
-            Self::Adjustment => "an override with only a name",
+            Self::Override => "an override with only a name",
         }
     }
 }
@@ -83,7 +83,7 @@ const BANANA: &str = "banana";
 const RULES: [Rule; 12] = [
     Rule {
         name: "at",
-        owners: &[Owner::Function, Owner::Variable],
+        owners: &[Owner::Function, Owner::Variable, Owner::Override],
         demand: Demand::Address,
         example: "[at(0x4000)]",
     },
@@ -103,7 +103,7 @@ const RULES: [Rule; 12] = [
             Owner::Local,
             Owner::Structure,
             Owner::Assembly,
-            Owner::Adjustment,
+            Owner::Override,
         ],
         demand: Demand::Anything,
         example: "[banana]",
@@ -152,7 +152,7 @@ const RULES: [Rule; 12] = [
     },
     Rule {
         name: "section",
-        owners: &[Owner::Function, Owner::Variable, Owner::Adjustment],
+        owners: &[Owner::Function, Owner::Variable, Owner::Override],
         demand: Demand::Name,
         example: "[section(SLOW)]",
     },
@@ -197,9 +197,9 @@ impl Checker<'_> {
                         let attributes = &structure.attributes;
                         self.check_attributes(attributes, Owner::Structure, 1);
                     }
-                    DeclarationKind::Adjustment(adjustment) => {
-                        let attributes = &adjustment.attributes;
-                        self.check_attributes(attributes, Owner::Adjustment, 1);
+                    DeclarationKind::Override(changed) => {
+                        let attributes = &changed.attributes;
+                        self.check_attributes(attributes, Owner::Override, 1);
                     }
                     DeclarationKind::Enumeration(_)
                     | DeclarationKind::Alias(_)

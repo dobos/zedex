@@ -176,6 +176,7 @@ impl Parser<'_> {
         Ok(Section {
             name,
             entries,
+            is_override: false,
             place,
         })
     }

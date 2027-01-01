@@ -8,14 +8,6 @@
 
 import <rom.zc>;
 
-// Beside BASIC, a program can have this part of the memory; see
-// ../instructions.zc.
-section PROGRAM {
-    start = 0x8000;
-    size = 0x7F58;
-    default;
-}
-
 // Where the ROM has the address of the first line of BASIC.
 [at(0x5C53)]
 extern u8* basic_program;

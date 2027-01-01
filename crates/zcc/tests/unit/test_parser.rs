@@ -674,6 +674,7 @@ fn verify_declarations() {
         "override inline void f() { }",
         "override extern void f();",
         "[section(A)] override f;",
+        "override section A { size = 9; }",
         "extern void clear();",
         "[at(5633), changes(AF, BC_)] extern void f([register(A)] u8 a);",
         "extern bool read([register(A)] out u8 key, in Ball ball);",

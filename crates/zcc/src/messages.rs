@@ -77,8 +77,8 @@ pub enum MessageKind {
     WrongName = 503,
     /// Names that need each other, so that none can be worked out.
     Circle = 504,
-    /// An `override` without a function that it can replace.
-    NothingReplaced = 505,
+    /// An `override` without something that it can override.
+    NothingOverridden = 505,
 
     // Types.
     /// A type that is not possible at this place.

@@ -145,6 +145,9 @@ impl Display for UsedSection {
 
 impl Display for Section {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        if self.is_override {
+            formatter.write_str("override ")?;
+        }
         write!(formatter, "section {} {{ ", self.name)?;
         for entry in &self.entries {
             write!(formatter, "{entry}; ")?;

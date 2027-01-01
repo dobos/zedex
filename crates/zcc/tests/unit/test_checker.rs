@@ -149,7 +149,7 @@ fn verify_files() {
     assert_eq!(found[1].0, MessageKind::UnknownName);
     assert_eq!(found.len(), 2);
     let names = checker.draw_names();
-    assert!(names.contains("=== 0.zc ===\n\nvariable  u8[8] line\n"));
+    assert!(names.contains("=== 0.zc ===\n\nvariable    u8[8] line\n"));
 }
 
 /// Verify which names can be the same: those of sections and fields have
