@@ -371,3 +371,5 @@ Move each item to "Settled", with the date, once agreed.
 | D331 | ZC: an `override` with only a name also works for variables and tables, and only changes the attributes that it gives (owner). That only `[section]` and `[at]` are possible is the choice of the agent. One word for everything: override (owner). **Built** | 2027-01-01 |
 | D332 | ZC has nothing of its own for `RST`: who uses the Z80 in this way writes assembly (owner), because ZC should fit more modern processors later | 2027-01-01 |
 | D333 | ZC: `print_at_str` and `set_cursor` in `rom.zc` (owner, also the names). **Built** | 2027-01-01 |
+| D334 | ZC: a section is declared with attributes, `[at(0x8000), size(0x4000), default] section PROGRAM;`, and not with `{ start = ...; }` (owner). Replaces the form in D107 and D330; what is in `{ }` there is an attribute now. **Built** | 2027-01-01 |
+| D335 | ZC: `[!default]` at an `override` takes an attribute away, without brackets behind it, also if the attribute has values (owner). **Built** | 2027-01-01 |

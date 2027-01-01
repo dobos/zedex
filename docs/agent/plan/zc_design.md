@@ -81,7 +81,7 @@ need each other, is an error.
 | Further results are `out` parameters, as in C# (D123) | Each result has a place of its own in the declaration, where its register can be written. Structs stay in memory only, so the compiler never has to follow parts of a struct in registers | **Several return values:** no good place to describe each; attributes at the return type would collide with those of the whole function. **A struct in registers:** the compiler has to follow each field. **Pointers:** slow, and a function by hand for each ROM routine |
 | Structs can be passed by value, on the stack (D124) | Makes sense, and programmers know that it is slow. Can be optimized later | Only by address |
 | `inline` functions, no macros with parameters (D84) | Types are checked | |
-| `override` changes one function of a library, everywhere (D290) | The rest of the library stays usable. Exactly one of each kind, so the order of the files never decides; the calls have to fit, as assembly can call the old one. `[changes]` can be different (D328). With only the name, `[section(FAST)] override print_at;`, a function or variable gets another place (D329, D331), and `override section` changes single entries (D330) | A silent choice by the order of the files, as with libraries in C |
+| `override` changes one function of a library, everywhere (D290) | The rest of the library stays usable. Exactly one of each kind, so the order of the files never decides; the calls have to fit, as assembly can call the old one. `[changes]` can be different (D328). With only the name, `[section(FAST)] override print_at;`, a function or variable gets another place (D329, D331), and `override section` changes single attributes (D330). `[!default]` takes one away (D335) | A silent choice by the order of the files, as with libraries in C |
 | A constant function can stand where a constant is needed: one `return` with constant parts (D99) | Replaces macros. The general part checks it, so what is allowed never depends on the optimization | An interpreter for any function |
 | An operator without an instruction calls a function with a fixed name, also between structs (D128) | Usual in C compilers. The compiler needs no knowledge of number formats, and each ROM can have its own functions | Functions in the order of a stack, written by hand. Macros that build a list |
 | `f5` is a struct of a library (D129) | A type of its own without new syntax. The library decides who calculates | `typedef`: only another name for `u8[5]`. Expressions turned into commands of the calculator: a compiler within the compiler, and measured not faster |
@@ -146,7 +146,7 @@ Rules for `out`:
 
 | Decision | Reason | Not chosen |
 |---|---|---|
-| `section NAME { ... }` defines, `[section(NAME)]` and `use section NAME;` use it (D107, D112) | Defining and using must not look the same | `#pragma section`, `#section` |
+| `[at(...), size(...)] section NAME;` defines, `[section(NAME)]` and `use section NAME;` use it (D107, D112, D334) | Defining and using must not look the same. Attributes say where something is, for a section as for a function, so an `override` works in the same way for both | `#pragma section`, `#section`; `section NAME { start = ...; }`, the only place with `name = value;` in braces |
 | `use section` only once at the top, no switching in between (D94, D112) | At each function one sees where it goes, without looking for the last switch | |
 | No `import ... in` (D112) | It could only set a default and would be ignored for functions with an attribute | |
 | Names of sections in capitals, `section SLOW` (D167) | A convention, as for constants; the compiler does not ask for it. The names are apart from all others, since they only stand where a section is meant | `.text` of GCC: no name in ZC. `__code`: looks like a part of the compiler |
@@ -154,7 +154,7 @@ Rules for `out`:
 | One section is the `default`; without one, a function without a section is an error (D98, D112) | Each program chooses between comfortable and strict | |
 | `noload` for a section without bytes in the output (D201) | A ROM cannot contain the RAM. Says what happens; the linker of GNU has the same word | `reserve`: means single variables elsewhere. `bss`: also promises 0 |
 | `[at(...)]` is stronger than every section (D194) | Who gives an address means it | An error if both are there |
-| `variables = RAM` in a section (D98) | One word makes any file usable in a ROM | An attribute at each variable |
+| `[variables(RAM)]` at a section (D98) | One word makes any file usable in a ROM | An attribute at each variable |
 | Start values are loaded with the program (D120) | The program decides where its variables are, so their place is known. They are not set again at a second start | |
 | Order in memory as in the source (D119) | The same source always gives the same program | |
 | Copied code is compiled for its final address; the program copies it (D100) | Copying is no task of the compiler. *Relocatable* code, with changed pointers, is something else and comes later | |

@@ -4,7 +4,7 @@
 //! |---|---|
 //! | `parse_file` | imports, `use section`, then declarations |
 //! | `parse_import` | `import "sprite.zc";` |
-//! | `parse_section` | `section ROM { start = 0; }` |
+//! | `parse_section` | `section ROM;` |
 //! | `parse_enumeration` | `enum { RED, GREEN = 4 }` |
 //! | `parse_alias` | `typedef f5 float;` |
 //! | `parse_structure` | `struct ball { u8 x, y; }` |
@@ -106,8 +106,8 @@ impl Parser<'_> {
     /// Parse a declaration that begins with a keyword of its own.
     ///
     /// # Arguments
-    /// * `attributes` - What was read in front. Only a struct and the type of a
-    ///   function pointer can have some.
+    /// * `attributes` - What was read in front. Not all declarations can have
+    ///   some.
     ///
     /// # Returns
     /// The declaration, or nothing if it is a function or variable.
@@ -122,8 +122,8 @@ impl Parser<'_> {
             return Ok(None);
         };
         match word {
-            Keyword::Struct | Keyword::Function => {}
-            Keyword::Section | Keyword::Enum | Keyword::Typedef => {
+            Keyword::Struct | Keyword::Function | Keyword::Section => {}
+            Keyword::Enum | Keyword::Typedef => {
                 if !attributes.is_empty() {
                     let text = format!("{word} cannot have attributes");
                     return Err(self.report_text(&text));
@@ -138,7 +138,11 @@ impl Parser<'_> {
         }
         self.position += 1;
         let kind = match word {
-            Keyword::Section => DeclarationKind::Section(self.parse_section()?),
+            Keyword::Section => {
+                let mut section = self.parse_section()?;
+                section.attributes = attributes.to_vec();
+                DeclarationKind::Section(section)
+            }
             Keyword::Enum => {
                 DeclarationKind::Enumeration(self.parse_enumeration()?)
             }
@@ -154,7 +158,10 @@ impl Parser<'_> {
                 DeclarationKind::Structure(structure)
             }
         };
-        let has_end = matches!(word, Keyword::Typedef | Keyword::Function);
+        let has_end = matches!(
+            word,
+            Keyword::Typedef | Keyword::Function | Keyword::Section
+        );
         if !has_end && self.has_sign(0, Sign::Semicolon) {
             let text = format!("{word} ends with its }}, without a ;");
             return Err(self.report_text(&text));
@@ -162,43 +169,30 @@ impl Parser<'_> {
         Ok(Some(kind))
     }
 
-    /// Parse what stands behind `section`.
+    /// Parse what stands behind `section`, with its `;`.
     ///
     /// # Returns
-    /// The section.
-    ///
-    /// # Errors
-    /// Fails at the first mistake. Which entries exist is not checked here.
-    fn parse_section(&mut self) -> Result<Section, Problem> {
-        let place = self.find_place();
-        let name = self.take_required_name()?;
-        let entries = self.parse_entries(Self::parse_entry)?;
-        Ok(Section {
-            name,
-            entries,
-            is_override: false,
-            place,
-        })
-    }
-
-    /// Parse an entry of a section with its `;`.
-    ///
-    /// # Returns
-    /// The entry.
+    /// The section, without attributes and `override`.
     ///
     /// # Errors
     /// Fails at the first mistake.
-    fn parse_entry(&mut self) -> Result<NamedValue, Problem> {
+    fn parse_section(&mut self) -> Result<Section, Problem> {
         let place = self.find_place();
-        let name = if self.take_keyword(Keyword::Default) {
-            Keyword::Default.to_string()
-        } else {
-            self.take_required_name()?
-        };
-        let has_value = self.take_sign(Sign::Assign);
-        let value = has_value.then(|| self.parse_expression()).transpose()?;
+        let name = self.take_required_name()?;
+        if self.has_sign(0, Sign::OpenBrace) {
+            let text = format!(
+                "a section has no block; attributes in front say where it \
+                 is, as [at(0x8000), size(0x1000)] section {name};"
+            );
+            return Err(self.report_text(&text));
+        }
         self.take_end()?;
-        Ok(NamedValue { name, value, place })
+        Ok(Section {
+            attributes: vec![],
+            name,
+            is_override: false,
+            place,
+        })
     }
 
     /// Parse what stands behind `enum`.

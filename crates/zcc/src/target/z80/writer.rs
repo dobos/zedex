@@ -216,8 +216,8 @@ impl<'a> Writer<'a> {
                 None => {
                     let text = format!(
                         "there is no section for {}; one with default takes \
-                         all that says nothing else, as section PROGRAM {{ \
-                         start = 0x8000; size = 0x7F58; default; }}",
+                         all that says nothing else, as [at(0x8000), \
+                         size(0x7F58), default] section PROGRAM;",
                         describe_name(name)
                     );
                     self.add_mistake(location, text);

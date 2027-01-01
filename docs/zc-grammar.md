@@ -118,11 +118,10 @@ type_name      = "void" | "bool" | "char" | "str" | "u8" | "i8" | "u16" | "i16" 
 ```ebnf
 file           = {# import } [ "use" "section" NAME ";" ] {# declaration } ;
 import         = "import" ( STRING | LIBRARY_PATH ) ";" ;
-declaration    = section | enumeration | alias
-               | { attributes } ( structure | function_type | function | name_override | variable ) ;
+declaration    = enumeration | alias
+               | { attributes } ( section | structure | function_type | function | name_override | variable ) ;
 
-section        = [ "override" ] "section" NAME "{" {# section_entry } "}" ;
-section_entry  = ( NAME | "default" ) [ "=" expression ] ";" ;
+section        = [ "override" ] "section" NAME ";" ;
 enumeration    = "enum" "{" {# enum_value "," } enum_value [ "," {# enum_value "," } ] "}" ;
 enum_value     = NAME [ "=" expression ] ;
 alias          = "typedef" type NAME ";" ;
@@ -141,15 +140,16 @@ function_type  = "function" type NAME
 type_parameter = { attributes } [ "in" | "out" ] type [ NAME ] ;
 
 attributes     = "[" attribute { "," attribute } "]" ;
-attribute      = ( NAME | "section" ) [ "(" expression { "," expression } ")" ] ;
+attribute      = [ "!" ] ( NAME | "section" | "default" ) [ "(" expression { "," expression } ")" ] ;
 ```
 
-- No `;` stands behind the `}` of `struct`, `enum` and `section`.
+- No `;` stands behind the `}` of `struct` and `enum`.
 - Attributes are words, not keywords: `[at(0x1601), register(HL)]`. Which ones exist, and where, is checked later.
 - An `extern` function has no block, because it exists already. No other function can be declared without one: the order of declarations does not matter.
 - `override` in front of a function means that it counts instead of the other one with the same name, usually one of a library (D290). It can also stand behind `extern` or `inline`, as the order of such words does not matter in C#.
 - A `name_override` such as `[section(FAST)] override print_at;` gives other attributes to a function or variable that is declared somewhere else. Everything else about it stays.
-- `override section PROGRAM { size = 0x4000; }` changes the entries that are named there. The others stay.
+- A section is declared with its attributes: `[at(0x8000), size(0x4000), default] section PROGRAM;`. `[size(0x2000)] override section PROGRAM;` changes those that are named there. The others stay.
+- `[!default]` takes an attribute away, without brackets behind it. It is only possible at an `override` of a section or with only a name, which is checked later.
 - A `function_type` is the type of a function pointer: `function void key_callback(u8 key);`, then `key_callback handler = on_key;` and `handler(5);`. Its parameters need no names (D227).
 - Without parameters, the brackets are empty: `void f()`. `(void)`, as in C, is an error, also in a `function_type`.
 - `[naked] [at(0)]` and `[naked, at(0)]` mean the same. The same attribute twice is an error, which is checked later.
@@ -238,6 +238,7 @@ constant_value = { "-" | "~" | "!" } ( NUMBER | CHARACTER | "true" | "false"
 - A `constant` is calculated with 64 bits and a sign.
 - An unknown name in `#if` is an error, in C it is 0. `#ifdef` asks whether a name exists.
 - A condition can also be around `use section`, if only one of them is left. The rule for `file` does not show this.
+- A condition cannot be between attributes and what they belong to. It has to be around both, or in a value: `size(IS_BIG ? 0x4000 : 0x2000)`.
 - In a part that is left out, the syntax has to be right, but no names are looked up and nothing is calculated.
 - A name from `-D` cannot be defined again. A default value looks like this:
 

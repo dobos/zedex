@@ -32,8 +32,8 @@ fn run_calls(source: &str, calls: &[&str]) -> Vec<String> {
 /// Verify that variables without a start value are 0, but no others.
 #[test]
 fn verify_zeros() {
-    let source = "section ROM { start = 0; size = 100; default; \
-        variables = RAM; } section RAM { start = 200; size = 100; noload; } \
+    let source = "[at(0), size(100), default, variables(RAM)] \
+        section ROM; [at(200), size(100), noload] section RAM; \
         u16 a; u8[20] b; u8 f() { static u8 n; return n++; } \
         u16 get() { return a + b[19]; }";
     let results = run_calls(source, &["get()", "f()", "f()"]);

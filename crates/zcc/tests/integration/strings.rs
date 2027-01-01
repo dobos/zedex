@@ -80,7 +80,7 @@ const HEAD: &str = r#"
 #pragma warning(C1010, off)
 import <strings.zc>;
 import <strbuffer.zc>;
-section TEST { start = 0x4000; size = 0x8000; default; }
+[at(0x4000), size(0x8000), default] section TEST;
 str[7] g0 = "abc";
 str[12] g1 = "defghijk";
 str[1] g2; struct Entry { u8 n; str[6] first; str[9] last; }
@@ -1236,7 +1236,7 @@ fn verify_limits() {
         for (index, (size, expected)) in last.into_iter().enumerate() {
             let source = format!(
                 "import <strbuffer.zc>;
-                section TEST {{ start = 0x4000; size = 0x8000; default; }}
+                [at(0x4000), size(0x8000), default] section TEST;
                 char* first; char* second;
                 void main() {{
                     first = reserve_str(255);
@@ -1274,7 +1274,7 @@ fn verify_limits() {
 #[test]
 fn verify_shared_buffers() {
     let source = "import <strings.zc>;
-        section TEST { start = 0x4000; size = 0x8000; default; }
+        [at(0x4000), size(0x8000), default] section TEST;
         str[60] log = \"\"; str[24] last = \"\";
         str[8] wrap(const str a) { return $\"<{a}>\"; }
         u8 add(const str a) { log += a; return 1; }
@@ -1331,7 +1331,7 @@ fn verify_shared_buffers() {
 #[test]
 fn verify_callback_routine() {
     let source = "import <strings.zc>;
-        section TEST { start = 0x4000; size = 0x8000; default; }
+        [at(0x4000), size(0x8000), default] section TEST;
         void show(str_callback get_piece) {}
         void main(const str a) { show(a); show(a); }";
     let steps = translate_source("strings_callback.zc", source, Some("z80"));
@@ -1376,7 +1376,7 @@ fn verify_long_strings() {
     let long = "0123456789".repeat(30);
     let source = format!(
         "import <strings.zc>;
-        section TEST {{ start = 0x4000; size = 0x8000; default; }}
+        [at(0x4000), size(0x8000), default] section TEST;
         const str LONG = \"{long}\";
         str[255] all; str[255] twice; str[255] more; str[3] few; u8 bits;
         void copy(str text, const str other) {{ text = other; }}
@@ -1419,7 +1419,7 @@ fn verify_long_strings() {
 #[test]
 fn verify_widths() {
     let source = "import <strings.zc>;
-        section TEST { start = 0x4000; size = 0x8000; default; }
+        [at(0x4000), size(0x8000), default] section TEST;
         void main() { u8 n = 1; str a = $\"{n,5}{n,-5}\"; }";
     for platform in [Some("z80"), None] {
         let steps = translate_source("strings_widths.zc", source, platform);
@@ -1465,7 +1465,7 @@ fn verify_widths() {
 #[test]
 fn verify_numbers() {
     let source = "import <strings.zc>;
-        section TEST { start = 0x4000; size = 0x8000; default; }
+        [at(0x4000), size(0x8000), default] section TEST;
         void main() {
             u8 b = 1; i8 c = 1; u16 d = 1; i16 e = 1; str[99] a;
             a = $\"{b}{c}{d}{e}{b:D}{c:D}{d:D}{e:D}{b:X}{c:X}{d:X}{e:X}\";

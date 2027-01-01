@@ -339,8 +339,8 @@ fn verify_overrides() {
 
     let source = "import <rom.zc>;
         import <multiply.zc>;
-        override section PROGRAM { size = 0x4000; }
-        section FAST { start = 0xC000; size = 0x100; }
+        [size(0x4000)] override section PROGRAM;
+        [at(0xC000), size(0x100)] section FAST;
         [section(FAST)] override print_str;
         [section(FAST)] override TABLE;
         const u8[2] TABLE = { 9, 2 };
@@ -541,7 +541,7 @@ fn verify_debugger() {
             lines.push(place.line);
             debugger.step_line(mode, &mut || false);
         }
-        assert_eq!(lines, [28, 29, 30, 31, 32, 34, 35, 32]);
+        assert_eq!(lines, [25, 26, 27, 28, 29, 31, 32, 29]);
         let tables = debugger.symbols.list_variable_tables(debugger.get_pc());
         let locals = tables[0].list_locals(debugger.get_pc());
         let names: Vec<_> = locals.iter().map(|v| &*v.name).collect();
@@ -594,7 +594,7 @@ fn verify_mistakes() {
         "{message}"
     );
 
-    let section = "section RAM { start = 0x8000; size = 9; default; }\n";
+    let section = "[at(0x8000), size(9), default] section RAM;\n";
     let text = format!("{section}{text}");
     fs::write(&source, &text).unwrap();
     let (status, message) = run_zcc(&[source_name, "--output", source_name]);

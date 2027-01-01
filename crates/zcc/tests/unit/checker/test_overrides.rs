@@ -222,8 +222,8 @@ fn verify_changed_registers() {
 /// name alone.
 #[test]
 fn verify_moved_functions() {
-    let sections = "section A { start = 0; size = 9; default; } \
-                    section B { start = 9; size = 9; } ";
+    let sections = "[at(0), size(9), default] section A; \
+                    [at(9), size(9)] section B; ";
     for (source, expected) in [
         (
             "void f() {} [section(B)] override f;",
@@ -243,10 +243,23 @@ fn verify_moved_functions() {
             "const u8[2] T = {1, 2}; [section(B)] override T;",
             "const u8[2] T in B",
         ),
-        // An address is stronger, so it has to go as well.
+        // An address is stronger, so it has to go.
         (
-            "[at(5)] u8 a; [section(B)] override a;",
+            "[at(5)] u8 a; [!at, section(B)] override a;",
             "variable u8 a in B",
+        ),
+        ("[at(5)] u8 a; [!at] override a;", "variable u8 a in A"),
+        (
+            "[at(5), section(B)] void f() {} [!at] override f;",
+            "function void f in B",
+        ),
+        (
+            "[section(B)] void f() {} [!section] override f;",
+            "function void f in A",
+        ),
+        (
+            "[at(5), section(B)] u8 a; [!section] override a;",
+            "variable u8 a at 0x0005",
         ),
         (
             "[section(B)] u8 a; [at(0x20)] override a;",
@@ -271,6 +284,30 @@ fn verify_moved_functions() {
     for (source, number, expected) in [
         ("[section(B)] override f;", 505, "there is no f"),
         ("void f() {} override f;", 804, "this changes nothing"),
+        (
+            "[at(5)] u8 f; [section(B)] override f;",
+            804,
+            "[!at] takes it away",
+        ),
+        ("void f() {} [!at] override f;", 505, "has no at to take"),
+        (
+            "u8 f; [!section] override f;",
+            505,
+            "has no section to take",
+        ),
+        ("[at(5)] u8 f; [!at(5)] override f;", 804, "only [!at]"),
+        ("[at(5)] u8 f; [!at, at(6)] override f;", 803, "at is here"),
+        (
+            "[naked] void f() { asm { RET } } [!naked] override f;",
+            802,
+            "an",
+        ),
+        ("[!section] void f() {}", 804, "needs override"),
+        (
+            "void f() {} [!at] override void f() {}",
+            804,
+            "needs override",
+        ),
         (
             "void f() {} [naked] override f;",
             802,
@@ -326,32 +363,31 @@ fn verify_moved_functions() {
 /// Verify that an override changes single entries of a section.
 #[test]
 fn verify_sections() {
-    let base = "section A { start = 0x10; size = 0x10; default; } ";
+    let base = "[at(0x10), size(0x10), default] section A; ";
     for (source, expected) in [
         (
-            "override section A { size = 8; }",
+            "[size(8)] override section A;",
             "section A: 0x0010 to 0x0017",
         ),
+        ("[at(0)] override section A;", "section A: 0x0000 to 0x000F"),
         (
-            "override section A { start = 0; }",
-            "section A: 0x0000 to 0x000F",
-        ),
-        (
-            "const u8 N = 4; override section A { size = N * 2; } \
-             section B { start = 0x18; size = 8; }",
+            "const u8 N = 4; [size(N * 2)] override section A; \
+             [at(0x18), size(8)] section B;",
             "section A: 0x0010 to 0x0017",
         ),
         // It is still the default.
+        ("[size(8)] override section A; u8 a;", "variable u8 a in A"),
         (
-            "override section A { size = 8; } u8 a;",
-            "variable u8 a in A",
-        ),
-        (
-            "section B { start = 0; size = 8; } \
-             override section A { variables = B; } u8 a;",
+            "[at(0), size(8)] section B; \
+             [variables(B)] override section A; u8 a;",
             "variable u8 a in B",
         ),
-        ("override section A { }", "section A: 0x0010 to 0x001F"),
+        ("[!default] override section A; u8 a;", "variable u8 a"),
+        (
+            "[!default] override section A; u8 a; \
+             [at(0), size(8), default] section B;",
+            "variable u8 a in B",
+        ),
     ] {
         for text in [format!("{base}{source}"), format!("{source}{base}")] {
             let names = list_names(&text);
@@ -359,41 +395,42 @@ fn verify_sections() {
         }
     }
     for (source, number, expected) in [
+        ("[size(8)] override section B;", 505, "no other section B"),
         (
-            "override section B { size = 8; }",
-            505,
-            "no other section B",
-        ),
-        (
-            "override section A { size = 8; } override section A { size = 9; }",
+            "[size(8)] override section A; [size(9)] override section A;",
             502,
             "another override for A in line 1",
         ),
+        ("[at(0), size(8)] section A;", 502, "override section A"),
+        ("[size(0)] override section A;", 408, "0 is not possible"),
+        ("[at(0xFFF8)] override section A;", 806, "behind the memory"),
         (
-            "section A { start = 0; size = 8; }",
-            502,
-            "override section A",
-        ),
-        ("override section A { size = 0; }", 408, "0 is not possible"),
-        (
-            "override section A { start = 0xFFF8; }",
-            806,
-            "behind the memory",
-        ),
-        (
-            "override section A { size = 8; size = 9; }",
-            805,
+            "[size(8), size(9)] override section A;",
+            803,
             "here already",
         ),
-        ("override section A { sise = 8; }", 805, "has no sise"),
+        ("[sise(8)] override section A;", 801, "no attribute sise"),
+        ("override section A;", 804, "this changes nothing"),
+        ("[!size] override section A;", 804, "A needs [size(...)]"),
+        ("[!at] override section A;", 804, "A needs [at(...)]"),
+        ("[!file] override section A;", 505, "has no file to take"),
+        ("[!default(1)] override section A;", 804, "only [!default]"),
+        ("[!file(1)] override section A;", 804, "only [!file]"),
         (
-            "override section A { noload; file = \"a\"; }",
+            "[default, !default] override section A;",
+            803,
+            "here already",
+        ),
+        ("[!sise] override section A;", 801, "no attribute sise"),
+        ("[!naked] override section A;", 802, "not to the override"),
+        (
+            "[noload, file(\"a\")] override section A;",
             806,
             "no bytes for a file",
         ),
         (
-            "section B { start = 0x28; size = 8; } \
-             override section A { size = 0x20; }",
+            "[at(0x28), size(8)] section B; \
+             [size(0x20)] override section A;",
             806,
             "same memory",
         ),
@@ -405,14 +442,54 @@ fn verify_sections() {
     }
 }
 
+/// Verify that each attribute of a section can be taken away.
+#[test]
+fn verify_removed_attributes() {
+    let base = "[at(0), size(9), default, readonly, variables(B)] section A; \
+                [at(9), size(9), noload] section B; ";
+    for (source, expected) in [
+        // Without a change, all is right.
+        ("u8 a;", vec![]),
+        ("[!variables] override section A; u8 a;", vec![807]),
+        ("[!variables, !readonly] override section A; u8 a;", vec![]),
+        ("[section(B)] void f() {}", vec![807]),
+        (
+            "[!noload] override section B; [section(B)] void f() {}",
+            vec![],
+        ),
+        ("[file(\"b\")] override section B;", vec![806]),
+        ("[file(\"b\"), !noload] override section B;", vec![]),
+    ] {
+        let found = check(&[&format!("{base}{source}")]);
+        let numbers: Vec<_> = found.iter().map(|found| found.1).collect();
+        assert_eq!(numbers, expected, "{source}: {found:?}");
+    }
+    // Sections with different files can be at the same place.
+    let base = "[at(0), size(9), file(\"a\")] section A; \
+                [at(0), size(9)] section B; ";
+    assert_eq!(check(&[base]), []);
+    let found = check(&[&format!("{base}[!file] override section A;")]);
+    assert_eq!((found.len(), found[0].1), (1, 806));
+}
+
+/// Verify that a mistake is reported where it is, if the override keeps the
+/// attribute.
+#[test]
+fn verify_kept_attributes() {
+    let library = "[at(0), size(9), default] section A; \
+                   [at(5), section(C)] void f() {}";
+    let found = check(&[library, "[!at] override f;"]);
+    assert_eq!((found.len(), found[0].0, found[0].1), (1, 0, 501));
+}
+
 /// Verify that a section of a library is right in a message about two: it is
 /// for the program, and says how to change the other one.
 #[test]
 fn verify_library_sections() {
-    let library = "section A { start = 0; size = 9; default; }";
-    for own in [
-        "section B { start = 5; size = 9; }",
-        "section B { start = 9; size = 9; default; }",
+    let library = "[at(0), size(9), default] section A;";
+    for (own, change) in [
+        ("[at(5), size(9)] section B;", "[size(...)]"),
+        ("[at(9), size(9), default] section B;", "[!default]"),
     ] {
         for texts in [[own, library], [library, own]] {
             let mut program = build_program(&texts);
@@ -424,7 +501,8 @@ fn verify_library_sections() {
             assert_eq!(found.len(), 1, "{own}: {found:?}");
             assert_eq!(found[0].kind as u16, 806);
             let text = &found[0].text;
-            assert!(text.contains("; override section A { ... }"), "{text}");
+            let expected = format!("; {change} override section A; can");
+            assert!(text.contains(&expected), "{text}");
         }
     }
 }

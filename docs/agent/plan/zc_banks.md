@@ -14,10 +14,10 @@ Status: **proposal, for discussion** (asked by the owner, 2027-01-01). Nothing i
 
 ## What works today (tried 2027-01-01)
 
-Two sections with the same `start` and a `file` each:
+Two sections with the same `[at]` and a `[file]` each:
 
-    section LEVEL_1 { start = 0xC000; size = 0x4000; file = "level1.bin"; }
-    section LEVEL_2 { start = 0xC000; size = 0x4000; file = "level2.bin"; }
+    [at(0xC000), size(0x4000), file("level1.bin")] section LEVEL_1;
+    [at(0xC000), size(0x4000), file("level2.bin")] section LEVEL_2;
 
 - `zasm` and `zcc` accept this and write both files. So the same address can be used more than once already.
 - **Missing:** `--tap` leaves these files out without saying so.
@@ -30,8 +30,8 @@ Not proposed. The CPU only has 16 address bits. An address with a bank would nee
 
 ## Proposal: the bank belongs to the section
 
-    section LEVEL_1 { start = 0xC000; size = 0x4000; bank = 1; }
-    section LEVEL_2 { start = 0xC000; size = 0x4000; bank = 3; }
+    [at(0xC000), size(0x4000), bank(1)] section LEVEL_1;
+    [at(0xC000), size(0x4000), bank(3)] section LEVEL_2;
 
 Memory without `bank` is *common*: always visible. The compiler only knows that two banks at the same addresses are never visible together. How to switch is a function of the platform library, so the compiler knows no port.
 
@@ -57,7 +57,7 @@ The address of such a function is that of its entry, so **function pointers keep
 
 ## Several ROMs
 
-The same with `start = 0x0000` and the number of the ROM as the bank. Two more points:
+The same with `[at(0x0000)]` and the number of the ROM as the bank. Two more points:
 
 - **Common code must be in every ROM at the same address:** the entries of `RST`, the interrupt at `0038`, the routine that switches. Proposal: a section that is written into several banks. The assembler checks that it fits at the same place.
 - **The port `7FFD` cannot be read.** A copy of its value must be in RAM, and it is written before the port. An interrupt between the two can then restore the right bank.
@@ -69,7 +69,7 @@ The same with `start = 0x0000` and the number of the ROM as the bank. Two more p
 
 ## Copied code and start values: the same mechanism
 
-A variable in RAM with a start value, in a program in ROM, is also stored at one place and used at another (D223). So one property can serve both, for example `stored_in = ROM`. This belongs to step 10 of the compiler and replaces `relocate` in ZC.
+A variable in RAM with a start value, in a program in ROM, is also stored at one place and used at another (D223). So one property can serve both, for example `[stored_in(ROM)]`. This belongs to step 10 of the compiler and replaces `relocate` in ZC.
 
 ## Relocatable code
 

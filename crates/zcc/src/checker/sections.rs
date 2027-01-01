@@ -1,13 +1,14 @@
 //! Sections: which memory there is, and what goes where.
 //!
 //! ```text
-//! section ROM {
-//!     start = 0; size = 0x4000; readonly; default; variables = RAM;
-//! }
-//! section RAM { start = 0x5C00; size = 0x0100; noload; }
+//! [at(0), size(0x4000), readonly, default, variables(RAM)]
+//! section ROM;
+//!
+//! [at(0x5C00), size(0x0100), noload]
+//! section RAM;
 //! ```
 //!
-//! First the entries of each section are checked, then whether two sections
+//! First the attributes of each section are checked, then whether two sections
 //! need the same memory. After that, each function and each global variable
 //! gets its place. The strongest wins:
 //!
@@ -16,16 +17,18 @@
 //! 3. `use section SLOW;` at the top of its file.
 //! 4. The section that is `default`.
 //!
-//! A variable that is found by 3 or 4 goes on to the section behind
-//! `variables =`, if there is one. Constants stay with the functions.
+//! A variable that is found by 3 or 4 goes on to the section in
+//! `[variables(...)]`, if there is one. Constants stay with the functions.
 //!
-//! `override section ROM { size = 0x2000; }` changes single entries of a
-//! section, usually of one in a library, before anything is compared.
+//! `[size(0x2000), !default] override section ROM;` changes single attributes
+//! of a section, usually of one in a library, before anything is compared.
 //!
 //! What has none of these has no place. That is only a mistake when code is
 //! generated, so that a file of a library can be checked alone.
 
-use super::attributes::find_attribute;
+use super::attributes::{
+    find_attribute, find_name, find_removed_attribute, find_text,
+};
 use super::names::SymbolKind;
 use super::types::{KnownKind, KnownType};
 use super::values::is_constant_number;
@@ -33,9 +36,7 @@ use super::{Checker, Position};
 use crate::intermediate;
 use crate::messages::{MessageKind, Place};
 use crate::target::MEMORY_SIZE;
-use crate::tree::{
-    Attribute, Expression, ExpressionKind, NamedValue, Section, Storage,
-};
+use crate::tree::{Attribute, Expression, NamedValue, Section, Storage};
 
 /// An area is what is known about a section.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -54,6 +55,25 @@ pub(super) struct Area {
     variables: Option<usize>,
     /// The output file of its own.
     file: Option<String>,
+}
+
+impl Area {
+    /// Forget what an attribute says.
+    ///
+    /// # Arguments
+    /// * `name` - Its name.
+    fn remove(&mut self, name: &str) {
+        match name {
+            "at" => self.start = None,
+            "size" => self.size = None,
+            "default" => self.is_default = false,
+            "readonly" => self.is_read_only = false,
+            "noload" => self.is_unloaded = false,
+            "variables" => self.variables = None,
+            "file" => self.file = None,
+            _ => {}
+        }
+    }
 }
 
 /// A placement says where something is in memory.
@@ -85,7 +105,7 @@ impl Checker<'_> {
                 && !section.is_override
             {
                 self.enter_symbol_file(index);
-                let area = self.check_entries(section, Area::default());
+                let area = self.check_area(section, Area::default());
                 // A second one with this name was reported with the names.
                 if self.sections.get(&*section.name) == Some(&index) {
                     self.areas.insert(index, area);
@@ -122,36 +142,56 @@ impl Checker<'_> {
         };
     }
 
-    /// Check the entries of a section.
+    /// Find out what the attributes of a section say.
     ///
     /// # Arguments
-    /// * `section` - The section.
+    /// * `section` - The section. Its attributes were compared with their
+    ///   rules already, so what is not as it should be is left out here.
     /// * `area` - What is known without them. For an override, that is what
-    ///   the entries of the other section say.
+    ///   the attributes of the other section say.
     ///
     /// # Returns
     /// The same with what they say.
-    pub(super) fn check_entries(
+    pub(super) fn check_area(
         &mut self,
         section: &Section,
         mut area: Area,
     ) -> Area {
-        let mut found: Vec<&str> = Vec::new();
-        for entry in &section.entries {
-            if found.contains(&&*entry.name) {
-                let text = format!("{} is here already", entry.name);
-                self.report(entry.place, MessageKind::WrongEntry, text);
-                continue;
-            }
-            found.push(&entry.name);
-            self.check_entry(entry, &mut area);
+        let attributes = &section.attributes;
+        for attribute in attributes.iter().filter(|found| found.is_removed) {
+            area.remove(&attribute.name);
         }
-        for name in ["start", "size"] {
-            if !found.contains(&name) && !section.is_override {
-                let text = format!("{} needs a {name}", section.name);
-                self.report(section.place, MessageKind::WrongEntry, text);
+        for (name, example) in [("at", "0x8000"), ("size", "0x1000")] {
+            let is_missing = if section.is_override {
+                find_removed_attribute(attributes, name).is_some()
+            } else {
+                find_attribute(attributes, name).is_none()
+            };
+            if is_missing {
+                let text = format!(
+                    "{} needs [{name}(...)], such as [{name}({example})]",
+                    section.name
+                );
+                self.report(section.place, MessageKind::WrongAttribute, text);
             }
         }
+        let find = |name| find_attribute(attributes, name);
+        let find_value = |name| find(name)?.values.first();
+        if let Some(value) = find_value("at") {
+            area.start = self.find_size(value, 0, MEMORY_SIZE - 1);
+        }
+        if let Some(value) = find_value("size") {
+            area.size = self.find_size(value, 1, MEMORY_SIZE);
+        }
+        if let Some((name, place)) = find("variables").and_then(find_name) {
+            area.variables = self.find_section(name, place);
+        }
+        if let Some(name) = find("file").and_then(find_text) {
+            area.file = Some(name);
+        }
+        area.is_default |= find("default").is_some();
+        area.is_read_only |= find("readonly").is_some();
+        area.is_unloaded |= find("noload").is_some();
         if area.is_unloaded && area.file.is_some() {
             let text = format!(
                 "{} has noload, so there are no bytes for a file",
@@ -172,60 +212,6 @@ impl Checker<'_> {
             area.size = None;
         }
         area
-    }
-
-    /// Check one entry of a section.
-    ///
-    /// # Arguments
-    /// * `entry` - The entry.
-    /// * `area` - What it says is written there.
-    fn check_entry(&mut self, entry: &NamedValue, area: &mut Area) {
-        let value = entry.value.as_ref();
-        let example = match (&*entry.name, value) {
-            ("start", Some(value)) => {
-                area.start = self.find_size(value, 0, MEMORY_SIZE - 1);
-                return;
-            }
-            ("size", Some(value)) => {
-                area.size = self.find_size(value, 1, MEMORY_SIZE);
-                return;
-            }
-            ("variables", Some(value)) => match &value.kind {
-                ExpressionKind::Name(name) => {
-                    area.variables = self.find_section(name, value.place);
-                    return;
-                }
-                _ => "variables = RAM",
-            },
-            ("file", Some(value)) => match &value.kind {
-                ExpressionKind::StringConstant(name) if !name.is_empty() => {
-                    area.file = Some(String::from_utf8_lossy(name).into());
-                    return;
-                }
-                _ => "file = \"level.bin\"",
-            },
-            ("default", None) => return area.is_default = true,
-            ("readonly", None) => return area.is_read_only = true,
-            ("noload", None) => return area.is_unloaded = true,
-            ("start", None) => "start = 0x8000",
-            ("size", None) => "size = 0x1000",
-            ("variables", None) => "variables = RAM",
-            ("file", None) => "file = \"level.bin\"",
-            ("default", _) => "default",
-            ("readonly", _) => "readonly",
-            ("noload", _) => "noload",
-            _ => {
-                let text = format!(
-                    "a section has no {}; possible are start, size, default, \
-                     readonly, noload, variables and file",
-                    entry.name
-                );
-                self.report(entry.place, MessageKind::WrongEntry, text);
-                return;
-            }
-        };
-        let text = format!("this is written as {example};");
-        self.report(entry.place, MessageKind::WrongEntry, text);
     }
 
     /// Calculate an address or a number of bytes.
@@ -266,7 +252,7 @@ impl Checker<'_> {
                     let text = format!(
                         "{} is the default already, {}",
                         self.symbols[other].name,
-                        self.locate_section(other)
+                        self.locate_section(other, "[!default]")
                     );
                     let place = self.symbols[own].place;
                     self.report(place, MessageKind::WrongSection, text);
@@ -287,7 +273,7 @@ impl Checker<'_> {
                     self.symbols[own].name,
                     self.symbols[other].name,
                     self.symbols[other].name,
-                    self.locate_section(other)
+                    self.locate_section(other, "[size(...)]")
                 );
                 let place = self.symbols[own].place;
                 self.report(place, MessageKind::WrongSection, text);
@@ -336,16 +322,17 @@ impl Checker<'_> {
     ///
     /// # Arguments
     /// * `index` - The symbol.
+    /// * `change` - The attribute that helps.
     ///
     /// # Returns
     /// Words such as `declared in line 5`.
-    fn locate_section(&self, index: usize) -> String {
+    fn locate_section(&self, index: usize, change: &str) -> String {
         let text = format!("declared {}", self.locate_symbol(index));
         if !self.is_in_library(index) {
             return text;
         }
         let name = self.symbols[index].name;
-        format!("{text}; override section {name} {{ ... }} can change it")
+        format!("{text}; {change} override section {name}; can change it")
     }
 
     /// Find a section by its name.
@@ -378,9 +365,22 @@ impl Checker<'_> {
         let mut place = symbol.place;
         let mut overridden = None;
         if let Some((source, found)) = self.overridden_places.get(&index) {
-            self.position.source = *source;
-            place = found.place;
-            overridden = Some(&found.attributes[..]);
+            let own = self.list_own_attributes(index);
+            let chosen = ["at", "section"].iter().find_map(|name| {
+                let changed = find_attribute(&found.attributes, name);
+                let is_removed =
+                    find_removed_attribute(&found.attributes, name).is_some();
+                let kept = || find_attribute(own, name).map(|a| (a, false));
+                let kept = (!is_removed).then(kept).flatten();
+                changed.map(|a| (a, true)).or(kept)
+            });
+            // What stays is in the file of the symbol, with its mistakes.
+            if chosen.is_none_or(|(_, is_changed)| is_changed) {
+                self.position.source = *source;
+                place = found.place;
+            }
+            let chosen = chosen.map(|(attribute, _)| attribute);
+            overridden = Some(chosen.map_or(&[][..], std::slice::from_ref));
         }
         match symbol.kind {
             SymbolKind::Function(function) => {
@@ -613,11 +613,8 @@ impl Checker<'_> {
         }
         let section = match find_attribute(contents.attributes, "section") {
             Some(attribute) => {
-                let value = attribute.values.first()?;
-                let ExpressionKind::Name(name) = &value.kind else {
-                    return None;
-                };
-                self.find_section(name, value.place)?
+                let (name, place) = find_name(attribute)?;
+                self.find_section(name, place)?
             }
             None => base?,
         };
@@ -627,7 +624,7 @@ impl Checker<'_> {
         let text = if contents.is_changed && area.is_read_only {
             format!(
                 "{name} would be in {section_name}, which is readonly; \
-                 variables = NAME in this section sends them to another one"
+                 [variables(NAME)] at this section sends them to another one"
             )
         } else if contents.has_bytes && area.is_unloaded && !contents.is_changed
         {

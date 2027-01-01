@@ -238,7 +238,7 @@ test(
         world.openFile = join(directory, "source", "real.zc");
         writeFileSync(
             world.openFile,
-            "section RAM { start = 0x8000; size = 100; default; }\n" +
+            "[at(0x8000), size(100), default] section RAM;\n" +
                 "void main() {\n#ifdef WRONG\n    x = 1;\n#endif\n}\n",
         );
         const failed = await runTask(await pressBuild());

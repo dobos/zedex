@@ -134,8 +134,9 @@ test("types are found by their place", async () => {
             "section=attribute A=section override=modifier f=name",
         ],
         [
-            "override section A {\n    size = 9;\n}",
-            "override=modifier section=storage.type.section A=section size=member 9=number",
+            "[size(9), !default]\noverride section A;",
+            "size=attribute 9=number default=attribute " +
+                "override=modifier section=storage.type.section A=section",
         ],
         [
             "override inline void stop() {",
@@ -193,9 +194,13 @@ test("attributes are not indexes", async () => {
 test("sections and enumerations name their parts", async () => {
     await checkCases([
         [
-            "section FAST {\n    start = 0x80;\n    default;\n}\nu8 x;",
-            "section=storage.type.section FAST=section start=member " +
-                "0x80=number default=member u8=type x=name",
+            '[at(0x80), default, variables(RAM), file("a")]\n' +
+                "section FAST;\nu8 x;",
+            "at=attribute 0x80=number default=attribute " +
+                "variables=attribute RAM=section file=attribute " +
+                '"=string.quoted.double a=string.quoted.double ' +
+                '"=string.quoted.double ' +
+                "section=storage.type.section FAST=section u8=type x=name",
         ],
         [
             "use section FAST;",
@@ -224,11 +229,6 @@ test("lines with # end with their line", async () => {
             "enum {\n    A,\n#ifdef DEBUG\n    B\n#endif\n}",
             "enum=storage.type.enum A=constant #ifdef=directive " +
                 "DEBUG=constant B=constant #endif=directive",
-        ],
-        [
-            "section ROM {\n#if SIZE\n    start = 0;\n#endif\n}",
-            "section=storage.type.section ROM=section #if=directive SIZE=constant " +
-                "start=member 0=number #endif=directive",
         ],
         // Two names in a row are no type and variable here.
         [

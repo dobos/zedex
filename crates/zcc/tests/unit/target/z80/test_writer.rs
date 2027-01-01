@@ -10,8 +10,7 @@ use super::*;
 use crate::lowering::tests::translate_file;
 
 /// A section for all that says nothing else.
-const SECTION: &str =
-    "section PROGRAM { start = 0x8000; size = 0x1000; default; }\n";
+const SECTION: &str = "[at(0x8000), size(0x1000), default] section PROGRAM;\n";
 
 /// Write a source that has a section already, without the first line.
 ///
@@ -233,7 +232,7 @@ fn verify_fixed_callbacks() {
 #[test]
 fn verify_callback_sections() {
     let source = format!(
-        "{SECTION}section OTHER {{ start = 0x9000; size = 0x100; }}\n\
+        "{SECTION}[at(0x9000), size(0x100)] section OTHER;\n\
          function bool str_callback(u8 a, out const char* b);\n\
          bool get_str_ptr(const str a, u8 k, out const char* b) {{\n\
          b = a; return k == 0; }}\n\
@@ -346,9 +345,9 @@ fn verify_externals() {
 #[test]
 fn verify_sections() {
     let text = write_source(
-        "section TABLES { start = 0xA000; size = 0x100; }\n\
-         section EMPTY { start = 0xB000; size = 0x100; }\n\
-         section LEVEL { start = 0xC000; size = 0x100; file = \"a.bin\"; }\n\
+        "[at(0xA000), size(0x100)] section TABLES;\n\
+         [at(0xB000), size(0x100)] section EMPTY;\n\
+         [at(0xC000), size(0x100), file(\"a.bin\")] section LEVEL;\n\
          [section(TABLES)] const u8[2] table = { 1, 2 };\n\
          [section(LEVEL)] const char* get_name() { return \"Moon\"; }\n\
          u8 main() { return table[1]; }\n",
@@ -373,7 +372,7 @@ fn verify_local_constants() {
     assemble_text(&text);
     // It goes with the function, not to the default section.
     let source = format!(
-        "{SECTION}section OTHER {{ start = 0x9000; size = 0x100; }}\n\
+        "{SECTION}[at(0x9000), size(0x100)] section OTHER;\n\
          [section(OTHER)] {function}"
     );
     let text = write_program(&translate_file(&source), true).unwrap();
@@ -402,7 +401,7 @@ fn verify_missing_places() {
 /// Verify what is not possible yet, all of it at once.
 #[test]
 fn verify_gaps() {
-    let source = "section RAM { start = 0xA000; size = 10; noload; }\n\
+    let source = "[at(0xA000), size(10), noload] section RAM;\n\
                   [section(RAM)] u8 count;\n\
                   [at(0x9000)] u8 fixed;\n\
                   u8 multiply(u8 x) { return x * x; }\n\

@@ -117,8 +117,6 @@ pub enum MessageKind {
     RepeatedAttribute = 803,
     /// An attribute with missing or wrong values.
     WrongAttribute = 804,
-    /// An entry of a section that does not exist, is missing or wrong.
-    WrongEntry = 805,
     /// A section that is not possible, alone or beside the others.
     WrongSection = 806,
     /// Something in a section that cannot have it.

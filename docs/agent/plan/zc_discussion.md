@@ -748,7 +748,7 @@ Questions:
 
 - **F1. A program without any section.** Settled: an error only when code is generated (D192).
 - **F2. `[at(0x0038)]` at a function with a body.** Settled: it overrides every section (D194). `zasm` has to report overlaps.
-- **F3. Entries of a section.** Settled: `start`, `size` (both required), `default`, `readonly`, `noload` (D201), `variables`, `file` (D198); `bank` and `same_as` later (D195).
+- **F3. Entries of a section.** (Attributes since D334, with `at` instead of `start`.) Settled: `start`, `size` (both required), `default`, `readonly`, `noload` (D201), `variables`, `file` (D198); `bank` and `same_as` later (D195).
 - **F4. `IX` and `IY` for parameters.** Settled: only for `extern` and `[naked]` (D196).
 - **F5. `[naked]` functions.** Settled (D197).
 - **F6. `noreturn`** and **`interrupt`** (R35, R36). Settled (D199, D200).

@@ -28,12 +28,10 @@ import <strings.zc>;
 // Everything without a section of its own goes here. A program can change it,
 // for example to make room for another section:
 //
-//     override section PROGRAM { size = 0x4000; }
-section PROGRAM {
-    start = 0x8000;
-    size = 0x7F58;
-    default;
-}
+//     [size(0x4000)]
+//     override section PROGRAM;
+[at(0x8000), size(0x7F58), default]
+section PROGRAM;
 
 [at(0x0010), changes(AF)]
 extern void print_char(

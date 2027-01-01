@@ -3,9 +3,9 @@
 use crate::checker::tests::{NO_NUMBERS, list_mistakes, list_names};
 
 /// Three sections as in a ROM.
-const SECTIONS: &str = "section ROM { start = 0; size = 0x4000; readonly; \
-     default; variables = RAM; } section RAM { start = 0x5C00; size = 256; \
-     noload; } section SLOW { start = 0x6000; size = BIG; } \
+const SECTIONS: &str = "[at(0), size(0x4000), readonly, default, \
+     variables(RAM)] section ROM; [at(0x5C00), size(256), noload] \
+     section RAM; [at(0x6000), size(BIG)] section SLOW; \
      const u16 BIG = 0x1000; ";
 
 /// List the mistakes in a program.
@@ -52,41 +52,48 @@ fn verify_placements() {
     assert!(names.contains(&"function void f in SLOW".to_string()));
     assert!(names.contains(&"variable u8 a in SLOW".to_string()));
     // Without a default, nobody says where. That is a question for later.
-    let source = "section A { start = 0; size = 1; } u8 a; void f() {}";
+    let source = "[at(0), size(1)] section A; u8 a; void f() {}";
     assert_eq!(
         list_names(source)[1..],
         ["variable u8 a", "function void f"]
     );
 }
 
-/// Verify mistakes in the entries of a section.
+/// Verify mistakes in the attributes of a section.
 #[test]
-fn verify_wrong_entries() {
-    for (entries, number) in [
-        ("size = 5;", 805),
-        ("start = 5;", 805),
-        ("start = 0; size = 5; start = 0;", 805),
-        ("start = 0; size = 5; apples = 4;", 805),
-        ("start = 0; size = 5; read_only;", 805),
-        ("start; size = 5;", 805),
-        ("start = 0; size = 5; default = 1;", 805),
-        ("start = 0; size = 5; readonly = true;", 805),
-        ("start = 0; size = 5; variables;", 805),
-        ("start = 0; size = 5; variables = 5;", 805),
-        ("start = 0; size = 5; file = FILE;", 805),
-        ("start = 0; size = 5; file = \"\";", 805),
-        ("start = 0; size = 5; variables = RAM;", 501),
-        ("start = 0x10000; size = 5;", 408),
-        ("start = -1; size = 5;", 408),
-        ("start = 0; size = 0;", 408),
-        ("start = 0; size = 0x10001;", 408),
-        ("start = 0xC000; size = 0x4001;", 806),
-        ("start = 0; size = 5; noload; file = \"a.bin\";", 806),
+fn verify_wrong_attributes() {
+    for (attributes, number) in [
+        ("size(5)", 804),
+        ("at(5)", 804),
+        ("at(0), size(5), at(0)", 803),
+        ("at(0), size(5), apples(4)", 801),
+        ("at(0), size(5), read_only", 801),
+        ("at, size(5)", 804),
+        ("at(0), size(5), default(1)", 804),
+        ("at(0), size(5), readonly(true)", 804),
+        ("at(0), size(5), variables", 804),
+        ("at(0), size(5), variables(5)", 804),
+        ("at(0), size(5), file(FILE)", 804),
+        ("at(0), size(5), file(\"\")", 804),
+        ("at(0), size(5), variables(\"RAM\")", 804),
+        ("at(0), size(5), file(\"a\", \"b\")", 804),
+        ("at(0), size(5, 6)", 804),
+        ("at(0), size(5), naked", 802),
+        ("at(0), size(5), section(B)", 802),
+        // There is nothing to take away.
+        ("at(0), size(5), !default", 804),
+        ("at(0), size(5), variables(RAM)", 501),
+        ("at(0x10000), size(5)", 408),
+        ("at(-1), size(5)", 408),
+        ("at(0), size(0)", 408),
+        ("at(0), size(0x10001)", 408),
+        ("at(0xC000), size(0x4001)", 806),
+        ("at(0), size(5), noload, file(\"a.bin\")", 806),
     ] {
-        let source = format!("section A {{ {entries} }}");
+        let source = format!("[{attributes}] section A;");
         assert_eq!(check(&source), [number], "{source}");
     }
-    let whole = "section A { start = 0; size = 0x10000; file = \"a.bin\"; }";
+    let whole = "[at(0), size(0x10000), file(\"a.bin\")] section A;";
     assert_eq!(check(whole), NO_NUMBERS);
 }
 
@@ -94,28 +101,19 @@ fn verify_wrong_entries() {
 #[test]
 fn verify_section_pairs() {
     for (first, second, count) in [
-        ("start = 0; size = 5;", "start = 5; size = 5;", 0),
-        ("start = 0; size = 6;", "start = 5; size = 5;", 1),
-        ("start = 5; size = 1;", "start = 0; size = 9;", 1),
-        ("start = 0; size = 5; noload;", "start = 0; size = 5;", 1),
+        ("at(0), size(5)", "at(5), size(5)", 0),
+        ("at(0), size(6)", "at(5), size(5)", 1),
+        ("at(5), size(1)", "at(0), size(9)", 1),
+        ("at(0), size(5), noload", "at(0), size(5)", 1),
         (
-            "start = 0; size = 5; file = \"a\";",
-            "start = 0; size = 5; file = \"b\";",
+            "at(0), size(5), file(\"a\")",
+            "at(0), size(5), file(\"b\")",
             0,
         ),
-        (
-            "start = 0; size = 5; file = \"a\";",
-            "start = 0; size = 5;",
-            0,
-        ),
-        (
-            "start = 0; size = 5; default;",
-            "start = 5; size = 5; default;",
-            1,
-        ),
+        ("at(0), size(5), file(\"a\")", "at(0), size(5)", 0),
+        ("at(0), size(5), default", "at(5), size(5), default", 1),
     ] {
-        let source =
-            format!("section A {{ {first} }} section B {{ {second} }}");
+        let source = format!("[{first}] section A; [{second}] section B;");
         assert_eq!(check(&source), vec![806; count], "{source}");
     }
 }

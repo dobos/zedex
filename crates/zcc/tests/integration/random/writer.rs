@@ -227,7 +227,7 @@ pub fn write_program(seed: u64) -> RandomProgram {
     let mut zc = String::from(
         "#pragma fallthrough on\n#pragma unreturned on\n\
          import <arithmetic.zc>;\n\
-         section TEST { start = 0x4000; size = 0xB000; default; }\n",
+         [at(0x4000), size(0xB000), default] section TEST;\n",
     );
     if is_wide {
         zc += "#pragma wide on\n";

@@ -4,19 +4,13 @@
 import <hardware.zc>;
 import <keyboard.zc>;
 
-section ROM {
-    start = 0x0000;
-    size = 0x4000;
-    readonly;
-    default;
-    variables = RAM;                        // of all files, they cannot be here
-}
+// The variables of all files go to the RAM, as they cannot be here.
+[at(0x0000), size(0x4000), readonly, default, variables(RAM)]
+section ROM;
 
-section RAM {
-    start = 0x5C00;
-    size = 0x0100;
-    noload;                                 // only addresses, nothing is stored
-}
+// Only addresses: nothing is stored.
+[at(0x5C00), size(0x0100), noload]
+section RAM;
 
 const u8 LINE_SIZE = 31;                    // leaves a place for the cursor
 const u8 LINE_ROW = 23;

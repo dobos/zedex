@@ -25,9 +25,9 @@ fn verify_right_attributes() {
          [stack] u8 c);",
         "void f() { [register(B)] u8 a = 1; [changes(A)] asm { XOR A } }",
         "void f() { [at(0x5C00)] static u8 a; [section(S)] static u8 b; } \
-         section S { start = 0; size = 9; }",
+         [at(0), size(9)] section S;",
         "void f() { for ([register(B)] u8 i = 0; i < 5; i++) {} }",
-        "[section(S)] u8 a, b; section S { start = 0; size = 9; }",
+        "[section(S)] u8 a, b; [at(0), size(9)] section S;",
         "[noreturn, at(8)] extern void f([atreturnaddress] u8 a);",
     ] {
         assert_eq!(check(source), NO_NUMBERS, "{source}");

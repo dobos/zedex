@@ -4,11 +4,13 @@
 //! |---|---|
 //! | `override void print(...) { ... }` | the whole function |
 //! | `[section(FAST)] override print_at;` | where a function or variable is |
-//! | `override section PROGRAM { size = 0x4000; }` | single entries |
+//! | `[size(0x4000)] override section PROGRAM;` | single attributes |
 //!
 //! Each time, there has to be exactly one declaration with `override` and
 //! exactly one without. So the order of the files never decides, and what an
-//! override does not mention stays as it is.
+//! override does not mention stays as it is. To take an attribute away, it is
+//! mentioned with a `!`, as in `[!default] override section PROGRAM;`. That is
+//! a mistake if there is none.
 //!
 //! # Whole functions
 //!
@@ -27,11 +29,13 @@
 //! `[changes]` of a function whose assembly calls it, so there is a
 //! warning if it calls the function.
 
-use super::attributes::find_attribute;
+use super::attributes::{
+    find_attribute, find_removed_attribute, is_section_attribute,
+};
 use super::names::{Symbol, SymbolKind};
 use super::{Checker, Position};
 use crate::messages::{MessageKind, Place};
-use crate::tree::{Function, Override, StatementKind, Storage};
+use crate::tree::{Attribute, Function, Override, StatementKind, Storage};
 
 /// A function override is a function with `override` and the one that is gone.
 struct FunctionOverride {
@@ -43,7 +47,7 @@ struct FunctionOverride {
     lost: Option<String>,
 }
 
-impl Checker<'_> {
+impl<'a> Checker<'a> {
     /// Give the names of functions to those with `override`.
     ///
     /// # Details
@@ -144,7 +148,7 @@ impl Checker<'_> {
                 continue;
             }
             let has_place = ["at", "section"].iter().any(|name| {
-                find_attribute(&changed.attributes, name).is_some()
+                changed.attributes.iter().any(|found| found.name == *name)
             });
             if has_place
                 && let Some((index, _)) = self.find_symbol(&changed.name)
@@ -216,17 +220,52 @@ impl Checker<'_> {
             );
             return Some((*place, MessageKind::WrongAttribute, text));
         }
+        let own = self.list_own_attributes(index);
+        for other in ["at", "section"] {
+            if let Some(found) = find_removed_attribute(attributes, other)
+                && find_attribute(own, other).is_none()
+            {
+                let text = describe_missing(name, other, &location);
+                let kind = MessageKind::NothingOverridden;
+                return Some((found.place, kind, text));
+            }
+        }
         let section = find_attribute(attributes, "section")?;
-        is_external.then(|| {
-            let text = format!(
+        let text = if is_external {
+            format!(
                 "{name} is extern, {location}: it exists already, so it only \
                  has an address, [at(ADDRESS)]"
-            );
-            (section.place, MessageKind::WrongAttribute, text)
-        })
+            )
+        } else if find_attribute(own, "at").is_some()
+            && find_removed_attribute(attributes, "at").is_none()
+        {
+            format!(
+                "{name} has [at(...)], {location}, which is stronger than a \
+                 section; [!at] takes it away"
+            )
+        } else {
+            return None;
+        };
+        Some((section.place, MessageKind::WrongAttribute, text))
     }
 
-    /// Change the entries of each section for which there is an `override`.
+    /// List the attributes with which something is declared.
+    ///
+    /// # Arguments
+    /// * `index` - Its symbol.
+    ///
+    /// # Returns
+    /// The attributes, without what an override changes.
+    pub(super) fn list_own_attributes(&self, index: usize) -> &'a [Attribute] {
+        match self.symbols[index].kind {
+            SymbolKind::Function(function) => &function.attributes,
+            SymbolKind::Variable(variables, _) => &variables.attributes,
+            SymbolKind::Section(section) => &section.attributes,
+            _ => &[],
+        }
+    }
+
+    /// Change the attributes of each section for which there is an `override`.
     pub(super) fn apply_section_overrides(&mut self) {
         let mut earlier: Vec<usize> = Vec::new();
         for new in self.section_overrides.clone() {
@@ -260,8 +299,43 @@ impl Checker<'_> {
                 self.report(place, MessageKind::NothingOverridden, text);
                 continue;
             };
-            let area = self.check_entries(section, area);
+            if section.attributes.is_empty() {
+                let text = format!(
+                    "this changes nothing; attributes in front, such as \
+                     [size(0x1000)], say what is different in {name}"
+                );
+                self.report(place, MessageKind::WrongAttribute, text);
+                continue;
+            }
+            self.verify_removed_attributes(&section.attributes, old);
+            let area = self.check_area(section, area);
             self.areas.insert(old, area);
+        }
+    }
+
+    /// Verify that a section has what its override takes away.
+    ///
+    /// # Arguments
+    /// * `attributes` - Those of the override, in the current file.
+    /// * `old` - The symbol of the section.
+    fn verify_removed_attributes(
+        &mut self,
+        attributes: &[Attribute],
+        old: usize,
+    ) {
+        let own = self.list_own_attributes(old);
+        for attribute in attributes.iter().filter(|found| found.is_removed) {
+            // Other mistakes in it were reported with the attributes.
+            if attribute.values.is_empty()
+                && is_section_attribute(&attribute.name)
+                && find_attribute(own, &attribute.name).is_none()
+            {
+                let location = self.locate_symbol(old);
+                let name = self.symbols[old].name;
+                let text = describe_missing(name, &attribute.name, &location);
+                let kind = MessageKind::NothingOverridden;
+                self.report(attribute.place, kind, text);
+            }
         }
     }
 
@@ -309,6 +383,19 @@ impl Checker<'_> {
         self.enter_symbol_file(index);
         self.symbols[index].place
     }
+}
+
+/// Describe that an override takes away what is not there.
+///
+/// # Arguments
+/// * `name` - What is overridden.
+/// * `attribute` - The attribute.
+/// * `location` - Where it is declared.
+///
+/// # Returns
+/// The text of the message.
+fn describe_missing(name: &str, attribute: &str, location: &str) -> String {
+    format!("{name}, declared {location}, has no {attribute} to take away")
 }
 
 /// Check whether the assembly of a function has a name in it.

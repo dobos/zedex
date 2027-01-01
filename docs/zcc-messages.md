@@ -50,7 +50,7 @@ Every message has a number that never changes, even if its text does:
 | `C0502` | A new name is taken: by something else in the program, also in another file, by a variable around it, or by a `#define` or `-D`. Each function, variable and section can have only one `override`, and a function can only override a function. |
 | `C0503` | A name stands for something else than needed here, such as a function where a type is expected, or something is called that is neither a function nor a function pointer. |
 | `C0504` | Things need each other in a circle, so none can be worked out: `const u8 A = B;` with `const u8 B = A;`, or a struct that contains itself. |
-| `C0505` | There is nothing to override: a function, a section or a name alone as in `[section(FAST)] override print_at;` has `override`, but the program has no other declaration with this name. Often the import of the library is missing, or the name is written differently. |
+| `C0505` | There is nothing to override: a function, a section or a name alone as in `[section(FAST)] override print_at;` has `override`, but the program has no other declaration with this name. Often the import of the library is missing, or the name is written differently. Also an attribute such as `[!default]`, if there is none to take away. |
 
 ## Types
 
@@ -79,10 +79,9 @@ Every message has a number that never changes, even if its text does:
 | Number | Meaning |
 |---|---|
 | `C0801` | There is no attribute with this name. The message lists all of them. |
-| `C0802` | An attribute stands at something that cannot have it, such as `[naked]` at a variable. `[atreturnaddress]` is only possible at `extern` functions, `[naked]` never there. `[changes]` needs an `extern` or `[naked]` function, or one with an `asm` block: for all others, the compiler knows itself what changes. `[careful]` is only possible at `extern` and `[naked]` functions: in all others, the compiler takes care itself. The type of a function pointer can only have `[changes]`, `[noreturn]`, `[returns]` and `[banana]`, and the places of its parameters. An `override` with only a name can only have `[section]` and `[at]`. |
+| `C0802` | An attribute stands at something that cannot have it, such as `[naked]` at a variable. `[atreturnaddress]` is only possible at `extern` functions, `[naked]` never there. `[changes]` needs an `extern` or `[naked]` function, or one with an `asm` block: for all others, the compiler knows itself what changes. `[careful]` is only possible at `extern` and `[naked]` functions: in all others, the compiler takes care itself. The type of a function pointer can only have `[changes]`, `[noreturn]`, `[returns]` and `[banana]`, and the places of its parameters. An `override` with only a name can only have `[section]` and `[at]`. `[size]`, `[default]`, `[readonly]`, `[noload]`, `[variables]` and `[file]` belong to sections. |
 | `C0803` | The same attribute stands twice at one declaration. |
-| `C0804` | What an attribute needs in its brackets is missing or wrong, or `[at(...)]` stands at several variables. A `[noreturn]` function cannot have a result, an `[interrupt]` function neither result nor parameters. A parameter has only one of `[register]`, `[stack]` and `[atreturnaddress]`, and with `[atreturnaddress]` it cannot be `out`. |
-| `C0805` | An entry of a section does not exist, is there twice, or is written in another way. `start` and `size` are always needed. |
+| `C0804` | What an attribute needs in its brackets is missing or wrong, a section has no `[at(...)]` or `[size(...)]`, `[!name]` stands where no `override` is, or `[at(...)]` stands at several variables. A `[noreturn]` function cannot have a result, an `[interrupt]` function neither result nor parameters. A parameter has only one of `[register]`, `[stack]` and `[atreturnaddress]`, and with `[atreturnaddress]` it cannot be `out`. |
 | `C0806` | A section is not possible: it ends behind the memory, needs the same memory as another one, or is a second `default`. Sections with different `file` can be at the same place. |
 | `C0807` | Something is in a section that cannot have it: a variable in a `readonly` one, or code and constants in a `noload` one. |
 | `C0808` | The program calls an `[interrupt]` function. Only the hardware does that. |

@@ -33,7 +33,7 @@ const RETURN_ADDRESS: u16 = 0x1000;
 
 /// Uses all functions of the library, so that none is left out.
 const SOURCE: &str = "import <arithmetic.zc>;
-    section TEST { start = 0x8000; size = 0x1000; default; }
+    [at(0x8000), size(0x1000), default] section TEST;
     u8 a(u8 x, u8 y) { return x * y; }
     u8 b(u8 x, u8 y) { return x / y; }
     i8 c(i8 x, i8 y) { return x / y; }
@@ -269,7 +269,7 @@ fn verify_size() {
     let source = |body: &str| {
         format!(
             "import <arithmetic.zc>;
-            section TEST {{ start = 0x8000; size = 0x1000; default; }}
+            [at(0x8000), size(0x1000), default] section TEST;
             {body}"
         )
     };

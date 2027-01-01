@@ -509,7 +509,7 @@ impl Parser<'_> {
         ));
     }
 
-    /// Parse the entries of a struct or section, up to the `}`.
+    /// Parse the entries of a struct, up to the `}`.
     ///
     /// # Arguments
     /// * `parse_rule` - The rule for one entry.

@@ -8,11 +8,8 @@
 
 // Beside BASIC, a program can have this part of the memory; see
 // instructions.zc.
-section PROGRAM {
-    start = 0x8000;
-    size = 0x7F58;
-    default;
-}
+[at(0x8000), size(0x7F58), default]
+section PROGRAM;
 
 // The colors of the screen: 24 lines with 32 bytes. The lower 3 bits are the
 // color of the ink, the next 3 that of the paper.

@@ -10,6 +10,10 @@ Written together with the owner; only what was agreed so far.
           [register(BC)]
           u16 number
       );
+- The same for sections:
+
+      [at(0x8000), size(0x7F58), default]
+      section PROGRAM;
 - Names of types have small letters, as in C: `struct point`, `typedef f5 float;` (D311).
   - A variable cannot have the name of a type. If both want the same one, the type gets a longer name: `ball_state ball;`.
   - The type of a function pointer ends in `_callback`: `function void key_callback(u8 key);`.

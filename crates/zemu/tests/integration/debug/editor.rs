@@ -73,8 +73,8 @@ main:
 
 /// A compiled program. The tests know its lines, too.
 const COMPILED_SOURCE: &str = "\
-section PROGRAM { start = 0x8000; size = 0x1000;
-default; } struct Ball { u8 x; i16 speed; Ball* next; }
+[at(0x8000), size(0x1000), default]
+section PROGRAM; struct Ball { u8 x; i16 speed; Ball* next; }
 Ball[2] balls;
 u8[300] row;
 u8 a = 7;
@@ -98,7 +98,7 @@ void main() {
 /// during the call, because its arguments need the other registers. `load`
 /// gets a value in IX.
 const POINTER_SOURCE: &str = "\
-section PROGRAM { start = 0x8000; size = 0x1000; default; }
+[at(0x8000), size(0x1000), default] section PROGRAM;
 function u8 change_callback(u8 value);
 function u16 mix_callback(u16 a, u16 b, u16 c);
 u16 total;
@@ -127,7 +127,7 @@ void main() {
 
 /// A compiled program with strings. The tests know its lines, too.
 const STRING_SOURCE: &str = "\
-section PROGRAM { start = 0x8000; size = 0x1000; default; }
+[at(0x8000), size(0x1000), default] section PROGRAM;
 str[6] planet = \"Mars\";
 str[2][4] rows = { \"one\", \"two\" };
 const str NAME = \"Ada\";

@@ -130,10 +130,11 @@ fn verify_places() {
     );
     verify_same(
         "struct A {\nu8 x;\n#if SIZE\nu8 y, z;\n#endif\n}\n\
-         section s {\n#if SIZE\nstart = 1;\n#else\nstart = 2;\n#endif\n}",
+         #if SIZE\n[at(1)]\nsection s;\n#else\n[at(2)]\nsection s;\n\
+         #endif",
         &[
-            (0, "struct A { u8 x; } section s { start = 2; }"),
-            (1, "struct A { u8 x; u8 y, z; } section s { start = 1; }"),
+            (0, "struct A { u8 x; } [at(2)] section s;"),
+            (1, "struct A { u8 x; u8 y, z; } [at(1)] section s;"),
         ],
     );
     verify_same(

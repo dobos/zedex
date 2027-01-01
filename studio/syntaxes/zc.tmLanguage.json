@@ -210,7 +210,11 @@
               ]
             },
             {
-              "begin": "\\b(section)\\s*(\\()",
+              "match": "!",
+              "name": "keyword.operator.zedex-zc"
+            },
+            {
+              "begin": "\\b(section|variables)\\s*(\\()",
               "beginCaptures": {
                 "1": {
                   "name": "entity.other.attribute-name.zedex-zc"
@@ -373,47 +377,15 @@
           ]
         },
         {
-          "begin": "\\b(section)\\s+([A-Za-z_]\\w*)\\s*(\\{)",
-          "beginCaptures": {
+          "match": "\\b(section)\\s+([A-Za-z_]\\w*)",
+          "captures": {
             "1": {
               "name": "storage.type.section.zedex-zc"
             },
             "2": {
               "name": "entity.name.section.zedex-zc"
-            },
-            "3": {
-              "name": "punctuation.section.block.begin.zedex-zc"
             }
-          },
-          "end": "\\}",
-          "endCaptures": {
-            "0": {
-              "name": "punctuation.section.block.end.zedex-zc"
-            }
-          },
-          "patterns": [
-            {
-              "include": "#comments"
-            },
-            {
-              "include": "#directives"
-            },
-            {
-              "match": "\\bdefault\\b",
-              "name": "variable.other.property.zedex-zc"
-            },
-            {
-              "match": "(?:\\G|^|(?<=;))\\s*([A-Za-z_]\\w*)(?=\\s*[=;])",
-              "captures": {
-                "1": {
-                  "name": "variable.other.property.zedex-zc"
-                }
-              }
-            },
-            {
-              "include": "#expressions"
-            }
-          ]
+          }
         }
       ]
     },

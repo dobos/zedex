@@ -1,5 +1,9 @@
 # Changes
 
+## 0.10.2
+
+- ZC: colors for sections with attributes, `[at(0x8000), size(0x4000)] section PROGRAM;`, and for `[!default]` at an `override`.
+
 ## 0.10.1
 
 - ZC: a color for `override`, which replaces a function of a library.

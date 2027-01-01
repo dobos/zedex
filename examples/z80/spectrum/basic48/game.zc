@@ -9,10 +9,8 @@ import "../sprite.zc";
 // The first 16K of RAM, up to 0x7FFF, are shared with the video chip and
 // slower. Code goes behind them, into the section PROGRAM of <rom.zc>. Things
 // that are rarely needed go into them.
-section SLOW {
-    start = 0x7C00;
-    size = 0x0400;
-}
+[at(0x7C00), size(0x0400)]
+section SLOW;
 
 const u8 BAT_ROW = 22;
 const u8 BAT_WIDTH = 3;

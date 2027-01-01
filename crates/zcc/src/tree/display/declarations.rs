@@ -48,7 +48,7 @@ impl Declaration {
                 } else {
                     format!("section {}", section.name)
                 },
-                children: build_value_nodes(&section.entries),
+                children: build_attribute_nodes(&section.attributes),
             },
             DeclarationKind::Override(changed) => Node {
                 label: format!("override {}", changed.name),
@@ -230,6 +230,9 @@ impl Display for Direction {
 
 impl Display for Attribute {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        if self.is_removed {
+            formatter.write_str("!")?;
+        }
         formatter.write_str(&self.name)?;
         if self.values.is_empty() {
             return Ok(());

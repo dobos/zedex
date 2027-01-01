@@ -5,13 +5,15 @@
 //! at, and which values it needs. `check_attributes` compares each attribute
 //! with it.
 //!
+//! An override takes one away with `[!default]`. This is only possible there.
+//!
 //! Attributes only say how something is translated, never what the program
 //! means. Names of registers and sections are only checked for their form;
 //! whether they exist is a question for others.
 
 use super::types::{KnownKind, KnownType};
 use super::{Checker, Position};
-use crate::messages::MessageKind;
+use crate::messages::{MessageKind, Place};
 use crate::tree::{
     Attribute, DeclarationKind, Expression, ExpressionKind, Function,
 };
@@ -29,8 +31,11 @@ pub(super) enum Owner {
     Local,
     Structure,
     Assembly,
+    Section,
     /// An `override` with nothing but a name.
     Override,
+    /// An `override` of a section.
+    SectionOverride,
 }
 
 impl Owner {
@@ -47,8 +52,18 @@ impl Owner {
             Self::Local => "a local variable",
             Self::Structure => "a struct",
             Self::Assembly => "an asm block",
+            Self::Section => "a section",
             Self::Override => "an override with only a name",
+            Self::SectionOverride => "the override of a section",
         }
+    }
+
+    /// Check whether the owner changes the attributes of something else.
+    ///
+    /// # Returns
+    /// True if it can take some away.
+    fn is_override(self) -> bool {
+        matches!(self, Self::Override | Self::SectionOverride)
     }
 }
 
@@ -59,6 +74,10 @@ enum Demand {
     Nothing,
     /// A constant number.
     Address,
+    /// A number of bytes.
+    Size,
+    /// A text that is not empty.
+    Text,
     /// The name of a register or section.
     Name,
     /// At least one name.
@@ -80,10 +99,16 @@ struct Rule {
 const BANANA: &str = "banana";
 
 /// All attributes, in the order of the alphabet.
-const RULES: [Rule; 12] = [
+const RULES: [Rule; 18] = [
     Rule {
         name: "at",
-        owners: &[Owner::Function, Owner::Variable, Owner::Override],
+        owners: &[
+            Owner::Function,
+            Owner::Variable,
+            Owner::Section,
+            Owner::Override,
+            Owner::SectionOverride,
+        ],
         demand: Demand::Address,
         example: "[at(0x4000)]",
     },
@@ -103,7 +128,9 @@ const RULES: [Rule; 12] = [
             Owner::Local,
             Owner::Structure,
             Owner::Assembly,
+            Owner::Section,
             Owner::Override,
+            Owner::SectionOverride,
         ],
         demand: Demand::Anything,
         example: "[banana]",
@@ -121,6 +148,18 @@ const RULES: [Rule; 12] = [
         example: "[changes(AF, BC)]",
     },
     Rule {
+        name: "default",
+        owners: &[Owner::Section, Owner::SectionOverride],
+        demand: Demand::Nothing,
+        example: "[default]",
+    },
+    Rule {
+        name: "file",
+        owners: &[Owner::Section, Owner::SectionOverride],
+        demand: Demand::Text,
+        example: "[file(\"level.bin\")]",
+    },
+    Rule {
         name: "interrupt",
         owners: &[Owner::Function],
         demand: Demand::Nothing,
@@ -133,10 +172,22 @@ const RULES: [Rule; 12] = [
         example: "[naked]",
     },
     Rule {
+        name: "noload",
+        owners: &[Owner::Section, Owner::SectionOverride],
+        demand: Demand::Nothing,
+        example: "[noload]",
+    },
+    Rule {
         name: "noreturn",
         owners: &[Owner::Function, Owner::FunctionType],
         demand: Demand::Nothing,
         example: "[noreturn]",
+    },
+    Rule {
+        name: "readonly",
+        owners: &[Owner::Section, Owner::SectionOverride],
+        demand: Demand::Nothing,
+        example: "[readonly]",
     },
     Rule {
         name: "register",
@@ -157,10 +208,22 @@ const RULES: [Rule; 12] = [
         example: "[section(SLOW)]",
     },
     Rule {
+        name: "size",
+        owners: &[Owner::Section, Owner::SectionOverride],
+        demand: Demand::Size,
+        example: "[size(0x1000)]",
+    },
+    Rule {
         name: "stack",
         owners: &[Owner::Parameter],
         demand: Demand::Nothing,
         example: "[stack]",
+    },
+    Rule {
+        name: "variables",
+        owners: &[Owner::Section, Owner::SectionOverride],
+        demand: Demand::Name,
+        example: "[variables(RAM)]",
     },
 ];
 
@@ -201,9 +264,16 @@ impl Checker<'_> {
                         let attributes = &changed.attributes;
                         self.check_attributes(attributes, Owner::Override, 1);
                     }
+                    DeclarationKind::Section(section) => {
+                        let owner = if section.is_override {
+                            Owner::SectionOverride
+                        } else {
+                            Owner::Section
+                        };
+                        self.check_attributes(&section.attributes, owner, 1);
+                    }
                     DeclarationKind::Enumeration(_)
-                    | DeclarationKind::Alias(_)
-                    | DeclarationKind::Section(_) => {}
+                    | DeclarationKind::Alias(_) => {}
                 }
             }
         }
@@ -292,7 +362,8 @@ impl Checker<'_> {
                 continue;
             }
             if !rule.owners.contains(&owner) {
-                let owners = rule.owners.iter().map(|owner| owner.describe());
+                let owners = rule.owners.iter().filter(|o| !o.is_override());
+                let owners = owners.map(|owner| owner.describe());
                 let owners = owners.collect::<Vec<_>>().join(" or ");
                 let text = format!(
                     "{name} belongs to {owners}, not to {}",
@@ -308,7 +379,11 @@ impl Checker<'_> {
                 self.report(attribute.place, kind, text);
                 continue;
             }
-            self.check_attribute_values(attribute, rule);
+            if attribute.is_removed {
+                self.check_removed_attribute(attribute, owner);
+                continue;
+            }
+            self.check_attribute_values(attribute, rule, owner);
             let is_single =
                 rule.demand == Demand::Address || rule.name == "register";
             if is_single && count > 1 {
@@ -322,17 +397,47 @@ impl Checker<'_> {
         }
     }
 
+    /// Check an attribute with `!`. Whether there is one to take away is a
+    /// question for the override.
+    ///
+    /// # Arguments
+    /// * `attribute` - The attribute.
+    /// * `owner` - What it stands at.
+    fn check_removed_attribute(&mut self, attribute: &Attribute, owner: Owner) {
+        let name = &attribute.name;
+        let text = if !owner.is_override() {
+            format!(
+                "[!{name}] takes {name} away from something that is declared \
+                 somewhere else, so it needs override; here, leave it out"
+            )
+        } else if !attribute.values.is_empty() {
+            format!("to take {name} away, write only [!{name}]")
+        } else {
+            return;
+        };
+        self.report(attribute.place, MessageKind::WrongAttribute, text);
+    }
+
     /// Check what stands in the brackets of an attribute.
     ///
     /// # Arguments
     /// * `attribute` - The attribute.
     /// * `rule` - What it needs.
-    fn check_attribute_values(&mut self, attribute: &Attribute, rule: &Rule) {
+    /// * `owner` - What it stands at. The numbers of a section are checked
+    ///   with the section.
+    fn check_attribute_values(
+        &mut self,
+        attribute: &Attribute,
+        rule: &Rule,
+        owner: Owner,
+    ) {
         let values = &attribute.values;
         let has_names = values.iter().all(is_name);
         let (is_right, needed) = match rule.demand {
             Demand::Nothing => (values.is_empty(), "no values"),
             Demand::Address => (values.len() == 1, "one address"),
+            Demand::Size => (values.len() == 1, "one number"),
+            Demand::Text => (find_text(attribute).is_some(), "one text"),
             Demand::Name => (values.len() == 1 && has_names, "one name"),
             Demand::Names => (!values.is_empty() && has_names, "names"),
             Demand::Anything => (true, ""),
@@ -344,7 +449,9 @@ impl Checker<'_> {
             self.report(attribute.place, kind, text);
             return;
         }
-        if rule.demand == Demand::Address {
+        let is_section =
+            matches!(owner, Owner::Section | Owner::SectionOverride);
+        if rule.demand == Demand::Address && !is_section {
             self.calculate_for(&values[0], &KnownType::new(KnownKind::U16));
         }
     }
@@ -373,12 +480,75 @@ impl Checker<'_> {
 /// * `name` - Its name.
 ///
 /// # Returns
-/// The first one with this name, or nothing.
+/// The first one with this name that is not taken away, or nothing.
 pub(super) fn find_attribute<'a>(
     attributes: &'a [Attribute],
     name: &str,
 ) -> Option<&'a Attribute> {
-    attributes.iter().find(|attribute| attribute.name == name)
+    let mut attributes = attributes.iter();
+    attributes.find(|found| found.name == name && !found.is_removed)
+}
+
+/// Find an attribute that is taken away.
+///
+/// # Arguments
+/// * `attributes` - All attributes of an override.
+/// * `name` - Its name.
+///
+/// # Returns
+/// The first one with this name and a `!`, or nothing.
+pub(super) fn find_removed_attribute<'a>(
+    attributes: &'a [Attribute],
+    name: &str,
+) -> Option<&'a Attribute> {
+    let mut attributes = attributes.iter();
+    attributes.find(|found| found.name == name && found.is_removed)
+}
+
+/// Check whether a section can have an attribute.
+///
+/// # Arguments
+/// * `name` - The name of the attribute.
+///
+/// # Returns
+/// True if there is such an attribute, and it can stand at a section.
+pub(super) fn is_section_attribute(name: &str) -> bool {
+    let mut rules = RULES.iter();
+    rules.any(|rule| rule.name == name && rule.owners.contains(&Owner::Section))
+}
+
+/// Find the name in the brackets of an attribute.
+///
+/// # Arguments
+/// * `attribute` - The attribute.
+///
+/// # Returns
+/// The name and its place. Nothing after a mistake.
+pub(super) fn find_name(attribute: &Attribute) -> Option<(&str, Place)> {
+    let value = attribute.values.first()?;
+    match &value.kind {
+        ExpressionKind::Name(name) => Some((name, value.place)),
+        _ => None,
+    }
+}
+
+/// Find the text in the brackets of an attribute.
+///
+/// # Arguments
+/// * `attribute` - The attribute.
+///
+/// # Returns
+/// The text. Nothing if it is empty or something else is there.
+pub(super) fn find_text(attribute: &Attribute) -> Option<String> {
+    let [value] = &attribute.values[..] else {
+        return None;
+    };
+    match &value.kind {
+        ExpressionKind::StringConstant(text) if !text.is_empty() => {
+            Some(String::from_utf8_lossy(text).into())
+        }
+        _ => None,
+    }
 }
 
 /// Check whether an expression is only a name.

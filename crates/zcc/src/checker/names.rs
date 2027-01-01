@@ -179,7 +179,7 @@ impl<'a> Checker<'a> {
                 return;
             }
             let reason = if matches!(kind, SymbolKind::Section(_)) {
-                format!("override section {name} {{ ... }} changes entries")
+                format!("[size(...)] override section {name}; changes it")
             } else {
                 "all files share their names".to_string()
             };

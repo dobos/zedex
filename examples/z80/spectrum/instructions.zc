@@ -9,11 +9,8 @@
 // the ROM (from 0x5C00), the BASIC program and the stack. The loader moves the
 // stack below 0x8000 with CLEAR. The 168 bytes from 0xFF58 are the characters
 // that the user of BASIC can draw.
-section PROGRAM {
-    start = 0x8000;
-    size = 0x7F58;
-    default;
-}
+[at(0x8000), size(0x7F58), default]
+section PROGRAM;
 
 // Two bytes come in A and L. A shift by a constant needs no loop.
 u8 mix(u8 ink, u8 paper) {

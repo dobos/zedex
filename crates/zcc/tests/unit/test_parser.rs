@@ -674,7 +674,8 @@ fn verify_declarations() {
         "override inline void f() { }",
         "override extern void f();",
         "[section(A)] override f;",
-        "override section A { size = 9; }",
+        "[size(9), !default] override section A;",
+        "[!section, at(5)] override f;",
         "extern void clear();",
         "[at(5633), changes(AF, BC_)] extern void f([register(A)] u8 a);",
         "extern bool read([register(A)] out u8 key, in Ball ball);",
@@ -683,8 +684,8 @@ fn verify_declarations() {
         "import \"a.zc\"; import <rom/b.zc>; u8 a;",
         "import \"a.zc\"; use section SLOW; u8 a;",
         "use section SLOW;",
-        "section ROM { start = 0; size = (2 * 8); readonly; default; }",
-        "section empty { }",
+        "[at(0), size((2 * 8)), readonly, default] section ROM;",
+        "section empty;",
         "enum { RED, GREEN = (1 << 2), BLUE }",
         "typedef const u8*[4] Lines;",
         "struct Ball { u8 x; u8[SIZE] line; Ball* next; }",
@@ -760,10 +761,12 @@ fn verify_declaration_mistakes() {
         ("use a;", 5),
         ("u8 a; use section b;", 7),
         ("use section a; use section b;", 16),
-        ("section a;", 10),
-        ("section a { start = 0 }", 23),
-        ("section a { start: 0; }", 18),
-        ("[at(0)] section a { }", 9),
+        ("section 5;", 9),
+        ("section a { start = 0; }", 11),
+        ("override section a { }", 20),
+        ("[at(0)] section;", 16),
+        ("[!] section a;", 3),
+        ("[!!at] section a;", 3),
         ("enum Color { RED }", 6),
         ("enum { }", 8),
         ("enum { RED GREEN }", 12),
@@ -820,7 +823,7 @@ function f
     assert_eq!(declarations[1].draw_tree(), "new extern u8\n└─ c\n");
     let source =
         b"import <a.zc>; use section ROM; [packed] struct A { u8 x, y; } \
-        enum { RED, GREEN = 4 } typedef f5 float; section ROM { default; } \
+        enum { RED, GREEN = 4 } typedef f5 float; [default] section ROM; \
         function u8 F(u8, out u8 b);";
     let (tokens, _) = read_tokens(source);
     let expected = [
@@ -840,7 +843,7 @@ function f
         "typedef float = f5",
         "",
         "section ROM",
-        "└─ default",
+        "└─ attribute default",
         "",
         "type of a function pointer F",
         "├─ result u8",
@@ -891,7 +894,7 @@ void f() {
 void g(u8 a[4]) {
     b c d;
 }
-section s {
+struct s {
     start: 0;
     size 5;
 }

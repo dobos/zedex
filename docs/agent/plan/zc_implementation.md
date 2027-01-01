@@ -169,7 +169,7 @@ entry (R46). The parser takes any name. Names of registers and sections are only
 ### Sections
 
 `checker/sections.rs` first checks the entries of each section, then every pair for common memory. Two that have different `file` may overlap. Then each function and global variable
-gets a *placement*: an address or a section. The strongest wins: `[at]`, `[section]`, `use section`, `default`. For the last two, variables go on to `variables = NAME`. Without a placement,
+gets a *placement*: an address or a section. The strongest wins: `[at]`, `[section]`, `use section`, `default`. For the last two, variables go on to `[variables(NAME)]`. Without a placement,
 nothing is reported yet (D192). `--show names` writes it behind each name.
 
 A call of a `[noreturn]` function ends the flow like a `return`. For `[interrupt]`, only the general part is checked; saving registers and the last instruction belong to the target (D200).
@@ -993,11 +993,11 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 
 **To do, low priority: a hint that `print_str` is better (owner, 2027-01-01).** `print("hello")` could give a warning. It changes no code. The compiler must not know the library, so `print` gets an attribute that names the better function. The name of the attribute is open; not `single`, which may be needed for numbers with single precision (owner). Until then, the comment in `rom.zc` says which function prints what.
 
-**Done: less to write in each program (owner, 2027-01-01, D326, D330).** `rom.zc` has `section PROGRAM` with `default`, so a simple program has no section at all. `override section PROGRAM { size = 0x4000; }` changes the entries that it names, the others stay. `apply_section_overrides` runs behind the entries of all sections and before they are compared. If a section of the program collides with one of a library, the message is at the one of the program and says how to change the other. An entry such as `readonly` can be added, but not taken away. Not chosen: a `default` of the program wins silently; a file of its own, `<program.zc>`; only constants in the library.
+**Done: less to write in each program (owner, 2027-01-01, D326, D330).** `rom.zc` has `section PROGRAM` with `default`, so a simple program has no section at all. `[size(0x4000)] override section PROGRAM;` changes the attributes that it names, the others stay. `apply_section_overrides` runs behind the attributes of all sections and before they are compared. If a section of the program collides with one of a library, the message is at the one of the program and says how to change the other. Not chosen: a `default` of the program wins silently; a file of its own, `<program.zc>`; only constants in the library.
 
 **To do: `import <strings.zc> use section SLOW;` (owner, 2027-01-01, D327),** together with the [banks](zc_banks.md). Proposed, not decided: an import without it says nothing; two that name different sections are an error; `use section` and `[section]` in the file are stronger; `[at]` always is; files that the imported one imports are not affected.
 
-**Done: an override with only a name (owner, 2027-01-01, D329, D331).** `[section(FAST)] override print_at;` or `[at(0x1234)] override plot;`, without types and without a block, for functions, variables and tables. What is not given stays as it was. In the tree, it is an `Override`; `apply_attribute_overrides` finds what it belongs to, and `find_placement` uses its attributes.
+**Done: an override with only a name (owner, 2027-01-01, D329, D331).** `[section(FAST)] override print_at;` or `[at(0x1234)] override plot;`, without types and without a block, for functions, variables and tables. What is not given stays as it was. In the tree, it is an `Override`; `apply_attribute_overrides` finds what it belongs to, and `find_placement` looks at both attributes one after the other: what the override says, or what was there.
 
 - `[section]` and `[at]` are possible, for `extern` only `[at]`. For a function with a block and a variable without `extern`, `[at]` cannot be translated before step 10. `inline` can follow when it is real. Not possible are `[changes]`, `[register]`, `[returns]`, `[naked]`, `[noreturn]` and `[interrupt]`: they describe the code, so they belong to it.
 - *One word (owner, 2027-01-01):* all of this is called *override*, in the source, in the messages, in the code and in the documentation. Before, there were also "adjustment", "replacement" and "moving".
@@ -1022,14 +1022,17 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 
 **Functions at fixed addresses that collide:** only `zasm` knows the sizes, and it reports bytes at the same address (`Z0607`, tried 2027-01-01). It fills a section from its start on and does not go around a function in the middle.
 
-**To discuss: sections with attributes (idea of the owner, 2027-01-01).** `[at(0x8000), size(0x4000), default] section PROGRAM;` instead of `section PROGRAM { start = 0x8000; ... }`. An override gives only the attributes that change: `[at(0x8100)] override section PROGRAM;`, as with functions.
+**Done: sections with attributes, and `[!name]` (owner, 2027-01-01, D334, D335).** `[at(0x8000), size(0x4000), default] section PROGRAM;` instead of `section PROGRAM { start = 0x8000; ... }`, which is gone. `[at(0x8100), !default] override section PROGRAM;` changes the address, takes `default` away, and leaves the rest.
 
-- *For it:* `name = value;` in braces exists nowhere else in ZC. `start` and `at` are two words for one thing. One rule for all overrides. `zcc` gets smaller, as attributes are read and checked already.
-- *Against it:* in `zasm`, `section NAME` without values means "from here on, all goes there", and so the same line has another meaning in ZC. An attribute without a value, such as `default`, cannot be taken back in an override; the same with braces.
-- *The rest would be* `file("level.bin")`, `variables(RAM)`, `readonly`, `noload`, later `bank(3)`. `at` and `size` have to be there, except in an override.
-- *If yes, before banks,* which add more entries. Proposed by the agent, not decided.
+- *Attributes:* `at`, `size`, `default`, `readonly`, `noload`, `variables(RAM)` and `file("level.bin")`, later `bank(3)`. They are in `RULES` in `checker/attributes.rs` as all others. `check_area` in `sections.rs` reads what they say. The message `C0805` is gone; its number stays free.
+- *`[!name]`* has no values. It works for every attribute of a section, and for `[at]` and `[section]` at an `override` with only a name. In the tree, an attribute has `is_removed`. `find_attribute` does not see these, `find_removed_attribute` only these.
+- *Choices of the agent:* `[!name]` is an error if there is nothing to take away, as an `override` without anything to override. `[section(FAST)] override f;` is an error if `f` has `[at]`, which is stronger: it needs `[!at, section(FAST)]`. Before, `[at]` was dropped without saying so. An `override` without any attribute is an error for sections, too.
+- *Lost:* `#if` could be between the entries of a section. It cannot be between attributes, but around the whole declaration.
+- *Not a reason:* in `zasm`, `section NAME` alone switches to a section. In ZC, declaring one and using it are different things (owner).
 
-**To do before the work on the compiler ends: capitals (owner, 2027-01-01).** Check what has capitals and what small letters: names of sections, registers, constants, attributes, entries of sections, words behind `#pragma`.
+**To do before the work on the compiler ends: capitals (owner, 2027-01-01).** Check what has capitals and what small letters: names of sections, registers, constants, attributes, words behind `#pragma`.
+
+**Found: `pointers.zc` is no whole program (owner, 2027-01-01).** It was written for `--run`, before programs could be translated. It has no `main`, does not import `rom.zc`, so it has no section, and declares `print_char` itself, which collides with that of `rom.zc`. `[atreturnaddress]` in `add_numbers` cannot be translated before 9e. Without this part, a copy with a `main` runs on the emulator (tried). What to do is a question to the owner.
 
 **To do: names in the library (owner, 2026-12-30).** Go through all names in `library/` and free those that programs typically want for themselves.
 
@@ -1073,7 +1076,7 @@ Still there, each one a question for the owner:
 | Distances in arrays of at most 256 bytes are calculated with 8 bits (D220) | `lowering/addresses.rs`, `SMALL_SIZE` | right everywhere, but only better with 8 bits |
 | An address has 16 bits: `[at(...)]`, a pointer in a register, the values of an `enum` | `checker/sections.rs`, `attributes.rs`, `registers.rs`, `values.rs` | wrong with larger addresses |
 | A callback is code that is written to memory | `lowering/pieces.rs`, `strings.rs` | needs memory that can be both written and run |
-| Examples in messages: `[register(HL)]`, `[changes(AF, BC)]`, `start = 0x8000` | `checker/attributes.rs`, `combinations.rs`, `sections.rs` | names that do not exist there |
+| Examples in messages: `[register(HL)]`, `[changes(AF, BC)]`, `[at(0x8000)]` | `checker/attributes.rs`, `combinations.rs`, `sections.rs` | names that do not exist there |
 | "asm only runs on the Z80", and `--tap` | `interpreter.rs`, `results.rs` | only words, and a file for the Spectrum |
 
 Comments that show Z80 code as an example say so now.

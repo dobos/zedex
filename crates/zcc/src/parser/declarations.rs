@@ -271,9 +271,12 @@ impl Parser<'_> {
     /// # Errors
     /// Fails at the first mistake.
     fn parse_attribute(&mut self) -> Result<Attribute, Problem> {
+        let is_removed = self.take_sign(Sign::Exclamation);
         let place = self.find_place();
         let name = if self.take_keyword(Keyword::Section) {
             Keyword::Section.to_string()
+        } else if self.take_keyword(Keyword::Default) {
+            Keyword::Default.to_string()
         } else if let Some(TokenKind::Name(name)) = self.peek(0) {
             self.position += 1;
             name.clone()
@@ -293,6 +296,7 @@ impl Parser<'_> {
         Ok(Attribute {
             name,
             values,
+            is_removed,
             place,
         })
     }

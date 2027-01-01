@@ -8,7 +8,7 @@ use crate::messages::MessageKind;
 
 /// A program that returns at once.
 const PROGRAM: &str = "\
-section PROGRAM { start = 0x8000; size = 0x10; default; }
+[at(0x8000), size(0x10), default] section PROGRAM;
 void main() { }
 ";
 

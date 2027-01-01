@@ -285,7 +285,7 @@ pub enum DeclarationKind {
     Enumeration(Vec<NamedValue>),
     /// `typedef f5 float;`
     Alias(Alias),
-    /// `section ROM { start = 0; }`
+    /// `[at(0), size(0x4000)] section ROM;`
     Section(Section),
     /// `[section(ROM)] override f;`
     Override(Override),
@@ -343,11 +343,11 @@ pub struct Alias {
 /// A section is a part of the memory, with a name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Section {
+    /// The attributes in front, which say where it is and what it is like.
+    pub attributes: Vec<Attribute>,
     /// Its name.
     pub name: String,
-    /// What it is like, such as `start = 0x8000` or `default`.
-    pub entries: Vec<NamedValue>,
-    /// Whether it overrides entries of the other section with its name.
+    /// Whether it overrides attributes of the other section with its name.
     pub is_override: bool,
     /// Where its name is.
     pub place: Place,
@@ -408,6 +408,8 @@ pub struct Attribute {
     /// What stands in brackets behind it. The name of a register is an
     /// expression like any other name.
     pub values: Vec<Expression>,
+    /// Whether an override takes it away, as in `[!default]`.
+    pub is_removed: bool,
     /// Where its name is.
     pub place: Place,
 }
@@ -511,8 +513,8 @@ pub struct Variables {
     pub variables: Vec<NamedValue>,
 }
 
-/// A named value is a name that can have a value: a new variable, a constant
-/// of an `enum` or an entry of a section.
+/// A named value is a name that can have a value: a new variable or a constant
+/// of an `enum`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NamedValue {
     /// Its name.

@@ -8,11 +8,8 @@
 
 // Beside BASIC, a program can have this part of the memory; see
 // ../instructions.zc.
-section PROGRAM {
-    start = 0x8000;
-    size = 0x7F58;
-    default;
-}
+[at(0x8000), size(0x7F58), default]
+section PROGRAM;
 
 // A routine of the ROM.
 [at(0x0D6B)]

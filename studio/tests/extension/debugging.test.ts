@@ -48,7 +48,7 @@ const source = join(directory, "demo.asm");
 writeFileSync(source, "org 0x8000\nmain:\n    LD A,1\n    INC A\n    RET\n");
 writeFileSync(
     join(directory, "game.zc"),
-    "section RAM { start = 0x8000; size = 100; default; }\n" +
+    "[at(0x8000), size(100), default] section RAM;\n" +
         "void main() {\n    u8 count = 1;\n    count++;\n}\n",
 );
 
