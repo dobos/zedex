@@ -94,6 +94,24 @@ fn verify_results() {
     assert!(!parse_line("a.zc --show types").unwrap().results.is_wanted());
 }
 
+/// Verify that files are only filled on demand, and that the last option
+/// counts.
+#[test]
+fn verify_truncation() {
+    for (options, is_filled) in [
+        ("", false),
+        (" --truncate", false),
+        (" --no-truncate", true),
+        (" --no-truncate --truncate", false),
+        (" --truncate --no-truncate", true),
+    ] {
+        let results = parse_line(&format!("a.zc{options}")).unwrap().results;
+        assert_eq!(results.is_filled, is_filled, "{options}");
+        // It is about other files, and wants none itself.
+        assert!(!results.is_wanted(), "{options}");
+    }
+}
+
 /// Verify that wrong command lines are found.
 #[test]
 fn verify_mistakes() {

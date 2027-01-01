@@ -1,8 +1,16 @@
-// A line editor as a ROM of its own. It uses nothing of the original ROM,
-// except the place of the font, which only stands for one of ours.
+// A line editor as a ROM of its own. It uses nothing of the original ROM, and
+// has its own characters.
+//
+//     zcc examples/z80/spectrum/line_editor.zc -L library
+//         --platform z80/spectrum --output target/editor.rom
+//     spectrum48 --rom target/editor.rom --display web
+//
+// An emulator wants all 16384 bytes of a ROM. This one has them, because the
+// characters are at its end. Others need --no-truncate.
 
 import <hardware.zc>;
 import <keyboard.zc>;
+import "line_editor_font.zc";
 
 // The variables of all files go to the RAM, as they cannot be here.
 [at(0x0000), size(0x4000), readonly, default, variables(RAM)]
@@ -16,10 +24,6 @@ const u8 LINE_SIZE = 31;                    // leaves a place for the cursor
 const u8 LINE_ROW = 23;
 const u8 NORMAL = BLACK | WHITE << 3;
 const u8 CURSOR = WHITE | BLACK << 3;
-
-// The characters, from the space on.
-[at(0x3D00)]
-extern const u8[96][8] font;
 
 struct text_line {
     u8 length;
@@ -116,7 +120,7 @@ void draw_character(u8 row, u8 column, char character) {
     u8* place;
     u8 count;
 
-    source = font[character - ' '];
+    source = FONT[character - ' '];
     place = find_pixel(column << 3, row << 3);
     for (count = 8; count != 0; count--) {
         *place = *source;

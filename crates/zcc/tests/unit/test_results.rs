@@ -38,6 +38,7 @@ fn verify_files() {
         },
         assembly: Some(assembly.clone()),
         has_sizes: true,
+        is_filled: false,
     };
     let program = translate_file(PROGRAM);
     // The second time, the files are there already.
@@ -53,6 +54,46 @@ fn verify_files() {
     fs::remove_file(assembly).unwrap();
 }
 
+/// Verify files that are filled to the end of their last section, and no
+/// further.
+#[test]
+fn verify_filled_files() {
+    let output = get_new_path("filled.bin");
+    let tap = get_new_path("filled.tap");
+    let level = get_new_path("filled.level");
+    let name = level.file_name().unwrap().to_str().unwrap();
+    let source = format!(
+        "{PROGRAM}[at(0x8020), size(8)] section SECOND;\n\
+         [at(0x8030), size(8)] section EMPTY;\n\
+         [at(0x8040), size(8)] extern section RAM;\n\
+         [at(0x8000), size(6), file(\"{name}\")] section LEVEL;\n\
+         [section(SECOND)] u8 a = 5;\n\
+         [section(RAM)] u8 b;\n\
+         [section(LEVEL)] u8 c = 7;\n"
+    );
+    let program = translate_file(&source);
+    let mut settings = ResultSettings::default();
+    settings.paths.output = Some(output.clone());
+    settings.paths.tap = Some(tap.clone());
+    let mut tapes = vec![];
+    for (is_filled, size, level_size) in [(false, 0x21, 1), (true, 0x28, 6)] {
+        settings.is_filled = is_filled;
+        let report = write_files(&program, &settings).unwrap();
+        assert!(report.starts_with(&format!("{size} bytes, 0x8000")));
+        let mut expected = vec![0; size];
+        (expected[0], expected[0x20]) = (0xC9, 5);
+        assert_eq!(fs::read(&output).unwrap(), expected);
+        let mut expected = vec![0; level_size];
+        expected[0] = 7;
+        assert_eq!(fs::read(&level).unwrap(), expected);
+        tapes.push(fs::read(&tap).unwrap().len());
+    }
+    assert_eq!(tapes[1] - tapes[0], 7 + 5);
+    for path in [output, tap, level] {
+        fs::remove_file(path).unwrap();
+    }
+}
+
 /// Verify that a full section is found by the assembler, and that only the
 /// text is written then.
 #[test]
@@ -66,6 +107,7 @@ fn verify_full_section() {
         },
         assembly: Some(assembly.clone()),
         has_sizes: false,
+        is_filled: false,
     };
     let program = translate_file(&format!("{PROGRAM}u8[16] table;\n"));
     let failure = write_files(&program, &settings).unwrap_err();

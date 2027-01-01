@@ -1130,6 +1130,11 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 - *`naked inline`* functions have no place, so they keep nothing.
 - *Not kept:* all other attributes, as they describe the code. An old `[destroys]` could be wrong for the new one (D328).
 
+**To do: handwritten headers (owner, 2027-01-01).** The functions of a ROM are declared in a file that is written by hand, with `[at]` and `extern`. Programs import it, and so does the ROM, which overrides every function. To be worked out in several rounds with the owner. The facts are in [zc_rom](zc_rom.md#4-a-file-for-programs-that-use-the-rom).
+
+- *Works today:* functions. The `override` takes the address from the header (D348), and types that do not fit are an error.
+- *Open:* variables, because their `override` only has a name; a function of the header that the ROM forgets to override, which gives no message yet; who chooses the addresses, or a table of jumps; a way to say that the memory of the ROM is taken.
+
 **To do: the best tiling of a section (owner, 2027-01-01).** If some functions have fixed addresses, the rest goes into the first gap that is large enough, in the order of the source. Find out whether a smarter order leaves fewer gaps. See [optimizations](optimizations.md#the-best-tiling-of-a-section).
 
 **Done: fixed addresses, `[at]` without `extern` (10.2, D341).** The checker finds the section around the address (`find_section_around` in `checker/sections.rs`) and gives a `Placement::Fixed` with section and address. The writer puts it into `place ADDRESS ... end place`, and `zasm` does the rest, because only `zasm` knows the sizes.

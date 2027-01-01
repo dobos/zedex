@@ -21,7 +21,7 @@ Code, constants and texts go to the ROM, and `[at]` puts routines at the address
     [noreturn]
     void boot() { ... }
 
-Variables in a section that is not in the image work since step 10.3. Only the routine that sets them is missing: `line_editor.zc` sets all its variables itself, and runs as a ROM of 2556 bytes.
+Variables in a section that is not in the image work since step 10.3. Only the routine that sets them is missing: `line_editor.zc` sets all its variables itself, and runs as a ROM. Its own characters are a constant with `[at(0x3D00)]`.
 
 ## 1. A section that is not in the image: `extern section`
 
@@ -142,8 +142,9 @@ The owner wants a small and efficient method, perhaps with its routine in the RO
 | 10.3a | `extern section` in `zcc` and `zasm` instead of `noload`; Studio, examples, documents. **Done** | D346 |
 | 10.3b | **Done.** Variables in it get addresses. A start value other than 0 is refused until 10.4. Example: a second screen on tape | 10.3a |
 | 10.4a | `init()`: clears and copies; the warning if nobody calls it | whether only a ROM has it |
-| 10.4b | `line_editor.zc` as a ROM with `start` and `boot`, tested on the emulator | 10.4a |
+| 10.4b | `line_editor.zc` as a ROM with `start` and `boot`, tested on the emulator. Its own characters are **done** | 10.4a |
 | 10.4c | `<start.zc>` in the library, with the routines for 0x0038 and 0x0066 | 10.4b |
 | 10.5 | Normal `inline` functions are inserted (D342) | |
-| own step | `export` and `--interface`; the parser remembers where a declaration ends | discussion; before the optimizer changes conventions |
+| own step | Handwritten headers, in several rounds (owner, on the to-do list in [zc_implementation](zc_implementation.md)) | D348 |
+| perhaps | `export` and `--interface`; the parser remembers where a declaration ends | discussion; before the optimizer changes conventions |
 | later | Stored here, used there; then compression | `relocate` in `zasm` |

@@ -31,6 +31,10 @@ usage: zcc FILE [OPTIONS]
   --tap FILE         write a tape file for the ZX Spectrum, starting at main
   --output FILE      write the machine code; sections with a file of their own
                      go to the same directory
+  --truncate         end --tap and --output files behind the last byte that
+                     is used; this is the default
+  --no-truncate      fill them with 0 to the end of the last section, as an
+                     emulator needs it for a ROM
   --listing FILE     write addresses, bytes, T-states and instructions
   --debug-file FILE  write names and lines for the debugger
   --assembly FILE    write the program as a source for zasm

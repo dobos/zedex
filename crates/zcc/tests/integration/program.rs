@@ -269,7 +269,7 @@ fn verify_samples() {
     let libraries = list_directories(&library, Some(platform)).unwrap();
     for (main, count) in [
         ("basic48/game", 7),
-        ("line_editor", 4),
+        ("line_editor", 5),
         ("basic48/curve", 4),
         ("basic48/numbers", 6),
     ] {

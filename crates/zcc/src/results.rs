@@ -14,12 +14,13 @@ use std::path::{Path, PathBuf};
 
 use zasm::assembler::assemble;
 use zasm::messages::MessageKind;
-use zasm::program::SourceMessage;
+use zasm::program::{Program, SourceMessage};
 use zasm::results::{
     ResultFile, ResultPaths, build_results, describe_program, write_results,
 };
 use zasm::sizes::build_size_report;
 
+use crate::intermediate::Section;
 use crate::lowering::Translation;
 use crate::target::{
     Fault, find_assembly_source, find_line_source, find_start, write_program,
@@ -34,6 +35,9 @@ pub struct ResultSettings {
     pub assembly: Option<PathBuf>,
     /// Whether the size of each function is shown.
     pub has_sizes: bool,
+    /// Whether the tape and the machine code are filled up to the end of
+    /// the last section. Otherwise they end with the last byte that is used.
+    pub is_filled: bool,
 }
 
 /// A failure is a reason why nothing was written.
@@ -55,7 +59,11 @@ impl ResultSettings {
     /// # Returns
     /// False if it only looks for mistakes.
     pub fn is_wanted(&self) -> bool {
-        *self != Self::default()
+        let wanted = Self {
+            is_filled: false,
+            ..self.clone()
+        };
+        wanted != Self::default()
     }
 }
 
@@ -98,7 +106,7 @@ pub fn write_files(
         });
     }
     let read_file = |_: &Path| Ok(text.clone().into_bytes());
-    let code = match assemble(&path, &read_file) {
+    let mut code = match assemble(&path, &read_file) {
         Ok(code) => code,
         Err(mut messages) => {
             for message in &mut messages {
@@ -125,6 +133,9 @@ pub fn write_files(
             return Err(Failure::Assembler(messages));
         }
     };
+    if settings.is_filled {
+        fill_sections(&mut code, &program.sections);
+    }
     let built = build_results(
         &code,
         &source,
@@ -138,6 +149,33 @@ pub fn write_files(
         report += &build_size_report(&code);
     }
     Ok(report)
+}
+
+/// Fill each file up to the end of its last section with 0.
+///
+/// # Arguments
+/// * `code` - The assembled program.
+/// * `sections` - All sections of the source.
+///
+/// # Details
+/// The assembler has filled all gaps in front already. A section with nothing
+/// in it is not in the file, so it is not filled either.
+fn fill_sections(code: &mut Program, sections: &[Section]) {
+    let parts = code.parts.iter_mut();
+    let parts = parts.map(|part| (Some(&part.file), &mut part.image));
+    for (file, image) in code.image.iter_mut().map(|i| (None, i)).chain(parts) {
+        let start = i64::from(image.start);
+        let last = start + image.bytes.len() as i64 - 1;
+        let found = sections.iter().find(|section| {
+            !section.is_external
+                && section.file.as_ref() == file
+                && (section.start..section.start + section.size).contains(&last)
+        });
+        if let Some(section) = found {
+            let size = section.start + section.size - start;
+            image.bytes.resize(size as usize, 0);
+        }
+    }
 }
 
 /// Put the line of the source into a message about a `naked inline` function.

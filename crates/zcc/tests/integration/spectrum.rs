@@ -518,6 +518,42 @@ fn verify_second_screen() {
     assert!(tape.len() < 1000, "{}", tape.len());
 }
 
+/// Verify the line editor: a ROM of its own, which takes keys and has its own
+/// characters at a fixed address.
+#[test]
+fn verify_line_editor() {
+    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let path = directory.join("line_editor.rom");
+    let source = format!("{PROJECT}/examples/z80/spectrum/line_editor.zc");
+    let (status, text) = run_zcc(&[
+        &source,
+        "--output",
+        path.to_str().unwrap(),
+        "-L",
+        &format!("{PROJECT}/library"),
+        "--platform",
+        "z80/spectrum",
+    ]);
+    assert_eq!(status, Some(0), "{text}");
+    // The characters are at the end, so nothing has to be filled.
+    let rom = fs::read(&path).unwrap();
+    assert_eq!(rom.len(), 0x4000);
+    let original = format!("{PROJECT}/third_party/spectrum-roms/48.rom");
+    assert_ne!(rom[0x3D00..], fs::read(original).unwrap()[0x3D00..]);
+
+    let mut machine = SPECTRUM_48.build_machine(rom.clone()).unwrap();
+    machine.run_cycles(1_000_000);
+    for character in "zc 2027".chars() {
+        for keys in machine.translate_character(character) {
+            keys.iter().for_each(|key| machine.press_key(*key));
+            machine.run_cycles(300_000);
+            machine.release_all_keys();
+            machine.run_cycles(300_000);
+        }
+    }
+    assert_eq!(read_line(&machine, &rom, 23).trim_end(), "zc 2027");
+}
+
 /// Verify that the first program draws its stripes and returns to BASIC.
 #[test]
 fn verify_colors() {

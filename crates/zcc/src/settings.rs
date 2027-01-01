@@ -106,6 +106,10 @@ impl Settings {
             } else if word == "--sizes" {
                 results.has_sizes = true;
                 continue;
+            } else if word == "--truncate" || word == "--no-truncate" {
+                // The last one counts, so that one can be added to a command.
+                results.is_filled = word == "--no-truncate";
+                continue;
             } else if word == "--run" {
                 calls.push(take_value("--run")?.to_string());
                 continue;
