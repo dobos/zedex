@@ -35,8 +35,7 @@ void run(u8 command) {
 }
 
 // A naked function is only what stands in its asm blocks.
-[naked]
-void beep(
+naked void beep(
     [register(DE)]
     u16 length,
     u16 pitch                               // C0812: where is it?
@@ -48,8 +47,13 @@ void beep(
     }
 }
 
-[naked, at(0x0D6B)]                         // C0802: nothing to leave out
-extern void clear_screen();
+// Its assembly stands where it is called, so it is nowhere itself.
+[at(0x9000)]                                // C0802: no address of its own
+naked inline void wait_frame() {
+    asm {
+        HALT
+    }
+}
 
 [careful]                                   // C0802: the compiler takes care
 u8 decrease(u8 value) {

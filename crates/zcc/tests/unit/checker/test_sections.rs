@@ -78,7 +78,7 @@ fn verify_wrong_attributes() {
         ("at(0), size(5), variables(\"RAM\")", 804),
         ("at(0), size(5), file(\"a\", \"b\")", 804),
         ("at(0), size(5, 6)", 804),
-        ("at(0), size(5), naked", 802),
+        ("at(0), size(5), careful", 802),
         ("at(0), size(5), section(B)", 802),
         // There is nothing to take away.
         ("at(0), size(5), !default", 804),

@@ -23,7 +23,7 @@ use super::strings::is_string;
 use super::typed::{CallForm, Typed, TypedKind};
 use super::types::{KnownKind, KnownType};
 use super::{Checker, Question};
-use crate::intermediate::{Convention, Route};
+use crate::intermediate::{Called, Convention, Route};
 use crate::messages::{MessageKind, Place};
 use crate::target::{Register, find_register};
 use crate::tree::{
@@ -147,7 +147,7 @@ impl Checker<'_> {
     /// * `name` - The function.
     ///
     /// # Returns
-    /// True if it is `extern` or `[naked]`.
+    /// True if it is `extern` or `naked`.
     pub(super) fn is_foreign(&self, name: &str) -> bool {
         let Some((index, symbol)) = self.find_symbol(name) else {
             return false;
@@ -155,7 +155,36 @@ impl Checker<'_> {
         let SymbolKind::Function(function) = symbol.kind else {
             return false;
         };
-        function.body.is_none() || self.has_attribute(index, "naked")
+        function.body.is_none() || self.is_naked(index)
+    }
+
+    /// Check whether the assembly of a function takes the place of each call.
+    ///
+    /// # Arguments
+    /// * `name` - The function.
+    ///
+    /// # Returns
+    /// True if it is `naked inline`. It has no way back, so this always
+    /// happens. For others, `inline` is only a wish.
+    pub(crate) fn is_inserted(&self, name: &str) -> bool {
+        let found = self.find_symbol(name).map(|(_, symbol)| symbol.kind);
+        matches!(found, Some(SymbolKind::Function(function))
+            if function.is_inserted())
+    }
+
+    /// Find out how a function is called by its name.
+    ///
+    /// # Arguments
+    /// * `name` - The function.
+    ///
+    /// # Returns
+    /// The function for a step.
+    pub(crate) fn build_called(&self, name: &str) -> Called {
+        if self.is_inserted(name) {
+            Called::Inserted(name.to_string())
+        } else {
+            Called::Function(name.to_string())
+        }
     }
 
     /// Find out what the source says about the calls of a function.
@@ -338,6 +367,14 @@ impl Checker<'_> {
             let text = format!("{name} is {found}, not a function");
             self.report(place, MessageKind::WrongName, text);
             return None;
+        }
+        // Only here can it be inline. Everywhere else, its name is an address.
+        if let ExpressionKind::Name(name) = &function.kind
+            && self.position.scopes.find(name).is_none()
+            && let Some((index, symbol)) = self.find_symbol(name)
+            && let SymbolKind::Function(_) = symbol.kind
+        {
+            return Some((index, name.clone(), CallForm::Named));
         }
         let pointer = self.type_expression(function)?;
         if let KnownKind::Function(name) = &pointer.known.kind {

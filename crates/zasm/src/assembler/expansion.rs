@@ -186,6 +186,7 @@ impl Assembler<'_> {
         self.macro_use = Some(Rc::new(MacroUse {
             path: path.to_path_buf(),
             line,
+            origin: self.origin.clone(),
             outer: previous.clone(),
         }));
         let result = self.insert_lines(&inserted.lines, &values, depth);

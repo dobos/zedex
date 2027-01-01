@@ -444,7 +444,7 @@ So nothing is searched twice, and no piece has to know what comes before or afte
 | a value with a width | the step of the value, then `align_str_right` or `align_str_left`, see [below](#a-width) |
 | the target, as the first piece | `find_str_end(position, size)` |
 
-Every function that writes a piece keeps to this, also your own `[naked]` ones. They are in `<strings.zc>`, once in assembly for the Z80 and once in ZC for all others.
+Every function that writes a piece keeps to this, also your own `naked` ones. They are in `<strings.zc>`, once in assembly for the Z80 and once in ZC for all others.
 
 ## Where the buffers on the stack are
 

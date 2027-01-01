@@ -160,7 +160,7 @@ fn verify_dead_code() {
 fn verify_assembly() {
     let source = "[changes(AF)] void f(u8 a) { asm { NOP } a++; \
                   [changes(AF, B)] asm { LD B,1 } }\n\
-                  [naked] void g() { asm { RET } }";
+                  naked void g() { asm { RET } }";
     let functions = translate_text(source);
     let expected = "\
 void f(u8 a)
@@ -310,7 +310,7 @@ fn verify_string_sizes() {
 fn verify_hidden_places() {
     let names = "#pragma warning(C1010, off)\nstr[20] line; \
         str[9] make(const str text) { return make(text); } \
-        [careful] [naked] str[9] copy([register(DE)] const str text) \
+        [careful] naked str[9] copy([register(DE)] const str text) \
         { asm { RET } } void set(str text, char c) {}";
     for (statement, expected) in [
         (

@@ -125,12 +125,12 @@ impl Checker<'_> {
 /// # Returns
 /// The word.
 fn get_word(function: &Function) -> &'static str {
-    if function.body.is_none() {
-        "extern"
-    } else if function.is_inline {
-        "inline"
-    } else {
-        "function"
+    match (&function.body, function.is_naked, function.is_inline) {
+        (None, ..) => "extern",
+        (_, true, true) => "naked inline",
+        (_, true, false) => "naked",
+        (_, false, true) => "inline",
+        (_, false, false) => "function",
     }
 }
 

@@ -349,7 +349,7 @@ fn verify_assembly_names() {
          [at(0x5C00)] extern u8 unused;\n\
          [at(0x0D6B)] extern void clear();\n\
          u8 low;\n\
-         [naked] void go() { asm {\n JP clear ; unused\n } }\n\
+         naked void go() { asm {\n JP clear ; unused\n } }\n\
          void main() { static u8 total; asm {\n\
          LD HL,(border)\n LD (total),A\n CALL go\n } }\n",
     );
@@ -367,7 +367,7 @@ fn verify_assembly_names() {
 fn verify_assembly_sources() {
     let source = "void f(u8 a) {\n    a++; asm { LD B,1 }\n\
                   [changes(C)]\n    asm\n    {\n\n LD C,2\n LD D,3 }\n}\n\
-                  [naked] void main() { asm { LD E,4\n RET } }";
+                  naked void main() { asm { LD E,4\n RET } }";
     let program = translate_file(&format!("{SECTION}{source}"));
     for has_variables in [false, true] {
         let text = write_program(&program, has_variables).unwrap();
@@ -394,6 +394,59 @@ fn verify_assembly_sources() {
         let expected = expected.map(|(text, line)| (text.to_string(), line));
         assert_eq!(found, expected, "{text}");
     }
+}
+
+/// Verify that `naked inline` functions become macros, also with the name of an
+/// instruction, and only those that are used.
+#[test]
+fn verify_insertions() {
+    let text = write_source(
+        "naked inline void halt() { asm { HALT } }\n\
+         naked inline void unused() { asm { NOP } }\n\
+         [changes(B)] naked inline void wait([register(B)] u8 rounds) {\n\
+         asm {\n .next: DJNZ .next\n } }\n\
+         void main() { halt(); wait(2); wait(3); halt(); }\n",
+    );
+    assert!(!text.contains("unused"), "{text}");
+    assert_eq!(text.matches("DJNZ").count(), 1);
+    // The lines of main go on behind each macro.
+    let parts: Vec<_> = text.split("    inline_").skip(1).collect();
+    assert_eq!(parts.len(), 4);
+    for part in parts {
+        let next = part.lines().nth(1).unwrap();
+        assert!(
+            next.starts_with("    line ") && next.ends_with(", 8"),
+            "{text}"
+        );
+    }
+    let bytes = assemble_text(&text).image.unwrap().bytes;
+    let expected = [0x76, 6, 2, 0x10, 0xFE, 6, 3, 0x10, 0xFE, 0x76, 0xC9];
+    assert_eq!(bytes, expected);
+}
+
+/// Verify operators whose functions are inserted, and functions whose address
+/// the compiler needs.
+#[test]
+fn verify_inserted_operators() {
+    let text = write_source(
+        "[changes(AF)] naked inline u8 multiply_u8([register(A)] u8 left,\n\
+         [register(L)] u8 right) { asm { SUB L } }\n\
+         u8 main(u8 a, u8 b) { return a * b; }\n",
+    );
+    assert!(text.contains("    inline_multiply_u8\n"), "{text}");
+    assert!(!text.contains("CALL"), "{text}");
+    assemble_text(&text);
+    let source = "function bool str_callback(u8 number, out const char* text); \
+         [returns(CARRY)] naked inline bool get_str_ptr( \
+         [register(HL)] const str text, [register(E)] u8 number, \
+         [register(DE)] out const char* piece) { asm { NOP } } \
+         void show(str_callback text) { } \
+         void main(const str a) { show(a); }";
+    let program = translate_file(&format!("{SECTION}{source}"));
+    let faults = write_program(&program, false).unwrap_err();
+    assert!(faults.iter().any(|fault| matches!(fault,
+        Fault::Mistake(0, problem)
+            if problem.kind == MessageKind::InlineAddress)));
 }
 
 /// Verify that everything goes to its section, and that an empty one is left

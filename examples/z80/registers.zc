@@ -62,8 +62,7 @@ void count(
 
 // Only a naked function can end without a return. In others, something of the
 // compiler may be on the stack, and RET would take it for an address.
-[naked]
-u8 read_port(
+naked u8 read_port(
     [register(BC)]
     u16 port
 ) {

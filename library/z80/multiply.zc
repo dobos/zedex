@@ -11,8 +11,8 @@
 //     1      6 * 2 + 3   = 15
 //
 // The lower bits of the result are the same with and without a sign.
-[naked, changes(AF, C)]
-u8 multiply_u8(
+[changes(AF, C)]
+naked u8 multiply_u8(
     [register(A)]
     u8 left,
     [register(L)]
@@ -32,8 +32,8 @@ u8 multiply_u8(
     }
 }
 
-[naked, changes(AF, C)]
-u16 multiply_u16(
+[changes(AF, C)]
+naked u16 multiply_u16(
     [register(HL)]
     u16 left,
     [register(DE)]

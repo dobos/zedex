@@ -1,7 +1,6 @@
 // Reading and writing ports, with an address of 16 bits.
 
-[naked]
-u8 read_port(
+naked u8 read_port(
     [register(BC)]
     u16 port
 ) {
@@ -11,8 +10,7 @@ u8 read_port(
     }
 }
 
-[naked]
-void write_port(
+naked void write_port(
     [register(BC)]
     u16 port,
     [register(A)]

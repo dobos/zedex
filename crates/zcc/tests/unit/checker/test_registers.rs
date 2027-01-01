@@ -29,14 +29,14 @@ fn verify_right_registers() {
         "extern u16 f([register(HL)] u16 a);",
         "extern void f([register(HL)] u8* a, [register(HL)] out u16 b);",
         "extern void f([register(IX)] u16 a, [register(A_)] u8 b);",
-        "[naked] void f([register(IY)] u16 a) { asm { RET } }",
+        "naked void f([register(IY)] u16 a) { asm { RET } }",
         "[changes(AF, BC_, IX, H, CARRY)] extern void f();",
         "void f() { [register(B)] u8 a; [register(DE)] u8* b; }",
         "void f() { [changes(AF)] asm { XOR A } }",
         "[returns(DE)] u16 f() { return 1; }",
         "[returns(E)] u8 f() { return 1; }",
         "void f([register(DE)] str a, [register(A)] u8 b) {}",
-        "[naked] str[9] f([register(DE)] u16 a) { asm { RET } }",
+        "naked str[9] f([register(DE)] u16 a) { asm { RET } }",
     ] {
         assert_eq!(check(source), NO_NUMBERS, "{source}");
     }

@@ -126,8 +126,8 @@ fn verify_endless_functions() {
         ("[noreturn] void f() { stop(1); }", &[]),
         ("[noreturn] void f() { while (true) {} }", &[]),
         ("[noreturn] void f() { asm { RST 8 } }", &[705]),
-        ("[noreturn, naked] void f() { asm { RST 8 } }", &[]),
-        ("[naked] u8 f() { asm { LD A,1\nRET } }", &[]),
+        ("[noreturn] naked void f() { asm { RST 8 } }", &[]),
+        ("naked u8 f() { asm { LD A,1\nRET } }", &[]),
         ("[noreturn] void f() {}", &[705]),
         (
             "[noreturn] void f(u8 x) { if (x > 1) { return; } stop(1); }",

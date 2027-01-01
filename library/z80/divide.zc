@@ -11,8 +11,8 @@
 //
 // The value goes out of C on the left, while the quotient comes in from the
 // right. A has the rest.
-[naked, changes(AF, C)]
-u8 divide_u8(
+[changes(AF, C)]
+naked u8 divide_u8(
     [register(A)]
     u8 value,
     [register(L)]
@@ -41,8 +41,8 @@ u8 divide_u8(
 }
 
 // D keeps the sign of the rest, E that of the quotient.
-[naked, changes(AF, C, DE)]
-i8 divide_i8(
+[changes(AF, C, DE)]
+naked i8 divide_i8(
     [register(A)]
     i8 value,
     [register(L)]
@@ -82,8 +82,8 @@ i8 divide_i8(
 }
 
 // The value is in A and C, and the rest in HL.
-[naked, changes(AF, BC)]
-u16 divide_u16(
+[changes(AF, BC)]
+naked u16 divide_u16(
     [register(HL)]
     u16 value,
     [register(DE)]
@@ -126,8 +126,8 @@ u16 divide_u16(
     }
 }
 
-[naked, changes(AF, BC)]
-i16 divide_i16(
+[changes(AF, BC)]
+naked i16 divide_i16(
     [register(HL)]
     i16 value,
     [register(DE)]

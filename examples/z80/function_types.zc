@@ -14,7 +14,7 @@ function void quick_callback();
 function void end_callback();
 function void print_callback([register(A)] char);
 
-[naked]                                     // C0802: a type has no code
+[careful]                                   // C0802: a type has no code
 function void wrong_callback();
 
 void on_key(u8 key) {}
@@ -29,13 +29,13 @@ bool is_ready() {
     return true;
 }
 
-[naked, changes(A)]
-void do_little() {
+[changes(A)]
+naked void do_little() {
     asm { RET }
 }
 
-[naked, changes(HL)]
-void do_much() {
+[changes(HL)]
+naked void do_much() {
     asm { RET }
 }
 

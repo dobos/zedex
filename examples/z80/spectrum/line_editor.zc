@@ -31,8 +31,8 @@ text_line line;
 
 // After power-on nothing is set up, not even the stack. So this function must
 // not have any code from the compiler in front.
-[naked, at(0x0000)]
-void start() {
+[at(0x0000)]
+naked void start() {
     asm {
         DI
         LD SP,0                             ; the first PUSH goes to 0xFFFE
@@ -43,8 +43,8 @@ void start() {
 }
 
 // 50 times a second. HALT in wait_for_frame needs it.
-[naked, at(0x0038)]
-void handle_interrupt() {
+[at(0x0038)]
+naked void handle_interrupt() {
     asm {
         EI
         RET

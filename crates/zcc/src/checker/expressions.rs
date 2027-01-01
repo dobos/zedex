@@ -294,7 +294,16 @@ impl Checker<'_> {
                         (known, None)
                     }
                 }
-                SymbolKind::Function(_) => {
+                SymbolKind::Function(function) => {
+                    if function.is_inline {
+                        let text = format!(
+                            "{name} is inline, so it can only be called by \
+                             its name; its address cannot be used"
+                        );
+                        let kind = MessageKind::InlineAddress;
+                        self.report(place, kind, text);
+                        return None;
+                    }
                     let known = KnownKind::Function(name.to_string());
                     let kind = TypedKind::Function(name.to_string());
                     let known = KnownType::new(known);

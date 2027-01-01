@@ -676,11 +676,15 @@ fn list_places(
     if frame.entry.as_ref().is_some_and(|call| call.is_interrupt) {
         name += " (interrupt)";
     }
+    let kind = match symbols.is_compiled(address) {
+        true => "inserted",
+        false => "macro",
+    };
     let mut places: Vec<_> = symbols
         .find_place(address)
         .into_iter()
         .chain(symbols.list_macro_uses(address))
-        .map(|place| (format!("macro in {name}"), locate_source(&place)))
+        .map(|place| (format!("{kind} in {name}"), locate_source(&place)))
         .collect();
     match places.last_mut() {
         Some(last) => last.0 = name,

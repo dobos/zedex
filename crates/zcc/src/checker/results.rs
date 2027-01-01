@@ -3,7 +3,7 @@
 //! A function writes a struct as its result to an address from the caller. In
 //! `a = turn(a)`, this is also the address of the argument. So the function
 //! has to read all that it needs before it writes. In our own functions, the
-//! compiler takes care of it at each `return`. For `extern` and `[naked]`
+//! compiler takes care of it at each `return`. For `extern` and `naked`
 //! ones, it expects the same (D228), and here is the warning for it.
 //!
 //! The warning only comes where it can go wrong, which means that an argument

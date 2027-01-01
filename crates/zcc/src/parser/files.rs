@@ -280,6 +280,7 @@ impl Parser<'_> {
         Ok(Function {
             attributes: vec![],
             is_inline: false,
+            is_naked: false,
             is_override: false,
             result,
             name,

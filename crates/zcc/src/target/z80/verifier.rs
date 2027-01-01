@@ -27,8 +27,8 @@
 //! Behind an `asm` block, no register is known but `SP`, `IX` and `IY`, which
 //! it has to leave as they were.
 //!
-//! What a call changes, the generator says, from `[changes]` or for all
-//! functions. Also gone is what was pushed for it.
+//! What a call or an insertion changes, the generator says, from `[changes]`
+//! or for all functions. Also gone is what was pushed for it.
 //!
 //! It also follows `SP`. So it knows if something is stored below the stack,
 //! where an interrupt would destroy it, and if a function comes back with
@@ -240,6 +240,14 @@ impl<'a> Verifier<'a> {
                         self.enter_label(name, state);
                     }
                     state = self.labels.get(&**name).cloned();
+                }
+                Line::Insertion(name) => {
+                    if let Some(state) = &mut state {
+                        match self.changes[index].clone() {
+                            Ok(changes) => state.remove_parts(changes),
+                            Err(text) => self.report(format!("{name}: {text}")),
+                        }
+                    }
                 }
                 // The jump before it does not go on here.
                 Line::Table(..) => {
@@ -623,6 +631,17 @@ impl State {
             ));
         }
         Ok(Some(Location::Frame(place)))
+    }
+
+    /// Remove what is known about parts of the processor.
+    ///
+    /// # Arguments
+    /// * `changes` - The parts.
+    fn remove_parts(&mut self, changes: u64) {
+        self.facts.retain(|location, _| match location {
+            Location::Part(part) => part & changes == 0,
+            Location::Frame(_) => true,
+        });
     }
 
     /// Change what is known as an instruction does.
@@ -1051,15 +1070,18 @@ impl State {
 /// Fails if the Z80 has no such instruction, or if nobody knows what a called
 /// function changes.
 fn find_changes(lines: &[Line], index: usize) -> Result<u64, String> {
-    let Line::Instruction(instruction) = &lines[index] else {
-        return Ok(0);
+    let instruction = match &lines[index] {
+        Line::Instruction(instruction) => Some(instruction),
+        Line::Insertion(_) => None,
+        _ => return Ok(0),
     };
-    if instruction.operation == Operation::Call {
+    let calling = instruction.filter(|i| i.operation != Operation::Call);
+    let Some(instruction) = calling else {
         return match index.checked_sub(1).map(|index| &lines[index]) {
             Some(Line::Claim(Claim::Calls(_, changes))) => Ok(*changes),
             _ => Err("nobody knows what this function changes".into()),
         };
-    }
+    };
     // The writer changes names that zasm does not allow. Here, a number does,
     // too.
     let mut plain = instruction.clone();

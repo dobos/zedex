@@ -62,3 +62,24 @@ fn verify_returns() {
     let labels: Vec<_> = reading.labels.into_iter().collect();
     assert_eq!(labels, ["a", "b_2"]);
 }
+
+/// Verify which jumps leave the block.
+#[test]
+fn verify_exits() {
+    for (text, expected) in [
+        ("JP main", &["JP"][..]),
+        ("start: jr nz,main", &["JR"]),
+        ("JP (HL)\nJP 0\njump Z,main", &["JP", "JP", "JUMP"]),
+        ("DJNZ main+1", &["DJNZ"]),
+        // These stay inside, or come back.
+        (".a: JP NZ,.a\nJR .a\nDJNZ .a\nDJNZ $\nJR $+2", &[]),
+        ("next: JP next\nJP C,last\nlast:", &[]),
+        ("CALL main\nRST 8\n; JP main\nRET", &[]),
+        ("JP", &[]),
+    ] {
+        let reading = read_assembly(text.as_bytes());
+        let words = reading.exits.iter().map(|(word, _)| &**word);
+        assert_eq!(words.collect::<Vec<_>>(), expected, "{text}");
+    }
+    assert_eq!(read_assembly(b"NOP\n.a: JP b").exits[0].1, 8);
+}

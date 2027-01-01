@@ -360,8 +360,12 @@ pub struct Section {
 pub struct Function {
     /// The attributes in front.
     pub attributes: Vec<Attribute>,
-    /// Whether its code replaces each call.
+    /// Whether its code can take the place of each call. So its address cannot
+    /// be used.
     pub is_inline: bool,
+    /// Whether it has nothing but `asm` blocks, without anything from the
+    /// compiler.
+    pub is_naked: bool,
     /// Whether it overrides the other function with its name.
     pub is_override: bool,
     /// The type of its result, `void` for none.
@@ -374,6 +378,16 @@ pub struct Function {
     pub body: Option<Vec<Statement>>,
     /// Where its name is.
     pub place: Place,
+}
+
+impl Function {
+    /// Check whether its assembly takes the place of each call.
+    ///
+    /// # Returns
+    /// True if it is `naked inline`.
+    pub fn is_inserted(&self) -> bool {
+        self.is_naked && self.is_inline
+    }
 }
 
 /// A parameter is a value that a function takes, or a further result.

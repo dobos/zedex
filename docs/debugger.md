@@ -466,6 +466,9 @@ Every stop then shows the line of the source above the instruction:
 - **Macros:** `used in` shows where the macro is used. `nextline` passes the whole macro if the machine is at its first
   instruction; further inside, it goes line by line. `break` at a line inside of a macro stops at every use, and `break`
   at a line that uses the macro stops only there.
+- **Inserted functions:** a `naked inline` function of ZC is shown in the same way. `nextline` passes the whole line with
+  the call, also its arguments and its result.
+- A breakpoint at the instruction behind `HALT` stops after the interrupt, not during the wait.
 - If two files have the same name, their directories are shown, too, and you have to enter them.
 
 ### ZC programs

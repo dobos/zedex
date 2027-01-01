@@ -160,7 +160,7 @@ A discussion first; nothing is decided. No code and no notation in the assembler
 **To do with the calculator of the original ROM.** Put off by the owner (2026-12-28) until a compiled program runs; then it is tested with the actual ROM.
 
 - Run `library/z80/spectrum/basic48/float.zc` compiled, and compare all its functions with the expected numbers. Also with the same variable as argument and result, `x = x * y`. From reading the ROM, this is safe without `[careful]`: the calculator works on copies.
-- Is it worth it to skip the command loop? A `[naked]` function could push both numbers and call the routine itself: addition `0x3014`, subtraction `0x300F`, multiplication `0x30CA`, division `0x31AF`, with `HL` and `DE` at the two copies, and
+- Is it worth it to skip the command loop? A `naked` function could push both numbers and call the routine itself: addition `0x3014`, subtraction `0x300F`, multiplication `0x30CA`, division `0x31AF`, with `HL` and `DE` at the two copies, and
   correct `STKEND` afterwards. By the measurement above, this saves little: a command is fetched in 211 T, an addition takes 2026 T.
 - These routines must never get the addresses of variables: they change both operands (`PREP-ADD`, `0x2F9B`) and write the result over the first. `[careful]` does not help, it only protects the place of the result.
 

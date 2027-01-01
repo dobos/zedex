@@ -150,8 +150,7 @@ extern u8* find_next_basic_line(
 //
 // There is no [changes], although only AF and HL change: print calls it and
 // does not rely on any register, so an override can change all of them.
-[naked]
-void print_str(
+naked void print_str(
     [register(HL)]
     const str text
 ) {
@@ -172,8 +171,7 @@ void print_str(
 // The compiler makes a function of it that says where its pieces are; see
 // str_callback in <strings.zc>. A const char* needs a cast:
 // print((const str)text).
-[naked]
-void print(
+naked void print(
     [register(HL)]
     str_callback get_piece
 ) {
@@ -203,8 +201,7 @@ void print(
 //
 // There is no [changes], although only AF changes: the functions below keep
 // what they need on the stack, so an override can change all registers.
-[naked]
-void set_cursor(
+naked void set_cursor(
     [register(A)]
     u8 row,
     [register(L)]
@@ -223,8 +220,7 @@ void set_cursor(
 }
 
 // The same as print_str at a place.
-[naked]
-void print_at_str(
+naked void print_at_str(
     [register(A)]
     u8 row,
     [register(L)]
@@ -241,8 +237,7 @@ void print_at_str(
 }
 
 // The same as print at a place.
-[naked]
-void print_at(
+naked void print_at(
     [register(A)]
     u8 row,
     [register(L)]

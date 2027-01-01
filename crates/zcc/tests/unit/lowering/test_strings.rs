@@ -345,7 +345,7 @@ fn verify_stars() {
 #[test]
 fn verify_widths() {
     let names = "str[4] format_u8(u8 value) { return \"\"; } u8 n; \
-        [careful, naked, changes(AF)] str[6] outside() { asm { RET } } ";
+        [careful, changes(AF)] naked str[6] outside() { asm { RET } } ";
     for (is_with_stars, body, expected) in [
         (
             false,

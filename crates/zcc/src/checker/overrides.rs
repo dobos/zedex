@@ -190,6 +190,13 @@ impl<'a> Checker<'a> {
                 );
                 return Some((*place, MessageKind::TakenName, text));
             }
+            SymbolKind::Function(function) if function.is_inserted() => {
+                let text = format!(
+                    "{name}, declared {location}, is naked inline and stands \
+                     where it is called, so it has no place of its own"
+                );
+                return Some((*place, MessageKind::WrongName, text));
+            }
             SymbolKind::Function(function) => function.body.is_none(),
             SymbolKind::Variable(variables, _)
                 if !self.is_number_constant(index) =>

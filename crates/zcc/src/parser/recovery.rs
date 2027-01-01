@@ -33,9 +33,10 @@ use crate::tree::{Declaration, DeclarationKind, Statement};
 use crate::words::{Keyword, Sign};
 
 /// Keywords with which only a declaration outside of functions can begin.
-const OUTER_WORDS: [Keyword; 10] = [
+const OUTER_WORDS: [Keyword; 11] = [
     Keyword::Extern,
     Keyword::Inline,
+    Keyword::Naked,
     Keyword::Override,
     Keyword::Struct,
     Keyword::Enum,

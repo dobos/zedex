@@ -36,7 +36,7 @@ use crate::target::{
 use calls::CallStack;
 use history::History;
 use registers::{Register, RegisterKind};
-use symbols::Symbols;
+use symbols::{LineCode, MacroCode, Symbols};
 
 /// Steps between two checks for a pause request.
 const PAUSE_INTERVAL: u32 = 4096;
@@ -275,9 +275,13 @@ impl Debugger {
     ///
     /// # Returns
     /// True if the next instruction has one and its condition is met.
+    ///
+    /// # Details
+    /// At `HALT`, the CPU already points to the instruction behind it, but
+    /// gets there only after an interrupt.
     pub fn is_at_breakpoint(&self) -> bool {
         let pc = self.get_pc();
-        if !self.has_candidate[usize::from(pc)] {
+        if !self.has_candidate[usize::from(pc)] || self.machine.cpu.is_halted {
             return false;
         }
         let map = self.machine.get_memory_map();
@@ -480,7 +484,8 @@ impl Debugger {
                 Goal::Endless => false,
                 Goal::Steps(count) => steps >= count,
                 Goal::Place(place) => {
-                    place.is_reached(self.machine.get_memory_map(), pc)
+                    !self.machine.cpu.is_halted
+                        && place.is_reached(self.machine.get_memory_map(), pc)
                 }
                 Goal::Cycles(cycles) => {
                     self.machine.get_clock() - start_clock >= cycles
@@ -567,7 +572,10 @@ impl Debugger {
     /// jumps to its own beginning is a line of its own each time.
     ///
     /// A macro is passed over as a whole only from its first instruction.
-    /// Inside of it, its lines are executed one after another.
+    /// Inside of it, its lines are executed one after another. In the source
+    /// of a compiler, a line can also have code in front of a macro and
+    /// behind it, such as the arguments of an inserted function. Then all of
+    /// it is passed over.
     pub fn step_line(
         &mut self,
         mode: LineMode,
@@ -579,13 +587,18 @@ impl Debugger {
         self.machine.go_on();
         let start = self.get_pc();
         let is_block = self.is_repeated_block(start);
-        let start_line = self.symbols.find_line_code(self.locate(start));
-        let start_macro = match mode {
-            LineMode::Into => None,
+        let start_location = self.locate(start);
+        let (start_line, start_macro) = match mode {
+            LineMode::Into => {
+                (self.symbols.find_line_code(start_location), None)
+            }
             LineMode::Over { entered_macros } => {
-                let start = self.locate(start);
-                let code = self.symbols.find_macro_code(start, entered_macros);
-                code.filter(|_| start_line.is_some())
+                let symbols = &self.symbols;
+                let line =
+                    symbols.find_visible_line(start_location, entered_macros);
+                let code =
+                    symbols.find_macro_code(start_location, entered_macros);
+                (line.clone(), code.filter(|_| line.is_some()))
             }
         };
         let mut has_source = start_line.is_some();
@@ -621,16 +634,12 @@ impl Debugger {
                 || !is_started
                 || is_block && pc == start;
             if !is_waiting {
-                let is_new_line = match (&start_macro, line) {
-                    (_, None) => false,
-                    (Some(code), _) => {
-                        !self.symbols.is_in_macro(location, code)
-                    }
-                    (None, Some(line)) => {
-                        let start = start_line.as_ref();
-                        start.is_none_or(|start| start.is_left_for(&line, pc))
-                    }
-                };
+                let start = start_line.as_ref();
+                let is_passed = mode != LineMode::Into
+                    && self.is_passed(pc, start, start_macro.as_ref());
+                let is_new_line = line.is_some_and(|line| {
+                    start.is_none_or(|start| start.is_left_for(&line, pc))
+                }) && !is_passed;
                 if is_new_line && !is_on_the_way {
                     return Some(StopReason::Goal);
                 }
@@ -646,6 +655,27 @@ impl Debugger {
                 countdown = PAUSE_INTERVAL;
             }
         }
+    }
+
+    /// Check whether the machine is in code that a step passes over.
+    ///
+    /// # Arguments
+    /// * `pc` - Where the machine is.
+    /// * `line` - The line where the step began.
+    /// * `code` - The macro that began there.
+    ///
+    /// # Returns
+    /// True in this macro, and in all that the line of a compiler inserts.
+    fn is_passed(
+        &self,
+        pc: u16,
+        line: Option<&LineCode>,
+        code: Option<&MacroCode>,
+    ) -> bool {
+        let location = self.locate(pc);
+        let symbols = &self.symbols;
+        code.is_some_and(|code| symbols.is_in_macro(location, code))
+            || line.is_some_and(|line| symbols.is_inserted_by(location, line))
     }
 
     /// Run until the current routine has returned.

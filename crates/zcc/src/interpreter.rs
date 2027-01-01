@@ -334,7 +334,7 @@ impl Machine<'_, '_> {
     fn execute_call(&mut self, call: &Call, place: Place) -> Result<(), Fault> {
         let mut arguments = Vec::new();
         let name = match &call.function {
-            Called::Function(name) => Ok(name.clone()),
+            Called::Function(name) | Called::Inserted(name) => Ok(name.clone()),
             Called::Pointer(address) => {
                 let address = self.read_value(*address, place)?;
                 let memory = &self.runner.memory;

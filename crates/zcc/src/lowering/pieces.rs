@@ -384,6 +384,7 @@ impl Translator<'_> {
             parameters: locals.len(),
             result: &KnownKind::Bool,
             is_naked: false,
+            is_inline: false,
             is_interrupt: false,
             convention: Convention {
                 arguments: vec![Route::Usual; locals.len() - 1],

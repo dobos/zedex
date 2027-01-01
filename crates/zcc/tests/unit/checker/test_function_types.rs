@@ -11,12 +11,12 @@ const DECLARATIONS: &str = "function void H(u8 key); function u8 G(); \
     void on(u8 key) {} struct S { u8 x; H h; } void on16(u16 key) {} \
     void none() {} u8 get() { return 1; } bool ready() { return true; } \
     void outer(out u8 a, u8 b) { a = b; } \
-    [naked, changes(A)] void small() { asm { RET } } \
-    [naked, changes(HL)] void big() { asm { RET } } \
+    [changes(A)] naked void small() { asm { RET } } \
+    [changes(HL)] naked void big() { asm { RET } } \
     [noreturn] void stop() { while (true) {} } extern u16 usual(); \
     [returns(DE)] extern u16 other(); [interrupt] void frame() {} \
     extern void letter([register(A)] u8 a); \
-    [naked, changes(HL, IX)] void lose() { asm { RET } } \
+    [changes(HL, IX)] naked void lose() { asm { RET } } \
     function void P(); P p; \
     H pick() { return on; } H h; G g; D d; N n; O o; R r; A l; Same t; \
     S s; H* hp; H[4] hs; void* v; u16 w; u8 x; bool y;";
@@ -181,7 +181,6 @@ fn verify_type_declarations() {
         assert_eq!(list_mistakes(source), [], "{source}");
     }
     for (source, number) in [
-        ("[naked] function void X();", 802),
         ("[careful] function void X();", 802),
         ("[interrupt] function void X();", 802),
         ("[at(5)] function void X();", 802),

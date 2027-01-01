@@ -11,8 +11,8 @@ char[STRBUFFER_SIZE] strbuffer;
 char* strbuffer_top = strbuffer;
 char* strbuffer_end = strbuffer + STRBUFFER_SIZE;
 
-[naked, changes(AF, BC, DE)]
-char* reserve_str(
+[changes(AF, BC, DE)]
+naked char* reserve_str(
     [register(A)]
     u8 size
 ) {
@@ -35,8 +35,8 @@ char* reserve_str(
     }
 }
 
-[naked, changes(AF)]
-void release_str(
+[changes(AF)]
+naked void release_str(
     [register(HL)]
     char* place
 ) {

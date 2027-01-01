@@ -51,7 +51,7 @@ fn verify_short_functions() {
             false,
         ),
         ("function str[3] G(); str[4] f(G g) { return g(); }", false),
-        ("[naked] str[4] f() { asm { RET } }", false),
+        ("naked str[4] f() { asm { RET } }", false),
     ] {
         let source = format!("{NAMES}{source}");
         let program = build_program(&[&source]);

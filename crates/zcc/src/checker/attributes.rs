@@ -99,7 +99,7 @@ struct Rule {
 const BANANA: &str = "banana";
 
 /// All attributes, in the order of the alphabet.
-const RULES: [Rule; 18] = [
+const RULES: [Rule; 17] = [
     Rule {
         name: "at",
         owners: &[
@@ -164,12 +164,6 @@ const RULES: [Rule; 18] = [
         owners: &[Owner::Function],
         demand: Demand::Nothing,
         example: "[interrupt]",
-    },
-    Rule {
-        name: "naked",
-        owners: &[Owner::Function],
-        demand: Demand::Nothing,
-        example: "[naked]",
     },
     Rule {
         name: "noload",
@@ -334,6 +328,17 @@ impl Checker<'_> {
         function.is_some_and(|function| {
             find_attribute(&function.attributes, name).is_some()
         })
+    }
+
+    /// Check whether a function is `naked`.
+    ///
+    /// # Arguments
+    /// * `index` - Its symbol.
+    ///
+    /// # Returns
+    /// True if it has nothing but `asm` blocks.
+    pub(super) fn is_naked(&self, index: usize) -> bool {
+        self.get_function(index).is_some_and(|found| found.is_naked)
     }
 
     /// Check the attributes of one declaration or `asm` block.

@@ -1,0 +1,53 @@
+// Assembly that is inserted where it is called:
+//
+//     zcc examples/z80/spectrum/stripes.zc --tap target/stripes.tap
+//
+// For two seconds, it changes the color of the border, with stripes at the top,
+// and returns to BASIC. spectrum48 reads this color only once for each picture,
+// so it does not show the stripes, only the color below them.
+// With --show contents instead of --tap, you see where the values go.
+
+[at(0x8000), size(0x7F58), default]
+section PROGRAM;
+
+// The lower 3 bits of this port are the color of the border.
+#define ULA 254
+
+const u8 WHITE = 7;
+
+// The assembly of a naked inline function takes the place of each call. So it
+// has no RET, and a call costs nothing. The parameters are in their registers
+// there, which is not possible for the variables of a normal function.
+[changes(A)]
+naked inline void set_border([register(A)] u8 color) {
+    asm { OUT (ULA),A }
+}
+
+// Each copy has a label .next of its own.
+[changes(B)]
+naked inline void wait([register(B)] u8 rounds) {
+    asm {
+    .next:
+        DJNZ .next
+    }
+}
+
+naked inline void wait_frame() {
+    asm { HALT }
+}
+
+void main() {
+    for (u8 frame = 0; frame < 100; frame++) {
+        wait_frame();
+        // Until the picture begins.
+        wait(0);
+        wait(0);
+        for (u8 color = 0; color < WHITE; color++) {
+            set_border(color);
+            wait(150);
+        }
+        // The color below the stripes changes every 8 pictures.
+        set_border((frame >> 3) & WHITE);
+    }
+    set_border(WHITE);
+}

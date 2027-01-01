@@ -22,7 +22,7 @@ use super::checked::CheckedPart;
 use super::names::SymbolKind;
 use super::values::is_constant_number;
 use crate::messages::{MessageKind, Place};
-use crate::target::{describe_frame_operand, read_assembly};
+use crate::target::{AssemblyReading, describe_frame_operand, read_assembly};
 use crate::tree::{AssemblyText, Storage};
 
 impl Checker<'_> {
@@ -38,9 +38,9 @@ impl Checker<'_> {
         text: &AssemblyText,
     ) -> Vec<CheckedPart> {
         let function = self.position.symbol;
-        let is_naked =
-            function.is_some_and(|index| self.has_attribute(index, "naked"));
+        let is_naked = function.is_some_and(|index| self.is_naked(index));
         let reading = read_assembly(&text.bytes);
+        self.warn_exits(text, &reading);
         for (word, position) in reading.returns.iter().filter(|_| !is_naked) {
             let message = format!(
                 "{word} would take a variable from the stack as the address \
@@ -81,6 +81,43 @@ impl Checker<'_> {
         let rest = String::from_utf8_lossy(&text.bytes[end..]);
         parts.push(CheckedPart::Text(rest.into_owned()));
         parts
+    }
+
+    /// Warn if the block leaves a `naked inline` function. This would also
+    /// leave the function that calls it, and nothing is changed about it.
+    ///
+    /// # Arguments
+    /// * `text` - The text.
+    /// * `reading` - What is in it.
+    fn warn_exits(&mut self, text: &AssemblyText, reading: &AssemblyReading) {
+        let Some(index) = self.position.symbol else {
+            return;
+        };
+        let function = self.get_function(index);
+        if !function.is_some_and(|found| found.is_inserted()) {
+            return;
+        }
+        let name = self.symbols[index].name;
+        for (word, position) in &reading.returns {
+            let message = format!(
+                "{name} is inline, so {word} goes back from the function \
+                 that calls it; at the end of {name}, nothing is needed"
+            );
+            let place = text.find_place(*position);
+            self.warn(place, MessageKind::EarlyExit, message);
+        }
+        // Who never comes back has to go somewhere.
+        if self.has_attribute(index, "noreturn") {
+            return;
+        }
+        for (word, position) in &reading.exits {
+            let message = format!(
+                "{name} is inline, so {word} leaves the function that calls \
+                 it; only local labels such as .next are inside"
+            );
+            let place = text.find_place(*position);
+            self.warn(place, MessageKind::EarlyExit, message);
+        }
     }
 
     /// Find the meaning of a name in an `asm` block.
@@ -129,6 +166,14 @@ impl Checker<'_> {
         let (index, symbol) = self.find_symbol(name)?;
         let is_number = match symbol.kind {
             SymbolKind::EnumValue(..) => true,
+            SymbolKind::Function(function) if function.is_inline => {
+                let text = format!(
+                    "{name} is inline, so its address cannot be used, and \
+                     assembly would need it"
+                );
+                self.report(place, MessageKind::InlineAddress, text);
+                return None;
+            }
             SymbolKind::Function(_) => false,
             SymbolKind::Variable(variables, _) => {
                 let known = self.find_type(index)?;

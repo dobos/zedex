@@ -498,7 +498,7 @@ Three rules make this safe:
 
 ### The exact contract
 
-Every function that writes a piece has to follow it, also your own `[naked]` ones:
+Every function that writes a piece has to follow it, also your own `naked` ones:
 
 | | |
 |---|---|
@@ -577,7 +577,7 @@ u16, u8 describe(result, result.size, name, age)
   return t5, t6
 ```
 
-A `[naked]` function has to follow the [contract](#the-exact-contract) itself: `HL` and `A` at the beginning and at the end.
+A `naked` function has to follow the [contract](#the-exact-contract) itself: `HL` and `A` at the beginning and at the end.
 
 ### The promise of the result type
 
@@ -603,7 +603,7 @@ append_char(t5, t7, 'c')
 
 If nothing follows, `t4` and `t7` are not needed.
 
-Many functions cannot write too much, whatever they get: `format_u16` has a `str[6]` and writes at most 5 digits. The compiler sees this from the lengths of what they return, and leaves the comparison out. `[naked]` functions with a name such as `format_u16` promise it.
+Many functions cannot write too much, whatever they get: `format_u16` has a `str[6]` and writes at most 5 digits. The compiler sees this from the lengths of what they return, and leaves the comparison out. `naked` functions with a name such as `format_u16` promise it.
 
 If the compiler knows the body of a function, it could find out that it never writes as much as its type allows. It does not do this: the type is what the programmer promises, and a change inside of the function should not change the size of buffers elsewhere.
 

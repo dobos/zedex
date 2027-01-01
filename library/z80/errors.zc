@@ -1,8 +1,8 @@
 // What happens on a Z80 when a library cannot go on. See ../generic/errors.zc.
 
 // The machine restarts, as after switching it on.
-[naked, noreturn]
-void stop_out_of_memory() {
+[noreturn]
+naked void stop_out_of_memory() {
     asm {
         JP 0
     }

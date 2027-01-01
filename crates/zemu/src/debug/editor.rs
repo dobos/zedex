@@ -37,7 +37,10 @@ enum Run {
     /// It goes to the first statement of the program.
     Enter,
     /// It goes to the next line, also in calls.
-    StepIn,
+    StepIn {
+        /// Code of the line where it began.
+        line: Option<LineCode>,
+    },
     /// It goes to the next line, over calls.
     StepOver {
         /// Number of calls when the step began.
@@ -226,6 +229,13 @@ impl<'a> Adapter<'a> {
                 display.show_current_picture(self.debugger.get_machine());
             }
             let mut event = self.describe_stop(reason);
+            if let (Run::StepIn { line: Some(line) }, StopReason::Goal) =
+                (&run, reason)
+            {
+                let pc = self.debugger.locate(self.debugger.get_pc());
+                let symbols = &self.debugger.symbols;
+                self.entered_macros = symbols.count_entered_macros(pc, line);
+            }
             if let (Run::Enter, Event::Stopped { cause, .. }) =
                 (&run, &mut event)
                 && *cause == StopCause::Step
@@ -304,7 +314,7 @@ impl<'a> Adapter<'a> {
         let debugger = &mut *self.debugger;
         match run {
             Run::Endless => debugger.run(Goal::Endless, is_pausing),
-            Run::Enter | Run::StepIn => debugger
+            Run::Enter | Run::StepIn { .. } => debugger
                 .step_line(LineMode::Into, is_pausing)
                 .unwrap_or_else(|| debugger.run(Goal::Steps(1), is_pausing)),
             Run::StepOut { depth } => {
@@ -317,11 +327,11 @@ impl<'a> Adapter<'a> {
             } => {
                 let has_sources = debugger.symbols.has_sources();
                 let is_passed = |debugger: &Debugger| {
-                    let location = debugger.locate(debugger.get_pc());
-                    let code = macro_code.as_ref();
-                    code.is_some_and(|code| {
-                        debugger.symbols.is_in_macro(location, code)
-                    })
+                    debugger.is_passed(
+                        debugger.get_pc(),
+                        line.as_ref(),
+                        macro_code.as_ref(),
+                    )
                 };
                 let mode = LineMode::Over {
                     entered_macros: self.entered_macros,
@@ -472,14 +482,15 @@ impl<'a> Adapter<'a> {
                     let event = Event::Stopped { cause, text: None };
                     return Ok((Reply::Done, Some(event)));
                 }
-                self.start_run(Run::StepIn)?
+                let line = self.debugger.symbols.find_line_code(pc);
+                self.start_run(Run::StepIn { line })?
             }
             Action::StepOver => {
                 let pc = self.debugger.locate(self.debugger.get_pc());
                 let symbols = &self.debugger.symbols;
                 self.start_run(Run::StepOver {
                     depth: self.debugger.get_calls().len(),
-                    line: symbols.find_line_code(pc),
+                    line: symbols.find_visible_line(pc, self.entered_macros),
                     macro_code: symbols
                         .find_macro_code(pc, self.entered_macros),
                 })?

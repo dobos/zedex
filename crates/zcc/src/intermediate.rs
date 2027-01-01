@@ -197,6 +197,23 @@ pub enum DataPart {
     Jump(String, String, i64),
 }
 
+impl DataPart {
+    /// Check whether it needs the address of something.
+    ///
+    /// # Arguments
+    /// * `name` - The name of a function or of other data.
+    ///
+    /// # Returns
+    /// True if it does.
+    pub fn has_name(&self, name: &str) -> bool {
+        match self {
+            Self::Address(other, _) | Self::Callback(other) => other == name,
+            Self::Jump(function, other, _) => function == name || other == name,
+            Self::Number(..) | Self::String(_) | Self::Zeros(_) => false,
+        }
+    }
+}
+
 /// A function in simple steps.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Function {
@@ -207,6 +224,9 @@ pub struct Function {
     /// Whether it has nothing but `asm` steps. Nothing may be added to it, not
     /// even the way back.
     pub is_naked: bool,
+    /// Whether the source wants it to take the place of its calls. If it is
+    /// also naked, it always does.
+    pub is_inline: bool,
     /// Whether the hardware calls it.
     pub is_interrupt: bool,
     /// What the source says about its calls.
@@ -699,6 +719,8 @@ pub enum Route {
 pub enum Called {
     /// The one with this name.
     Function(String),
+    /// The assembly of the function with this name takes the place of the call.
+    Inserted(String),
     /// The one at this address, which only the running program knows.
     Pointer(Value),
 }
@@ -742,6 +764,14 @@ pub enum Value {
 }
 
 impl Function {
+    /// Check whether it only stands where it is called.
+    ///
+    /// # Returns
+    /// True if it is `naked inline`.
+    pub fn is_inserted(&self) -> bool {
+        self.is_naked && self.is_inline
+    }
+
     /// List the types of all results.
     ///
     /// # Returns
@@ -868,12 +898,16 @@ impl Function {
         });
         let arguments = arguments.collect::<Vec<_>>().join(", ");
         let function = match &call.function {
-            Called::Function(name) => name.clone(),
+            Called::Function(name) | Called::Inserted(name) => name.clone(),
             Called::Pointer(value) => {
                 format!("*{}", self.describe_value(*value))
             }
         };
-        let mut text = format!("call {function}({arguments})");
+        let word = match &call.function {
+            Called::Inserted(_) => "insert",
+            _ => "call",
+        };
+        let mut text = format!("{word} {function}({arguments})");
         if !call.trailing.is_empty() {
             text += &format!(", then {}", describe_parts(&call.trailing));
         }
@@ -1041,8 +1075,13 @@ impl Display for Function {
         let texts = self.parameters.iter();
         let texts = texts.map(|parameter| self.describe_parameter(*parameter));
         let parameters = texts.collect::<Vec<_>>().join(", ");
-        let word = if self.is_naked { "naked " } else { "" };
-        writeln!(formatter, "{word}{result} {}({parameters})", self.name)?;
+        if self.is_naked {
+            formatter.write_str("naked ")?;
+        }
+        if self.is_inline {
+            formatter.write_str("inline ")?;
+        }
+        writeln!(formatter, "{result} {}({parameters})", self.name)?;
         // What stands in the first line is not repeated.
         let is_parameter = |index: usize| {
             self.parameters.iter().any(|parameter| match parameter {

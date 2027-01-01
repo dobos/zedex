@@ -139,6 +139,8 @@ pub enum MessageKind {
     MissingOperator = 815,
     /// Something in an `asm` block that is not possible there.
     WrongAssembly = 816,
+    /// The address of an `inline` function.
+    InlineAddress = 817,
 
     // Files.
     /// A file that cannot be read.
@@ -175,10 +177,12 @@ pub enum MessageKind {
     CutValue = 1012,
     /// An `override` that changes more registers than assembly may expect.
     LostRegister = 1013,
+    /// Assembly that leaves the function into which it is inserted.
+    EarlyExit = 1015,
 }
 
 /// All warnings, for those who only have the number.
-const WARNINGS: [MessageKind; 13] = [
+const WARNINGS: [MessageKind; 14] = [
     MessageKind::UnknownPragma,
     MessageKind::LostBits,
     MessageKind::WideOperand,
@@ -192,6 +196,7 @@ const WARNINGS: [MessageKind; 13] = [
     MessageKind::LostAddress,
     MessageKind::CutValue,
     MessageKind::LostRegister,
+    MessageKind::EarlyExit,
 ];
 
 impl MessageKind {

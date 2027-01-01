@@ -1,5 +1,11 @@
 # Changes
 
+## 0.10.4
+
+- ZC: `naked` has the color of a keyword, as `inline`. It is no attribute any more.
+- Debugger: a `naked inline` function has an entry of its own in the _Call Stack_, and `F10` passes the whole line that calls it.
+- Debugger: a breakpoint behind `HALT` stops once, after the interrupt, and not again and again during the wait.
+
 ## 0.10.3
 
 - Assembly: `AF_` has the color of a register, as `AF'`.

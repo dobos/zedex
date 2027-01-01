@@ -682,7 +682,7 @@ impl Symbols {
             return Vec::new();
         };
         let uses = table.list_uses(address).into_iter();
-        uses.map(|(file, line, _)| self.build_place(file, line))
+        uses.map(|(file, range)| self.build_place(file, range.line))
             .collect()
     }
 
@@ -721,7 +721,84 @@ impl Symbols {
             return 0;
         };
         let uses = table.list_uses(address).into_iter();
-        uses.filter(|(_, _, code)| code.start == address).count()
+        uses.filter(|(_, range)| range.code.start == address)
+            .count()
+    }
+
+    /// Count the macros that a line enters at an address.
+    ///
+    /// # Arguments
+    /// * `location` - The address where the machine is now.
+    /// * `line` - The line from which it comes.
+    ///
+    /// # Returns
+    /// The number of macros that begin there and that the line has inserted,
+    /// with those around them. 0 for a line of assembly: if it uses a macro,
+    /// it has no other code.
+    pub fn count_entered_macros(
+        &self,
+        location: impl Into<Location>,
+        line: &LineCode,
+    ) -> usize {
+        let found = self.find_line_table(location.into());
+        let Some((program, table, address)) = found else {
+            return 0;
+        };
+        let uses = table.list_uses(address).into_iter().rev();
+        let mut uses = uses.filter(|(_, range)| range.code.start == address);
+        let index = uses.position(|(_, range)| line.has_use(program, range));
+        index.map_or(0, |index| index + 1)
+    }
+
+    /// Get the code of the line at which the user sees the machine.
+    ///
+    /// # Arguments
+    /// * `location` - The address of the next instruction.
+    /// * `entered_macros` - Number of macros that begin there and that the
+    ///   user has entered.
+    ///
+    /// # Returns
+    /// The line in the source of a compiler that inserts the outermost of
+    /// the other macros there. Without one, the line of the address itself.
+    /// Nothing if the text of the line is not known.
+    pub fn find_visible_line(
+        &self,
+        location: impl Into<Location>,
+        entered_macros: usize,
+    ) -> Option<LineCode> {
+        let location = location.into();
+        let mut line = self.find_line_code(location)?;
+        let (program, table, address) = self.find_line_table(location)?;
+        if line.statement.is_some() {
+            let uses = table.list_uses(address).into_iter().rev();
+            let mut uses =
+                uses.filter(|(_, range)| range.code.start == address);
+            if let Some((_, range)) = uses.nth(entered_macros) {
+                line.code = range.code.clone();
+                line.statement = Some([program, range.file, range.line]);
+            }
+        }
+        Some(line)
+    }
+
+    /// Check whether a line of a compiler has inserted the code at an address.
+    ///
+    /// # Arguments
+    /// * `location` - The address.
+    /// * `line` - The line.
+    ///
+    /// # Returns
+    /// True if so. Always false for a line of assembly.
+    pub fn is_inserted_by(
+        &self,
+        location: impl Into<Location>,
+        line: &LineCode,
+    ) -> bool {
+        let found = self.find_line_table(location.into());
+        found.is_some_and(|(program, table, address)| {
+            let uses = table.list_uses(address);
+            uses.iter().any(|(_, range)| line.has_use(program, range))
+        })
     }
 
     /// Get the code of the outermost macro that begins at an address.
@@ -741,7 +818,7 @@ impl Symbols {
         let found = self.find_line_table(location.into());
         let (program, table, address) = found?;
         let uses = table.list_uses(address).into_iter();
-        uses.map(|(_, _, code)| code.clone())
+        uses.map(|(_, range)| range.code.clone())
             .rev()
             .filter(|code| code.start == address)
             .nth(skipped)

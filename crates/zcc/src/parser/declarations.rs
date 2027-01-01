@@ -5,7 +5,8 @@
 //! | `parse_declaration` | everything that can stand outside of functions |
 //! | `parse_function` | `f(u8 a) { ... }`, behind the type |
 //! | `parse_parameter` | `[register(A)] in u8 a` |
-//! | `parse_attributes` | `[naked, at(0)] [section(ROM)]` |
+//! | `parse_function_words` | `override naked inline` |
+//! | `parse_attributes` | `[changes(AF), at(0)] [section(ROM)]` |
 //!
 //! Functions and variables begin alike: attributes, a type, a name. The
 //! token behind the name decides: a `(` makes it a function. The whole type
@@ -23,6 +24,14 @@ use crate::tree::{
     Parameter, Storage, Type,
 };
 use crate::words::{Keyword, Sign};
+
+/// The words that can stand in front of a function.
+const FUNCTION_WORDS: [Keyword; 4] = [
+    Keyword::Override,
+    Keyword::Extern,
+    Keyword::Naked,
+    Keyword::Inline,
+];
 
 impl Parser<'_> {
     /// Parse one declaration with everything that belongs to it.
@@ -46,12 +55,12 @@ impl Parser<'_> {
         if let Some(kind) = self.parse_description(&attributes)? {
             return Ok(Declaration { kind, place });
         }
-        // The order of the words does not matter, as in C#.
-        let mut is_override = self.take_keyword(Keyword::Override);
-        let is_external = self.take_keyword(Keyword::Extern);
-        let is_inline = !is_external && self.take_keyword(Keyword::Inline);
-        is_override = is_override || self.take_keyword(Keyword::Override);
-        let is_alone = is_override && !is_external && !is_inline;
+        let words = self.parse_function_words()?;
+        let is_override = words.contains(&Keyword::Override);
+        let is_external = words.contains(&Keyword::Extern);
+        let is_inline = words.contains(&Keyword::Inline);
+        let is_naked = words.contains(&Keyword::Naked);
+        let is_alone = words == [Keyword::Override];
         if is_alone && self.has_keyword(Keyword::Section) {
             let description = self.parse_description(&attributes)?;
             if let Some(DeclarationKind::Section(mut section)) = description {
@@ -85,12 +94,15 @@ impl Parser<'_> {
             let mut function = self.parse_function(wanted, is_external)?;
             function.attributes = attributes;
             function.is_inline = is_inline;
+            function.is_naked = is_naked;
             function.is_override = is_override;
             DeclarationKind::Function(function)
         } else {
-            if is_inline || is_override {
+            if is_inline || is_naked || is_override {
                 let text = if is_inline {
                     "only a function can be inline"
+                } else if is_naked {
+                    "only a function can be naked"
                 } else {
                     "the override of a variable has only its name, as \
                      [section(FAST)] override name;"
@@ -109,6 +121,42 @@ impl Parser<'_> {
         Ok(Declaration { kind, place })
     }
 
+    /// Parse the words in front of a function. Their order does not matter, as
+    /// in C#.
+    ///
+    /// # Returns
+    /// The words.
+    ///
+    /// # Errors
+    /// Fails if one is there twice, or if two do not go together.
+    fn parse_function_words(&mut self) -> Result<Vec<Keyword>, Problem> {
+        let mut words: Vec<Keyword> = Vec::new();
+        while let Some(word) = FUNCTION_WORDS
+            .into_iter()
+            .find(|word| self.has_keyword(*word))
+        {
+            if words.contains(&word) {
+                let text = format!("{word} is there twice");
+                return Err(self.report_text(&text));
+            }
+            let has_own_code = |word: &Keyword| {
+                matches!(word, Keyword::Inline | Keyword::Naked)
+            };
+            words.push(word);
+            if words.contains(&Keyword::Extern)
+                && let Some(other) = words.iter().find(|w| has_own_code(w))
+            {
+                let text = format!(
+                    "an extern function exists already, so it cannot be \
+                     {other}"
+                );
+                return Err(self.report_text(&text));
+            }
+            self.position += 1;
+        }
+        Ok(words)
+    }
+
     /// Parse a function from its name on.
     ///
     /// # Arguments
@@ -116,7 +164,7 @@ impl Parser<'_> {
     /// * `is_external` - Whether it has no block, because it exists already.
     ///
     /// # Returns
-    /// The function, without attributes, `inline` and `override`.
+    /// The function, without its attributes and the words in front.
     ///
     /// # Errors
     /// Fails at the first mistake.
@@ -148,6 +196,7 @@ impl Parser<'_> {
         Ok(Function {
             attributes: vec![],
             is_inline: false,
+            is_naked: false,
             is_override: false,
             result,
             name,
@@ -273,6 +322,11 @@ impl Parser<'_> {
     fn parse_attribute(&mut self) -> Result<Attribute, Problem> {
         let is_removed = self.take_sign(Sign::Exclamation);
         let place = self.find_place();
+        if self.has_keyword(Keyword::Naked) {
+            let text = "naked is no attribute but a word in front of the \
+                        type, as in naked void stop() { ... }";
+            return Err(self.report_text(text));
+        }
         let name = if self.take_keyword(Keyword::Section) {
             Keyword::Section.to_string()
         } else if self.take_keyword(Keyword::Default) {

@@ -1,0 +1,75 @@
+// A routine in assembly that gets values in both sets of registers:
+//
+//     zcc examples/z80/spectrum/bars.zc --tap target/bars.tap
+//
+// It draws eight bars with a pattern and a color, and returns to BASIC. With
+// --show contents instead of --tap, you see what each register holds.
+
+[at(0x8000), size(0x7F58), default]
+section PROGRAM;
+
+// Draws a bar, one character high. The first set of registers belongs to the
+// pixels, the second one to the colors. In attributes, its names have an
+// underscore, and assembly reaches it with EXX and EX AF,AF_.
+[changes(AF, BC, D, HL, HL_)]
+naked void draw_bar(
+    [register(HL)]
+    u8* pixels,
+    [register(A)]
+    u8 pattern,
+    [register(C)]
+    u8 width,
+    [register(HL_)]
+    u8* colors,
+    [register(E_)]
+    u8 color
+) {
+    asm {
+        LD   D,H
+    .cell:
+        LD   B,8
+    .line:
+        LD   (HL),A
+        CPL                         ; each line is the inverse of the last one
+        INC  H                      ; the next line of pixels
+        DJNZ .line
+        LD   H,D
+        INC  L
+        EXX
+        LD   (HL),E
+        INC  HL
+        EXX
+        DEC  C
+        JR   NZ,.cell
+        RET
+    }
+}
+
+void main() {
+    u16 kept;
+
+    // BASIC needs HL' when the program returns, and draw_bar gets a value
+    // there.
+    asm {
+        EXX
+        LD   (IX+kept),L
+        LD   (IX+kept+1),H
+        EXX
+    }
+
+    u8* pixels = (u8*)0x4000;
+    u8* colors = (u8*)0x5800;
+    for (u8 row = 0; row < 8; row++) {
+        // The paper has the number of the row, the ink is white.
+        draw_bar(pixels, 0xAA, row + 8, colors, (row << 3) + 7);
+        pixels += 33;
+        colors += 33;
+    }
+
+    asm {
+        EXX
+        LD   L,(IX+kept)
+        LD   H,(IX+kept+1)
+        EXX
+    }
+}

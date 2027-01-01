@@ -139,8 +139,9 @@ test("types are found by their place", async () => {
                 "override=modifier section=storage.type.section A=section",
         ],
         [
-            "override inline void stop() {",
-            "override=modifier inline=modifier void=type stop=function",
+            "override naked inline void stop() {",
+            "override=modifier naked=modifier inline=modifier void=type " +
+                "stop=function",
         ],
     ]);
 });
@@ -183,8 +184,8 @@ test("attributes are not indexes", async () => {
             "f=function register=attribute " + "HL=register u8=type p=name",
         ],
         ["[section(SLOW)]", "section=attribute SLOW=section"],
-        ["    [naked]", "naked=attribute"],
-        ["[naked] [at(0)]", "naked=attribute at=attribute 0=number"],
+        ["    [careful]", "careful=attribute"],
+        ["[careful] [at(0)]", "careful=attribute at=attribute 0=number"],
         ["x = table[i][j];", "x=name table=name i=name j=name"],
         ["place[HL] = 1;", "place=name HL=constant 1=number"],
         ["x = place[i];", "x=name place=name i=name"],

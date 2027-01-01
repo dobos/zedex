@@ -66,6 +66,18 @@ pub struct LineCode {
 }
 
 impl LineCode {
+    /// Check whether a use of a macro is in this line.
+    ///
+    /// # Arguments
+    /// * `program` - Number of the program with the macro.
+    /// * `range` - What the use has inserted, and its line.
+    ///
+    /// # Returns
+    /// True if so. Always false for a line of assembly.
+    pub(super) fn has_use(&self, program: usize, range: &LineRange) -> bool {
+        self.statement == Some([program, range.file, range.line])
+    }
+
     /// Check whether the machine has gone from this line to a new one.
     ///
     /// # Arguments
@@ -93,7 +105,8 @@ pub(super) struct LineRange {
     /// Number of the file in the debug file.
     pub file: usize,
     pub line: usize,
-    /// The first address of the routine, for code from a compiler.
+    /// The first address of the routine, for code from a compiler and what
+    /// that inserts.
     routine: Option<u32>,
 }
 
@@ -239,11 +252,12 @@ impl LineTable {
         line: usize,
     ) -> Option<()> {
         self.files.get(&file)?;
+        let origin = self.origins.find(code.start);
         self.uses.push(LineRange {
+            routine: origin.and_then(|range| range.routine),
             code,
             file,
             line,
-            routine: None,
         });
         Some(())
     }
@@ -350,19 +364,19 @@ impl LineTable {
     /// * `address` - The address.
     ///
     /// # Returns
-    /// File and line of each use and all code of the use, the innermost one
-    /// first.
+    /// The file of each use, and its line and all its code, the innermost
+    /// one first.
     pub(super) fn list_uses(
         &self,
         address: u32,
-    ) -> Vec<(&SourceFile, usize, &Range<u32>)> {
+    ) -> Vec<(&SourceFile, &LineRange)> {
         self.uses
             .iter()
             .rev()
             .filter(|range| range.code.contains(&address))
             .filter_map(|range| {
                 let file = self.files.get(&range.file)?;
-                Some((file, range.line, &range.code))
+                Some((file, range))
             })
             .collect()
     }
@@ -376,27 +390,35 @@ impl LineTable {
     /// # Returns
     /// The line that was found and where its code begins. There are several
     /// addresses if a macro or a repetition has inserted the line more than
-    /// once. A line of a compiler has only the first one in each routine: a
-    /// `for` is reached once, and not in each round again.
+    /// once. A line of a compiler has only the first one in each routine and
+    /// in each copy of an inserted function: a `for` is reached once, and not
+    /// in each round again.
     pub(super) fn find_code(
         &self,
         path: &str,
         line: usize,
     ) -> Option<(usize, Vec<u32>)> {
-        let is_wanted = |range: &&LineRange| {
+        let is_wanted = |range: &LineRange| {
             let file = self.files.get(&range.file);
             range.line >= line && file.is_some_and(|file| file.path == path)
         };
+        // Each line with the number of uses that can be around it.
         let lines = || self.code.ranges.iter().chain(&self.origins.ranges);
-        let ranges = || lines().chain(&self.uses).filter(is_wanted);
-        let found = ranges().map(|range| range.line).min()?;
+        let lines = || lines().map(|range| (range, self.uses.len()));
+        let uses = || self.uses.iter().enumerate();
+        let uses = || uses().map(|(index, range)| (range, index));
+        let ranges = || lines().chain(uses()).filter(|(r, _)| is_wanted(r));
+        let found = ranges().map(|(range, _)| range.line).min()?;
         let mut starts = Vec::new();
         let mut routines = BTreeMap::new();
-        for range in ranges().filter(|range| range.line == found) {
+        for (range, count) in ranges().filter(|(r, _)| r.line == found) {
             let start = range.code.start;
             match range.routine {
                 Some(routine) => {
-                    let first = routines.entry(routine).or_insert(start);
+                    let mut around = self.uses[..count].iter();
+                    let copy = around.rposition(|r| r.code.contains(&start));
+                    let first =
+                        routines.entry((routine, copy)).or_insert(start);
                     *first = start.min(*first);
                 }
                 None => starts.push(start),

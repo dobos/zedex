@@ -302,6 +302,31 @@ fn verify_stepping_over_interrupts() {
     assert_eq!(debugger.get_machine().cpu.registers.a, 0x55);
 }
 
+/// Verify that the instruction behind `HALT` is reached after the interrupt.
+#[test]
+fn verify_place_behind_halt() {
+    // IM 1; EI; HALT; INC A; JR to itself. At 0038: EI; RET.
+    let code = [0xED, 0x56, 0xFB, 0x76, 0x3C, 0x18, 0xFE];
+    for has_breakpoint in [false, true] {
+        let mut debugger =
+            build_debugger(&[(0, &code), (0x0038, &[0xFB, 0xC9])]);
+        debugger.get_machine_mut().add_device(Pulse {
+            time: Some(1000),
+            is_active: false,
+        });
+        let (goal, expected) = if has_breakpoint {
+            debugger.add_breakpoint(4);
+            (Goal::Endless, StopReason::Breakpoint)
+        } else {
+            (Goal::Place(4.into()), StopReason::Goal)
+        };
+        assert_eq!(debugger.run(goal, &mut is_never_pausing), expected);
+        assert_eq!(debugger.get_pc(), 4);
+        assert!(!debugger.get_machine().cpu.is_halted);
+        assert!(debugger.get_machine().get_clock() > 1000);
+    }
+}
+
 /// Verify the history, also after the code has changed.
 #[test]
 fn verify_history() {

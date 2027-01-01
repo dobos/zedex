@@ -98,7 +98,15 @@ fn assemble_program(program: &Translation, name: &str) -> (Vec<u8>, u16) {
         let code = generate_function(function).unwrap();
         let verified = verify_code(function, &code);
         assert!(verified.is_ok(), "{verified:?} in\n{code}");
-        text += &code.to_string();
+        if function.is_inserted() {
+            let code = code.to_string();
+            let (_, lines) = code.split_once('\n').unwrap();
+            let name = &function.name;
+            let lines = format!("macro inline_{name}\n{lines}end macro\n");
+            text.insert_str(0, &lines);
+        } else {
+            text += &code.to_string();
+        }
     }
     for (name, routine) in ROUTINES {
         let mut functions = program.external_functions.iter();
@@ -333,7 +341,7 @@ fn verify_products() {
 /// Verify that nothing is added to a naked function.
 #[test]
 fn verify_naked_functions() {
-    let source = "[naked] u8 f([register(B)] u8 a) {\n    asm {\n\
+    let source = "naked u8 f([register(B)] u8 a) {\n    asm {\n\
                   LD A,B ; the result\n    RET\n    }\n}";
     assert_eq!(
         list_instructions(source).as_deref(),
@@ -886,7 +894,7 @@ fn verify_second_set() {
              u8 c = change_second(a, &b); return read_second(); } \
              [changes(AF)] extern void use_second([register(HL_)] u16 a, \
              [register(A_)] u8 b); \
-             [naked, returns(C_), changes(BC_)] u8 change_second( \
+             [returns(C_), changes(BC_)] naked u8 change_second( \
              [register(BC_)] u16 a, [register(DE_)] u8* p) { asm { \n\
              EXX \n INC C \n EXX \n RET \n } } \
              [changes(HL)] extern u16 read_second();",
@@ -898,7 +906,7 @@ fn verify_second_set() {
              [register(A_)] u8 a, [register(HL_)] u16 b); \
              u8 run(u8 a) { Change f = invert; \
              return f(a, 1) + (invert(a, 3) << 1); } \
-             [naked, returns(A_)] u8 invert([register(A_)] u8 a, \
+             [returns(A_)] naked u8 invert([register(A_)] u8 a, \
              [register(HL_)] u16 b) { asm { \n\
              EX AF,AF_ \n EXX \n XOR L \n EXX \n EX AF,AF_ \n RET \n } }",
             &[(&[0x10], 0x11 + 0x26)],
@@ -909,6 +917,45 @@ fn verify_second_set() {
             let found = run_function(&program, "run", arguments);
             assert_eq!(found, *expected, "{arguments:?} in {source}");
         }
+    }
+}
+
+/// Verify assembly that takes the place of its calls.
+#[test]
+fn verify_insertions() {
+    for (source, arguments, expected) in [
+        // Each copy has a label of its own.
+        (
+            "[changes(AF, B)] naked inline u8 multiply([register(C)] u8 a, \
+             [register(B)] u8 b) { asm {\n XOR A\n.next: ADD A,C\n \
+             DJNZ .next\n } } \
+             u8 run(u8 a, u8 b) { return multiply(multiply(a, b), 3) + a; }",
+            &[5, 4][..],
+            65,
+        ),
+        // All kinds of registers, with IX saved.
+        (
+            "[returns(IX), changes(BC, F)] naked inline u16 add( \
+             [register(IX)] u16 a, [register(IY)] u16 b, \
+             [register(A_)] u8 c, [register(HL_)] out u16 d) { asm {\n \
+             PUSH IY\n POP BC\n ADD IX,BC\n EX AF,AF_\n EXX\n LD L,A\n \
+             LD H,0\n EXX\n } } \
+             u16 run(u16 a, u16 b, u8 c) { u16 d; u16 e = add(a, b, c, out d); \
+             return e + (d << 8) + b; }",
+            &[0x1000, 0x0020, 3],
+            0x1340,
+        ),
+        // What does not change is still known: HL has b behind it.
+        (
+            "[changes(A)] naked inline void touch() { asm { XOR A } } \
+             u16 run(u16 a) { u16 b = a + 1; touch(); return b; }",
+            &[7],
+            8,
+        ),
+    ] {
+        let program = translate_file(source);
+        let found = run_function(&program, "run", arguments);
+        assert_eq!(found, expected, "{source}");
     }
 }
 
@@ -1009,11 +1056,11 @@ fn verify_string_results() {
         str[20] line; struct Entry { char before; str[8] name; char after; } \
         Entry entry; \
         function str[6] Maker([register(E)] char c); \
-        [naked] str[6] repeat([register(E)] char c) { asm { \n\
+        naked str[6] repeat([register(E)] char c) { asm { \n\
                 LD B,A \n DEC B \n JR Z,.end \n\
         .next:  LD (HL),E \n INC HL \n DJNZ .next \n\
         .end:   LD (HL),0 \n LD A,1 \n RET \n } } \
-        [naked] str[20] twice([register(DE)] const str text) { asm { \n\
+        naked str[20] twice([register(DE)] const str text) { asm { \n\
                 LD C,A \n PUSH DE \n CALL .copy \n POP DE \n\
                 CALL .copy \n LD A,C \n RET \n\
         .copy:  LD A,(DE) \n LD (HL),A \n OR A \n RET Z \n\

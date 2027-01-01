@@ -104,8 +104,7 @@ void flash(u8 count) {
 }
 
 // Nothing is added to a naked function, not even a RET.
-[naked]
-u8 get_low([register(HL)] u16 value) {
+naked u8 get_low([register(HL)] u16 value) {
     asm {
         LD   A,L
         RET

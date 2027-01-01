@@ -22,7 +22,7 @@ fn verify_parameter_places() {
         ("extern void f([banana, stack] u8 a);", &[1008]),
         ("void f([stack] u8 a) {}", &[]),
         ("void f([atreturnaddress] u8 a) {}", &[802]),
-        ("[naked] void f([atreturnaddress] u8 a) {}", &[802]),
+        ("naked void f([atreturnaddress] u8 a) {}", &[802]),
         ("extern void f([atreturnaddress] out u8 a);", &[804]),
         ("extern void f([register(A), stack] u8 a);", &[804]),
         (
@@ -70,18 +70,25 @@ fn verify_arguments_behind_call() {
 #[test]
 fn verify_naked_functions() {
     for (source, expected) in [
-        ("[naked] void f() {}", &[][..]),
-        ("[naked] void f() { asm { NOP } asm { RET } }", &[]),
-        ("[naked] void f([register(A)] u8 a) { asm { RET } }", &[]),
-        ("[naked] void f(u8 a) { asm { RET } }", &[812]),
-        ("[naked] void f([stack] u8 a) { asm { RET } }", &[812]),
-        ("[naked] void f(u8 a, u8 b) { asm { RET } }", &[812, 812]),
-        ("[naked] void f() { u8 a; asm { RET } }", &[812]),
-        ("[naked] void f() { asm { NOP } return; }", &[812]),
-        ("[naked] void f() { f(); f(); }", &[812]),
-        ("[naked] void f() { { asm { RET } } }", &[812]),
-        ("[naked] extern void f();", &[802]),
-        ("[naked] extern void f(u8 a);", &[802]),
+        ("naked void f() {}", &[][..]),
+        ("naked void f() { asm { NOP } asm { RET } }", &[]),
+        ("naked void f([register(A)] u8 a) { asm { RET } }", &[]),
+        ("naked void f(u8 a) { asm { RET } }", &[812]),
+        ("naked void f([stack] u8 a) { asm { RET } }", &[812]),
+        ("naked void f(u8 a, u8 b) { asm { RET } }", &[812, 812]),
+        ("naked void f() { u8 a; asm { RET } }", &[812]),
+        ("naked void f() { asm { NOP } return; }", &[812]),
+        ("naked void f() { f(); f(); }", &[812]),
+        ("naked void f() { { asm { RET } } }", &[812]),
+        // What is inserted has no place of its own.
+        ("naked inline void f() { asm { NOP } }", &[]),
+        ("[at(5)] naked inline void f() {}", &[802]),
+        ("[interrupt] naked inline void f() {}", &[802]),
+        (
+            "[at(5), size(5)] section S; [section(S)] naked inline void f() {}",
+            &[802],
+        ),
+        ("[at(5)] inline void f() {}", &[]),
     ] {
         assert_eq!(check(source), expected, "{source}");
     }
@@ -92,7 +99,7 @@ fn verify_naked_functions() {
 fn verify_changes() {
     for source in [
         "[changes(A)] extern void f();",
-        "[changes(A)] [naked] void f() { asm { RET } }",
+        "[changes(A)] naked void f() { asm { RET } }",
         "[changes(A)] void f() { asm { XOR A } }",
         "[changes(A)] void f() { { asm { XOR A } } }",
         "[changes(A)] void f(u8 a) { if (a > 1) asm { XOR A } }",
@@ -118,7 +125,7 @@ fn verify_changes() {
 fn verify_careful_functions() {
     for (source, expected) in [
         ("[careful] extern void f();", &[][..]),
-        ("[careful, naked] void f() { asm { RET } }", &[]),
+        ("[careful] naked void f() { asm { RET } }", &[]),
         ("[careful] void f() {}", &[802]),
         ("[careful, careful] extern void f();", &[803]),
         ("[careful(1)] extern void f();", &[804]),

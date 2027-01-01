@@ -97,3 +97,36 @@ fn verify_start() {
     settings.has_sizes = true;
     assert!(write_files(&program, &settings).is_ok());
 }
+
+/// Verify that mistakes in an inserted function name the line of the call.
+#[test]
+fn verify_insertion_messages() {
+    let output = get_new_path("insertion.bin");
+    let mut settings = ResultSettings::default();
+    settings.paths.output = Some(output.clone());
+    let source = PROGRAM.replace("{ }", "{\n f();\n\n f(); }");
+    let source =
+        format!("{source}naked inline void f() {{ asm {{\n LD A,Q }} }}");
+    let program = translate_file(&source);
+    let failure = write_files(&program, &settings).unwrap_err();
+    let Failure::Assembler(messages) = failure else {
+        panic!("{failure:?}");
+    };
+    let path = program.paths[0].display().to_string();
+    let lines: Vec<_> = messages.iter().map(|m| m.line).collect();
+    assert_eq!(lines, [7, 7]);
+    for (message, line) in messages.iter().zip([3, 5]) {
+        let end = format!("(used in {path}:{line})");
+        assert!(message.problem.text.ends_with(&end), "{message}");
+    }
+    assert!(!output.exists());
+}
+
+/// Verify that a tape cannot start with a function without an address.
+#[test]
+fn verify_inserted_start() {
+    let program = PROGRAM.replace("void", "naked inline void");
+    assert!(find_start(&translate_file(&program)).is_some());
+    let program = PROGRAM.replace("void", "inline void");
+    assert!(find_start(&translate_file(&program)).is_none());
+}

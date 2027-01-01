@@ -6,7 +6,7 @@ use crate::messages::MessageKind;
 /// What all tests here can use. It is one line.
 const DECLARATIONS: &str = "struct P { u8 x; u8 y; } struct Q { P one; \
     P two; } P a; P b; Q t; P[3] l; extern P turn(in P p); \
-    [naked] P spin([register(HL)] in P p) { asm { RET } } \
+    naked P spin([register(HL)] in P p) { asm { RET } } \
     [careful] extern P safe(in P p); extern P from(const P* p); \
     extern P read(const char* text); extern P whole(in Q q); \
     extern P copy(P p); extern P split(in P p, out u8 rest); \

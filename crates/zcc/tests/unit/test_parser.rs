@@ -541,12 +541,12 @@ fn verify_statement_mistakes() {
         ("switch (a) { case 1 b++; }", Kind::UnexpectedToken, 21),
         ("switch (a) { default:", Kind::OpenBlock, 12),
         ("goto end;", Kind::UnexpectedToken, 6),
-        ("[naked] a++;", Kind::UnexpectedToken, 9),
+        ("[fast] a++;", Kind::UnexpectedToken, 8),
         ("[] u8 a;", Kind::UnexpectedToken, 2),
         ("[at()] u8 a;", Kind::UnexpectedToken, 5),
         ("[at(1) u8 a;", Kind::UnexpectedToken, 8),
         ("if (a) [register(B)] u8 b;", Kind::UnexpectedToken, 8),
-        ("for ([naked] a = 1;;) {}", Kind::UnexpectedToken, 16),
+        ("for ([fast] a = 1;;) {}", Kind::UnexpectedToken, 15),
         ("u8 a[4];", Kind::UnexpectedToken, 5),
         ("break", Kind::MissingSemicolon, 1),
         ("a + b = 1;", Kind::WrongAssignment, 7),
@@ -672,6 +672,8 @@ fn verify_declarations() {
         "inline u8 f(u8 a) { return a; }",
         "override u8 f(u8 a) { return a; }",
         "override inline void f() { }",
+        "naked void f() { asm { RET } }",
+        "override naked inline void f() { }",
         "override extern void f();",
         "[section(A)] override f;",
         "[size(9), !default] override section A;",
@@ -698,8 +700,8 @@ fn verify_declarations() {
         assert_eq!(parse_file_text(source).as_deref(), Ok(source));
     }
     assert_eq!(
-        parse_file_text("[naked] [at(0)] void f() {}").as_deref(),
-        Ok("[naked, at(0)] void f() { }")
+        parse_file_text("[careful] [at(0)] void f() {}").as_deref(),
+        Ok("[careful, at(0)] void f() { }")
     );
     assert_eq!(
         parse_file_text("struct A { u8* x, y; } enum { B, C, }").as_deref(),
@@ -740,7 +742,16 @@ fn verify_declaration_mistakes() {
         ("void f();", 9),
         ("extern void f() {}", 17),
         ("extern inline void f();", 8),
+        ("inline extern void f();", 8),
+        ("naked extern void f();", 7),
+        ("extern naked void f();", 8),
+        ("naked inline naked void f() {}", 14),
         ("inline u8 a;", 11),
+        ("naked u8 a;", 10),
+        ("[naked] void f() {}", 2),
+        ("[at(5), naked] void f() {}", 9),
+        ("[!naked] override f;", 3),
+        ("naked section A;", 7),
         ("override u8 a;", 13),
         ("override override void f() {}", 10),
         ("void f(void) {}", 8),
@@ -800,15 +811,14 @@ fn verify_declaration_mistakes() {
 /// Verify the drawing of declarations.
 #[test]
 fn verify_declaration_drawing() {
-    let source = b"[naked, at(0)] u8 f([register(A)] in u8 a, out u8 b) \
+    let source = b"[at(0)] naked inline u8 f([register(A)] in u8 a, out u8 b) \
         { [changes(A)] asm { RET } } extern u8 c;";
     let (tokens, _) = read_tokens(source);
     let declarations = parse_file(&tokens, &Definitions::new())
         .unwrap()
         .declarations;
     let expected = "\
-function f
-├─ attribute naked
+naked inline function f
 ├─ attribute at(0)
 ├─ result u8
 ├─ parameter in u8 a
@@ -925,7 +935,7 @@ fn verify_missing_braces() {
     let source = format!("{start}{end}");
     assert_eq!(find_problems(&source), [(111, 2), (405, 7)]);
     // The } of the function itself.
-    let source = "void f() {\n    a++;\n[naked]\nvoid g() {\n    b++;\n}\n";
+    let source = "void f() {\n    a++;\n[fast]\nvoid g() {\n    b++;\n}\n";
     assert_eq!(find_problems(source), [(111, 1)]);
     // At the end of the file.
     assert_eq!(find_problems("void f() {\n    a++;\n"), [(111, 1)]);

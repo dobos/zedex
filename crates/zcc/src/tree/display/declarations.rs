@@ -22,7 +22,7 @@ impl Declaration {
     pub fn draw_tree(&self) -> String {
         let node = match &self.kind {
             DeclarationKind::Function(function) => {
-                let words = get_function_words(function);
+                let words = describe_function_words(function);
                 build_function_node(function, &format!("{words}function"))
             }
             DeclarationKind::FunctionType(function) => {
@@ -117,23 +117,22 @@ pub(super) fn build_attribute_nodes(attributes: &[Attribute]) -> Vec<Node> {
     attributes.iter().map(build_line).collect()
 }
 
-/// Get the words in front of a function.
+/// Describe the words in front of a function.
 ///
 /// # Arguments
 /// * `function` - The function.
 ///
 /// # Returns
 /// The words with a space behind each, or an empty text.
-fn get_function_words(function: &Function) -> &'static str {
-    let is_external = function.body.is_none();
-    match (function.is_override, is_external, function.is_inline) {
-        (false, true, _) => "extern ",
-        (false, false, true) => "inline ",
-        (false, false, false) => "",
-        (true, true, _) => "override extern ",
-        (true, false, true) => "override inline ",
-        (true, false, false) => "override ",
-    }
+fn describe_function_words(function: &Function) -> String {
+    let words = [
+        (function.is_override, "override "),
+        (function.body.is_none(), "extern "),
+        (function.is_naked, "naked "),
+        (function.is_inline, "inline "),
+    ];
+    let words = words.iter().filter(|(is_there, _)| *is_there);
+    words.map(|(_, word)| *word).collect()
 }
 
 /// Write attributes in front of something.
@@ -196,7 +195,7 @@ impl Display for Declaration {
 impl Display for Function {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         write_attributes(formatter, &self.attributes)?;
-        let words = get_function_words(self);
+        let words = describe_function_words(self);
         write!(formatter, "{words}{} {}(", self.result, self.name)?;
         write_list(formatter, &self.parameters)?;
         let Some(statements) = &self.body else {

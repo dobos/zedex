@@ -20,7 +20,7 @@ extern void print_char(
 [adress(0x4000)]                            // C0801: there is no such one
 extern u8 first;
 
-[naked]                                     // C0802: only for functions
+[interrupt]                                 // C0802: only for functions
 u8 lives;
 
 [at(0x5C00), at(0x5C01)]                    // C0803: which one?

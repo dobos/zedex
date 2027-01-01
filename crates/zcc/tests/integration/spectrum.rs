@@ -351,7 +351,7 @@ fn verify_overrides() {
         [section(FAST)] override print_str;
         [section(FAST)] override TABLE;
         const u8[2] TABLE = { 9, 2 };
-        [naked, changes(AF)] override u8 multiply_u8(
+        [changes(AF)] override naked u8 multiply_u8(
             [register(A)] u8 left, [register(L)] u8 right
         ) { asm { SUB L
                   RET } }

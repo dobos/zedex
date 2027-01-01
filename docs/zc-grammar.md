@@ -129,7 +129,7 @@ structure      = "struct" NAME "{" {# type NAME { "," NAME } ";" } "}" ;
 variable       = [ "extern" ] type variable_name { "," variable_name } ";" ;
 variable_name  = NAME [ "=" value ] ;
 
-function       = [ "override" ] ( "extern" function_head ";" | [ "inline" ] function_head block ) ;
+function       = [ "override" ] ( "extern" function_head ";" | [ "naked" ] [ "inline" ] function_head block ) ;
 function_head  = type NAME "(" [ parameter { "," parameter } ] ")" ;
 parameter      = { attributes } [ "in" | "out" ] type NAME ;
 
@@ -146,13 +146,15 @@ attribute      = [ "!" ] ( NAME | "section" | "default" ) [ "(" expression { ","
 - No `;` stands behind the `}` of `struct` and `enum`.
 - Attributes are words, not keywords: `[at(0x1601), register(HL)]`. Which ones exist, and where, is checked later.
 - An `extern` function has no block, because it exists already. No other function can be declared without one: the order of declarations does not matter.
-- `override` in front of a function means that it counts instead of the other one with the same name, usually one of a library (D290). It can also stand behind `extern` or `inline`, as the order of such words does not matter in C#.
+- `override` in front of a function means that it counts instead of the other one with the same name, usually one of a library (D290). The order of `override`, `extern`, `naked` and `inline` does not matter, as in C#.
+- `naked`: the function has nothing but `asm` blocks, and `zcc` adds nothing, not even a `RET`. All its parameters have a `[register]`.
+- `inline`: `zcc` may insert the code instead of calling it. So the address of the function can never be used, with or without `naked`: it can only be called by its name, and not from `asm`. Today, `zcc` inserts only `naked inline` functions.
 - A `name_override` such as `[section(FAST)] override print_at;` gives other attributes to a function or variable that is declared somewhere else. Everything else about it stays.
 - A section is declared with its attributes: `[at(0x8000), size(0x4000), default] section PROGRAM;`. `[size(0x2000)] override section PROGRAM;` changes those that are named there. The others stay.
 - `[!default]` takes an attribute away, without brackets behind it. It is only possible at an `override` of a section or with only a name, which is checked later.
 - A `function_type` is the type of a function pointer: `function void key_callback(u8 key);`, then `key_callback handler = on_key;` and `handler(5);`. Its parameters need no names (D227).
 - Without parameters, the brackets are empty: `void f()`. `(void)`, as in C, is an error, also in a `function_type`.
-- `[naked] [at(0)]` and `[naked, at(0)]` mean the same. The same attribute twice is an error, which is checked later.
+- `[changes(AF)] [at(0)]` and `[changes(AF), at(0)]` mean the same. The same attribute twice is an error, which is checked later.
 - The type belongs to all names behind it: in `u8* a, b;`, both are pointers, as in C#. In C, `b` would be a `u8`.
 
 ## Statements
@@ -226,7 +228,38 @@ void wait(u8 count) {
 - A program that returns to BASIC also has to leave `HL'` as it was, in the second set of registers.
 - To give back a value, store it in a variable: `LD (IX+result),A`, and behind the block `return result;`.
 - Labels with a point belong to the function. All its blocks share them.
-- The block ends at its `}`. `RET` is an error, because variables are on the stack. Only in a `[naked]` function does `zcc` add nothing: there, `RET` is needed, parameters are in their registers, and there are no variables.
+- The block ends at its `}`. `RET` is an error, because variables are on the stack. Only in a `naked` function does `zcc` add nothing: there, `RET` is needed, parameters are in their registers, and there are no variables.
+
+### `naked inline`
+
+The assembly of such a function takes the place of each call, without `CALL` and `RET`. Its parameters are in their registers there, so nothing has to be taken from the stack by hand:
+
+```c
+[changes(B)]
+naked inline void wait([register(B)] u8 rounds) {
+    asm {
+    .next:
+        DJNZ .next
+    }
+}
+```
+
+`wait(5); wait(count);` becomes:
+
+```text
+    LD B,5
+.next:
+    DJNZ .next
+    LD B,(IX-1)
+.next:
+    DJNZ .next
+```
+
+- Each copy has labels of its own.
+- `zcc` never changes the assembly. It has no `RET`, as this would go back from the function that calls it. There is a warning for it, and for a jump to something other than a local label. With `[noreturn]`, jumps are expected.
+- It has no address, so `[at]`, `[section]` and `[interrupt]` are errors, and `main` cannot be one.
+- `[changes]` is worth it: without it, `zcc` assumes that all registers but `IX` and `IY` change.
+- `zasm` gets it as a macro. Only those that are used are in the text, so mistakes in others are not found.
 
 ## Lines with `#`
 

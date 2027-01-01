@@ -53,6 +53,8 @@ pub enum Keyword {
     In,
     /// `inline`
     Inline,
+    /// `naked`
+    Naked,
     /// `out`
     Out,
     /// `override`
@@ -90,7 +92,7 @@ pub enum Keyword {
 }
 
 /// All keywords as they are written.
-const KEYWORDS: [(&str, Keyword); 41] = [
+const KEYWORDS: [(&str, Keyword); 42] = [
     ("asm", Keyword::Asm),
     ("bool", Keyword::Bool),
     ("break", Keyword::Break),
@@ -115,6 +117,7 @@ const KEYWORDS: [(&str, Keyword); 41] = [
     ("import", Keyword::Import),
     ("in", Keyword::In),
     ("inline", Keyword::Inline),
+    ("naked", Keyword::Naked),
     ("out", Keyword::Out),
     ("override", Keyword::Override),
     ("return", Keyword::Return),

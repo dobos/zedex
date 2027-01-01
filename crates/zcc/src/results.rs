@@ -20,7 +20,10 @@ use zasm::results::{
 use zasm::sizes::build_size_report;
 
 use crate::lowering::Translation;
-use crate::target::{Fault, find_assembly_source, find_start, write_program};
+use crate::target::{
+    Fault, find_assembly_source, find_insertion_source, find_start,
+    write_program,
+};
 
 /// Result settings say what the compiler writes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -105,6 +108,8 @@ pub fn write_files(
                     message.path = file.to_path_buf();
                     message.line = line;
                 }
+                let problem = &mut message.problem.text;
+                *problem = locate_insertion(program, &text, &path, problem);
             }
             write_results(&results, &sources).map_err(Failure::Files)?;
             return Err(Failure::Assembler(messages));
@@ -123,6 +128,32 @@ pub fn write_files(
         report += &build_size_report(&code);
     }
     Ok(report)
+}
+
+/// Put the line of the source into a message about a `naked inline` function.
+///
+/// # Arguments
+/// * `program` - The program.
+/// * `text` - Its text for the assembler.
+/// * `path` - The path of this text.
+/// * `message` - The message. At its end is where the macro was used, as
+///   `(used in game.asm:53)`.
+///
+/// # Returns
+/// The message with `(used in game.zc:12)`. All others stay as they are.
+fn locate_insertion(
+    program: &Translation,
+    text: &str,
+    path: &Path,
+    message: &str,
+) -> String {
+    let start = format!("(used in {}:", path.display());
+    let found = message.rsplit_once(&start).and_then(|(before, rest)| {
+        let number = rest.strip_suffix(')')?.parse().ok()?;
+        let (file, line) = find_insertion_source(program, text, number)?;
+        Some(format!("{before}(used in {}:{line})", file.display()))
+    });
+    found.unwrap_or_else(|| message.to_string())
 }
 
 #[cfg(test)]

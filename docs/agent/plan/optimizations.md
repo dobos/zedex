@@ -181,7 +181,7 @@ So the order matters: what goes through `A` has to be loaded before `A` gets its
 
 An idea for later, of the owner: a tool that checks these promises.
 
-- **`[naked]` and `asm`:** from the text, with the table of effects that the verifier has.
+- **`naked` and `asm`:** from the text, with the table of effects that the verifier has.
 - **`extern`:** `zcc` does not see the code. But the debugger already copies all registers at each call. It could compare them at the return, and report a register that changed without being listed. This finds only what really happens in a run.
 
 ## Access to arrays: the plan

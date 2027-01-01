@@ -62,7 +62,7 @@ need each other, is an error.
 | `default` is required (D80), except behind `#pragma fallthrough on` (D182) | One has to think about all other values. C code often has none | A pragma of its own |
 | A missing `return` and a variable without a value are errors, as in C# (D178). Code that never runs: a warning (D180) | Such mistakes show up late and far from their cause, above all without a debugger. The compiler can follow all ways through a function | Warnings, as in C |
 | `#pragma fallthrough on`, `unreturned on`, `unassigned on` for a whole file (D179) | C code can be taken over without changing it, while our own files stay strict | One pragma for all; `off`, to switch within a file |
-| An `asm` block counts as setting everything (D181), but not as a `return`, except in a `[naked]` function (D207) | The compiler does not know what it does. A false error could not be avoided there | Reading the block, once there is the table of effects |
+| An `asm` block counts as setting everything (D181), but not as a `return`, except in a `naked` function (D207) | The compiler does not know what it does. A false error could not be avoided there | Reading the block, once there is the table of effects |
 | Variables anywhere in a block and in `for`; no hiding of outer names (D103, D110, D142) | Modern, and little work: the compiler reads the whole function before it gives out registers and stack | Only at the start of functions or blocks |
 | A name ends with the braces in which it is declared; one from the head of a `for` with the loop, a parameter with its function (D166) | One rule without exceptions, also for `switch`, as in C and C# | Each `case` as a block of its own |
 | `out key` only with a variable that exists (D168) | Otherwise a call could declare names in the middle of a condition, and each statement would need a rule for how long they live | `out u8 key` as in C# |
@@ -170,7 +170,7 @@ Rules for `out`:
 | On a line of their own, also for parameters | Clear; short source is not a goal | |
 | `[atreturnaddress]` at a parameter (D127) | A third place for arguments, beside register and stack: constant bytes in the program behind the call. The routine finds them through its return address. Works for every routine of this kind | Fixed bytes at the function: one declaration for each value. `asm` |
 
-`[naked]`: the compiler adds nothing to the function, not even the `RET`.
+`naked`: the compiler adds nothing to the function, not even the `RET`.
 
 `[noreturn]`: the function never comes back (D199). Nothing is needed behind a call, not even a `return`.
 

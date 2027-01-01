@@ -621,6 +621,9 @@ impl Generator<'_> {
     /// POP IX           from here, the frame can be used again
     /// LD (IX-5),A      the result
     /// ```
+    ///
+    /// For a `naked inline` function, its assembly stands where the `CALL`
+    /// would be. Everything else is the same.
     fn generate_call(&mut self, call: &Call) -> Result<(), &'static str> {
         if !call.trailing.is_empty() {
             return Err("[atreturnaddress]");
@@ -638,8 +641,17 @@ impl Generator<'_> {
         let sizes = call.argument_types.iter().map(|kind| kind.get_size());
         let mut sizes: Vec<_> = sizes.collect();
         let mut slots = assign_slots(&sizes, &routes)?;
-        let target = match &call.function {
-            Called::Function(name) => Operand::Address(name.clone(), 0),
+        let call_line = |target| {
+            Line::Instruction(Instruction {
+                operation: Operation::Call,
+                operands: vec![target],
+            })
+        };
+        let line = match &call.function {
+            Called::Inserted(name) => Line::Insertion(name.clone()),
+            Called::Function(name) => {
+                call_line(Operand::Address(name.clone(), 0))
+            }
             Called::Pointer(address) => {
                 // It travels like one more argument.
                 let register = find_jump_register(&slots)?;
@@ -649,7 +661,7 @@ impl Generator<'_> {
                 if !self.jumps.contains(&register) {
                     self.jumps.push(register);
                 }
-                Operand::Label(self.name_jump(register))
+                call_line(Operand::Label(self.name_jump(register)))
             }
         };
         let changes = find_changes(convention, &results);
@@ -688,7 +700,7 @@ impl Generator<'_> {
         }
         self.load_slots(&loaded)?;
         self.lines.push(Line::Claim(Claim::Calls(size, changes)));
-        self.add(Operation::Call, [target]);
+        self.lines.push(line);
         let results = results.into_iter().zip(&call.results);
         let results: Vec<_> = results
             .filter_map(|(slot, target)| Some((slot, (*target)?)))

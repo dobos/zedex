@@ -26,8 +26,7 @@ inline u8 mix_colors(u8 ink, u8 paper) {
 }
 
 // Wait for the next picture. Interrupts have to be on.
-[naked]
-void wait_for_frame() {
+naked void wait_for_frame() {
     asm {
         HALT
         RET

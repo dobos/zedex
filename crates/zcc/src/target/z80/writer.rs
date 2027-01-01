@@ -24,6 +24,17 @@
 //! is empty is left out, since it would only make the program longer. With
 //! `line`, the debugger finds the way back to the source.
 //!
+//! A `naked inline` function becomes a macro, and each call of it a use of this
+//! macro. So every copy has local labels of its own, and the text stays as it
+//! is:
+//!
+//! ```text
+//! macro inline_wait            proc main
+//! .next:                           LD B,5
+//!     DJNZ .next                   inline_wait
+//! end macro                        ...
+//! ```
+//!
 //! # Names
 //!
 //! `zasm` does not allow every name that ZC has: `a` is a register there, and
@@ -39,7 +50,9 @@ use zasm::is_reserved;
 use zedex::text::write_escaped;
 
 use super::generator::generate_function;
-use super::instructions::{Code, Line, Operand, Operation, Piece};
+use super::instructions::{
+    Code, INSERTION_START, Line, Operand, Operation, Piece,
+};
 use super::verifier::{CodeMistake, verify_code};
 use crate::intermediate::{
     AssemblyPart, Called, Data, DataKind, DataPart, Function, Home, Location,
@@ -114,6 +127,7 @@ pub fn write_program(
     writer.generate_code();
     writer.name_contents();
     writer.verify_placements();
+    writer.verify_addresses();
     let externals = writer.write_externals();
     if !writer.faults.is_empty() {
         return Err(writer.faults);
@@ -124,6 +138,7 @@ pub fn write_program(
     if !externals.is_empty() {
         text += &format!("\n{externals}");
     }
+    text += &writer.write_macros();
     for section in &program.sections {
         text += &writer.write_section(section);
     }
@@ -164,7 +179,9 @@ impl<'a> Writer<'a> {
     /// Give everything its name in the text.
     fn name_contents(&mut self) {
         let externals = self.program.external_functions.iter();
-        let names = self.codes.iter().map(|(function, _)| &*function.name);
+        let functions = self.codes.iter().map(|(function, _)| function);
+        let functions = functions.filter(|function| !function.is_inserted());
+        let names = functions.map(|function| &*function.name);
         let names = names.chain(self.data.iter().map(|data| &*data.name));
         let names = names.chain(externals.map(|external| &*external.name));
         let sections = self.program.sections.iter();
@@ -200,6 +217,8 @@ impl<'a> Writer<'a> {
     /// Verify that everything of the program has a section.
     fn verify_placements(&mut self) {
         let functions = self.codes.iter();
+        let functions =
+            functions.filter(|(function, _)| !function.is_inserted());
         let mut contents: Vec<(&str, &Location)> = functions
             .map(|(function, _)| (&*function.name, &function.location))
             .collect();
@@ -230,6 +249,33 @@ impl<'a> Writer<'a> {
                 self.add_gap(name, location, text);
             }
         }
+    }
+
+    /// Verify that the compiler itself needs no address of a `naked inline`
+    /// function, as for a callback. That of the program is verified before.
+    fn verify_addresses(&mut self) {
+        let mut wrong = vec![];
+        for (function, _) in &self.codes {
+            if !function.is_inserted() {
+                continue;
+            }
+            let name = &*function.name;
+            let mut callers = self.codes.iter();
+            let parts = self.data.iter().filter_map(|data| data.parts.as_ref());
+            if callers.any(|(caller, _)| list_called(caller).any(|n| n == name))
+                || parts.flatten().any(|part| part.has_name(name))
+            {
+                let text = format!(
+                    "zcc writes code that needs the address of {name}, so \
+                     this function cannot be inline"
+                );
+                let Location { source, place, .. } = function.location;
+                let kind = MessageKind::InlineAddress;
+                let problem = Problem::new(place, kind, text);
+                wrong.push(Fault::Mistake(source, problem));
+            }
+        }
+        self.faults.extend(wrong);
     }
 
     /// Add something that is not possible yet.
@@ -315,8 +361,9 @@ impl<'a> Writer<'a> {
             _ => false,
         };
         let functions = self.codes.iter();
-        let functions =
-            functions.filter(|(function, _)| is_inside(&function.location));
+        let functions = functions.filter(|(function, _)| {
+            is_inside(&function.location) && !function.is_inserted()
+        });
         let functions =
             functions.map(|(function, code)| self.write_code(function, code));
         let data = self.data.iter();
@@ -337,6 +384,22 @@ impl<'a> Writer<'a> {
         text + "\n" + &contents
     }
 
+    /// Write the `naked inline` functions that the program uses.
+    ///
+    /// # Returns
+    /// A macro for each. `zasm` needs them in front of their uses.
+    fn write_macros(&self) -> String {
+        let lines = self.codes.iter().flat_map(|(_, code)| &code.lines);
+        let used = lines.filter_map(|line| match line {
+            Line::Insertion(name) => Some(&**name),
+            _ => None,
+        });
+        let used: BTreeSet<&str> = used.collect();
+        let codes = self.codes.iter();
+        let codes = codes.filter(|(f, _)| used.contains(&*f.name));
+        codes.map(|(f, code)| self.write_code(f, code)).collect()
+    }
+
     /// Write a function.
     ///
     /// # Arguments
@@ -346,23 +409,30 @@ impl<'a> Writer<'a> {
     /// # Returns
     /// Several lines that begin with an empty one.
     fn write_code(&self, function: &Function, code: &Code) -> String {
-        let name = &self.names[&*function.name];
         let path = &self.program.paths[function.location.source];
         let path = write_path(&find_whole_path(path));
         // zasm leaves this out if nobody uses it.
         let is_library =
             self.program.libraries.contains(&function.location.source);
-        let start = if is_library { "optional proc" } else { "proc" };
+        let (start, end) = match (function.is_inserted(), is_library) {
+            (true, _) => ("macro", "macro"),
+            (false, true) => ("optional proc", "proc"),
+            (false, false) => ("proc", "proc"),
+        };
+        let name = match function.is_inserted() {
+            true => format!("{INSERTION_START}{}", function.name),
+            false => self.names[&*function.name].clone(),
+        };
         let mut text = format!("\n{start} {name}\n");
         let mut current = None;
-        let mut go_to_line = |line: usize| {
+        let go_to_line = |current: &mut Option<usize>, line: usize| {
             // The same line is not repeated.
             if current.replace(line) == Some(line) {
                 return String::new();
             }
             format!("    line {path}, {line}\n")
         };
-        text += &go_to_line(function.location.place.line);
+        text += &go_to_line(&mut current, function.location.place.line);
         // The homes that the debugger knows at the moment, by the names.
         let mut homes = BTreeMap::new();
         for line in &code.lines {
@@ -371,7 +441,7 @@ impl<'a> Writer<'a> {
                 // These were for the verifier.
                 Line::Claim(_) => continue,
                 Line::Assembly(pieces, number) => {
-                    text += &go_to_line(*number);
+                    text += &go_to_line(&mut current, *number);
                     for piece in pieces {
                         if let Piece::Address(name) = piece {
                             *name = self.names[&**name].clone();
@@ -379,7 +449,7 @@ impl<'a> Writer<'a> {
                     }
                 }
                 Line::Note(_, Some(place)) => {
-                    text += &go_to_line(place.line);
+                    text += &go_to_line(&mut current, place.line);
                     let new = self.find_homes(function, code, *place);
                     text += &change_homes(&mut homes, new);
                 }
@@ -397,8 +467,13 @@ impl<'a> Writer<'a> {
                 _ => {}
             }
             text += &format!("{line}\n");
+            if let Line::Insertion(_) = line {
+                // The macro has lines of its own.
+                let line = current.take().unwrap_or_default();
+                text += &go_to_line(&mut current, line);
+            }
         }
-        text + "end proc\n"
+        text + &format!("end {end}\n")
     }
 
     /// Find where the variables are that a statement knows.
@@ -564,7 +639,42 @@ pub fn find_assembly_source<'a>(
     } else {
         before.strip_prefix(start)
     };
-    let (path, line) = place?.rsplit_once(", ")?;
+    read_source_line(program, place?)
+}
+
+/// Find where the call is that inserts a `naked inline` function.
+///
+/// # Arguments
+/// * `program` - The program.
+/// * `text` - Its text for the assembler.
+/// * `number` - The line that uses the macro, counted from 1.
+///
+/// # Returns
+/// The path of the file and the line there.
+pub fn find_insertion_source<'a>(
+    program: &'a Translation,
+    text: &str,
+    number: usize,
+) -> Option<(&'a Path, usize)> {
+    let lines: Vec<_> = text.lines().take(number).collect();
+    let mut lines = lines.iter().rev();
+    let place = lines.find_map(|line| line.strip_prefix("    line "))?;
+    read_source_line(program, place)
+}
+
+/// Read what stands behind a `line` in the text for the assembler.
+///
+/// # Arguments
+/// * `program` - The program.
+/// * `place` - The path in quotes, and the number of the line.
+///
+/// # Returns
+/// The path of the file, as the program has it, and the line.
+fn read_source_line<'a>(
+    program: &'a Translation,
+    place: &str,
+) -> Option<(&'a Path, usize)> {
+    let (path, line) = place.rsplit_once(", ")?;
     let mut paths = program.paths.iter();
     let path = paths.find(|p| write_path(&find_whole_path(p)) == path)?;
     Some((path, line.parse().ok()?))
@@ -596,7 +706,7 @@ fn change_homes<'a>(
 }
 
 /// List the functions that a function calls by their names, and all that its
-/// `asm` blocks name.
+/// `asm` blocks name. Those that are inserted are not called.
 ///
 /// # Arguments
 /// * `function` - The function.
@@ -608,7 +718,7 @@ fn list_called(function: &Function) -> impl Iterator<Item = &str> {
     steps.flat_map(|step| match &step.kind {
         StepKind::Call(call) => match &call.function {
             Called::Function(name) => vec![&**name],
-            Called::Pointer(_) => vec![],
+            Called::Pointer(_) | Called::Inserted(_) => vec![],
         },
         StepKind::Callback(name, ..) => vec![&**name],
         StepKind::Assembly(assembly) => {
@@ -775,15 +885,12 @@ fn write_path(path: &str) -> String {
 /// * `program` - The program.
 ///
 /// # Returns
-/// What is wrong, or nothing if there is a function `main`.
+/// What is wrong, or nothing if there is a function `main` with an address.
 pub fn find_start(program: &Translation) -> Option<Fault> {
     let mut functions = program.functions.iter();
-    let has_start = functions.any(|function| {
-        let name = match function {
-            Ok(function) => &function.name,
-            Err(gap) => &gap.name,
-        };
-        name == "main"
+    let has_start = functions.any(|function| match function {
+        Ok(function) => function.name == "main" && !function.is_inserted(),
+        Err(gap) => gap.name == "main",
     });
     let place = Place { line: 1, column: 1 };
     let text = "a tape needs a function main, where the program starts";

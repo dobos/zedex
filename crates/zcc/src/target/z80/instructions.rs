@@ -18,6 +18,9 @@ use std::fmt::{self, Display, Formatter};
 const LINE_COLUMN: usize = 39;
 /// How many labels of a table are in one line.
 const TABLE_WIDTH: usize = 4;
+/// What the macro for a `naked inline` function has in front of its name. So it
+/// is never the name of an instruction.
+pub const INSERTION_START: &str = "inline_";
 
 /// A register name says which register an operand is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -171,6 +174,8 @@ pub enum Line {
     Claim(Claim),
     /// A line of an `asm` block, with its number in the source.
     Assembly(Vec<Piece>, usize),
+    /// The assembly of the `naked inline` function with this name.
+    Insertion(String),
     /// A table for `switch`: its label, and the labels whose addresses are in
     /// it. The instruction before it is the jump to one of them.
     Table(String, Vec<String>),
@@ -186,8 +191,9 @@ pub enum Claim {
     Has(Operand, Content),
     /// The code never comes here.
     Unreachable,
-    /// The next instruction is a call. It takes so many bytes from the stack,
-    /// which the function can change, and changes these parts of the processor.
+    /// The next instruction is a call, or an insertion instead of one. It
+    /// takes so many bytes from the stack, which the function can change, and
+    /// changes these parts of the processor.
     Calls(i64, u64),
     /// The next instruction is `LDIR`. It copies at most so many bytes.
     Copies(i64),
@@ -337,6 +343,9 @@ impl Display for Line {
                         formatter.write_str(text)
                     }
                 })
+            }
+            Self::Insertion(name) => {
+                write!(formatter, "    {INSERTION_START}{name}")
             }
             Self::Table(name, targets) => {
                 write!(formatter, ".{name}:")?;

@@ -29,7 +29,7 @@
 //! `a = turn(a)`, the function reads and writes the same bytes. This needs no
 //! second place, because of one rule: *a function reads all that it needs
 //! before it writes its result.* `structures` takes care of that for each
-//! `return`, and from `extern` and `[naked]` functions the same is expected
+//! `return`, and from `extern` and `naked` functions the same is expected
 //! (D228). The checker warns where this matters, and with `[careful]` the
 //! result goes to a place of its own first. The same if an `out` value is
 //! stored in memory behind the call: in `a = split(out a.x)`, `a` has to be
@@ -157,7 +157,7 @@ impl Translator<'_> {
             return Err(self.build_gap(FRACTIONS));
         };
         let parameters = checker.list_parameters(name);
-        let mut called = Called::Function(name.clone());
+        let mut called = checker.build_called(name);
         if let CallForm::Pointer(pointer) = form {
             // The pointer comes first, so the arguments must not change it.
             let mut address = self.translate_value(pointer)?;

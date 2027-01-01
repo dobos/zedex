@@ -65,8 +65,8 @@ fn verify_fitting_functions() {
         "void f() {} inline override void f() {}",
         // It can promise more, but not less.
         "void f() {} [noreturn] override void f() { while (true) {} }",
-        "[naked, changes(A, B)] void f() { asm { RET } } \
-         [naked, changes(A)] override void f() { asm { RET } }",
+        "[changes(A, B)] naked void f() { asm { RET } } \
+         [changes(A)] override naked void f() { asm { RET } }",
         "[interrupt] void f() {} [interrupt] override void f() {}",
         // Nobody looks into the old one.
         "void f() { missing(); } override void f() {}",
@@ -173,28 +173,25 @@ fn verify_shown_names() {
 /// assembly with its name causes a warning.
 #[test]
 fn verify_changed_registers() {
-    let old = "[naked, changes(A)] void f() { asm { RET } } void g() { f(); }";
+    let old = "[changes(A)] naked void f() { asm { RET } } void g() { f(); }";
     let new = "override void f() {}";
     assert_eq!(check(&[old, new]), []);
-    let naked = "[naked, changes(IX)] override void f() { asm { RET } }";
+    let naked = "[changes(IX)] override naked void f() { asm { RET } }";
     assert_eq!(check(&[old, naked]), []);
     for (caller, is_found) in [
-        ("[naked] void h() { asm { JP Z,f } }", true),
-        (
-            "[naked] void h() { asm {\n    CALL f ; twice\n RET } }",
-            true,
-        ),
+        ("naked void h() { asm { JP Z,f } }", true),
+        ("naked void h() { asm {\n    CALL f ; twice\n RET } }", true),
         (
             "void h(u8 a) { while (a > 0) { if (a > 1) { asm { CALL f } } } }",
             true,
         ),
         // Another name, a place in the function itself, and a comment.
-        ("[naked] void h() { asm { JP f2 } }", false),
-        ("[naked] void h() { asm {\n .f:\n JP .f\n } }", false),
-        ("[naked] void h() { asm {\n RET ; as f\n } }", false),
+        ("naked void h() { asm { JP f2 } }", false),
+        ("naked void h() { asm {\n .f:\n JP .f\n } }", false),
+        ("naked void h() { asm {\n RET ; as f\n } }", false),
         // This one is gone as well.
         (
-            "[naked] void h() { asm { JP f } } override void h() {}",
+            "naked void h() { asm { JP f } } override void h() {}",
             false,
         ),
     ] {
@@ -207,15 +204,15 @@ fn verify_changed_registers() {
         }
     }
     // It changes nothing that the old one kept.
-    let caller = "[naked] void h() { asm { JP f } }";
-    let same = "[naked, changes(A)] override void f() { asm { RET } }";
+    let caller = "naked void h() { asm { JP f } }";
+    let same = "[changes(A)] override naked void f() { asm { RET } }";
     assert_eq!(check(&[old, caller, same]), []);
     // If it does not fit at all, that is the only message.
     let found = check(&[old, caller, "override u8 f() { return 1; }"]);
     let numbers: Vec<_> = found.iter().map(|f| (f.0, f.1)).collect();
     assert_eq!(numbers, [(2, 601)]);
     // Its own assembly can have the name.
-    let own = "[naked] override void f() { asm { JP f } }";
+    let own = "override naked void f() { asm { JP f } }";
     assert_eq!(check(&[old, own]), []);
     // The program can say that it is right.
     let quiet = format!("#pragma warning(C1013, off)\n{new}");
@@ -302,7 +299,7 @@ fn verify_moved_functions() {
         ("[at(5)] u8 f; [!at(5)] override f;", 804, "only [!at]"),
         ("[at(5)] u8 f; [!at, at(6)] override f;", 803, "at is here"),
         (
-            "[naked] void f() { asm { RET } } [!naked] override f;",
+            "[interrupt] void f() {} [!interrupt] override f;",
             802,
             "an",
         ),
@@ -313,7 +310,7 @@ fn verify_moved_functions() {
             "needs override",
         ),
         (
-            "void f() {} [naked] override f;",
+            "void f() {} [careful] override f;",
             802,
             "an override with only",
         ),
@@ -334,6 +331,11 @@ fn verify_moved_functions() {
             "has no place",
         ),
         ("enum { f } [section(B)] override f;", 503, "has no place"),
+        (
+            "naked inline void f() {} [section(B)] override f;",
+            503,
+            "stands where it is called",
+        ),
         (
             "struct f { u8 a; } [section(B)] override f;",
             503,
@@ -426,7 +428,7 @@ fn verify_sections() {
             "here already",
         ),
         ("[!sise] override section A;", 801, "no attribute sise"),
-        ("[!naked] override section A;", 802, "not to the override"),
+        ("[!careful] override section A;", 802, "not to the override"),
         (
             "[noload, file(\"a\")] override section A;",
             806,

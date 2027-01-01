@@ -23,7 +23,8 @@
 //! ```
 //!
 //! `code` gives the line inside of the macro. A `used` for a macro in a macro
-//! follows that of the outer one. Older files have no `used`.
+//! follows that of the outer one. Older files have no `used`. If a compiler
+//! has written the use, its file and line are those of the compiled source.
 //!
 //! The last two are from a compiler. The descriptions of types are:
 //!
@@ -166,9 +167,15 @@ fn build_source_lines(program: &Program, has_text: bool) -> String {
         if !range.has_code {
             continue;
         }
-        let file = files.find_number(&range.macro_use.path, &mut text);
+        let MacroUse {
+            path, line, origin, ..
+        } = &**range.macro_use;
+        let (path, line) = match origin {
+            Some((path, line)) => (path, line),
+            None => (path, line),
+        };
+        let file = files.find_number(path, &mut text);
         let Range { start, end } = range.addresses;
-        let line = range.macro_use.line;
         text += &format!("used {start:04X} {:X} {file} {line}\n", end - start);
     }
     text

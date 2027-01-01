@@ -367,6 +367,7 @@ impl<'a> Translator<'a> {
             name: source.name.to_string(),
             location: source.location.clone(),
             is_naked: source.is_naked,
+            is_inline: source.is_inline,
             is_interrupt: source.is_interrupt,
             convention: source.convention.clone(),
             results,

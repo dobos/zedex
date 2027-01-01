@@ -182,7 +182,7 @@ overlap?" is one `&`, and nobody has to write down which pairs do. `checker/regi
 
 ### Rules between attributes
 
-`checker/combinations.rs` looks at a whole function: one place for each parameter, what a `[naked]` function may contain (D197), where `[atreturnaddress]` (D209) and `[changes]` (D210) are possible.
+`checker/combinations.rs` looks at a whole function: one place for each parameter, what a `naked` function may contain (D197), where `[atreturnaddress]` (D209) and `[changes]` (D210) are possible.
 Whether an argument for `[atreturnaddress]` is constant is asked at each call, in `functions.rs`, with the same calculation as for start values of variables: both are bytes in the program. `u8[]` puts the
 content there, `u8*` an address.
 
@@ -279,10 +279,10 @@ knowledge; no source was read. The output of GCC for one function (`-fdump-tree-
   same order. Both sides are values: in `first > (first = second)`, the old `first` is saved. A named call with `in` passes the variable itself.
 - **`[atreturnaddress]`:** `call calculate(), then u8 49, 4, 56`. These bytes are a part of the program, so they are written like start values, with the same code.
 - **`asm`** is one step with its text and the registers that it changes: from `[changes]` at the block, otherwise from that at the function. Without both, all can change. Names in it are known since 9e-1. The interpreter stops there.
-- **`[naked]`:** nothing is added, so the function ends with `never comes here`, not with a `return`.
+- **`naked`:** nothing is added, so the function ends with `never comes here`, not with a `return`.
 - **Compared with GCC** (2026-12-28): the random functions for calls got operators, 5760 of them. No difference. Two breaks on purpose were found: the order of the sides, and a side that is not saved.
 
-**The warning for shared places (C1009, D228).** `checker/results.rs`. In `a = turn(a)`, an `extern` or `[naked]` function writes its result over its argument. The warning comes only if this is possible. Each place in memory has an *origin*
+**The warning for shared places (C1009, D228).** `checker/results.rs`. In `a = turn(a)`, an `extern` or `naked` function writes its result over its argument. The warning comes only if this is possible. Each place in memory has an *origin*
 (a variable, or some address) and *turns* on the way from there (fields, elements):
 
 | Result | Argument | Warning |
@@ -681,10 +681,10 @@ The Z80 has no instruction for them. `operators.rs` replaces them by calls of fu
 | `t = a % b` | `-, t = call divide_u16(a, b)`; the quotient is not needed |
 
 - **Why there?** The interpreter still sees the operators, and is the measure for everything behind it. The generator only sees calls, which it can do already.
-- **Where do the functions come from?** `import <arithmetic.zc>;` with `-L library`. For the Z80, these are `[naked]` functions. A program can have its own instead. Without one, `C0815` says what to import.
+- **Where do the functions come from?** `import <arithmetic.zc>;` with `-L library`. For the Z80, these are `naked` functions. A program can have its own instead. Without one, `C0815` says what to import.
 - **Only what is used:** functions of a library are written as `optional proc`, and `zasm` leaves out those that nobody names, also in `asm`. A file is one of a library if it was found with `<...>`, or if a file of a library imports it.
 - **A product with a constant** needs no function. `a * 10` is `((a * 2) * 2 + a) * 2`, four additions with 8 bits. Indexes of arrays are such products. The difference of two pointers is a shift if the size is a power of 2.
-- **`[naked]` functions:** the text of their `asm` goes to `zasm` line by line, with the number of each line for the debugger. The verifier leaves them out.
+- **`naked` functions:** the text of their `asm` goes to `zasm` line by line, with the number of each line for the debugger. The verifier leaves them out.
 
 **The algorithms** are explained in the file. Both are what one does on paper, with bits; textbook knowledge, no source was read. The loops with 8 bits are written out, because `DJNZ` would cost 13 T in each round.
 
@@ -969,7 +969,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 8b | The verifier. Done | `zcc --show contents examples/z80/spectrum/instructions.zc` |
 | 9a | Calls between functions: arguments, several results, recursion. Done | `zcc examples/z80/spectrum/basic48/triangles.zc --tap FILE`; `draw_triangle` with `--show instructions` |
 | 9b | `[register]`, `[returns]`, `[stack]`, `[changes]`: routines of the ROM. Done | `zcc examples/z80/spectrum/basic48/text.zc -L library --platform z80/spectrum/basic48 --tap FILE`: text on the screen |
-| 9c-1 | `*`, `/`, `%`, with `import <arithmetic.zc>`; `[naked]` functions. Done | `zcc examples/z80/spectrum/basic48/numbers.zc -L library --platform z80/spectrum/basic48 --tap FILE` |
+| 9c-1 | `*`, `/`, `%`, with `import <arithmetic.zc>`; `naked` functions. Done | `zcc examples/z80/spectrum/basic48/numbers.zc -L library --platform z80/spectrum/basic48 --tap FILE` |
 | 9c-2 | Calls through function pointers. Done | `zcc examples/z80/spectrum/basic48/curves.zc -L library --platform z80/spectrum/basic48 --tap FILE` |
 | 9c-3 | Libraries for platforms. Done | `zcc examples/z80/spectrum/basic48/numbers.zc -L library --sizes`, then the same with `--platform z80/spectrum/basic48` |
 | 9c-4 | `switch`: comparisons or a table (D216). Done | `zcc examples/z80/spectrum/basic48/months.zc -L library --platform z80/spectrum/basic48 --show instructions`; the same with `--tap FILE`; `game.zc` can be played |
@@ -977,8 +977,8 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 9c-6 | Texts: `str`, in five steps (see [zc_strings](zc_strings.md)). Steps 1 to 3, the types, the hidden sizes, and copying, joining and comparing, step 4, values in strings and `print` in pieces, and step 5, strings in the debugger. Done | `zcc examples/z80/spectrum/basic48/people.zc -L library --platform z80/spectrum/basic48 --tap FILE` |
 | 9d | The table of places for variables, `pinned`, `register` (D239, D242), one after the other | the same programs with `--locals` |
 | 9e-1 | `asm` in normal functions, see below. Done | `zcc examples/z80/spectrum/speaker.zc --tap FILE`; the same with `--show instructions` |
-| 9e-2 | The second set of registers in attributes of `extern` and `[naked]` functions, see below. Done | `zcc examples/z80/spectrum/bars.zc --show contents`; the same with `--tap FILE` |
-| 9e-3 | `[naked] inline` functions, see below | |
+| 9e-2 | The second set of registers in attributes of `extern` and `naked` functions, see below. Done | `zcc examples/z80/spectrum/bars.zc --show contents`; the same with `--tap FILE` |
+| 9e-3 | `naked inline` functions, and `naked` as a word instead of an attribute, see below. Done | `zcc examples/z80/spectrum/stripes.zc --show contents`; the same with `--tap` |
 | later | `[interrupt]` and `[atreturnaddress]`: put off by the owner (2027-01-01) | `calls.zc`, `pointers.zc`, `line_editor.zc` |
 | 10 | `inline` for the other functions, the rest of sections (`noload`, `[at]` without `extern`), banks: first discuss the block `bank (NAME) { }` with the owner, see [zc_banks](zc_banks.md#agenda-the-block-bank-name--) | the samples run |
 | after 10 | Switching banks with function pointers, see below | an example for the 128 |
@@ -1004,10 +1004,10 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 
 **Done: an override with only a name (owner, 2027-01-01, D329, D331).** `[section(FAST)] override print_at;` or `[at(0x1234)] override plot;`, without types and without a block, for functions, variables and tables. What is not given stays as it was. In the tree, it is an `Override`; `apply_attribute_overrides` finds what it belongs to, and `find_placement` looks at both attributes one after the other: what the override says, or what was there.
 
-- `[section]` and `[at]` are possible, for `extern` only `[at]`. For a function with a block and a variable without `extern`, `[at]` cannot be translated before step 10. `inline` can follow when it is real. Not possible are `[changes]`, `[register]`, `[returns]`, `[naked]`, `[noreturn]` and `[interrupt]`: they describe the code, so they belong to it.
+- `[section]` and `[at]` are possible, for `extern` only `[at]`. For a function with a block and a variable without `extern`, `[at]` cannot be translated before step 10. `inline` can follow when it is real. Not possible are `[changes]`, `[register]`, `[returns]`, `naked`, `[noreturn]` and `[interrupt]`: they describe the code, so they belong to it.
 - *One word (owner, 2027-01-01):* all of this is called *override*, in the source, in the messages, in the code and in the documentation. Before, there were also "adjustment", "replacement" and "moving".
 
-**Decided: routines behind `RST` are written in assembly (owner, 2027-01-01, D332).** They only exist on the Z80, and ZC should fit other processors later. No attribute for a jump at an address. What is needed is `[naked, at(0x0010)]`, step 10.
+**Decided: routines behind `RST` are written in assembly (owner, 2027-01-01, D332).** They only exist on the Z80, and ZC should fit other processors later. No attribute for a jump at an address. What is needed is `[at(0x0010)] naked`, step 10.
 
 **To discuss: overrides that assembly calls (owner, 2027-01-01).** The owner wants more insight first. The facts:
 
@@ -1050,16 +1050,16 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 - *Local variables and parameters* are written `(IX+pause)` (owner). `zcc` puts the distance there, `(IX-4)`. Not as a constant for `zasm`: constants are global there, so a second function with `pause` is an error (tried).
 - *`(pause)` without `IX`* is an error, `C0816`. Tried with a constant: `zasm` takes -1 for the address 0xFFFF and says nothing.
 - *Not chosen:* `(pause)`, for which `zcc` finds the right instruction. `LD B,(nn)` and `INC (nn)` do not exist, so a block could stop working if the variable gets another place.
-- *`RET`, `RETI`, `RETN`* are errors except in `[naked]` functions (owner), as they would take a variable for the return address. A subroutine inside the block is not possible either.
-- *`#define`, `const` with numbers, `extern`* can be used by name, which also closes the gap in `[naked]` functions. The parser takes the numbers of `#define`, because nothing is left of them in the tree.
+- *`RET`, `RETI`, `RETN`* are errors except in `naked` functions (owner), as they would take a variable for the return address. A subroutine inside the block is not possible either.
+- *`#define`, `const` with numbers, `extern`* can be used by name, which also closes the gap in `naked` functions. The parser takes the numbers of `#define`, because nothing is left of them in the tree.
 - *A name that nobody knows* stays. It can be a label of another function. Otherwise `zasm` reports it.
 - *Labels:* if a block has `.end`, that of the compiler becomes `.end_`. So the text of the block never changes.
 - *Registers:* nothing is kept in a register between statements, so a block can change all but `SP`, `IX` and `IY`. That it leaves these is not checked.
 - *The verifier* forgets all other registers and the arrays in the frame. Each variable that the block names has to be at its place before, and has a new value behind it. A test found that a copy (`a = b;`) still counted as equal afterwards.
 - *Liveness* asks the block for its variables. Before, all of the function counted.
-- *Messages of `zasm`* about a block have the file and line of the ZC source now, also for `[naked]` functions. Before, they had those of the assembly. The lines were also wrong if the `{` was not in the line of `asm` or its attributes.
+- *Messages of `zasm`* about a block have the file and line of the ZC source now, also for `naked` functions. Before, they had those of the assembly. The lines were also wrong if the `{` was not in the line of `asm` or its attributes.
 - *`C1013`* also finds blocks inside of loops and conditions.
-- *Measured* by hand with the speaker, 100 clicks: 537,272 T-states with `asm`, 539,119 with a call of a `[naked]` function, so 18 for each click. The program has 158 and 156 bytes.
+- *Measured* by hand with the speaker, 100 clicks: 537,272 T-states with `asm`, 539,119 with a call of a `naked` function, so 18 for each click. The program has 158 and 156 bytes.
 - *Checked:* the tapes of all 11 programs that could be compiled before are the same.
 - *A variable that `asm` names* stays in the frame, also with `--locals pinned` and `register` of 9d. No attribute changes that (D338); see 9e-3.
 - *Possible, not done:* with the names known, a block could count as setting only the variables that it names, instead of all (D181).
@@ -1083,11 +1083,19 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 - *`zasm`* accepts `EX AF,AF_`, and `BC_` and others in lists of registers. In other places, these names are still free.
 - *Still missing:* halves of `IX` and `IY` as arguments, and two flags of the same set.
 
-**To do next: `[naked] inline` functions (9e-3, D337, D338).** The idea of the owner, instead of attributes for local variables. Decided: the text is inserted where the function is called, without `CALL` and `RET`; `zcc` never rewrites it; `RET`, `JP` and similar give a warning at most. To discuss:
+**`naked inline` functions, and the word `naked` (9e-3, D337 to D340, 2027-01-01).** Built. The idea of the owner, instead of attributes for local variables. The rules are in [zc-grammar](../../zc-grammar.md#naked-inline), the example is `stripes.zc`.
 
-- *Labels:* inserted twice into one function, `.loop` is there twice. Without changing the text, each copy needs a scope of its own in `zasm`, as macros have.
-- *Function pointers:* a function without `RET` has no address that can be called. Proposed: an error.
+- *How:* each used function becomes a macro in front of the sections, `macro inline_wait`, and a call becomes its name. So `zasm` already gives each copy labels of its own, and its messages say where the macro was used. `zcc` puts the line of the ZC source there.
+- *In the steps,* it is `insert wait(5)` instead of `call`. The verifier treats both the same: behind it, what `[changes]` names is gone.
+- *Addresses:* `C0817`, for every `inline` function, also by its name in `asm`. It also comes if `zcc` itself needs the address, as for a function that `print` calls through a pointer.
+- *`RET` and jumps out of the function:* the warning `C1015`. Jumps are fine with `[noreturn]`.
+- *A normal `inline` function that calls itself* is no error (choice of the agent), as it is a regular function. A `naked inline` one can only do so by its name in `asm`, which is `C0817`.
+- *Not checked:* the assembly of a `naked inline` function that nobody uses, because it is not in the text for `zasm`.
 - *A function of a library* with `RET` cannot become `inline` by an `override` with only a name.
+- *Measured* with `stripes.zc`, compared to the same program without `inline`: 136 bytes instead of 152, and 21,560 T-states instead of 22,081 for the 17 calls of one picture. That is 27 for each call (`CALL` and `RET`), and the rest is waiting for the ULA, as the stack is in the slow memory.
+- *The debugger* shows an inserted function as a frame, `inserted in main`. `F10` passes the whole line, with the arguments and the result. For this, `used` in the debug file has the line of the compiler, if there is one (`debug_file.rs`).
+- *Found on the way:* a breakpoint behind `HALT` stopped every 4 T-states during the wait, because `PC` is already there. Now it stops once, after the interrupt.
+- *Open:* `[changes()]` needs at least one register, so a function cannot say that it changes nothing (`wait_frame`).
 
 **To do, not now: all example programs have to compile and run (owner, 2027-01-01).** Tried 2027-01-01 with the library and the platform `basic48`: 11 of 34 files become a tape.
 

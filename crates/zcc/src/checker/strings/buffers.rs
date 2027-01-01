@@ -241,7 +241,7 @@ impl Checker<'_> {
             else {
                 continue;
             };
-            if self.has_attribute(index, "naked") {
+            if self.is_naked(index) {
                 if name.starts_with(FORMAT_START) {
                     short.insert(name.to_string());
                 }

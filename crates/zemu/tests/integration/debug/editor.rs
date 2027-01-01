@@ -108,7 +108,7 @@ u8 double(u8 value) {
 u16 mix(u16 a, u16 b, u16 c) {
     return a + b + c;
 }
-[naked] void load([register(IX)] u16 address) {
+naked void load([register(IX)] u16 address) {
     asm {
         RET
     }
@@ -122,6 +122,36 @@ void apply(change_callback change, mix_callback join) {
 }
 void main() {
     apply(double, mix);
+}
+";
+
+/// A compiled program with functions that are inserted. The first one has no
+/// argument, so its line begins with the inserted code.
+const INSERTED_SOURCE: &str = "\
+[at(0x8000), size(0x1000), default] section PROGRAM;
+u8 a;
+[changes(B)]
+naked inline void wait([register(B)] u8 rounds) {
+    asm {
+    .next:
+        DJNZ .next
+    }
+}
+[changes(AF)]
+naked inline u8 double([register(A)] u8 value) {
+    asm { ADD A,A }
+}
+[changes(A)] naked inline u8 read() {
+    asm { LD A,7 }
+}
+void main() {
+    while (true) {
+        a = read();
+        wait(3);
+        a = double(5);
+        wait(4);
+        a++;
+    }
 }
 ";
 
@@ -1161,6 +1191,46 @@ fn verify_compiled_pointers() {
     assert_eq!(skip_rom(stop), build_stop("step", &[13, 20, 24]));
     assert!(editor.read_value("$ix", 0).starts_with("0x1234"));
     assert_eq!(editor.read_value("count", 1), "10 (0x0A)");
+    editor.quit();
+}
+
+/// Verify steps and breakpoints for functions that are inserted.
+#[test]
+fn verify_inserted_functions() {
+    let program = compile_program("inserted", INSERTED_SOURCE, false);
+    let mut editor = Editor::connect();
+    editor.start_program(&program, &[19], false);
+    let stop = editor.wait_for_stop();
+    assert_eq!(skip_rom(stop), build_stop("breakpoint", &[19]));
+    for line in [20, 21, 22, 23] {
+        assert_eq!(skip_rom(editor.go("next")), build_stop("step", &[line]));
+    }
+    let stop = editor.go("continue");
+    assert_eq!(skip_rom(stop), build_stop("breakpoint", &[19]));
+    // The function is a frame, as if it was called.
+    for lines in [
+        &[15, 19][..],
+        // The line still has to store the result.
+        &[19],
+        &[20],
+        &[7, 20],
+        &[21],
+        &[12, 21],
+    ] {
+        assert_eq!(skip_rom(editor.go("stepIn")), build_stop("step", lines));
+    }
+    assert_eq!(editor.list_frames()[0]["name"], "inserted in main");
+    assert_eq!(editor.list_frames()[1]["name"], "main");
+    assert_eq!(skip_rom(editor.go("next")), build_stop("step", &[21]));
+    assert_eq!(skip_rom(editor.go("next")), build_stop("step", &[22]));
+
+    // A line of the function is in each copy. This one is a loop, so it stops
+    // in each of its rounds.
+    editor.set_breakpoints(&program, &[7]);
+    for lines in [[7, 22]; 4].iter().chain(&[[7, 20]; 3]) {
+        let stop = editor.go("continue");
+        assert_eq!(skip_rom(stop), build_stop("breakpoint", lines));
+    }
     editor.quit();
 }
 

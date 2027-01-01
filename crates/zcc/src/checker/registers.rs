@@ -44,8 +44,7 @@ impl Checker<'_> {
         let attributes = &function.attributes;
         self.check_changes(attributes);
         // Then the code is not from the compiler.
-        let is_foreign = function.body.is_none()
-            || find_attribute(attributes, "naked").is_some();
+        let is_foreign = function.body.is_none() || function.is_naked;
         let mut inputs = Vec::new();
         let mut outputs = Vec::new();
         let result = self.find_result_register(function, is_foreign);

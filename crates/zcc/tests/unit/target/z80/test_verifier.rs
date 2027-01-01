@@ -273,6 +273,28 @@ fn verify_unassigned() {
     assert_eq!(find_mistake(&function, &code), "");
 }
 
+/// Verify that an inserted function changes the registers that it names.
+#[test]
+fn verify_insertion_changes() {
+    for (changes, expected) in
+        [("B", "B should hold b, but it holds ?"), ("A", "")]
+    {
+        let source = format!(
+            "void main(u8 b) {{ wait(b); wait(b); }} [changes({changes})] \
+             naked inline void wait([register(B)] u8 a) {{ asm {{ NOP }} }}"
+        );
+        let (function, mut code) = generate_source(&source);
+        assert_eq!(find_mistake(&function, &code), "");
+        // The second call needs the value again, if the first has changed it.
+        let lines = code.lines.iter();
+        let place = lines
+            .rev()
+            .position(|line| line.to_string().trim().starts_with("LD B,(IX"));
+        code.lines.remove(code.lines.len() - 1 - place.unwrap());
+        assert_eq!(find_mistake(&function, &code), expected, "{changes}");
+    }
+}
+
 /// Verify how many missing instructions are found. A change that only makes
 /// a calculation wrong is not the work of the verifier.
 #[test]

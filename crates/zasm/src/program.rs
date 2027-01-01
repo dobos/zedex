@@ -60,6 +60,8 @@ pub struct MacroUse {
     pub path: PathBuf,
     /// The line, counted from 1.
     pub line: usize,
+    /// File and line in the source of a compiler, if it has written the use.
+    pub origin: Option<(PathBuf, usize)>,
     /// The use that has inserted this line, if it is in a macro itself.
     pub outer: Option<Rc<MacroUse>>,
 }

@@ -25,7 +25,7 @@
 //! others. The functions come from `import <arithmetic.zc>` and `import
 //! <strings.zc>`, or the program has its own.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::checker::Checker;
 use crate::checker::types::{KnownKind, KnownType};
@@ -52,6 +52,8 @@ const KINDS: [(NumberType, &str, KnownKind); 4] = [
 pub struct Operators {
     /// How each one is called, or nothing if it does not have the right types.
     functions: BTreeMap<String, Option<Convention>>,
+    /// Those whose assembly takes the place of the call.
+    inserted: BTreeSet<String>,
 }
 
 impl Operators {
@@ -92,7 +94,27 @@ impl Operators {
         let name = CALLBACK_WRITER;
         let found = find_function(checker, name, &KnownKind::Void, &parameters);
         functions.extend(found.map(|found| (name.to_string(), found)));
-        Self { functions }
+        let names = functions.keys().filter(|name| checker.is_inserted(name));
+        let inserted = names.cloned().collect();
+        Self {
+            functions,
+            inserted,
+        }
+    }
+
+    /// Find out how a function is called.
+    ///
+    /// # Arguments
+    /// * `name` - The function, one of these.
+    ///
+    /// # Returns
+    /// The function for a step.
+    fn build_called(&self, name: &str) -> Called {
+        if self.inserted.contains(name) {
+            Called::Inserted(name.to_string())
+        } else {
+            Called::Function(name.to_string())
+        }
     }
 
     /// Build the call that writes the code of a callback for a string.
@@ -111,7 +133,7 @@ impl Operators {
     ) -> Option<Call> {
         let convention = self.functions.get(CALLBACK_WRITER)?.clone()?;
         Some(Call {
-            function: Called::Function(CALLBACK_WRITER.to_string()),
+            function: self.build_called(CALLBACK_WRITER),
             arguments: [address, string].map(CallArgument::Value).into(),
             argument_types: vec![ADDRESS_TYPE; 2],
             results: vec![],
@@ -169,7 +191,7 @@ impl Operators {
         };
         let arguments = values.iter().copied().map(CallArgument::Value);
         Ok(Call {
-            function: Called::Function(name.to_string()),
+            function: self.build_called(name),
             arguments: arguments.collect(),
             argument_types: operation.list_value_types().to_vec(),
             results: results.to_vec(),
@@ -250,7 +272,7 @@ impl Operators {
                     _ => vec![None, Some(target)],
                 };
                 step.kind = StepKind::Call(Call {
-                    function: Called::Function(name),
+                    function: self.build_called(&name),
                     arguments: [left, right].map(CallArgument::Value).into(),
                     argument_types: vec![kind; 2],
                     result_types: vec![kind; results.len()],

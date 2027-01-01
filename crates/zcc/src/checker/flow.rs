@@ -34,7 +34,7 @@
 //! Only single values are followed. Arrays and structs are often filled piece
 //! by piece. An `asm` block can do everything, so all counts as set behind it.
 //! It is no `return`, though: the compiler may have put something on the stack
-//! that a `RET` would take for an address. Only `[naked]` functions have
+//! that a `RET` would take for an address. Only `naked` functions have
 //! nothing there, so they can end without one.
 
 use std::collections::BTreeSet;
@@ -470,8 +470,7 @@ impl Checker<'_> {
     pub(super) fn verify_end(&mut self, name: &str, place: Place) {
         // A naked function has only what its asm blocks say, also its RET.
         let index = self.position.symbol;
-        let is_naked =
-            index.is_some_and(|index| self.has_attribute(index, "naked"));
+        let is_naked = index.is_some_and(|index| self.is_naked(index));
         if self.position.flow.is_dead || is_naked {
             return;
         }

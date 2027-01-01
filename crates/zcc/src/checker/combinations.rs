@@ -6,12 +6,14 @@
 //! - A parameter has one place: register, stack or behind the call.
 //! - `[atreturnaddress]` stands only at `extern` functions and never with
 //!   `out`, because the bytes behind a call are a part of the program.
-//! - A `[naked]` function has only `asm` blocks. The compiler adds nothing to
+//! - A `naked` function has only `asm` blocks. The compiler adds nothing to
 //!   it, so there is no place for variables.
-//! - All parameters of a `[naked]` function have a `[register]`.
+//! - All parameters of a `naked` function have a `[register]`.
+//! - A `naked inline` function takes the place of its calls. So it is nowhere
+//!   itself, and the hardware cannot call it.
 //! - `[changes]` stands only where `asm` or foreign code is. The compiler
 //!   knows itself what its own code changes.
-//! - `[careful]` stands only at `extern` and `[naked]` functions. For all
+//! - `[careful]` stands only at `extern` and `naked` functions. For all
 //!   others, the compiler takes care itself.
 
 use super::Checker;
@@ -32,10 +34,9 @@ impl Checker<'_> {
     /// * `function` - The function.
     pub(super) fn check_combinations(&mut self, function: &Function) {
         let attributes = &function.attributes;
-        let naked = find_attribute(attributes, "naked");
         if let Some(careful) = find_attribute(attributes, "careful")
             && function.body.is_some()
-            && naked.is_none()
+            && !function.is_naked
         {
             let text = format!(
                 "the compiler writes {} itself and takes care; this is only \
@@ -46,17 +47,24 @@ impl Checker<'_> {
             self.report(careful.place, kind, text);
         }
         let Some(body) = &function.body else {
-            if let Some(naked) = naked {
-                let text = format!(
-                    "{} is extern, so the compiler adds nothing to it anyway",
-                    function.name
-                );
-                let kind = MessageKind::MisplacedAttribute;
-                self.report(naked.place, kind, text);
-            }
             return;
         };
-        if naked.is_some() {
+        if function.is_inserted() {
+            let places = ["at", "section", "interrupt"];
+            let mut found = attributes
+                .iter()
+                .filter(|attribute| places.contains(&attribute.name.as_str()));
+            if let Some(found) = found.next() {
+                let text = format!(
+                    "{} is naked inline, so its assembly stands where it is \
+                     called, and it has no address of its own for {}",
+                    function.name, found.name
+                );
+                let kind = MessageKind::MisplacedAttribute;
+                self.report(found.place, kind, text);
+            }
+        }
+        if function.is_naked {
             self.check_naked_body(function, body);
         } else if let Some(changes) = find_attribute(attributes, "changes")
             && !has_assembly(body, &|_| true)
@@ -97,7 +105,6 @@ impl Checker<'_> {
             self.report(second.place, MessageKind::WrongAttribute, text);
             return;
         }
-        let is_naked = find_attribute(&function.attributes, "naked").is_some();
         match first {
             Some(first) if first.name == "atreturnaddress" => {
                 if function.body.is_some() {
@@ -116,7 +123,7 @@ impl Checker<'_> {
                 }
             }
             Some(first) if first.name == "register" => {}
-            _ if is_naked && function.body.is_some() => {
+            _ if function.is_naked => {
                 let text = format!(
                     "{} is naked, so {name} needs a register, as in \
                      [register(HL)]",

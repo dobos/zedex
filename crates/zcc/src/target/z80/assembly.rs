@@ -28,6 +28,9 @@ use zasm::lexer::{Token, read_placed_tokens};
 
 /// The instructions that go back to the caller.
 const RETURNS: [&str; 3] = ["RET", "RETI", "RETN"];
+/// The instructions that go on somewhere else. `jump` is a statement of
+/// `zasm`.
+const JUMPS: [&str; 4] = ["JP", "JR", "DJNZ", "JUMP"];
 
 /// An assembly name is a name in the text of an `asm` block.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,6 +51,8 @@ pub struct AssemblyReading {
     pub names: Vec<AssemblyName>,
     /// The instructions that go back to the caller, and where they are.
     pub returns: Vec<(String, usize)>,
+    /// The jumps to something outside of the block, and where they are.
+    pub exits: Vec<(String, usize)>,
     /// The labels that belong to the function, without their point.
     pub labels: BTreeSet<String>,
 }
@@ -62,15 +67,52 @@ pub struct AssemblyReading {
 pub fn read_assembly(text: &[u8]) -> AssemblyReading {
     let mut reading = AssemblyReading::default();
     let mut defined = BTreeSet::new();
+    let mut jumps = vec![];
     let mut start = 0;
     for line in text.split(|byte| *byte == b'\n') {
         if let Ok(tokens) = read_placed_tokens(line) {
             reading.add_line(&tokens, start, &mut defined);
+            jumps.extend(find_exit(&tokens, start));
         }
         start += line.len() + 1;
     }
     reading.names.retain(|found| !defined.contains(&found.name));
+    let exits = jumps.into_iter().filter(|(target, ..)| {
+        !target.as_ref().is_some_and(|name| defined.contains(name))
+    });
+    reading.exits = exits.map(|(_, word, place)| (word, place)).collect();
     reading
+}
+
+/// Find a jump that does not go to a local label.
+///
+/// # Arguments
+/// * `tokens` - The tokens of a line.
+/// * `start` - Where the line begins in the text.
+///
+/// # Returns
+/// The name to which it goes, if it is one, the instruction, and where it is.
+/// Nothing for `JR .next` and `JR $+3`.
+fn find_exit(
+    tokens: &[(Token, Range<usize>)],
+    start: usize,
+) -> Option<(Option<String>, String, usize)> {
+    let rest = match tokens {
+        [_, (Token::Sign(":"), _), rest @ ..] => rest,
+        rest => rest,
+    };
+    let ((Token::Name(word), place), operands) = rest.split_first()? else {
+        return None;
+    };
+    JUMPS.iter().find(|name| name.eq_ignore_ascii_case(word))?;
+    let mut operands = operands.rsplit(|(token, _)| *token == Token::Sign(","));
+    let target = match &operands.next()?.first()?.0 {
+        Token::CurrentAddress => return None,
+        Token::Name(name) if name.starts_with('.') => return None,
+        Token::Name(name) => Some(name.clone()),
+        _ => None,
+    };
+    Some((target, word.to_ascii_uppercase(), start + place.start))
 }
 
 /// Describe how a variable in the frame is written.

@@ -34,6 +34,8 @@ pub(crate) struct CheckedFunction<'a> {
     pub result: &'a KnownKind,
     /// Whether it has nothing but its `asm` blocks.
     pub is_naked: bool,
+    /// Whether it is `inline`.
+    pub is_inline: bool,
     /// Whether the hardware calls it.
     pub is_interrupt: bool,
     /// What its attributes say about its calls.

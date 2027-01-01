@@ -354,6 +354,27 @@ fn verify_origin() {
     assert_eq!(places, expected);
 }
 
+/// Verify that the use of a macro in compiled code leads to its source.
+#[test]
+fn verify_macro_origin() {
+    let program = assemble_text(
+        "macro m1\nline \"x.zc\", 3\nNOP\nend\nproc f1\nm1\n\
+         line \"x.zc\", 7\nm1\nRET\nend",
+    );
+    let text = build_debug_file(&program, false);
+    let uses: Vec<_> = text
+        .lines()
+        .filter(|line| line.starts_with("file") || line.starts_with("used"))
+        .collect();
+    let expected = [
+        "file 1 x.zc",
+        "file 2 test.asm",
+        "used 0000 1 2 6",
+        "used 0001 1 1 7",
+    ];
+    assert_eq!(uses, expected);
+}
+
 /// Verify the report about sizes.
 #[test]
 fn verify_sizes() {
