@@ -7,7 +7,7 @@ Prepare a terminal and start the emulator with the debugger in it:
     target/release/spectrum48 --rom third_party/spectrum-roms/48.rom --debug console
 
 `spectrum16` instead of `spectrum48` starts a 16K Spectrum, with the same options and the same ROM. It has no memory from
-`8000` on: these addresses read as `FF`. `spectrum128` and `spectrum_plus2` need two ROMs, see [memory banks](#memory-banks).
+`8000` on: these addresses read as `FF`. `spectrum128` and `spectrum_plus2` need two ROMs, `spectrum_plus3` four, see [memory banks](#memory-banks).
 
 `help` lists all commands. The most common ones have short forms.
 
@@ -134,6 +134,27 @@ Programs choose with port `7FFD`. You can do the same:
 - `basic LINE` needs `48 BASIC` from the menu, because `128 BASIC` takes letters instead of keywords. `type` works in both.
 - There is no sound chip yet: what programs write to its ports has no effect.
 
+### The +3 and +2A
+
+    target/release/spectrum_plus3 --rom third_party/spectrum-roms/plus3-{0,1,2,3}.rom --debug console
+
+There is no disk drive. The ROM notices this, calls the machine a +2A and offers the RAM disk `M:`. So the program is right for both models. What is different from the 128:
+
+- **Four ROMs:** `rom0` the menu, `rom1` the commands of `+3 BASIC`, `rom2` the disk routines, `rom3` the BASIC of the 48K.
+- **A second port, `1FFD`.** Bit 2 is the high bit of the ROM number: `out 7FFD 10` and `out 1FFD 4` choose `rom3`.
+- **Only RAM.** With bit 0 of `1FFD`, there is no ROM at all. `set paging.ram_only` does the same:
+
+| `paging.ram_only` | `1FFD` | `0000` | `4000` | `8000` | `C000` |
+|---|---|---|---|---|---|
+| 0 | `00`, `04` | a ROM | bank 5 | bank 2 | any bank |
+| 1 | `01` | bank 0 | bank 1 | bank 2 | bank 3 |
+| 2 | `03` | bank 4 | bank 5 | bank 6 | bank 7 |
+| 3 | `05` | bank 4 | bank 5 | bank 6 | bank 3 |
+| 4 | `07` | bank 4 | bank 7 | bank 6 | bank 3 |
+
+- **Banks 4 to 7 are slow**, not 1, 3, 5 and 7. Ports are never slow.
+- A lock stops both ports until a reset, but `set` still works.
+
 ### Which bank is meant
 
 `C123` can be in 8 banks. So there are three ways to write an address:
@@ -169,12 +190,12 @@ A name or a source line means the memory of its program. `break draw` does not s
 
 | How the names came | Where they belong |
 |---|---|
-| `tape run`, `tape play`, `symbols FILE` | `rom1`, bank 5, bank 2 and, from `C000` on, bank 0: what a program finds if it switches nothing |
+| `tape run`, `tape play`, `symbols FILE` | `rom1` (`rom3` on the +3), bank 5, bank 2 and, from `C000` on, bank 0: what a program finds if it switches nothing |
 | `symbols FILE 3` | bank 3; the same for `rom0` and the others |
 | `load FILE 3:C000` | bank 3, into which the file was loaded |
 | `load FILE C000` | the bank that is visible at this moment |
 
-The names of the 48K ROM also fit ROM 1 of the 128 and the +2:
+The names of the 48K ROM also fit ROM 1 of the 128 and the +2, and ROM 3 of the +3:
 
     symbols third_party/spectrum-roms/48.dbg
     break LD_BYTES

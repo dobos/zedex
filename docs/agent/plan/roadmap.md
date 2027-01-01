@@ -47,7 +47,7 @@ by running it, so the emulator has to exist before the compiler does.
 Only then floating point, and the ROM of our own.
 
 **Changed by the owner (2026-12-31, D315):** before step 9d of ZC come [contention](contention.md), then [memory banks](memory_banks.md) with the 128, +2 and +3 and the ROMs of the
-interfaces. Contention, the 128, the +2 their addresses in the debugger and VS Code, and the ROM of Interface 1 are **built**, the rest is planned. Sound, Microdrives and disk drives wait.
+interfaces. Contention, the 128, +2 and +3, their addresses in the debugger and VS Code, and the ROM of Interface 1 are **built**. Only the memory and disassembly views in VS Code are still planned. Sound, Microdrives and disk drives wait.
 
 Phase 8 is design only and should start early, alongside phases 1-5: what the
 language needs decides what ZC must be good at.
@@ -216,7 +216,7 @@ time after the phase given. Details in [emulator](emulator.md).
 | Machine | After |
 |---|---|
 | CP/M with a terminal | Phase 3, because its BIOS needs our assembler |
-| Spectrum 128K, +2, then +3 | 128 and +2 are built, also in the debugger and in VS Code; Interface 1 and cartridges too; the +3 is next, see [memory banks](memory_banks.md). For ROM code, paged memory is a matter for the ZC design (D22) |
+| Spectrum 128K, +2, then +3 | Built, also in the debugger and in VS Code; Interface 1 and cartridges too, see [memory banks](memory_banks.md). For ROM code, paged memory is a matter for the ZC design (D22) |
 
 ## Unit tests
 

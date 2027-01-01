@@ -32,7 +32,8 @@ New in version 7: the 48K is called `spectrum48` everywhere, and the integration
 
 There are two sides: the **target** is the computer that is emulated, the **host** is the PC on which the emulator runs. Everything else is general.
 
-    ./zemu/src/bin/spectrum16.rs, spectrum48.rs, spectrum128.rs, spectrum_plus2.rs
+    ./zemu/src/bin/spectrum16.rs, spectrum48.rs, spectrum128.rs, spectrum_plus2.rs,
+    ./zemu/src/bin/spectrum_plus3.rs
                                                  the programs: they only name their model
     ./zemu/src/machine.rs, runner.rs
     ./zemu/src/memory.rs                         all ROMs and RAMs, and which of them the CPU sees
@@ -59,12 +60,12 @@ There are two sides: the **target** is the computer that is emulated, the **host
     ./zemu/src/target/platform/spectrum/
         model.rs                                 what the program has to know about a model
         model/spectrum48.rs                      builds the 16K and the 48K
-        model/spectrum128.rs                     builds the 128 and the +2
-        model/spectrum_plus3.rs                  later: +3, and +2A, which has no disk drive
+        model/spectrum128.rs                     builds the 128 and the +2, and all boards with banks
+        model/spectrum_plus3.rs                  the numbers of the +3 without its disk drive, which is a +2A
         program.rs                               options, tape and pictures, for the programs of all models
         keyboard.rs, screen.rs, screenshot.rs
         device/ula.rs                            picture, keyboard, border, and when the CPU has to wait
-        device/paging.rs                         the port that switches the banks (D319)
+        device/paging.rs                         the ports that switch the banks (D319)
         device/sound.rs                          later: the AY chip
         device/tape.rs, tape/drive.rs, tool.rs
         device/tape/profile.rs                   what the drive asks any ROM
@@ -85,8 +86,7 @@ So the program can be in `zemu/src/bin`, too.
 
 ### Larger models and interfaces
 
-The 128, the +2 and the ROMs of the interfaces 1 and 2 are built. The +3 follows (D309, D310). There are no empty
-files for them; this section says where things go, and [memory banks](agent/plan/memory_banks.md) has the steps.
+The 128, the +2, the +3 and the ROMs of the interfaces 1 and 2 are built (D309, D310). This section says where things go, and [memory banks](agent/plan/memory_banks.md) has the steps.
 
 **The rule:** three things change independently, so each has its own directory.
 
@@ -182,7 +182,7 @@ Almost everything. A 16K Spectrum is a 48K one with less memory.
 | | 48K | 128K, +2 | +2A, +3 |
 |---|---|---|---|
 | **Tape files** | TAP | same | same |
-| **Tape routines in the ROM** | known addresses | 48K BASIC is ROM 1; addresses to be checked | 48K BASIC is ROM 3; addresses to be checked |
+| **Tape routines in the ROM** | known addresses | the same addresses, in ROM 1 | the same addresses, in ROM 3 |
 | **Keyboard** | 40 keys | same matrix; optional keypad | same matrix |
 | **Keywords** | one key for each word | same words, plus `SPECTRUM` and `PLAY` (163, 164); typed letter by letter in the 128 editor | same as 128K; the words for disks, such as `FORMAT`, are in the 48K already |
 | **Screen** | 6912 bytes at `4000` | same layout; a second one in bank 7 | same |

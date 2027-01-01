@@ -1,5 +1,9 @@
 # Changes
 
+## 0.10.0
+
+- `"machine": "spectrum_plus3"` in `launch.json`, without the disk drive. It needs four ROMs: `plus3-0.rom` to `plus3-3.rom`.
+
 ## 0.9.0
 
 - `"interface1"` in `launch.json` plugs in an Interface 1, and `"cartridge"` a ROM cartridge. Only for the Spectrum with 16K or 48K.

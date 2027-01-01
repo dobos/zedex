@@ -28,10 +28,16 @@ const interface1 = join(dirname(rom), "if1-2.rom");
 const roms128 = ["128-0.rom", "128-1.rom"].map((name) =>
     join(dirname(rom), name),
 );
+const romsPlus3 = ["0", "1", "2", "3"].map((number) =>
+    join(dirname(rom), `plus3-${number}.rom`),
+);
 const hasEmulator =
-    ["spectrum48", "spectrum16", "spectrum128"].every((name) =>
-        existsSync(join(toolsDirectory, name)),
-    ) && [rom, interface1, ...roms128].every((path) => existsSync(path));
+    ["spectrum48", "spectrum16", "spectrum128", "spectrum_plus3"].every(
+        (name) => existsSync(join(toolsDirectory, name)),
+    ) &&
+    [rom, interface1, ...roms128, ...romsPlus3].every((path) =>
+        existsSync(path),
+    );
 
 mkdirSync(buildDirectory, { recursive: true });
 const directory = mkdtempSync(join(buildDirectory, "test-"));
@@ -299,6 +305,12 @@ const PROGRAMS = [
         line: 3,
         hasVariables: false,
         launch: { machine: "spectrum128", rom: roms128 },
+    },
+    {
+        name: "demo.asm",
+        line: 3,
+        hasVariables: false,
+        launch: { machine: "spectrum_plus3", rom: romsPlus3 },
     },
     {
         name: "demo.asm",

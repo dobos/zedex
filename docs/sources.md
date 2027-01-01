@@ -16,7 +16,8 @@ Read for this project:
 | [Oral history of Federico Faggin](https://archive.computerhistory.org/resources/text/Oral_History/Faggin_Federico/Faggin_Federico_1_2_3.oral_history.2004.102658025.pdf), Computer History Museum, excerpts | The same |
 | Ken Shirriff, [The Z-80 has a 4-bit ALU](https://www.righto.com/2013/09/the-z-80-has-4-bit-alu-heres-how-it.html), excerpts | The same |
 | READMEs of [DivTIESUS](https://github.com/mcleod-ideafix/divtiesus), [ZXTeensyIF1](https://github.com/MoSPDude/ZXTeensyIF1), [ZX PicoIF2Lite](https://github.com/TomDDG/ZXPicoIF2Lite) and [zx-spectrum-pico-rom](https://github.com/aldolo69/zx-spectrum-pico-rom) | Running our ROM on a real Spectrum |
-| Sinclair wiki, [Contended I/O](https://sinclair.wiki.zxnet.co.uk/wiki/Contended_I/O) | Ports of the 128 that are slow with a slow bank: [contention](agent/plan/contention.md) |
+| Sinclair wiki, [Contended I/O](https://sinclair.wiki.zxnet.co.uk/wiki/Contended_I/O) and [Contended memory](https://sinclair.wiki.zxnet.co.uk/wiki/Contended_memory) | Ports of the 128 that are slow with a slow bank; delays of the +3: [contention](agent/plan/contention.md) |
+| Source of the emulator Fuse, GPL: [specplus3.c](https://github.com/fuse-emulator/fuse/blob/master/machines/specplus3.c), `spectrum.c`, `ula.c` and [timings.c](https://github.com/fuse-emulator/libspectrum/blob/master/timings.c) of libspectrum, parts | Facts about the +3 that the FAQ leaves open: [contention](agent/plan/contention.md), [memory banks](agent/plan/memory_banks.md); no code was taken |
 | FAQ of comp.sys.sinclair, [48K ZX Spectrum reference](https://worldofspectrum.org/faq/reference/48kreference.htm) and the 128K reference below | Contention, ports of the 128 and +3, Interface 1: [contention](agent/plan/contention.md), [memory banks](agent/plan/memory_banks.md) |
 | [128K ZX Spectrum reference](https://worldofspectrum.org/faq/reference/128kreference.htm), [+3 oddities](https://www.cs.ox.ac.uk/people/ian.collier/Spectrum/+3_oddities.txt) and the [character set](https://en.wikipedia.org/wiki/ZX_Spectrum_character_set), read as search results | What the Spectrum models have in common, in [structure](structure.md) |
 | [Installation notes of sjasmplus](https://github.com/z00m128/sjasmplus/blob/master/INSTALL.md) | How to build it; not used in the end |
@@ -67,7 +68,7 @@ Details, versions, licenses and checksums are in [third_party/README.md](../thir
 | ZEXDOC and ZEXALL | [agn453/ZEXALL](https://github.com/agn453/ZEXALL) | Tests of the CPU |
 | Test cases for each instruction | [SingleStepTests/z80](https://github.com/SingleStepTests/z80) | Tests of the CPU; times in [z80.md](z80.md) |
 | ROM of the ZX Spectrum 48K | [Debian package `spectrum-roms`](https://tracker.debian.org/pkg/spectrum-roms) | Tests of the machine |
-| ROMs of the 128, +2, +3 and Interface 1 | The same package | Planned models, see [memory banks](agent/plan/memory_banks.md) |
+| ROMs of the 128, +2, +3 and Interface 1 | The same package | The larger models, see [memory banks](agent/plan/memory_banks.md) |
 | Games as TAP files | the owner | Trying the emulator |
 
 ## Software in our programs

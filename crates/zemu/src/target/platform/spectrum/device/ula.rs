@@ -1,8 +1,8 @@
-//! The ULA of the 16K, 48K, 128 and +2: picture, frame interrupt and keyboard.
+//! The ULA of all models: picture, frame interrupt and keyboard.
 //!
 //! It has no memory. It reads the screen from the memory chips that the CPU
-//! uses, too, and stops the CPU meanwhile. The numbers for this are from the
-//! FAQ of comp.sys.sinclair, see `docs/agent/plan/contention.md`.
+//! uses, too, and stops the CPU meanwhile. Where the numbers for this are from
+//! is in `docs/agent/plan/contention.md`.
 
 use crate::device::contention::DelayTable;
 use crate::device::keyboard::Key;
@@ -16,21 +16,30 @@ use crate::target::platform::spectrum::screen::{
     DISPLAY_SIZE, HEIGHT, add_border, decode_screen,
 };
 
-/// Delays while the ULA draws a line. They repeat every 8 T-states.
-const DELAYS: [u8; 8] = [6, 5, 4, 3, 2, 1, 0, 0];
-/// T-states of a line in which the ULA draws.
-const DRAWING_LENGTH: usize = 128;
-/// The timing of the 16K and 48K.
-pub const TIMING_48: FrameTiming = FrameTiming {
+/// The ULA of the 16K and 48K.
+pub const ULA_48: UlaModel = UlaModel {
     frame_length: 69_888,
     line_length: 224,
     first_delay: 14_335,
+    delays: [6, 5, 4, 3, 2, 1, 0, 0],
+    delay_length: 128,
+    has_only_memory_delays: false,
+    has_speaker_echo: true,
 };
-/// The timing of the 128 and +2.
-pub const TIMING_128: FrameTiming = FrameTiming {
+/// The ULA of the 128 and +2.
+pub const ULA_128: UlaModel = UlaModel {
     frame_length: 70_908,
     line_length: 228,
     first_delay: 14_361,
+    ..ULA_48
+};
+/// The gate array of the +2A and +3, which replaces the ULA.
+pub const ULA_PLUS3: UlaModel = UlaModel {
+    delays: [1, 0, 7, 6, 5, 4, 3, 2],
+    delay_length: 130,
+    has_only_memory_delays: true,
+    has_speaker_echo: false,
+    ..ULA_128
 };
 /// T-states for which the interrupt is requested.
 const INTERRUPT_LENGTH: u64 = 32;
@@ -46,15 +55,25 @@ const SPEAKER_BIT: u8 = 0x10;
 /// Bit of the port that reads the tape input.
 const EAR_BIT: u8 = 0x40;
 
-/// A frame timing tells when the ULA of a model draws.
+/// A ULA model holds what differs between the ULAs of the Spectrums.
 #[derive(Clone, Copy, Debug)]
-pub struct FrameTiming {
+pub struct UlaModel {
     /// T-states from one frame to the next.
     pub frame_length: u64,
     /// T-states from one line to the next.
     pub line_length: usize,
     /// T-states from the interrupt to the first delay.
     pub first_delay: usize,
+    /// Delays from there on. They repeat every 8 T-states.
+    pub delays: [u8; 8],
+    /// T-states of a line in which there are delays.
+    pub delay_length: usize,
+    /// True if only an access to memory can be delayed, but neither ports nor
+    /// the internal work of the CPU.
+    pub has_only_memory_delays: bool,
+    /// True if the tape input follows the speaker output while there is no
+    /// tape. Otherwise it is 0.
+    pub has_speaker_echo: bool,
 }
 
 /// A snapshot holds what the television showed in the last frame.
@@ -73,7 +92,7 @@ struct Snapshot {
 pub struct Ula {
     /// The memory that begins with the screen, unless a device chooses one.
     screen: MemoryHandle,
-    timing: FrameTiming,
+    model: UlaModel,
     keyboard: Keyboard,
     /// Last value written to the port.
     output: u8,
@@ -92,7 +111,7 @@ impl Ula {
     /// # Arguments
     /// * `screen` - The memory that begins with the screen. It does not matter
     ///   where the CPU sees it. A device can choose another one later.
-    /// * `timing` - When it draws.
+    /// * `model` - Which ULA it is.
     /// * `has_contention` - True if the CPU has to wait while the picture is
     ///   drawn, as on the real machine.
     ///
@@ -100,12 +119,12 @@ impl Ula {
     /// The new ULA.
     pub fn new(
         screen: MemoryHandle,
-        timing: FrameTiming,
+        model: UlaModel,
         has_contention: bool,
     ) -> Self {
         Self {
             screen,
-            timing,
+            model,
             keyboard: Keyboard::default(),
             output: 0,
             frame_count: 0,
@@ -114,7 +133,7 @@ impl Ula {
                 border: 0,
                 is_flash_inverted: false,
             },
-            next_event: timing.frame_length,
+            next_event: model.frame_length,
             is_interrupt_active: false,
             has_contention,
         }
@@ -185,7 +204,7 @@ impl Device for Ula {
     }
 
     fn build_delay_table(&self) -> Option<DelayTable> {
-        self.has_contention.then(|| build_delay_table(&self.timing))
+        self.has_contention.then(|| build_delay_table(&self.model))
     }
 
     fn list_ports(&self) -> Vec<PortRange> {
@@ -203,8 +222,9 @@ impl Device for Ula {
             return None;
         }
         let keys = self.keyboard.read_half_rows((port >> 8) as u8);
-        // Without a tape, the input follows the speaker output.
-        let is_ear_high = self.output & SPEAKER_BIT != 0;
+        // There is no tape signal.
+        let is_ear_high =
+            self.model.has_speaker_echo && self.output & SPEAKER_BIT != 0;
         let ear = if is_ear_high { EAR_BIT } else { 0 };
         Some(0xA0 | ear | keys)
     }
@@ -226,7 +246,7 @@ impl Device for Ula {
             self.finish_frame(memory);
             self.next_event += INTERRUPT_LENGTH;
         } else {
-            self.next_event += self.timing.frame_length - INTERRUPT_LENGTH;
+            self.next_event += self.model.frame_length - INTERRUPT_LENGTH;
         }
         Effect::None
     }
@@ -305,21 +325,25 @@ impl Device for Ula {
 /// Build the table of the delays of a ULA.
 ///
 /// # Arguments
-/// * `timing` - When it draws.
+/// * `model` - Which ULA it is.
 ///
 /// # Returns
 /// The table for all lines of a frame.
-fn build_delay_table(timing: &FrameTiming) -> DelayTable {
-    let mut delays = vec![0; timing.frame_length as usize];
+fn build_delay_table(model: &UlaModel) -> DelayTable {
+    let mut delays = vec![0; model.frame_length as usize];
     for line in 0..HEIGHT {
-        let start = timing.first_delay + line * timing.line_length;
-        let pattern = DELAYS.iter().cycle();
-        let places = &mut delays[start..start + DRAWING_LENGTH];
+        let start = model.first_delay + line * model.line_length;
+        let pattern = model.delays.iter().cycle();
+        let places = &mut delays[start..start + model.delay_length];
         for (place, delay) in places.iter_mut().zip(pattern) {
             *place = *delay;
         }
     }
-    DelayTable::new(delays, find_port_stops)
+    if model.has_only_memory_delays {
+        DelayTable::new(delays, |_, _| [false; 4], false)
+    } else {
+        DelayTable::new(delays, find_port_stops, true)
+    }
 }
 
 /// Find out when the ULA can stop a port access.

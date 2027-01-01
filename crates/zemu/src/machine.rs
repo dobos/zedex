@@ -833,7 +833,10 @@ impl Bus for DeviceBus {
     }
 
     fn wait(&mut self, address: u16, cycles: u32) {
-        if self.memory.is_contended(address) {
+        let table = self.delay_table.as_ref();
+        if self.memory.is_contended(address)
+            && table.is_some_and(DelayTable::has_internal_delays)
+        {
             for _ in 0..cycles {
                 self.wait_for_device();
                 self.clock += 1;

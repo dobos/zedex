@@ -22,7 +22,7 @@ fn build_machine(program: &[u8]) -> Machine {
         .unwrap();
     let screen = Memory::create_ram("low", 0x4000).set_contended(true);
     let screen = machine.add_memory_at(0x4000, screen).unwrap();
-    machine.add_device(Ula::new(screen, TIMING_48, true));
+    machine.add_device(Ula::new(screen, ULA_48, true));
     machine
 }
 
@@ -32,11 +32,11 @@ fn verify_interrupts() {
     // LD SP,8000; IM 1; EI; HALT; JR to HALT
     let program = [0x31, 0x00, 0x80, 0xED, 0x56, 0xFB, 0x76, 0x18, 0xFD];
     let mut machine = build_machine(&program);
-    machine.run_cycles(TIMING_48.frame_length - 10);
+    machine.run_cycles(ULA_48.frame_length - 10);
     assert_eq!(machine.cpu.registers.l, 0);
     machine.run_cycles(100);
     assert_eq!(machine.cpu.registers.l, 1);
-    machine.run_cycles(99 * TIMING_48.frame_length);
+    machine.run_cycles(99 * ULA_48.frame_length);
     assert_eq!(machine.cpu.registers.l, 100);
 }
 
@@ -44,7 +44,7 @@ fn verify_interrupts() {
 #[test]
 fn verify_missed_interrupt() {
     let mut machine = build_machine(&[0x18, 0xFE]);
-    machine.run_cycles(TIMING_48.frame_length + INTERRUPT_LENGTH + 4);
+    machine.run_cycles(ULA_48.frame_length + INTERRUPT_LENGTH + 4);
     machine.cpu.registers.sp = 0x7000;
     machine.cpu.registers.pc = 0x0039; // EI; RET
     machine.run_cycles(1000);
@@ -61,7 +61,7 @@ fn verify_frame() {
     machine.run_cycles(1000);
     assert_eq!(machine.get_frame().unwrap().pixels[0], 0, "no frame yet");
     assert_eq!(machine.draw_picture().unwrap().pixels[0], 2);
-    machine.run_cycles(TIMING_48.frame_length);
+    machine.run_cycles(ULA_48.frame_length);
     let frame = machine.get_frame().unwrap();
     assert_eq!(frame.pixels[0], 2);
     let first = 24 * 320 + 32;
@@ -79,12 +79,12 @@ fn verify_hidden_screen() {
     let hidden = machine.add_memory(hidden).unwrap();
     let visible = Memory::create_ram("visible", 0x4000);
     machine.add_memory_at(0x4000, visible).unwrap();
-    machine.add_device(Ula::new(hidden, TIMING_48, true));
+    machine.add_device(Ula::new(hidden, ULA_48, true));
     let first = 24 * 320 + 32;
     let expected = [7, 4, 7];
     let picture = machine.draw_picture().unwrap();
     assert_eq!(picture.pixels[first + 5..first + 8], expected);
-    machine.run_cycles(TIMING_48.frame_length + 10);
+    machine.run_cycles(ULA_48.frame_length + 10);
     let frame = machine.get_frame().unwrap();
     assert_eq!(frame.pixels[first + 5..first + 8], expected);
 }
@@ -95,9 +95,9 @@ fn verify_flashing() {
     let mut machine = build_machine(&[0x18, 0xFE]);
     machine.poke_memory(0x5800, 0x80 | 4);
     let first = 24 * 320 + 32;
-    machine.run_cycles(16 * TIMING_48.frame_length + 100);
+    machine.run_cycles(16 * ULA_48.frame_length + 100);
     assert_eq!(machine.get_frame().unwrap().pixels[first], 0);
-    machine.run_cycles(TIMING_48.frame_length);
+    machine.run_cycles(ULA_48.frame_length);
     assert_eq!(machine.get_frame().unwrap().pixels[first], 4);
 }
 
@@ -117,7 +117,7 @@ fn verify_key_port() {
 /// Verify the first and the last delays of the first and the last line.
 #[test]
 fn verify_delays() {
-    let table = build_delay_table(&TIMING_48);
+    let table = build_delay_table(&ULA_48);
     let list_delays = |start: u64, count: u64| -> Vec<u64> {
         (start..start + count)
             .map(|clock| table.get_delay(clock))
@@ -137,7 +137,7 @@ fn verify_delays() {
 /// Verify that the delays of the 128 are those of the 48K at other times.
 #[test]
 fn verify_delays_of_128() {
-    let table = build_delay_table(&TIMING_128);
+    let table = build_delay_table(&ULA_128);
     let last_line = 14_361 + 191 * 228;
     for start in [14_361, 14_361 + 228, last_line, last_line + 70_908] {
         let delays = (start - 1..start + 8).map(|clock| table.get_delay(clock));
@@ -149,13 +149,56 @@ fn verify_delays_of_128() {
     assert_eq!(total, 192 * 16 * 21, "nothing in the border");
 }
 
+/// Verify the delays of the +3 at both ends of a line, and that neither ports
+/// nor internal work are delayed.
+#[test]
+fn verify_delays_of_plus3() {
+    let table = build_delay_table(&ULA_PLUS3);
+    let last_line = 14_361 + 191 * 228;
+    for start in [14_361, 14_361 + 228, last_line, last_line + 70_908] {
+        let delays =
+            (start - 1..start + 10).map(|clock| table.get_delay(clock));
+        assert!(delays.eq([0, 1, 0, 7, 6, 5, 4, 3, 2, 1, 0]));
+        let delays =
+            (start + 126..start + 131).map(|clock| table.get_delay(clock));
+        assert!(delays.eq([3, 2, 1, 0, 0]));
+    }
+    let total: u64 = (0..70_908).map(|clock| table.get_delay(clock)).sum();
+    assert_eq!(total, 192 * (16 * 28 + 1), "nothing in the border");
+    for port in [0x40FE, 0x7FFD] {
+        assert_eq!(table.find_port_stops(port, true), [false; 4]);
+    }
+    assert!(!table.has_internal_delays());
+    assert!(build_delay_table(&ULA_128).has_internal_delays());
+}
+
+/// Verify what the tape input gives without a tape.
+#[test]
+fn verify_tape_input() {
+    for (model, expected) in [
+        (ULA_48, [0xBF, 0xFF]),
+        (ULA_128, [0xBF, 0xFF]),
+        (ULA_PLUS3, [0xBF, 0xBF]),
+    ] {
+        let mut machine = Machine::new(3_500_000);
+        let screen = Memory::create_ram("low", 0x4000);
+        let screen = machine.add_memory_at(0x4000, screen).unwrap();
+        machine.add_device(Ula::new(screen, model, true));
+        let inputs = [0x00, SPEAKER_BIT].map(|output| {
+            machine.write_port(0x00FE, output);
+            machine.read_port(0xFFFE)
+        });
+        assert_eq!(inputs, expected);
+    }
+}
+
 /// Verify that a frame of the 128 is longer.
 #[test]
 fn verify_frame_of_128() {
     let mut machine = Machine::new(3_546_900);
     let screen = Memory::create_ram("low", 0x4000);
     let screen = machine.add_memory_at(0x4000, screen).unwrap();
-    machine.add_device(Ula::new(screen, TIMING_128, true));
+    machine.add_device(Ula::new(screen, ULA_128, true));
     machine.poke_memory(0x5800, 4 << 3);
     let first = 24 * 320 + 32;
     for (cycles, color) in [(70_800, 0), (200, 4)] {
@@ -167,7 +210,7 @@ fn verify_frame_of_128() {
 /// Verify the four kinds of ports.
 #[test]
 fn verify_port_stops() {
-    let table = build_delay_table(&TIMING_48);
+    let table = build_delay_table(&ULA_48);
     let describe_stops = |port, is_like_memory| {
         let stops = table.find_port_stops(port, is_like_memory);
         stops.map(|is_stopped| if is_stopped { 'C' } else { 'N' })

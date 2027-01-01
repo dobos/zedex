@@ -306,7 +306,7 @@ Manual: `studio/README.md`. The adapter already used the same lines as `zdb`, so
 ### 4k. Memory banks
 **Written 2026-12-31** as 0.8.0; not tested in a window of VS Code yet. Manual: `studio/README.md`. Design: [memory banks](memory_banks.md#in-vs-code).
 
-- `machine` can be `spectrum128` or `spectrum_plus2`, and `rom` a list. The setting `zedex.rom` stays one file, for the 48K.
+- `machine` can be `spectrum128`, `spectrum_plus2` or, since 0.10.0, `spectrum_plus3`, and `rom` a list. The setting `zedex.rom` stays one file, for the 48K.
 - **Breakpoints as text** (function breakpoints in the protocol) use the parser of `break`, `parse_breakpoint` in `zemu/src/debug/text.rs`. A name that is unknown at first is tried again after each command.
 - *Visible memory* appears in the *Variables* view if the machine has banks.
 - Not done: conditions at breakpoints in the source, through the menu of VS Code. For ZC, one would expect conditions with variables there.

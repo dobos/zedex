@@ -2,10 +2,13 @@
 //!
 //! The FAQ of comp.sys.sinclair lists what each instruction does, such as
 //! `pc:4,hl:3`: the CPU waits if PC is in slow memory, works for 4 T-states,
-//! waits if HL is in slow memory, and works for 3 T-states.
+//! waits if HL is in slow memory, and works for 3 T-states. The +3 waits only
+//! for memory: not at ports, and not in parts with 1 T-state, which are work
+//! inside the CPU.
 
 use zemu::machine::Machine;
 use zemu::target::platform::spectrum::model::Model;
+use zemu::target::platform::spectrum::model::spectrum_plus3::SPECTRUM_PLUS3;
 use zemu::target::platform::spectrum::model::spectrum48::SPECTRUM_48;
 use zemu::target::platform::spectrum::model::spectrum128::SPECTRUM_128;
 
@@ -16,6 +19,12 @@ struct Board {
     first_delay: u64,
     /// T-states of a line.
     line_length: u64,
+    /// Delays from there on, and for how many T-states they repeat.
+    delays: ([u64; 8], u64),
+    /// Tells whether a bank is slow.
+    is_bank_slow: fn(u8) -> bool,
+    /// True if only an access to memory is delayed.
+    has_only_memory_delays: bool,
     /// The bank at `C000`, if the model has banks.
     bank: Option<u8>,
 }
@@ -25,6 +34,9 @@ const BOARD_48: Board = Board {
     model: SPECTRUM_48,
     first_delay: 14_335,
     line_length: 224,
+    delays: ([6, 5, 4, 3, 2, 1, 0, 0], 128),
+    is_bank_slow: |_| false,
+    has_only_memory_delays: false,
     bank: None,
 };
 
@@ -33,7 +45,19 @@ const BOARD_128: Board = Board {
     model: SPECTRUM_128,
     first_delay: 14_361,
     line_length: 228,
+    is_bank_slow: |bank| bank % 2 == 1,
     bank: Some(0),
+    ..BOARD_48
+};
+
+/// The +3 with the fast bank 3 at `C000`.
+const BOARD_PLUS3: Board = Board {
+    model: SPECTRUM_PLUS3,
+    delays: ([1, 0, 7, 6, 5, 4, 3, 2], 130),
+    is_bank_slow: |bank| bank >= 4,
+    has_only_memory_delays: true,
+    bank: Some(3),
+    ..BOARD_128
 };
 
 impl Board {
@@ -47,12 +71,12 @@ impl Board {
     fn is_slow(&self, address: u16) -> bool {
         match address >> 14 {
             1 => true,
-            3 => self.bank.is_some_and(|bank| bank % 2 == 1),
+            3 => self.bank.is_some_and(self.is_bank_slow),
             _ => false,
         }
     }
 
-    /// Get the delay of the FAQ.
+    /// Get the delay from the table.
     ///
     /// # Arguments
     /// * `clock` - T-state of the first frame.
@@ -65,10 +89,11 @@ impl Board {
         };
         let line = time / self.line_length;
         let position = time % self.line_length;
-        if line >= 192 || position >= 128 {
+        let (delays, length) = self.delays;
+        if line >= 192 || position >= length {
             return 0;
         }
-        6_u64.saturating_sub(position % 8)
+        delays[(position % 8) as usize]
     }
 }
 
@@ -177,6 +202,7 @@ fn calculate_end(
     for part in text.split(' ') {
         if part == "io" {
             let stops = match (board.is_slow(port), port & 1) {
+                _ if board.has_only_memory_delays => "NNNN",
                 (false, 0) => "NCNN",
                 (false, _) => "NNNN",
                 (true, 0) => "CCNN",
@@ -195,7 +221,9 @@ fn calculate_end(
         let (place, time) = part.split_once(':').unwrap();
         let (count, time) = time.split_once('x').unwrap_or(("1", time));
         let is_code = place.starts_with("pc");
-        let is_slow = board.is_slow(if is_code { program } else { data });
+        let is_internal = time == "1" && board.has_only_memory_delays;
+        let is_slow =
+            !is_internal && board.is_slow(if is_code { program } else { data });
         for _ in 0..count.parse().unwrap() {
             clock += if is_slow { board.get_delay(clock) } else { 0 };
             clock += time.parse::<u64>().unwrap();
@@ -294,6 +322,19 @@ fn verify_instructions_in_banks() {
     };
     check_instructions(&BOARD_128, (0x6000, 0xD080));
     check_instructions(&BOARD_128, (0xC000, 0x7080));
+    check_instructions(&slow_board, (0x8000, 0xD080));
+    check_instructions(&slow_board, (0xC000, 0x9080));
+}
+
+/// Verify the same on the +3, which has other slow banks.
+#[test]
+fn verify_instructions_on_plus3() {
+    let slow_board = Board {
+        bank: Some(4),
+        ..BOARD_PLUS3
+    };
+    check_instructions(&BOARD_PLUS3, (0x6000, 0x7080));
+    check_instructions(&BOARD_PLUS3, (0xC000, 0x7080));
     check_instructions(&slow_board, (0x8000, 0xD080));
     check_instructions(&slow_board, (0xC000, 0x9080));
 }

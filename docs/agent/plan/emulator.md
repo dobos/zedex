@@ -131,7 +131,7 @@ A small invented plug-in ROM in the unit tests will prove this in the first sess
 | CP/M machine | 64K RAM, console port, disk images | After the assembler |
 | Interface 1, Interface 2 | ROMs that cover the built-in one; see [structure](../../structure.md#larger-models-and-interfaces) | ROM of Interface 1 and cartridges built for 16K and 48K |
 | Spectrum 128K, +2 | Memory paging, slightly different timing; the AY sound chip later | Built without sound (`spectrum128`, `spectrum_plus2`) |
-| Spectrum +3, +2A | More paging, the disk drive of the +3 | After the 128K |
+| Spectrum +3, +2A | More paging, the disk drive of the +3 | Built without sound and disk drive (`spectrum_plus3`) |
 
 The ZX80, ZX81 and Spectrum Next are excluded.
 

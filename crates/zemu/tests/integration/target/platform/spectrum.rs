@@ -18,6 +18,7 @@ mod extension {
 mod model {
     mod spectrum128;
     mod spectrum48;
+    mod spectrum_plus3;
 }
 mod rom {
     mod basic48 {
@@ -30,6 +31,17 @@ pub(crate) const ROM_FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../third_party/spectrum-roms/48.rom"
 );
+
+/// Get the path of an original ROM.
+///
+/// # Arguments
+/// * `name` - Name of the file.
+///
+/// # Returns
+/// The path.
+pub(crate) fn get_rom_path(name: &str) -> String {
+    ROM_FILE.replace("48.rom", name)
+}
 
 /// Address of the font for characters 32 to 127 in the ROM.
 const FONT: usize = 0x3D00;

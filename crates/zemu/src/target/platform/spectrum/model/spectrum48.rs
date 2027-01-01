@@ -5,7 +5,7 @@ use zedex::platform::spectrum::rom::LINE_END;
 use super::{Model, Setup};
 use crate::machine::Machine;
 use crate::memory::{Memory, MemorySizeError};
-use crate::target::platform::spectrum::device::ula::{TIMING_48, Ula};
+use crate::target::platform::spectrum::device::ula::{ULA_48, Ula};
 
 /// Clock rate in T-states per second.
 const CLOCK_RATE: u32 = 3_500_000;
@@ -24,7 +24,7 @@ pub const SPECTRUM_16: Model = Model {
     program: "spectrum16",
     title: "16K Spectrum",
     clock_rate: CLOCK_RATE,
-    frame_length: TIMING_48.frame_length,
+    frame_length: ULA_48.frame_length,
     rom_count: 1,
     has_extensions: true,
     builder: |rom, setup| build_machine(rom, 0, setup),
@@ -35,7 +35,7 @@ pub const SPECTRUM_48: Model = Model {
     program: "spectrum48",
     title: "48K Spectrum",
     clock_rate: CLOCK_RATE,
-    frame_length: TIMING_48.frame_length,
+    frame_length: ULA_48.frame_length,
     rom_count: 1,
     has_extensions: true,
     builder: |rom, setup| build_machine(rom, 0x8000, setup),
@@ -79,7 +79,7 @@ fn build_machine(
         machine.add_memory_at(0x8000, upper)?;
     }
     if setup.has_ula {
-        machine.add_device(Ula::new(screen, TIMING_48, has_contention));
+        machine.add_device(Ula::new(screen, ULA_48, has_contention));
     }
     Ok(machine)
 }

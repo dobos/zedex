@@ -1,4 +1,4 @@
-//! Runs the 128 and the +2 with their original ROMs.
+//! Runs the models with banks with their original ROMs, and a 128 without.
 
 use std::fs;
 use std::process::Command;
@@ -7,46 +7,40 @@ use zemu::debug::{Debugger, Tool};
 use zemu::device::keyboard::Key;
 use zemu::machine::Machine;
 use zemu::target::platform::spectrum::model::Model;
+use zemu::target::platform::spectrum::model::spectrum_plus3::SPECTRUM_PLUS3;
 use zemu::target::platform::spectrum::model::spectrum128::{
     SPECTRUM_128, SPECTRUM_PLUS2,
 };
 use zemu::target::platform::spectrum::rom::basic48::basic::BasicTool;
 
 use crate::target::platform::spectrum::{
-    get_path, read_png, read_rom, read_text,
+    get_path, get_rom_path, read_png, read_rom, read_text,
 };
 
 /// Each model with the path of its program and the names of its ROM files.
-const MODELS: [(Model, &str, [&str; 2]); 2] = [
+const MODELS: [(Model, &str, &[&str]); 3] = [
     (
         SPECTRUM_128,
         env!("CARGO_BIN_EXE_spectrum128"),
-        ["128-0.rom", "128-1.rom"],
+        &["128-0.rom", "128-1.rom"],
     ),
     (
         SPECTRUM_PLUS2,
         env!("CARGO_BIN_EXE_spectrum_plus2"),
-        ["plus2-0.rom", "plus2-1.rom"],
+        &["plus2-0.rom", "plus2-1.rom"],
+    ),
+    (
+        SPECTRUM_PLUS3,
+        env!("CARGO_BIN_EXE_spectrum_plus3"),
+        &["plus3-0.rom", "plus3-1.rom", "plus3-2.rom", "plus3-3.rom"],
     ),
 ];
 /// T-states after which the menu waits for a key.
-const BOOT_TIME: u64 = 6_000_000;
+const BOOT_TIME: u64 = 8_000_000;
 /// The port that selects ROM, bank and screen.
 const PAGING_PORT: u16 = 0x7FFD;
-/// Lines of the menu that both models have.
-const MENU: [&str; 4] = ["Tape Loader", "128 BASIC", "Calculator", "48 BASIC"];
-
-/// Get the path of a ROM.
-///
-/// # Arguments
-/// * `name` - Name of the file.
-///
-/// # Returns
-/// The path.
-fn get_rom_path(name: &str) -> String {
-    let directory = env!("CARGO_MANIFEST_DIR");
-    format!("{directory}/../../third_party/spectrum-roms/{name}")
-}
+/// What is in the menus of all models.
+const MENU: [&str; 4] = ["Loader", " BASIC", "Calculator", "48 BASIC"];
 
 /// Build a machine and boot it.
 ///
@@ -56,8 +50,10 @@ fn get_rom_path(name: &str) -> String {
 ///
 /// # Returns
 /// The machine with the menu on the screen.
-fn start_machine(model: &Model, names: [&str; 2]) -> Machine {
-    let roms = names.map(|name| fs::read(get_rom_path(name)).expect("ROM"));
+fn start_machine(model: &Model, names: &[&str]) -> Machine {
+    let roms = names.iter();
+    let roms = roms.map(|name| fs::read(get_rom_path(name)).expect("ROM"));
+    let roms: Vec<_> = roms.collect();
     let mut machine = model.build_machine(roms.concat()).unwrap();
     machine.run_cycles(BOOT_TIME);
     machine
@@ -92,7 +88,7 @@ fn get_memory<'a>(machine: &'a Machine, name: &str) -> &'a [u8] {
     map.get_bytes(map.find_memory(name).expect("memory"))
 }
 
-/// Verify that both models show their menu, and 48 BASIC when it is chosen.
+/// Verify that all models show their menu, and 48 BASIC when it is chosen.
 #[test]
 fn verify_menus() {
     let font = read_rom();
@@ -124,7 +120,8 @@ fn verify_menus() {
         let lines = read_text(&machine.get_frame().unwrap(), &font);
         assert!(lines[23].starts_with("(c) 1982"), "{lines:?}");
         assert_eq!(machine.peek_memory(0), 0xF3);
-        let rom = get_memory(&machine, "rom1");
+        let name = format!("rom{}", names.len() - 1);
+        let rom = get_memory(&machine, &name);
         assert_eq!(machine.copy_memory(0, 0x4000), rom);
     }
 }
@@ -203,31 +200,33 @@ fn verify_second_screen() {
 #[test]
 fn verify_basic_in_menu() {
     let (model, _, names) = &MODELS[0];
-    let mut debugger = Debugger::new(start_machine(model, *names));
+    let mut debugger = Debugger::new(start_machine(model, names));
     let mut basic = BasicTool::new(model.frame_length);
     let result = basic.run(&mut debugger, &["CLS"], &mut || false);
     let error = result.unwrap_err().to_string();
     assert!(error.contains("48 BASIC, which is in the menu"), "{error}");
 }
 
-/// Verify `--rom` with a file for each ROM, one for both, and one missing.
+/// Verify `--rom` with a file for each ROM, one for all, and only one.
 #[test]
 fn verify_rom_option() {
     let font = read_rom();
     for (model, program, names) in MODELS {
-        let paths = names.map(get_rom_path);
+        let paths: Vec<_> =
+            names.iter().map(|name| get_rom_path(name)).collect();
         let whole = get_path(&format!("{} whole.rom", model.program));
         let picture = get_path(&format!("{} menu.png", model.program));
-        let bytes = paths.each_ref().map(|path| fs::read(path).unwrap());
-        fs::write(&whole, bytes.concat()).unwrap();
+        let bytes = paths.iter().map(|path| fs::read(path).unwrap());
+        fs::write(&whole, bytes.collect::<Vec<_>>().concat()).unwrap();
         let run = |files: &[&str]| {
             let mut command = Command::new(program);
             command.arg("--rom").args(files);
-            command.args(["--cycles", "6000000", "--screenshot"]);
+            command.args(["--cycles", "8000000", "--screenshot"]);
             command.arg(&picture).output().unwrap()
         };
         let whole = whole.display().to_string();
-        for files in [vec![paths[0].as_str(), &paths[1]], vec![&whole]] {
+        let all_paths = paths.iter().map(String::as_str).collect();
+        for files in [all_paths, vec![whole.as_str()]] {
             assert!(run(&files).status.success());
             let text = read_text(&read_png(&picture), &font).join("\n");
             assert!(text.contains(MENU[0]), "{text}");
@@ -236,6 +235,8 @@ fn verify_rom_option() {
         let output = run(&[&paths[0]]);
         assert!(!output.status.success());
         let error = String::from_utf8(output.stderr).unwrap();
-        assert!(error.contains("32768 bytes, but --rom gives 16384"));
+        let size = names.len() * 0x4000;
+        let expected = format!("{size} bytes, but --rom gives 16384");
+        assert!(error.contains(&expected), "{error}");
     }
 }

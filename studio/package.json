@@ -2,7 +2,7 @@
   "name": "zedex",
   "displayName": "Zedex Studio",
   "description": "Z80 assembly and ZC for the ZX Spectrum with the tools of the zedex project",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "publisher": "dobos",
   "license": "MIT",
   "repository": {
@@ -392,10 +392,11 @@
                   "spectrum48",
                   "spectrum16",
                   "spectrum128",
-                  "spectrum_plus2"
+                  "spectrum_plus2",
+                  "spectrum_plus3"
                 ],
                 "default": "spectrum48",
-                "description": "The emulator: a Spectrum with 48K, 16K or 128K, or a Spectrum +2."
+                "description": "The emulator: a Spectrum with 48K, 16K or 128K, a Spectrum +2 or a Spectrum +3."
               },
               "rom": {
                 "type": [

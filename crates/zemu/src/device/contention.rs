@@ -18,6 +18,8 @@ pub struct DelayTable {
     delays: Vec<u8>,
     /// When a port access has to wait.
     port_rule: PortRule,
+    /// True if the CPU also waits during its internal work.
+    has_internal_delays: bool,
 }
 
 impl DelayTable {
@@ -26,12 +28,30 @@ impl DelayTable {
     /// # Arguments
     /// * `delays` - Delay for each T-state of a frame. Must not be empty.
     /// * `port_rule` - When a port access has to wait.
+    /// * `has_internal_delays` - True if the CPU also waits during its internal
+    ///   work, while the address of shared memory is on the bus.
     ///
     /// # Returns
     /// The table.
-    pub fn new(delays: Vec<u8>, port_rule: PortRule) -> Self {
+    pub fn new(
+        delays: Vec<u8>,
+        port_rule: PortRule,
+        has_internal_delays: bool,
+    ) -> Self {
         assert!(!delays.is_empty(), "a frame has at least one T-state");
-        Self { delays, port_rule }
+        Self {
+            delays,
+            port_rule,
+            has_internal_delays,
+        }
+    }
+
+    /// Check whether the CPU also waits during its internal work.
+    ///
+    /// # Returns
+    /// False if it waits only when it really uses the memory.
+    pub fn has_internal_delays(&self) -> bool {
+        self.has_internal_delays
     }
 
     /// Get the delay of an access.

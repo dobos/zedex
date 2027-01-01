@@ -1,6 +1,6 @@
 # Memory contention
 
-Status: **built** for the 16K, 48K, 128 and +2. Wanted by the owner on 2026-12-31 (D315); on by default (D316). The numbers of the +3 come with that model. Related: [memory banks](memory_banks.md), [emulator](emulator.md),
+Status: **built** for all models. Wanted by the owner on 2026-12-31 (D315); on by default (D316). Related: [memory banks](memory_banks.md), [emulator](emulator.md),
 [hardware tricks](hardware-tricks.md).
 
 ## What it is
@@ -25,7 +25,7 @@ With the program at `9C40`, only the write has to wait: 9 instead of 7. In the b
 | | 16K, 48K | 128, +2 | +2A, +3 |
 |---|---|---|---|
 | T-states per line, lines, T-states per frame | 224, 312, 69,888 | 228, 311, 70,908 | as 128 |
-| First wait after the interrupt | 14,335 | 14,361 | 14,365 |
+| First wait after the interrupt | 14,335 | 14,361 | 14,361 |
 | Waits, repeated every 8 T-states | 6 5 4 3 2 1 0 0 | the same | 1 0 7 6 5 4 3 2 |
 | Part of a line with waits | 128 T-states | 128 | 130 |
 | Slow memory | `4000-7FFF` | banks 1, 3, 5, 7, wherever they are visible | banks 4 to 7 |
@@ -39,8 +39,11 @@ Waits happen in 192 lines of each frame. A port access takes 4 T-states. The ULA
 | `40` to `7F`; on the 128 also `C0` to `FF` while a slow bank is at `C000` | before the 1st and the 2nd | before each of the 4 |
 | any other | before the 2nd | never |
 
-The numbers are from the FAQ of comp.sys.sinclair, see [sources](../../sources.md). Not certain: some real machines do everything 1 T-state later (the FAQ
-says so itself), and another source has the +2A and +3 start 4 T-states earlier.
+The numbers are from the FAQ of comp.sys.sinclair, see [sources](../../sources.md), except for the first wait of the +3. Not certain: some real machines do everything 1 T-state later (the FAQ
+says so itself).
+
+**The sources disagree about the first wait of the +2A and +3.** The FAQ says 14,365, but the [Sinclair wiki](https://sinclair.wiki.zxnet.co.uk/wiki/Contended_memory) and the code of the emulator Fuse say 14,361. We follow these two.
+Not checked on a real machine. It matters only to programs that count T-states while the picture is drawn.
 
 **The sources disagree about ports from `C000` on the 128.** The FAQ makes only `40` to `7F` slow. The [Sinclair wiki](https://sinclair.wiki.zxnet.co.uk/wiki/Contended_I/O) adds `C0` to `FF`
 while a slow bank is visible there. We follow the wiki, because it describes this case and the FAQ does not mention it. Not checked on a real machine. It matters
@@ -52,10 +55,10 @@ for example to programs that write to the sound chip at port `FFFD`.
 addresses with independent data for each T-state. Only the bus has to add the waits.
 
 - `device.rs`, `device/contention.rs`: a memory range says whether it is slow (`is_contended`). A device can supply a **delay table**: one number for each T-state of a frame, and the
-  rule for ports. For the +2A and +3 it will also have to say that internal work does not wait. This names no computer, so it may be in the general part.
+  rule for ports. It also says whether internal work waits, which it does not on the +2A and +3. This names no computer, so it may be in the general part.
 - `machine.rs`: the bus keeps a list of slow pages, renewed together with the list of readers and writers. So a slow bank at `C000` works without extra code.
   Before each access to a slow page, it adds `table[clock % frame length]`.
-- `device/ula.rs` of the Spectrum builds the table from three numbers of the model, `TIMING_48` or `TIMING_128`. It belongs to the ULA (owner).
+- `device/ula.rs` of the Spectrum builds the table from the numbers of the model, `ULA_48`, `ULA_128` or `ULA_PLUS3`. It belongs to the ULA (owner).
 - Option `--contention on|off` for all models, and in Studio. `--ula off` has no contention, because there is no ULA.
 
 ## What it changes
@@ -84,10 +87,11 @@ Measured, first in an experiment, and the same in the final version:
 2. **Ports.** *Exit:* the four cases of the table, at all 8 positions.
 3. **Option, Studio, documents.** *Exit:* `--contention off` gives exactly the T-states of today; the emulator is at most 15 % slower than now.
 
-The 128 was added later: the same test runs with its numbers and with fast and slow banks at `C000`. The +3 follows, see [memory banks](memory_banks.md).
+The 128 and the +3 were added later: the same test runs with their numbers and with fast and slow banks at `C000`.
 
 ## Not part of it
 
 - **Drawing in step with the beam** (stripes in the border, colors that change within a character). It needs the same clock, so it can follow at any time.
 - **Floating bus:** reading a port that nobody answers gives what the ULA reads at this moment. A few games use it. Easy after step 1.
+- **Length of the interrupt:** 32 T-states in all models. Fuse has 36 for the 128 and +2; the FAQ does not say.
 - **Snow** on the screen if `I` points to slow memory.

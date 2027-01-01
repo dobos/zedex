@@ -8,6 +8,7 @@ use zemu::device::drive::DriveAction;
 use zemu::device::keyboard::Key;
 use zemu::host::files::FileAccess;
 use zemu::target::platform::spectrum::device::tape::{TapeDrive, TapeTool};
+use zemu::target::platform::spectrum::model::spectrum_plus3::SPECTRUM_PLUS3;
 use zemu::target::platform::spectrum::model::spectrum48::SPECTRUM_48;
 use zemu::target::platform::spectrum::model::spectrum128::{
     SPECTRUM_128, SPECTRUM_PLUS2,
@@ -201,16 +202,21 @@ fn verify_tape() {
     assert_eq!(machine.copy_memory(0x9000, 3), [7, 8, 9]);
 }
 
-/// Verify that `tape run` finds the way through the menus of the 128 and +2.
+/// Verify that `tape run` finds the way through the menus of all models.
 #[test]
 fn verify_tape_with_menu() {
     let path = get_new_path("menu tape.tap");
     fs::write(&path, build_tape()).unwrap();
-    for (model, name) in [(SPECTRUM_128, "128"), (SPECTRUM_PLUS2, "plus2")] {
-        let roms = ["0", "1"].map(|number| {
+    for (model, name) in [
+        (SPECTRUM_128, "128"),
+        (SPECTRUM_PLUS2, "plus2"),
+        (SPECTRUM_PLUS3, "plus3"),
+    ] {
+        let roms = (0..model.rom_count).map(|number| {
             let file = format!("{name}-{number}.rom");
             fs::read(ROM_FILE.replace("48.rom", &file)).expect("ROM")
         });
+        let roms: Vec<_> = roms.collect();
         let mut machine = model.build_machine(roms.concat()).unwrap();
         let drive = TapeDrive::connect(&mut machine, &FileAccess::default());
         let mut debugger = Debugger::new(machine);

@@ -2,6 +2,7 @@
 
 pub mod spectrum128;
 pub mod spectrum48;
+pub mod spectrum_plus3;
 
 use crate::machine::Machine;
 use crate::memory::MemorySizeError;

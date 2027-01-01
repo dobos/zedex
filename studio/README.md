@@ -175,9 +175,9 @@ enter the same text as after the command `break`:
 - VS Code keeps these breakpoints for the next start. That is why registers such
   as `$hl` do not work here.
 
-### Spectrum 128 and +2
+### Spectrum 128, +2 and +3
 
-They need both ROMs, in this order:
+The 128 and +2 need both ROMs, in this order:
 
 ```json
 {
@@ -194,6 +194,8 @@ They need both ROMs, in this order:
 }
 ```
 
+- The +3 is called `spectrum_plus3` and needs four ROMs, `plus3-0.rom` to
+  `plus3-3.rom`. It has no disk drive, so its ROM calls it a +2A.
 - **Visible memory** in the _Variables_ view shows the memory at each part of the
   addresses: `0000: rom1`, `4000: 5`, `8000: 2`, `C000: 0`. For a caller, it is what
   the caller saw. To switch, enter `set paging.bank 3` in the debug console.
@@ -277,18 +279,18 @@ choose the ROM in the list at the top of the _Run and Debug_ view:
 }
 ```
 
-| Attribute           | Meaning                                                                     | Without it        |
-| ------------------- | --------------------------------------------------------------------------- | ----------------- |
-| `program`           | a main source (`.asm`, `.zc`), which is built first, or a tape              | only the ROM runs |
-| `stopOnEntry`       | stop at the label `main`, in ZC at its first statement                      | `false`           |
-| `machine`           | the emulator: `spectrum48`, `spectrum16`, `spectrum128` or `spectrum_plus2` | `spectrum48`      |
-| `rom`               | the ROM, or a list of ROMs                                                  | `zedex.rom`       |
-| `interface1`        | the ROM of an Interface 1, which is plugged in then                         | none              |
-| `cartridge`         | a ROM cartridge, used instead of `rom`                                      | none              |
-| `display`           | show the screen and run at the speed of the real machine                    | `true`            |
-| `displayPort`       | port of the page with the screen                                            | `8048`            |
-| `contention`        | the ULA makes the CPU wait, as on the real machine                          | `true`            |
-| `emulatorArguments` | more options for the emulator                                               | none              |
+| Attribute           | Meaning                                                                                       | Without it        |
+| ------------------- | --------------------------------------------------------------------------------------------- | ----------------- |
+| `program`           | a main source (`.asm`, `.zc`), which is built first, or a tape                                | only the ROM runs |
+| `stopOnEntry`       | stop at the label `main`, in ZC at its first statement                                        | `false`           |
+| `machine`           | the emulator: `spectrum48`, `spectrum16`, `spectrum128`, `spectrum_plus2` or `spectrum_plus3` | `spectrum48`      |
+| `rom`               | the ROM, or a list of ROMs                                                                    | `zedex.rom`       |
+| `interface1`        | the ROM of an Interface 1, which is plugged in then                                           | none              |
+| `cartridge`         | a ROM cartridge, used instead of `rom`                                                        | none              |
+| `display`           | show the screen and run at the speed of the real machine                                      | `true`            |
+| `displayPort`       | port of the page with the screen                                                              | `8048`            |
+| `contention`        | the ULA makes the CPU wait, as on the real machine                                            | `true`            |
+| `emulatorArguments` | more options for the emulator                                                                 | none              |
 
 Programs start from a tape. This needs a ROM with the tape routines of the
 original one at the same addresses. Other ROMs can be debugged without `program`.

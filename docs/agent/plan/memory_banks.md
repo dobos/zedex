@@ -1,6 +1,6 @@
 # Memory banks and the ROMs of the interfaces
 
-Status: steps 1 to 5 are built (128 and +2, their addresses in the debugger, VS Code, Interface 1 and cartridges), the rest is planned. Wanted by the owner on 2026-12-31 (D309, D315). Without sound, Microdrives and disk drives; programs come from TAP files.
+Status: steps 1 to 6 are built (128, +2 and +3, their addresses in the debugger, VS Code, Interface 1 and cartridges); step 7 is planned. Wanted by the owner on 2026-12-31 (D309, D315). Without sound, Microdrives and disk drives; programs come from TAP files.
 The directories are agreed, see [structure](../../structure.md#larger-models-and-interfaces). Related: [contention](contention.md),
 [hardware tricks](hardware-tricks.md).
 
@@ -22,7 +22,8 @@ so every port with A15 = 0 and A1 = 0 is meant.
 
 **+2A and +3.** Four ROMs, and a second port `1FFD`. Its bit 2 is the high bit of the ROM number. With bit 0 set, there is no ROM at all, and bits 1 and 2 choose
 the banks of all four windows: 0 1 2 3, 4 5 6 7, 4 5 6 3 or 4 7 6 3. The ports are decoded more strictly: `7FFD` needs A15, A14, A1 = 0, 1, 0, and `1FFD` needs
-A15 to A12 = 0001 and A1 = 0.
+A15 to A12 = 0001 and A1 = 0. Bit 5 of `7FFD` locks both ports, and its bit 3 chooses the screen in every layout; for these two points, the source is the emulator
+Fuse. Bits 3 and 4 of `1FFD` are for the motor of the disk drive and the printer. We ignore them. Bit 6 of port `FE`, the tape input, is always 0 without a tape.
 
 **Interface 1** has 8K of ROM, visible twice in `0000-3FFF`. It appears with the fetch from `0008` (an error, `RST 8`) or `1708` (closing a stream) and
 disappears after the `RET` at `0700`. So it sees every error of BASIC first, and gives commands such as `CAT` a meaning.
@@ -51,7 +52,7 @@ A quick version outside of the project, with the original ROMs:
 table again when a device says that something changed. A slow bank is slow wherever it is visible, see [contention](contention.md).
 
 **Models.** `model/spectrum128.rs` and `model/spectrum_plus3.rs`; the programs are `spectrum128`, `spectrum_plus2` and `spectrum_plus3`. 128 and +2 have the same board and
-differ only in the ROM. The clock is 3.5469 MHz. The banks are called `0` to `7`, the ROMs `rom0` and `rom1`.
+differ only in the ROM. The +3 differs in the number of ROMs, the slow banks and the ULA (`Board`); four ROMs also mean the second port. The clock is 3.5469 MHz. The banks are called `0` to `7`, the ROMs `rom0` and `rom1`.
 
 **ROM files.** `--rom` takes one file with 32K or 64K, or several files of 16K in order: `--rom 128-0.rom 128-1.rom` (D317).
 The original ROMs come in this form. So an option may have several values; one that takes a single value reports the second as a mistake.
@@ -107,7 +108,7 @@ So `:` is always followed by a CPU address, `@` by an address in the bank, `0000
 ### How it works
 
 - **Layouts.** A layout says which memory is behind each CPU address (`memory/layout.rs`). The machine keeps every layout that has occurred and gives it a number. There are few:
-  2 ROMs and 8 banks make 16. An entry of the history or of the call list only stores this number, and can still say later which bank was there.
+  2 ROMs and 8 banks make 16, and the +3 has 36. An entry of the history or of the call list only stores this number, and can still say later which bank was there.
 - **Places.** The three written forms are the three cases of `Place` in `debug/places.rs`. A breakpoint is a place, perhaps with a condition. The memory of a place is
   compared only after the address has fit.
 - **Names** have a layout for each program: the memories that are visible if a program switches nothing (ROM 1, banks 5, 2 and 0). The model says which these are. `symbols FILE 3`
@@ -148,7 +149,7 @@ The 128 comes before the debugger. Only the 128 has hidden RAM and a bank that c
 4. **VS Code:** 128 and +2 in the list of machines, function breakpoints, the group with the visible banks.
    *Exit:* a program for the 128 started with `F5`; all three kinds of address in the Breakpoints panel. **Built** as version 0.8.0, tested with the real emulator, but not in a window of VS Code.
 5. **Interface 1 and `--cartridge`**, for 16K and 48K. *Exit:* `CAT 1` answers as above; `break if1:000B` stops after the interface has taken over; a ZC program loads and runs. **Built**, as version 0.9.0 in VS Code.
-6. **+2A and +3:** port `1FFD`, four ROMs, the four layouts without ROM, their contention. *Exit:* as in step 2, for each layout.
+6. **+2A and +3:** port `1FFD`, four ROMs, the four layouts without ROM, their contention. *Exit:* as in step 2, for each layout. **Built**, as version 0.10.0 in VS Code.
 7. **Memory view and disassembly view** in VS Code.
 
 Each step ends with a test by the owner. Contention for the 48K is done, see [contention](contention.md).
