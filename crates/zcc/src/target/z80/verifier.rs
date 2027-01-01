@@ -15,7 +15,7 @@
 //! ```
 //!
 //! 1. An instruction that only moves something moves the contents with it:
-//!    `LD`, `EX`, `PUSH`, `POP`, and additions of known numbers.
+//!    `LD`, `EX`, `EXX`, `PUSH`, `POP`, and additions of known numbers.
 //! 2. For any other, the table of effects of `zasm` says what it changes.
 //!    Nothing is known about that afterwards.
 //! 3. What a calculation gives, only the generator knows. It claims that a
@@ -42,7 +42,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use zasm::target::z80::effects::{
-    self, CARRY, IXH, IXL, IYH, IYL, MEMORY, PARITY, SIGN, ZERO, find_effects,
+    self, CARRY, IXH, IXL, IYH, IYL, MEMORY, PARITY, SECOND, SIGN, ZERO,
+    find_effects,
 };
 
 use super::instructions::{
@@ -679,6 +680,21 @@ impl State {
             }
             // The return address is taken from the stack.
             (Operation::Return, _) => is_stack_known = true,
+            // All that changes moves to the other set.
+            (Operation::ExchangeSets, _)
+            | (Operation::Exchange, [_, Operand::Second(_)]) => {
+                for (location, facts) in &self.facts {
+                    if let Location::Part(part) = location
+                        && part & changes != 0
+                    {
+                        let other = match part >> SECOND {
+                            0 => part << SECOND,
+                            part => part,
+                        };
+                        new.push((Location::Part(other), facts.clone()));
+                    }
+                }
+            }
             (Operation::Exchange, [first, second]) => {
                 let first = match first {
                     Operand::Pointed(RegisterName::SP) => {
@@ -927,18 +943,26 @@ impl State {
     fn describe_registers(&self, function: &Function) -> String {
         use RegisterName as R;
         let mut texts = vec![];
-        for (whole, halves) in [
+        let registers = [
             (R::A, vec![]),
             (R::BC, vec![R::B, R::C]),
             (R::DE, vec![R::D, R::E]),
             (R::HL, vec![R::H, R::L]),
-        ] {
-            for names in [vec![whole], halves] {
+        ];
+        for (is_second, (whole, halves)) in
+            [false, true].into_iter().flat_map(|is_second| {
+                registers.iter().map(move |names| (is_second, names))
+            })
+        {
+            for names in [&vec![*whole], halves] {
                 let count = texts.len();
-                texts.extend(names.into_iter().filter_map(|name| {
-                    let target = name.into();
+                texts.extend(names.iter().filter_map(|name| {
+                    let mut target = Operand::from(*name);
+                    if is_second {
+                        target = Operand::build_second(target);
+                    }
                     let text = self.describe_target(&target, function);
-                    (text != "?").then(|| format!("{name:?} = {text}"))
+                    (text != "?").then(|| format!("{target} = {text}"))
                 }));
                 if texts.len() > count {
                     break;
@@ -1087,6 +1111,14 @@ fn list_locations(operand: &Operand) -> Vec<Location> {
         Operand::Condition(Condition::ParityEven) => &[PARITY],
         Operand::Frame(place) => {
             return vec![Location::Frame(*place), Location::Frame(place + 1)];
+        }
+        Operand::Second(operand) => {
+            let first = list_locations(operand).into_iter();
+            let second = first.map(|location| match location {
+                Location::Part(part) => Location::Part(part << SECOND),
+                Location::Frame(_) => unreachable!("the frame has one set"),
+            });
+            return second.collect();
         }
         _ => &[],
     };

@@ -15,18 +15,20 @@
 //! Results use the same rule: first that of the function, then those of
 //! `out`. For them, there is no stack.
 //!
+//! The second set and the flags are only used if the source names them.
+//!
 //! The function that calls and the one that is called both ask here, so they
 //! always agree.
 
-use zasm::target::z80::effects::{CARRY, PARITY, SIGN, ZERO};
+use zasm::target::z80::effects::{CARRY, PARITY, SECOND, SIGN, ZERO};
 
 use super::find_register;
 use super::instructions::{Condition, RegisterName};
 use crate::intermediate::Route;
 use crate::target::Register;
 
-/// All registers that can have a value on its way. The second set and the
-/// halves of `IX` and `IY` are missing.
+/// All registers of the first set that can have a value on its way. The halves
+/// of `IX` and `IY` are missing.
 const TRAVELING: [RegisterName; 12] = {
     use RegisterName as R;
     [
@@ -61,8 +63,26 @@ pub enum Slot {
     Register(RegisterName),
     /// In the flag that this condition asks.
     Flag(Condition),
+    /// In this register of the second set, such as `BC'`.
+    SecondRegister(RegisterName),
+    /// In this flag of the second set.
+    SecondFlag(Condition),
     /// In a word on the stack.
     Stack,
+}
+
+impl Slot {
+    /// Find the slot with the same name in the first set.
+    ///
+    /// # Returns
+    /// `BC` for `BC'`. Nothing if it is not in the second set.
+    pub fn find_first(self) -> Option<Self> {
+        match self {
+            Self::SecondRegister(register) => Some(Self::Register(register)),
+            Self::SecondFlag(condition) => Some(Self::Flag(condition)),
+            Self::Register(_) | Self::Flag(_) | Self::Stack => None,
+        }
+    }
 }
 
 /// Assign slots to values.
@@ -120,16 +140,25 @@ pub fn assign_slots(
 /// # Errors
 /// Fails if it is not possible yet.
 fn find_slot(register: &Register) -> Result<Slot, &'static str> {
+    let is_second = register.parts >> SECOND != 0;
+    let parts = match is_second {
+        true => register.parts >> SECOND,
+        false => register.parts,
+    };
     let mut flags = FLAGS.iter();
-    if let Some((_, condition)) =
-        flags.find(|(part, _)| *part == register.parts)
-    {
-        return Ok(Slot::Flag(*condition));
+    if let Some((_, condition)) = flags.find(|(part, _)| *part == parts) {
+        return Ok(match is_second {
+            true => Slot::SecondFlag(*condition),
+            false => Slot::Flag(*condition),
+        });
     }
     let mut names = TRAVELING.into_iter();
-    let name = names.find(|name| get_parts(*name) == register.parts);
-    name.map(Slot::Register)
-        .ok_or("the second set of registers, and halves of IX and IY")
+    let name = names.find(|name| get_parts(*name) == parts);
+    let name = name.ok_or("halves of IX and IY")?;
+    Ok(match is_second {
+        true => Slot::SecondRegister(name),
+        false => Slot::Register(name),
+    })
 }
 
 /// Get what a register consists of.

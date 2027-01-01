@@ -228,6 +228,9 @@ The registers can be added as information for people and for `--header`:
 - Behind `returns`: the registers with results, in the same form. `F` stands for a flag.
 - Behind `changes`: all others that are different afterwards.
 
+The second set has an underscore there: `BC_`, `DE_`, `HL_`, `AF_`. In instructions, `EX AF,AF_` is the same
+as `EX AF,AF'`.
+
 Each part can be left out if it is not known.
 
 `optional proc NAME` is left out if nothing uses it. This suits files with useful routines that are

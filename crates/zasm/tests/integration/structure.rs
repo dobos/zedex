@@ -94,7 +94,7 @@ fn verify_bytes() {
             &[1, 0xC9, 2],
         ),
         (
-            "extern foo = 5 + 1 (HL text) changes A, HL\nCALL foo",
+            "extern foo = 5 + 1 (HL text) changes A, HL, BC_\nCALL foo",
             &[0xCD, 6, 0],
         ),
         ("extern foo = 16\nRST foo", &[0xD7]),

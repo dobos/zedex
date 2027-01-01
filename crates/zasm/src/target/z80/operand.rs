@@ -57,7 +57,7 @@ pub enum Operand {
     Pair(RegisterPair),
     /// `IX` or `IY`.
     Index(IndexRegister),
-    /// `AF'`
+    /// `AF'`, or `AF_` as in ZC.
     SecondAccumulator,
     /// `I`
     InterruptRegister,
@@ -80,7 +80,7 @@ pub enum Operand {
 }
 
 /// Names that have a fixed meaning as an operand.
-const NAMED_OPERANDS: [(&str, Operand); 29] = [
+const NAMED_OPERANDS: [(&str, Operand); 30] = [
     ("A", Operand::Byte(ByteRegister::A)),
     ("B", Operand::Byte(ByteRegister::B)),
     ("C", Operand::Byte(ByteRegister::C)),
@@ -97,6 +97,7 @@ const NAMED_OPERANDS: [(&str, Operand); 29] = [
     ("SP", Operand::Pair(RegisterPair::Sp)),
     ("AF", Operand::Pair(RegisterPair::Af)),
     ("AF'", Operand::SecondAccumulator),
+    ("AF_", Operand::SecondAccumulator),
     ("IX", Operand::Index(IndexRegister::Ix)),
     ("IY", Operand::Index(IndexRegister::Iy)),
     (
@@ -144,8 +145,17 @@ fn find_named_operand(name: &str) -> Option<Operand> {
 /// * `name` - The name.
 ///
 /// # Returns
-/// True for all registers, also those with 16 bits.
+/// True for all registers, also those with 16 bits, and for those of the second
+/// set with an underscore, such as `BC_`. No instruction has these as an
+/// operand, but a routine can use them.
 pub fn is_register(name: &str) -> bool {
+    if let Some(first) = name.strip_suffix('_') {
+        return match find_named_operand(first) {
+            Some(Operand::Byte(_) | Operand::Flags) => true,
+            Some(Operand::Pair(pair)) => pair != RegisterPair::Sp,
+            _ => false,
+        };
+    }
     !matches!(find_named_operand(name), None | Some(Operand::Condition(_)))
 }
 

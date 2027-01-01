@@ -223,6 +223,7 @@ void wait(u8 count) {
 - Registers come first: a global variable `a` cannot be used in `asm`. A local one can, since `(IX+a)` has no other meaning.
 - A name that the block defines itself, as a label or with `equ`, is left alone. So is one that `zcc` does not know.
 - The block can change all registers except for `SP`, `IX` and `IY`. Nothing that the program needs is in the others.
+- A program that returns to BASIC also has to leave `HL'` as it was, in the second set of registers.
 - To give back a value, store it in a variable: `LD (IX+result),A`, and behind the block `return result;`.
 - Labels with a point belong to the function. All its blocks share them.
 - The block ends at its `}`. `RET` is an error, because variables are on the stack. Only in a `[naked]` function does `zcc` add nothing: there, `RET` is needed, parameters are in their registers, and there are no variables.

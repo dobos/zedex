@@ -94,7 +94,7 @@ test("every statement of zasm has a color", async () => {
 test("every register and condition of zasm has a color", async () => {
     const source = readAssemblerSource("target/z80/operand.rs");
     const words = findWords(source, "NAMED_OPERANDS", "];");
-    assert.equal(words.length, 29);
+    assert.equal(words.length, 30);
     for (const word of words) {
         const [tokens = []] = await readTokens("zedex-asm", ` LD ${word},1`);
         const scope = tokens[1]?.scope ?? "";
@@ -115,6 +115,7 @@ test("lines are split like in zasm", async () => {
                 "pitch=variable.other.property ; text=comment.line.semicolon",
         ],
         ["\tEX AF,AF'", `EX=${instruction} AF=${register} AF'=${register}`],
+        ["\tEX AF,AF_", `EX=${instruction} AF=${register} AF_=${register}`],
         [
             ".next: JR NZ,.next",
             ".next=entity.name.label.local JR=keyword.control.flow " +

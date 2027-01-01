@@ -472,7 +472,7 @@
     "registers": {
       "patterns": [
         {
-          "match": "(?i)(?<![\\w.])(?:af'|(?:a|f|b|c|d|e|h|l|i|r|af|bc|de|hl|sp|ix|iy|ixh|ixl|iyh|iyl)(?![\\w.]))",
+          "match": "(?i)(?<![\\w.])(?:af'|(?:af_|a|f|b|c|d|e|h|l|i|r|af|bc|de|hl|sp|ix|iy|ixh|ixl|iyh|iyl)(?![\\w.]))",
           "name": "variable.other.register.zedex-asm"
         },
         {

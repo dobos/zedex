@@ -30,3 +30,19 @@ fn verify_brackets() {
         assert!(parse(text).is_err(), "{text}");
     }
 }
+
+/// Verify both ways to write the second set. Only `AF'` can be an operand.
+#[test]
+fn verify_second_set() {
+    for text in ["AF'", "af'", "AF_", "af_"] {
+        assert_eq!(parse(text), Ok(Operand::SecondAccumulator), "{text}");
+    }
+    for name in ["AF_", "bc_", "HL_", "A_", "L_", "F_", "IX", "I", "SP"] {
+        assert!(is_register(name), "{name}");
+    }
+    for name in ["SP_", "IX_", "IXH_", "I_", "NZ_", "BC__", "_", "NZ", "X"] {
+        assert!(!is_register(name), "{name}");
+    }
+    // It is still free for a label.
+    assert!(!is_named_operand("BC_") && is_named_operand("AF_"));
+}

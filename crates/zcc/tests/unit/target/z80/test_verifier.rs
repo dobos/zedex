@@ -177,6 +177,44 @@ fn verify_flags() {
     }
 }
 
+/// Verify that the contents of both sets change places.
+#[test]
+fn verify_second_set() {
+    let source = "bool f(u16 a, u8 b, bool c) { return mix(a, b, c, a); } \
+        [returns(CARRY_)] extern bool mix([register(BC_)] u16 a, \
+        [register(A_)] u8 b, [register(ZERO_)] bool c, \
+        [register(BC)] u16 d);";
+    let (function, code) = generate_source(source);
+    assert_eq!(find_mistake(&function, &code), "");
+    let text = describe_contents(&function, &code);
+    let expected = "; BC = a, E = c, HL = IX-7, A' = b, BC' = a\n";
+    assert!(text.contains(expected), "{text}");
+    let load = Instruction {
+        operation: Operation::Load,
+        operands: vec![RegisterName::A.into(), Operand::Frame(-3)],
+    };
+    let count = Instruction {
+        operation: Operation::Increment,
+        operands: vec![RegisterName::E.into()],
+    };
+    for (old, new, expected) in [
+        // Shorter, and also right: BC goes over with the second EXX.
+        ("EXX", vec![], ""),
+        ("LD C,(IX-2)", vec![], "BC' should hold a, but it holds ?"),
+        ("EX AF,AF'", vec![], "A' should hold b, but it holds ?"),
+        // INC changes the flag.
+        (
+            "LD A,(IX-3)",
+            vec![load, count],
+            "Z' should hold the result before it, but it holds ?",
+        ),
+    ] {
+        let mut changed = code.clone();
+        exchange_instruction(&mut changed, old, &new);
+        assert_eq!(find_mistake(&function, &changed), expected, "{old}");
+    }
+}
+
 /// Verify that something is only known in a loop if all rounds agree.
 #[test]
 fn verify_loops() {

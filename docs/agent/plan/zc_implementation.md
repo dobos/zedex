@@ -326,7 +326,7 @@ that travels as a `u16`.
   inverted first, so -128 to 127 become 0 to 255 in the same order. Not chosen: the flags for sign and overflow, which need two jumps.
 - **A comparison as a value:** `LD A,1`, a jump over `LD A,0` if it is true. `LD` does not change the flags.
 - **Blocks** follow each other in the order of the intermediate code, each with a label if something jumps there. A condition is two jumps, `JP C,.then` and `JP .end`. Leaving out a jump to the next line is the optimizer's work.
-- **Missing** is reported as a gap: `[interrupt]`, `[atreturnaddress]`, the second set of registers and halves of `IX` and `IY` in attributes (9c), more results than registers.
+- **Missing** is reported as a gap: `[interrupt]`, `[atreturnaddress]`, halves of `IX` and `IY` in attributes, more results than registers.
 - **Places are shared (7d).** `(IX+d)` only reaches 128 bytes, and with a place for each temporary value, 77 of 480 random functions needed more. Now values that are never needed at the same time share a place. All 800 functions of the same kind fit. An access costs the same as before.
   - *Which are needed at the same time?* `liveness.rs` goes backwards through each block. Reading a value begins its need, writing it ends it. What the next blocks need at their start is needed at the end of this one; because of loops, this is repeated until nothing changes. Whatever is needed while a value is written is in conflict with it. Registers need the same answer (step 11).
   - *Who gets which place?* In the order of the list, each value takes the highest place without a conflict. This is simple, not always the best.
@@ -977,9 +977,10 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 9c-6 | Texts: `str`, in five steps (see [zc_strings](zc_strings.md)). Steps 1 to 3, the types, the hidden sizes, and copying, joining and comparing, step 4, values in strings and `print` in pieces, and step 5, strings in the debugger. Done | `zcc examples/z80/spectrum/basic48/people.zc -L library --platform z80/spectrum/basic48 --tap FILE` |
 | 9d | The table of places for variables, `pinned`, `register` (D239, D242), one after the other | the same programs with `--locals` |
 | 9e-1 | `asm` in normal functions, see below. Done | `zcc examples/z80/spectrum/speaker.zc --tap FILE`; the same with `--show instructions` |
-| 9e-2 | The second set of registers in attributes of `extern` and `[naked]` functions | |
+| 9e-2 | The second set of registers in attributes of `extern` and `[naked]` functions, see below. Done | `zcc examples/z80/spectrum/bars.zc --show contents`; the same with `--tap FILE` |
+| 9e-3 | `[naked] inline` functions, see below | |
 | later | `[interrupt]` and `[atreturnaddress]`: put off by the owner (2027-01-01) | `calls.zc`, `pointers.zc`, `line_editor.zc` |
-| 10 | `inline`, the rest of sections (`noload`, `[at]` without `extern`), banks: first discuss the block `bank (NAME) { }` with the owner, see [zc_banks](zc_banks.md#agenda-the-block-bank-name--) | the samples run |
+| 10 | `inline` for the other functions, the rest of sections (`noload`, `[at]` without `extern`), banks: first discuss the block `bank (NAME) { }` with the owner, see [zc_banks](zc_banks.md#agenda-the-block-bank-name--) | the samples run |
 | after 10 | Switching banks with function pointers, see below | an example for the 128 |
 | 11 | Optimizations one by one, registers first | code before and after |
 
@@ -1060,8 +1061,33 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 - *`C1013`* also finds blocks inside of loops and conditions.
 - *Measured* by hand with the speaker, 100 clicks: 537,272 T-states with `asm`, 539,119 with a call of a `[naked]` function, so 18 for each click. The program has 158 and 156 bytes.
 - *Checked:* the tapes of all 11 programs that could be compiled before are the same.
-- *Open, asked by the owner:* a variable that `asm` names stays in the frame, also with `--locals pinned` and `register` of 9d. Can attributes control this? Three ways, none decided: `[register(B)]` at the variable, a fixed address at the variable, or attributes at the block that say which variable comes in and goes out in which register (proposed by the agent).
+- *A variable that `asm` names* stays in the frame, also with `--locals pinned` and `register` of 9d. No attribute changes that (D338); see 9e-3.
 - *Possible, not done:* with the names known, a block could count as setting only the variables that it names, instead of all (D181).
+
+**The second set of registers (9e-2, D130, D132, D213, 2027-01-01).** Built, for arguments and results. The example is `bars.zc`. For `BC' = a`, `A' = b` and `HL = c`:
+
+    EXX
+    LD C,(IX-2)      a
+    LD B,(IX-1)
+    LD A,(IX-3)      b
+    EX AF,AF'
+    EXX
+    LD L,(IX-6)      c
+    LD H,(IX-5)
+    CALL f
+
+- *`EXX` comes twice* (choice of the agent): 8 T-states and 2 bytes for each call, and the same for results. With one, `HL'` would be lost in every call that has only `BC_`. Now only what an attribute names changes in the second set. `EX AF,AF'` comes once, as nobody needs `A'`.
+- *BASIC needs `HL'`.* Tried with `bars.zc`: without the two blocks that save it, the machine hangs when the program returns. `zcc` does not warn about `HL_`.
+- *Addresses in the frame* need `HL` and `BC`, so all of them are calculated and pushed first, for both sets.
+- *The verifier* follows both sets, and `--show contents` shows them: `BC' = a`.
+- *`zasm`* accepts `EX AF,AF_`, and `BC_` and others in lists of registers. In other places, these names are still free.
+- *Still missing:* halves of `IX` and `IY` as arguments, and two flags of the same set.
+
+**To do next: `[naked] inline` functions (9e-3, D337, D338).** The idea of the owner, instead of attributes for local variables. Decided: the text is inserted where the function is called, without `CALL` and `RET`; `zcc` never rewrites it; `RET`, `JP` and similar give a warning at most. To discuss:
+
+- *Labels:* inserted twice into one function, `.loop` is there twice. Without changing the text, each copy needs a scope of its own in `zasm`, as macros have.
+- *Function pointers:* a function without `RET` has no address that can be called. Proposed: an error.
+- *A function of a library* with `RET` cannot become `inline` by an `override` with only a name.
 
 **To do, not now: all example programs have to compile and run (owner, 2027-01-01).** Tried 2027-01-01 with the library and the platform `basic48`: 11 of 34 files become a tape.
 

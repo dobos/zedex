@@ -28,7 +28,7 @@ const KEPT: u16 = 0x1234;
 const MAXIMUM_STEPS: usize = 400_000;
 
 /// Routines in assembly for functions that are `extern`.
-const ROUTINES: [(&str, &str); 6] = [
+const ROUTINES: [(&str, &str); 10] = [
     ("invert_carry", "CCF\nRET"),
     // What comes in a flag goes out in the same one.
     ("keep_flags", "RET"),
@@ -46,6 +46,21 @@ const ROUTINES: [(&str, &str); 6] = [
     ),
     // The arguments were in B, C, H and the carry.
     ("join_halves", "LD A,B\nADC A,C\nLD L,A\nRET"),
+    // HL += carry, A' += carry', HL' = BC' + 1, and 1 and 2 more where DE and
+    // DE' point to.
+    (
+        "add_sets",
+        "LD BC,0\nADC HL,BC\nEX DE,HL\nINC (HL)\nEX DE,HL\n\
+         EXX\nEX DE,HL\nINC (HL)\nINC (HL)\nLD H,B\nLD L,C\nINC HL\nEXX\n\
+         EX AF,AF'\nADC A,0\nCP 5\nEX AF,AF'\nRET",
+    ),
+    // B' = E', C' = D', HL' = IX
+    (
+        "cross_sets",
+        "PUSH IX\nEXX\nLD B,E\nLD C,D\nPOP HL\nEXX\nLD IX,7\nRET",
+    ),
+    ("use_second", "RET"),
+    ("read_second", "EXX\nPUSH HL\nEXX\nPOP HL\nRET"),
 ];
 
 /// Generate the code of the only function in a source.
@@ -224,12 +239,17 @@ fn verify_gaps() {
             "a function pointer with arguments in BC, DE, HL and IX",
         ),
         (
-            "void f() { g(1); } extern void g([register(B_)] u8 a);",
-            "the second set of registers, and halves of IX and IY",
+            "void f() { g(1); } extern void g([register(IXL)] u8 a);",
+            "halves of IX and IY",
         ),
         (
             "void f() { g(true, true); } extern void g( \
              [register(CARRY)] bool a, [register(ZERO)] bool b);",
+            "arguments in several flags",
+        ),
+        (
+            "void f() { g(true, true); } extern void g( \
+             [register(CARRY_)] bool a, [register(ZERO_)] bool b);",
             "arguments in several flags",
         ),
         (
@@ -811,7 +831,10 @@ fn verify_routines() {
             assert_eq!(found, *expected, "{arguments:?} in {source}");
         }
     }
-    for flag in ["CARRY", "ZERO", "SIGN", "PARITY"] {
+    for flag in [
+        "CARRY", "ZERO", "SIGN", "PARITY", "CARRY_", "ZERO_", "SIGN_",
+        "PARITY_",
+    ] {
         let source = format!(
             "u8 run(u8 a) {{ return keep_flags(a == 1, 9) ? 10 : 20; }} \
              [returns({flag})] extern bool keep_flags( \
@@ -820,6 +843,99 @@ fn verify_routines() {
         let program = translate_file(&source);
         assert_eq!(run_function(&program, "run", &[1]), 10, "{flag}");
         assert_eq!(run_function(&program, "run", &[0]), 20, "{flag}");
+    }
+}
+
+/// Verify arguments and results in the second set, which only `EXX` and `EX
+/// AF,AF'` reach.
+#[test]
+fn verify_second_set() {
+    for (source, calls) in [
+        // Values, addresses in the frame and flags, in both sets.
+        (
+            "u16 run(u16 a, u16 b, u8 c, bool d) { u16 g; u8 h; bool i; \
+             u16 sum = add_sets(a, b, &a, &b, c, d, !d, out g, out h, out i); \
+             return sum + (g << 1) + ((u16)h << 2) + (a << 3) + (b << 4) \
+             + (i ? 0x4000 : 0); } \
+             [returns(HL), changes(AF, BC, DE, BC_, DE_)] \
+             extern u16 add_sets([register(HL)] u16 a, \
+             [register(BC_)] u16 b, [register(DE)] u16* p, \
+             [register(DE_)] u16* q, [register(A_)] u8 c, \
+             [register(CARRY_)] bool d, [register(CARRY)] bool e, \
+             [register(HL_)] out u16 g, [register(A_)] out u8 h, \
+             [register(ZERO_)] out bool i);",
+            &[
+                (&[0x10, 0x20, 4, 1][..], 0x10 + 0x42 + 20 + 0x2A8 + 0x4000),
+                (&[0x10, 0x20, 4, 0], 0x11 + 0x42 + 16 + 0x2A8),
+            ][..],
+        ),
+        // Halves, together with an index register that changes.
+        (
+            "u16 run(u8 a, u8 b, u16 c) { u8 d; u16 e; u16 f; \
+             u8 g = cross_sets(a, b, c, 1, out d, out e, out f); \
+             return ((u16)g << 8) + ((u16)d << 4) + e + f; } \
+             [returns(B_), changes(AF, IX)] extern u8 cross_sets( \
+             [register(D_)] u8 a, [register(E_)] u8 b, [register(IX)] u16 c, \
+             [stack] u16 more, [register(C_)] out u8 d, \
+             [register(HL_)] out u16 e, [register(IX)] out u16 f);",
+            &[(&[2, 3, 0x1000], 0x1327)],
+        ),
+        // What no attribute names is as before, here HL'.
+        (
+            "u16 run(u16 a) { use_second(a, 1); u8 b; \
+             u8 c = change_second(a, &b); return read_second(); } \
+             [changes(AF)] extern void use_second([register(HL_)] u16 a, \
+             [register(A_)] u8 b); \
+             [naked, returns(C_), changes(BC_)] u8 change_second( \
+             [register(BC_)] u16 a, [register(DE_)] u8* p) { asm { \n\
+             EXX \n INC C \n EXX \n RET \n } } \
+             [changes(HL)] extern u16 read_second();",
+            &[(&[0x2758], 0x2758)],
+        ),
+        // A function of our own, with the names of ZC, called in both ways.
+        (
+            "[returns(A_)] function u8 Change( \
+             [register(A_)] u8 a, [register(HL_)] u16 b); \
+             u8 run(u8 a) { Change f = invert; \
+             return f(a, 1) + (invert(a, 3) << 1); } \
+             [naked, returns(A_)] u8 invert([register(A_)] u8 a, \
+             [register(HL_)] u16 b) { asm { \n\
+             EX AF,AF_ \n EXX \n XOR L \n EXX \n EX AF,AF_ \n RET \n } }",
+            &[(&[0x10], 0x11 + 0x26)],
+        ),
+    ] {
+        let program = translate_file(source);
+        for (arguments, expected) in calls {
+            let found = run_function(&program, "run", arguments);
+            assert_eq!(found, *expected, "{arguments:?} in {source}");
+        }
+    }
+}
+
+/// Verify what a call changes: what the source lists, and where the results
+/// are.
+#[test]
+fn verify_changes() {
+    use effects::{A, B, C, F};
+    for (returns, flag, expected) in [
+        ("BC", "CARRY", A | F | B | C),
+        ("BC_", "CARRY", A | F | (B | C) << SECOND),
+        ("BC", "ZERO_", A | F | B | C | F << SECOND),
+        ("BC_", "ZERO_", A | F | (B | C | F) << SECOND),
+    ] {
+        let source = format!(
+            "void f() {{ bool b; u16 a = g(out b); }} \
+             [returns({returns}), changes(AF)] \
+             extern u16 g([register({flag})] out bool b);"
+        );
+        let program = translate_file(&source);
+        let function = program.functions[0].as_ref().unwrap();
+        let code = generate_function(function).unwrap();
+        let changes = code.lines.iter().find_map(|line| match line {
+            Line::Claim(Claim::Calls(_, changes)) => Some(*changes),
+            _ => None,
+        });
+        assert_eq!(changes, Some(expected), "{returns} {flag}");
     }
 }
 

@@ -59,6 +59,8 @@ pub enum Operation {
     Load,
     /// `EX`: both change places.
     Exchange,
+    /// `EXX`: `BC`, `DE` and `HL` change places with those of the second set.
+    ExchangeSets,
     /// `PUSH`: a register goes to the stack.
     Push,
     /// `POP`: a register comes from the stack.
@@ -125,6 +127,8 @@ pub enum Operand {
     Label(String),
     /// When to jump.
     Condition(Condition),
+    /// A register or a condition of the second set: `AF'`.
+    Second(Box<Operand>),
 }
 
 /// A condition is a question to the flags. Behind a subtraction, they know how
@@ -218,6 +222,19 @@ pub struct Code {
     pub frame: Frame,
 }
 
+impl Operand {
+    /// Build an operand of the second set.
+    ///
+    /// # Arguments
+    /// * `first` - The one with the same name in the first set.
+    ///
+    /// # Returns
+    /// The operand.
+    pub fn build_second(first: impl Into<Self>) -> Self {
+        Self::Second(Box::new(first.into()))
+    }
+}
+
 impl From<Value> for Content {
     fn from(value: Value) -> Self {
         Self::Value(value)
@@ -235,6 +252,7 @@ impl Display for Operation {
         formatter.write_str(match self {
             Self::Load => "LD",
             Self::Exchange => "EX",
+            Self::ExchangeSets => "EXX",
             Self::Push => "PUSH",
             Self::Pop => "POP",
             Self::Add => "ADD",
@@ -274,6 +292,7 @@ impl Display for Operand {
                 write!(formatter, "{name}{distance:+}")
             }
             Self::Label(name) => write!(formatter, ".{name}"),
+            Self::Second(operand) => write!(formatter, "{operand}'"),
             Self::Condition(condition) => {
                 formatter.write_str(match condition {
                     Condition::Zero => "Z",

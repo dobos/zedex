@@ -56,7 +56,7 @@
 
 use std::collections::BTreeSet;
 
-use zasm::target::z80::effects::{self, IXH, IXL, IYH, IYL};
+use zasm::target::z80::effects::{self, IXH, IXL, IYH, IYL, SECOND};
 
 use super::assembly::read_assembly;
 use super::convention::{Slot, assign_slots, get_pair, get_parts};
@@ -111,6 +111,58 @@ struct Test {
     condition: Condition,
     /// The number of the result, for claims.
     work: usize,
+}
+
+/// A loading is what the registers of one set get together. `IX` and `IY` are
+/// not in it.
+#[derive(Default)]
+struct Loading {
+    /// Addresses that are calculated, which needs `HL` and `BC`.
+    calculated: Vec<(RegisterName, Value)>,
+    /// Flags, each with its `bool`.
+    flags: Vec<(Condition, Value)>,
+    /// Values that only need their own register.
+    simple: Vec<(RegisterName, Value)>,
+}
+
+impl Loading {
+    /// Check whether `EXX` concerns it.
+    ///
+    /// # Returns
+    /// True for everything but `A` and the flags.
+    fn has_pair(&self) -> bool {
+        let mut values = self.calculated.iter().chain(&self.simple);
+        values.any(|(register, _)| *register != A)
+    }
+
+    /// Check whether `EX AF,AF'` concerns it.
+    ///
+    /// # Returns
+    /// True if `A` or a flag gets something.
+    fn has_accumulator(&self) -> bool {
+        let mut values = self.calculated.iter().chain(&self.simple);
+        !self.flags.is_empty() || values.any(|(register, _)| *register == A)
+    }
+
+    /// Verify that the values do not get in the way of each other.
+    ///
+    /// # Errors
+    /// Fails with what is missing.
+    fn verify(&self) -> Result<(), &'static str> {
+        let values = &self.calculated;
+        let has_pair_twice = values.iter().enumerate().any(|(index, a)| {
+            let mut others = values[..index].iter();
+            others.any(|b| get_pair(a.0) == get_pair(b.0))
+        });
+        let has_byte = values.iter().any(|(register, _)| *register == A);
+        if has_pair_twice || (has_byte && !self.flags.is_empty()) {
+            return Err("two values that need the same register");
+        }
+        if self.flags.len() > 1 {
+            return Err("arguments in several flags");
+        }
+        Ok(())
+    }
 }
 
 /// Check whether an operator has to be a call of a function.
@@ -623,9 +675,8 @@ impl Generator<'_> {
         let mut loaded = vec![];
         let mut stacked = vec![];
         for ((argument, slot), size) in arguments.iter().zip(slots).zip(sizes) {
-            match (argument, slot) {
-                (CallArgument::Value(value), Slot::Register(_))
-                | (CallArgument::Value(value), Slot::Flag(_)) => {
+            match argument {
+                CallArgument::Value(value) if slot != Slot::Stack => {
                     loaded.push((slot, *value));
                 }
                 _ => stacked.push((*argument, size)),
@@ -734,6 +785,9 @@ impl Generator<'_> {
     /// Every register and flag can have a result. So first come only
     /// instructions that change nothing else. If `IX` has a result, it changes
     /// places with the saved one, and the result comes from the stack later.
+    ///
+    /// Those of the second set are last. `EXX` comes twice, so that the program
+    /// gets its own second set back: BASIC needs `HL'`.
     fn store_results(
         &mut self,
         results: &[(Slot, usize)],
@@ -742,8 +796,22 @@ impl Generator<'_> {
     ) {
         let mut registers = vec![];
         let mut flags = vec![];
+        let mut second_registers = vec![];
+        let mut second_flags = vec![];
         for (slot, target) in results {
             match slot {
+                Slot::SecondRegister(register) => {
+                    let second = Operand::build_second(*register);
+                    self.announce(second, Value::Variable(*target));
+                    second_registers.push((*register, *target));
+                }
+                Slot::SecondFlag(condition) => {
+                    let condition = *condition;
+                    let flag = Operand::Condition(condition);
+                    let second = Operand::build_second(flag);
+                    let work = self.announce_work(second);
+                    second_flags.push((Test { condition, work }, *target));
+                }
                 Slot::Register(register) => {
                     self.announce(*register, Value::Variable(*target));
                     registers.push((*register, *target));
@@ -790,6 +858,32 @@ impl Generator<'_> {
             self.answer_test(test);
             self.store_result(target);
         }
+        let (bytes, others): (Vec<_>, Vec<_>) = second_registers
+            .into_iter()
+            .partition(|(register, _)| *register == A);
+        if !others.is_empty() {
+            self.add(Operation::ExchangeSets, []);
+            for (register, target) in others {
+                self.store_register(register, target);
+            }
+            self.add(Operation::ExchangeSets, []);
+        }
+        if !bytes.is_empty() || !second_flags.is_empty() {
+            self.exchange_accumulators();
+        }
+        for (register, target) in bytes {
+            self.store_register(register, target);
+        }
+        for (test, target) in second_flags {
+            self.answer_test(test);
+            self.store_result(target);
+        }
+    }
+
+    /// Exchange `A` and the flags with those of the second set.
+    fn exchange_accumulators(&mut self) {
+        let second = Operand::build_second(RegisterName::AF);
+        self.add(Operation::Exchange, [RegisterName::AF.into(), second]);
     }
 
     /// Load several values into their slots.
@@ -807,9 +901,24 @@ impl Generator<'_> {
     ///
     /// 1. An address in the frame is calculated with `HL` and `BC`. These wait
     ///    on the stack until all of them are there.
-    /// 2. A flag needs `A`.
-    /// 3. `LD` for the simple ones.
-    /// 4. `IX` and `IY` at the end, because then the frame is out of reach.
+    /// 2. The second set, with the steps 3 and 4. `EXX` comes before and behind
+    ///    it, so only registers with a value change. BASIC needs `HL'`.
+    /// 3. A flag needs `A`.
+    /// 4. `LD` for the simple ones.
+    /// 5. `IX` and `IY` at the end, because then the frame is out of reach.
+    ///
+    /// For `BC' = a`, `A' = b` and `HL = c`:
+    ///
+    /// ```text
+    /// EXX
+    /// LD C,(IX-2)      a
+    /// LD B,(IX-1)
+    /// LD A,(IX-3)      b
+    /// EX AF,AF'
+    /// EXX
+    /// LD L,(IX-6)      c
+    /// LD H,(IX-5)
+    /// ```
     fn load_slots(
         &mut self,
         wanted: &[(Slot, Value)],
@@ -817,17 +926,20 @@ impl Generator<'_> {
         let is_byte = |register| get_pair(register) != register;
         let is_index = |register| [IX, IY].contains(&register);
         let mut last = vec![];
-        let mut calculated = vec![];
-        let mut flags = vec![];
-        let mut simple = vec![];
+        let mut first = Loading::default();
+        let mut second = Loading::default();
         for (slot, value) in wanted {
+            let (set, slot) = match slot.find_first() {
+                Some(slot) => (&mut second, slot),
+                None => (&mut first, *slot),
+            };
             let (register, value) = match slot {
-                Slot::Register(register) => (*register, *value),
+                Slot::Register(register) => (register, *value),
                 Slot::Flag(condition) => {
-                    flags.push((*condition, *value));
+                    set.flags.push((condition, *value));
                     continue;
                 }
-                Slot::Stack => unreachable!("this was pushed already"),
+                _ => unreachable!("this was pushed already"),
             };
             let is_calculated = match value {
                 Value::Address(index, _) => {
@@ -838,24 +950,17 @@ impl Generator<'_> {
             if is_index(register) {
                 last.push((register, value));
             } else if is_calculated {
-                calculated.push((register, value));
+                set.calculated.push((register, value));
             } else {
-                simple.push((register, value));
+                set.simple.push((register, value));
             }
         }
-        let has_pair_twice = calculated.iter().enumerate().any(|(index, a)| {
-            let mut others = calculated[..index].iter();
-            others.any(|b| get_pair(a.0) == get_pair(b.0))
-        });
-        let has_byte = calculated.iter().any(|(register, _)| *register == A);
-        if has_pair_twice || (has_byte && !flags.is_empty()) {
-            return Err("two values that need the same register");
-        }
-        if flags.len() > 1 {
-            return Err("arguments in several flags");
-        }
+        first.verify()?;
+        second.verify()?;
 
-        if let ([(HL, value)], true) = (&calculated[..], wanted.len() == 1) {
+        if let ([(HL, value)], true) =
+            (&first.calculated[..], wanted.len() == 1)
+        {
             self.load_word(HL, *value);
             self.assert_content(HL, *value);
             return Ok(());
@@ -864,7 +969,9 @@ impl Generator<'_> {
             self.load_word(HL, *value);
             self.add(Operation::Push, [HL.into()]);
         }
-        for (register, value) in &calculated {
+        for (register, value) in
+            first.calculated.iter().chain(&second.calculated)
+        {
             self.load_word(HL, *value);
             if matches!(register, A | B | D | H) {
                 // It is the upper half of its pair.
@@ -872,34 +979,70 @@ impl Generator<'_> {
             }
             self.add(Operation::Push, [HL.into()]);
         }
-        for (register, _) in calculated.iter().rev() {
-            self.add(Operation::Pop, [get_pair(*register).into()]);
+        if second.has_pair() {
+            self.add(Operation::ExchangeSets, []);
         }
-        let flags = flags.into_iter().map(|(condition, value)| {
-            let work = self.load_flag(condition, value);
-            Test { condition, work }
-        });
-        let flags: Vec<_> = flags.collect();
-        for (register, value) in simple {
-            if is_byte(register) {
-                self.load_byte(register, value);
-            } else {
-                self.load_word(register, value);
-            }
+        let second_flags = self.load_set(&second);
+        if second.has_accumulator() {
+            self.exchange_accumulators();
         }
+        if second.has_pair() {
+            self.add(Operation::ExchangeSets, []);
+        }
+        let first_flags = self.load_set(&first);
         for (register, _) in last.iter().rev() {
             self.add(Operation::Pop, [(*register).into()]);
         }
         for (slot, value) in wanted {
-            if let Slot::Register(register) = slot {
-                self.assert_content(*register, *value);
+            match slot {
+                Slot::Register(register) => {
+                    self.assert_content(*register, *value);
+                }
+                Slot::SecondRegister(register) => {
+                    let second = Operand::build_second(*register);
+                    self.assert_content(second, *value);
+                }
+                _ => {}
             }
         }
-        for test in flags {
+        for test in first_flags {
             let condition = Operand::Condition(test.condition);
             self.assert_content(condition, Content::Work(test.work));
         }
+        for test in second_flags {
+            let condition = Operand::Condition(test.condition);
+            let second = Operand::build_second(condition);
+            self.assert_content(second, Content::Work(test.work));
+        }
         Ok(())
+    }
+
+    /// Load the values of one set of registers, except `IX` and `IY`.
+    ///
+    /// # Arguments
+    /// * `set` - The values. The calculated ones are on the stack, the last
+    ///   one on top.
+    ///
+    /// # Returns
+    /// The flags with their claims.
+    fn load_set(&mut self, set: &Loading) -> Vec<Test> {
+        for (register, _) in set.calculated.iter().rev() {
+            self.add(Operation::Pop, [get_pair(*register).into()]);
+        }
+        let flags = set.flags.iter().map(|(condition, value)| {
+            let work = self.load_flag(*condition, *value);
+            let condition = *condition;
+            Test { condition, work }
+        });
+        let flags = flags.collect();
+        for (register, value) in &set.simple {
+            if get_pair(*register) == *register {
+                self.load_word(*register, *value);
+            } else {
+                self.load_byte(*register, *value);
+            }
+        }
+        flags
     }
 
     /// Set a flag if a `bool` is true, otherwise clear it.
@@ -1675,7 +1818,8 @@ fn find_jump_register(slots: &[Slot]) -> Result<RegisterName, &'static str> {
             Slot::Register(other) => {
                 get_parts(*other) & get_parts(*register) == 0
             }
-            Slot::Flag(_) | Slot::Stack => true,
+            // The jump needs nothing of the second set.
+            _ => true,
         })
     };
     let free = JUMPING.into_iter().find(is_free);
@@ -1718,6 +1862,8 @@ fn find_changes(convention: &Convention, results: &[Slot]) -> u64 {
         Slot::Register(register) => get_parts(*register),
         // An instruction never changes only one flag.
         Slot::Flag(_) => effects::F,
+        Slot::SecondRegister(register) => get_parts(*register) << SECOND,
+        Slot::SecondFlag(_) => effects::F << SECOND,
         Slot::Stack => 0,
     });
     let listed = listed.iter().map(|register| register.parts);

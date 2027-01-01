@@ -29,6 +29,8 @@ fn describe_slots(values: &[&str]) -> Result<String, &'static str> {
     let names = slots.iter().map(|slot| match slot {
         Slot::Register(register) => format!("{register:?}"),
         Slot::Flag(condition) => format!("{condition:?}"),
+        Slot::SecondRegister(register) => format!("{register:?}'"),
+        Slot::SecondFlag(condition) => format!("{condition:?}'"),
         Slot::Stack => "-".to_string(),
     });
     Ok(names.collect::<Vec<_>>().join(" "))
@@ -53,6 +55,9 @@ fn verify_registers() {
         (&["1 stack", "1", "2 stack", "2"], "- A - HL"),
         (&["1 CARRY", "2 IX", "1"], "Carry IX A"),
         (&["1 ZERO", "1 SIGN", "1 PARITY"], "Zero Sign ParityEven"),
+        // The second set takes nothing away from the first one.
+        (&["2 HL_", "2", "1 A_", "1", "1 L_"], "HL' HL A' A L'"),
+        (&["1 CARRY_", "1 ZERO_", "1"], "Carry' Zero' A"),
     ] {
         assert_eq!(describe_slots(values).as_deref(), Ok(expected));
     }
@@ -64,7 +69,5 @@ fn verify_gaps() {
     let registers = list_registers().filter(|name| name.width.is_some());
     let missing = registers.filter(|name| find_slot(name).is_err());
     let missing: Vec<_> = missing.map(|register| register.name).collect();
-    let expected = "IXH IXL IYH IYL A_ B_ C_ D_ E_ H_ L_ BC_ DE_ HL_ CARRY_ \
-                    ZERO_ SIGN_ PARITY_";
-    assert_eq!(missing.join(" "), expected);
+    assert_eq!(missing.join(" "), "IXH IXL IYH IYL");
 }

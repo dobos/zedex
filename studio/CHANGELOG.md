@@ -1,5 +1,9 @@
 # Changes
 
+## 0.10.3
+
+- Assembly: `AF_` has the color of a register, as `AF'`.
+
 ## 0.10.2
 
 - ZC: colors for sections with attributes, `[at(0x8000), size(0x4000)] section PROGRAM;`, and for `[!default]` at an `override`.
