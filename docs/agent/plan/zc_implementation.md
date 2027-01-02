@@ -328,7 +328,7 @@ that travels as a `u16`.
   inverted first, so -128 to 127 become 0 to 255 in the same order. Not chosen: the flags for sign and overflow, which need two jumps.
 - **A comparison as a value:** `LD A,1`, a jump over `LD A,0` if it is true. `LD` does not change the flags.
 - **Blocks** follow each other in the order of the intermediate code, each with a label if something jumps there. A condition is two jumps, `JP C,.then` and `JP .end`. Leaving out a jump to the next line is the optimizer's work.
-- **Missing** is reported as a gap: `[interrupt]`, `[atreturnaddress]`, halves of `IX` and `IY` in attributes, more results than registers.
+- **Missing** is reported as a gap: `[atreturnaddress]`, halves of `IX` and `IY` in attributes, more results than registers.
 - **Places are shared (7d).** `(IX+d)` only reaches 128 bytes, and with a place for each temporary value, 77 of 480 random functions needed more. Now values that are never needed at the same time share a place. All 800 functions of the same kind fit. An access costs the same as before.
   - *Which are needed at the same time?* `liveness.rs` goes backwards through each block. Reading a value begins its need, writing it ends it. What the next blocks need at their start is needed at the end of this one; because of loops, this is repeated until nothing changes. Whatever is needed while a value is written is in conflict with it. Registers need the same answer (step 11).
   - *Who gets which place?* In the order of the list, each value takes the highest place without a conflict. This is simple, not always the best.
@@ -985,13 +985,14 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 9e-1 | `asm` in normal functions, see below. Done | `zcc examples/z80/spectrum/speaker.zc --tap FILE`; the same with `--show instructions` |
 | 9e-2 | The second set of registers in attributes of `extern` and `naked` functions, see below. Done | `zcc examples/z80/spectrum/bars.zc --show contents`; the same with `--tap FILE` |
 | 9e-3 | `naked inline` functions, and `naked` as a word instead of an attribute, see below. Done | `zcc examples/z80/spectrum/stripes.zc --show contents`; the same with `--tap` |
-| later | `[interrupt]` and `[atreturnaddress]`: put off by the owner (2027-01-01) | `calls.zc`, `pointers.zc`, `line_editor.zc` |
+| later | `[atreturnaddress]`: put off by the owner (2027-01-01) | `calls.zc`, `pointers.zc`, `line_editor.zc` |
 | 10.1 | `[destroys]` and `[restores]` instead of `[changes]`, see below. Done | `zcc examples/z80/registers.zc`, `zcc examples/z80/function_types.zc` for the messages; `zcc examples/z80/spectrum/stripes.zc --show contents` |
 | 10.2 | `[at]` without `extern`, see below. Done | `zcc examples/z80/spectrum/basic48/ticks.zc -L library --platform z80/spectrum/basic48 --listing FILE`; the same with `--tap` |
 | 10.3 | `extern section` instead of `noload` (D346): variables in it get addresses, nothing is stored. Done | `zcc examples/z80/spectrum/second_screen.zc -L library --platform z80/spectrum --tap FILE` |
 | 10.4a | `MEMORY_TABLE` and `set_memory` for variables in `extern` sections (D352). Done | `zcc examples/z80/spectrum/line_editor.zc -L library --platform z80/spectrum --assembly FILE`, and there the end of the section `ROM` |
 | 10.4b | A ROM begins with `reboot` (then `start`) and goes on with `boot`, see [zc_rom](zc_rom.md). Done | `zcc examples/z80/spectrum/line_editor.zc -L library --platform z80/spectrum --output target/editor.rom`, then `spectrum48 --rom target/editor.rom --display web` |
 | 10.4c | `<boot.zc>` in the library: what the hardware jumps to (D355, D356). Done | the same as 10.4b; `--listing FILE` shows the addresses |
+| 10.4d | `[interrupt]` in three steps (D357 to D362): `place ..., jump` in `zasm`, done; registers, the end and inherited attributes in `zcc`, done; the library and an example, open | `zcc FILE --assembly FILE` with the example in [zc_rom](zc_rom.md#interrupt-functions-interrupt) |
 | 10.5 | Normal `inline` functions are inserted, and their address can be taken (D342) | code before and after |
 | after 10.5 | Banks: first discuss the block `bank (NAME) { }` with the owner, see [zc_banks](zc_banks.md#agenda-the-block-bank-name--) | the samples run |
 | after 10 | Switching banks with function pointers, see below | an example for the 128 |
@@ -1129,6 +1130,16 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 - *Known:* if a section with bytes lies behind an `extern` one, the tape or ROM file goes through and has zeros there.
 - *Not built, on purpose:* a warning that nobody sets the variables (D352).
 
+**Done: `[interrupt]` in `zcc` (D357, D358, D360 to D362).**
+
+- *Inherited attributes:* `inheritance.rs` copies them when all files are read, before the checker. So nothing else has to know about it. Only `[at]` and `[section]` are still handled by `checker/sections.rs`, as their values can use names of the other file.
+- *Registers:* `target/z80/interrupts.rs` generates all other functions first, as their code shows what they change. Then it follows the calls from each interrupt function, also in circles, and puts a `PUSH` in front of everything and a `POP` at the end.
+- *The second set* is reached by `PUSH` only after an exchange. So `EX AF,AF'` and `EXX` stand between the two rows of `PUSH`, and the sets stay exchanged while the function runs.
+- *The verifier* has one more fact for each register: "as it was when the interrupt came". All have to be there again at the end.
+- *Tests:* the handlers run on the emulated Z80 with a value in every register, also as a real NMI. Two whole programs run on the emulated Spectrum: a ROM with a short and a long handler, and `IM 2` from a tape.
+- *Found by a deliberate mistake:* `[destroys(E)] void g() { small = 5; asm { LD E,1 } }` also changes `A` and `HL`, and the interrupt function only saved `DE`. Now the code around the block counts, too. *Open:* the same function behind a pointer with `[destroys(E)]`, where nobody can look into it.
+- *Not built:* `[reserves(IY)]` (D243), and D205, which only matters with an optimizer.
+
 **Done: an `override` with a block keeps the place (owner, D348).** `[at]` and `[section]` stay, as in an `override` with only a name. Found with an interrupt routine: without this, it moved away from 0x0038 without a message.
 
 - *How:* `overridden_functions` has the old function for each new one. `select_places` in `checker/sections.rs` is used for both kinds of `override`.
@@ -1142,6 +1153,18 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 - *Open:* variables, because their `override` only has a name; a function of the header that the ROM forgets to override, which gives no message yet; who chooses the addresses, or a table of jumps; a way to say that the memory of the ROM is taken.
 
 **To do, long term: compression (owner, 2027-01-02, D353).** Put aside. Perhaps a routine in the ROM that unpacks images for user programs. The facts are in [zc_rom](zc_rom.md#5-compression).
+
+**To do, not now: integration tests in a tree of targets (owner, 2027-01-02).** Some tests in `crates/zcc/tests/integration` are for the Spectrum alone. They get a tree like that of the targets, for example `target/z80/spectrum.rs`. Not every test has to exist for every platform, as the main goal is coverage.
+
+- Today: `spectrum` needs the whole machine. `arithmetic`, `random` and `strings` only need the processor. The rest needs neither, except for single samples.
+- [structure](../../structure.md#tests) says that tests of a whole program are at the top, and has to change, too.
+
+**To discuss: a block in which no interrupt comes (owner, 2027-01-02).** Something like `lock` in C#, to protect variables that an interrupt function changes, too (D359). Questions:
+
+- Are interrupts always on afterwards, or as they were before? The second is right in a block inside of a block and in a function that is called with interrupts off, but needs `LD A,I`, `PUSH AF` and more bytes.
+- What do `return`, `break`, `continue` and `goto` out of the block do? They have to switch interrupts on again.
+- What is it called? `lock` has an object in C#, and here there is none.
+- The general part only knows the block. How it is done belongs to the target.
 
 **To do: the best tiling of a section (owner, 2027-01-01).** If some functions have fixed addresses, the rest goes into the first gap that is large enough, in the order of the source. Find out whether a smarter order leaves fewer gaps. See [optimizations](optimizations.md#the-best-tiling-of-a-section).
 
@@ -1181,7 +1204,7 @@ Proposed, not decided: a local name only collides with global names of its own f
 
 - The other function with this name is gone, for the whole program, also for calls inside of the library, from its assembly, and for operators (`multiply_u8`).
 - Exactly one function with `override` and exactly one without it. Anything else is an error, so the order of the files never matters. This keeps the reason for D116: never a silent choice. None without: `C0505`. Two with: `C0502`.
-- The new function has to fit the calls of the old one: types, registers of the parameters and of the result, `[noreturn]`, otherwise it is `C0601` (`find_call_difference` in `function_types.rs`). `[interrupt]` has to be at both or at none.
+- The new function has to fit the calls of the old one: types, registers of the parameters and of the result, `[noreturn]`, otherwise it is `C0601` (`find_call_difference` in `function_types.rs`). `[interrupt]` is inherited, and `[!interrupt]` takes it away; `[interrupt]` over a normal function is `C0601`, because the program may call it (D361).
 - *`[destroys]` does not have to match* (owner, 2027-01-01, D328): for direct calls from ZC, the compiler looks at the new function. Assembly relies on the old registers: `divide_i8` has the signs in `D` and `E` while it calls `divide_u8`. Tried: a `divide_u8` in ZC that uses a `u16` changes `DE`, and `-9 / 2` is 4. Besides, the `[destroys]` of `divide_i8` itself is not true any more, so its callers in ZC can go wrong, too. So there is the warning `C1013` if the new function changes more and the name is in the assembly of a function that is left. It looks for the name as a word, outside of comments, and only in blocks directly in the function; with `asm` in other functions (9e), nested ones have to be added.
 - What to do about it is open, see "To discuss: overrides that assembly calls" above.
 - *How:* `checker/overrides.rs`, right behind round 1, before any name is looked up. First all names move to the new functions, then each is compared with its old one: a type such as `u8[get_size()]` can depend on a function that is replaced. Later parts of the compiler know nothing about it.

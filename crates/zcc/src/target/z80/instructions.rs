@@ -111,6 +111,28 @@ pub enum Operation {
     Call,
     /// `RET`: go back to the caller.
     Return,
+    /// `EI`: allow interrupts, but only behind the next instruction.
+    EnableInterrupts,
+    /// `RETI`: go back to what was interrupted. Devices can see it.
+    ReturnFromInterrupt,
+    /// `RETN`: the same for the interrupt that `DI` does not stop. Others are
+    /// allowed afterwards if they were before.
+    ReturnFromForcedInterrupt,
+}
+
+impl Operation {
+    /// Check whether the function ends here.
+    ///
+    /// # Returns
+    /// True for each kind of `RET`.
+    pub fn is_return(self) -> bool {
+        matches!(
+            self,
+            Self::Return
+                | Self::ReturnFromInterrupt
+                | Self::ReturnFromForcedInterrupt
+        )
+    }
 }
 
 /// An operand is what an instruction works with.
@@ -195,6 +217,9 @@ pub enum Claim {
     /// takes so many bytes from the stack, which the function can change, and
     /// changes these parts of the processor.
     Calls(i64, u64),
+    /// The lines of an `asm` block follow. All together change at most these
+    /// parts of the processor.
+    Assembles(u64),
     /// The next instruction is `LDIR`. It copies at most so many bytes.
     Copies(i64),
 }
@@ -226,6 +251,9 @@ pub struct Code {
     pub lines: Vec<Line>,
     /// Where its variables are.
     pub frame: Frame,
+    /// How many words it pushes before its frame, to save registers. Only
+    /// interrupt functions do this.
+    pub saved: i64,
 }
 
 impl Operand {
@@ -282,6 +310,9 @@ impl Display for Operation {
             Self::CountDown => "DJNZ",
             Self::Call => "CALL",
             Self::Return => "RET",
+            Self::EnableInterrupts => "EI",
+            Self::ReturnFromInterrupt => "RETI",
+            Self::ReturnFromForcedInterrupt => "RETN",
         })
     }
 }

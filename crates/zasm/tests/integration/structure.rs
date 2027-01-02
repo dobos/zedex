@@ -120,6 +120,102 @@ fn verify_bytes() {
     }
 }
 
+/// Verify that a part that does not fit at its address is replaced by a jump.
+#[test]
+fn verify_moved_places() {
+    let section = "section s, start = 4, size = 16\n";
+    let cases: [(&str, &[u8]); 8] = [
+        // It fits exactly, up to the next address or the end of the section.
+        (
+            "place 6, jump\nbyte 1, 1, 1\nend\nplace 9\nbyte 2\nend",
+            &[0, 0, 1, 1, 1, 2],
+        ),
+        (
+            "place 17, JUMP\nbyte 1, 1, 1\nend",
+            &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1],
+        ),
+        // One byte more, and the bytes behind the jump are used by others.
+        (
+            "place 4, jump\nbyte 1, 1, 1, 1, 1, 1\nend\nplace 9\nbyte 2\nend\n\
+             place\nbyte 3\nend",
+            &[0xC3, 10, 0, 3, 0, 2, 1, 1, 1, 1, 1, 1],
+        ),
+        // Two behind each other: only the first has too little room.
+        (
+            "place 4, jump\nbyte 1, 1, 1, 1\nend\nplace 7, jump\n\
+             byte 2, 2\nend",
+            &[0xC3, 9, 0, 2, 2, 1, 1, 1, 1],
+        ),
+        // Both are too long.
+        (
+            "place 4, jump\nbyte 1, 1, 1, 1\nend\nplace 7, jump\n\
+             byte 2, 2, 2, 2\nend\nplace 10\nbyte 3\nend",
+            &[0xC3, 11, 0, 0xC3, 15, 0, 3, 1, 1, 1, 1, 2, 2, 2, 2],
+        ),
+        // The size is only known after an optional routine is used.
+        (
+            "place 4, jump\noptional proc foo\nspace 4, 1\nend\nend\n\
+             place 7\nword foo\nend",
+            &[0xC3, 9, 0, 9, 0, 1, 1, 1, 1],
+        ),
+        // Lines outside of any place also end the room.
+        (
+            "place 4, jump\nbyte 1, 1, 1, 1\nend\norg 7\nbyte 2",
+            &[0xC3, 8, 0, 2, 1, 1, 1, 1],
+        ),
+        // Nothing to place.
+        ("place 6, jump\nend\nbyte 1", &[1]),
+    ];
+    for (source, expected) in cases {
+        let image = assemble_text(&format!("{section}{source}")).image.unwrap();
+        assert_eq!(image.start, 4, "{source}");
+        assert_eq!(image.bytes, expected, "{source}");
+    }
+    // The same line in a macro is another place each time.
+    let program = assemble_text(
+        "section s, start = 0, size = 32\nmacro entry address, size\n\
+         place address, jump\nspace size, 1\nend\nend\n\
+         entry 0, 5\nentry 4, 2\nplace 8\nbyte 2\nend",
+    );
+    let bytes = program.image.unwrap().bytes;
+    assert_eq!(bytes, [0xC3, 9, 0, 0, 1, 1, 0, 0, 2, 1, 1, 1, 1, 1]);
+    // What another section has at these addresses does not count.
+    let program = assemble_text(
+        "section one, start = 0, size = 9\n\
+         section two, start = 0, size = 9, file = \"two.bin\"\n\
+         place 2\nbyte 2\nend\nsection one\nplace 0, jump\n\
+         byte 1, 1, 1, 1\nend",
+    );
+    assert_eq!(program.image.unwrap().bytes, [1, 1, 1, 1]);
+    for (source, expected) in [
+        // Without the word, it is an error.
+        (
+            "place 4\nbyte 1, 1\nend\nplace 5\nbyte 2\nend",
+            "6: error Z0607",
+        ),
+        // There is not even room for the jump.
+        (
+            "place 4, jump\nspace 3, 1\nend\nplace 6\nbyte 2\nend",
+            "6: error Z0607: this needs the same memory as test.asm:2",
+        ),
+        ("place 18, jump\nspace 3, 1\nend", "2: error Z0606"),
+        ("place 3, jump\nend", "2: error Z0602"),
+        ("place 5, foo\nend", "2: error Z0106"),
+        ("place 5, jump, jump\nend", "2: error Z0106"),
+        ("place , jump\nend", "2: error Z0401"),
+        (
+            "section v, start = 30, size = 9, extern\nplace 31, jump\nend",
+            "3: error Z0609",
+        ),
+    ] {
+        let source = format!("{section}{source}");
+        let errors = assemble_files(&source, "").expect_err(&source);
+        let text = errors[0].to_string();
+        let expected = format!("test.asm:{expected}");
+        assert!(text.starts_with(&expected), "{source}: {text}");
+    }
+}
+
 /// Verify that lines go around fixed addresses.
 #[test]
 fn verify_places() {

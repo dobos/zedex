@@ -21,7 +21,7 @@ pub(super) const NO_NUMBERS: [u16; 0] = [];
 ///
 /// # Returns
 /// The program.
-pub(super) fn build_program(texts: &[&str]) -> Program {
+pub(crate) fn build_program(texts: &[&str]) -> Program {
     let sources = texts.iter().enumerate().map(|(index, text)| {
         let (tokens, problems) = read_tokens(text.as_bytes());
         assert_eq!(problems, [], "{text}");
@@ -36,8 +36,7 @@ pub(super) fn build_program(texts: &[&str]) -> Program {
             importer: None,
         }
     });
-    let sources = sources.collect();
-    Program { sources }
+    Program::new(sources.collect())
 }
 
 /// Check a program with one file.

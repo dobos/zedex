@@ -17,15 +17,12 @@
 //!   others, the compiler takes care itself.
 
 use super::Checker;
-use super::attributes::find_attribute;
+use super::attributes::{PLACES, find_attribute};
 use crate::messages::MessageKind;
 use crate::target::REGISTER_EXAMPLES;
 use crate::tree::{
     AssemblyText, Direction, Function, Parameter, Statement, StatementKind,
 };
-
-/// The attributes that say where a parameter travels.
-const PLACES: [&str; 3] = ["register", "stack", "atreturnaddress"];
 
 impl Checker<'_> {
     /// Check whether the attributes of a function fit together, except for

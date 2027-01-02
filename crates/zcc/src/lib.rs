@@ -8,7 +8,8 @@
 //!    calculates numbers with `constants`.
 //! 3. `parser` builds a `tree` from the tokens of one file.
 //! 4. `program` does this for the main file and all that it imports.
-//!    `libraries` says where they are searched.
+//!    `libraries` says where they are searched. `inheritance` completes the
+//!    functions with `override`.
 //!
 //! 5. `checker` finds out what all names mean: types, sizes and constants. It
 //!    uses the sizes of `target`.
@@ -29,6 +30,7 @@
 pub mod checker;
 pub mod constants;
 pub mod directives;
+mod inheritance;
 pub mod intermediate;
 pub mod interpreter;
 pub mod lexer;

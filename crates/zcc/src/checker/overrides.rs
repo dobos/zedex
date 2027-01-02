@@ -25,7 +25,8 @@
 //! The new function is where the old one was: it keeps `[at]` and `[section]`,
 //! unless it gives others or takes them away. So a routine for an interrupt
 //! stays at its address. Who replaces a routine of the ROM writes `[!at]`.
-//! Nothing else is kept, as it depends on the code, like `[destroys]`.
+//! `inheritance` has copied all other attributes, except for those that depend
+//! on the code, like `[destroys]`.
 //!
 //! The new function has to fit the calls of the old one: the same types, and
 //! the same registers for them; see `function_types`. Assembly can have such a
@@ -35,7 +36,7 @@
 //! warning if it calls the function.
 
 use super::attributes::{
-    find_attribute, find_removed_attribute, is_section_attribute,
+    find_attribute, find_removed_attribute, is_inherited, is_section_attribute,
 };
 use super::combinations::has_assembly;
 use super::names::{Symbol, SymbolKind};
@@ -343,27 +344,34 @@ impl<'a> Checker<'a> {
                 self.report(place, MessageKind::WrongAttribute, text);
                 continue;
             }
-            self.verify_removed_attributes(&section.attributes, old);
+            let attributes = &section.attributes;
+            self.verify_removed_attributes(
+                attributes,
+                old,
+                is_section_attribute,
+            );
             let area = self.check_area(section, area);
             self.areas.insert(old, area);
         }
     }
 
-    /// Verify that a section has what its override takes away.
+    /// Verify that a section or function has what its override takes away.
     ///
     /// # Arguments
     /// * `attributes` - Those of the override, in the current file.
-    /// * `old` - The symbol of the section.
+    /// * `old` - The symbol of what is overridden.
+    /// * `is_concerned` - Says whether to look at the attribute with a name.
     fn verify_removed_attributes(
         &mut self,
         attributes: &[Attribute],
         old: usize,
+        is_concerned: fn(&str) -> bool,
     ) {
         let own = self.list_own_attributes(old);
         for attribute in attributes.iter().filter(|found| found.is_removed) {
             // Other mistakes in it were reported with the attributes.
             if attribute.values.is_empty()
-                && is_section_attribute(&attribute.name)
+                && is_concerned(&attribute.name)
                 && find_attribute(own, &attribute.name).is_none()
             {
                 let location = self.locate_symbol(old);
@@ -388,14 +396,14 @@ impl<'a> Checker<'a> {
         let place = self.enter_override(new);
         let name = self.symbols[new].name;
         let is_interrupt = self.has_attribute(new, "interrupt");
-        let difference = if is_interrupt == self.has_attribute(old, "interrupt")
-        {
-            self.find_call_difference(new, old)
-        } else if is_interrupt {
-            Some("it is an interrupt function".to_string())
-        } else {
-            Some("it is no interrupt function".to_string())
-        };
+        // The other way round, somebody wrote [!interrupt]. Nobody calls the
+        // old function, so this is possible.
+        let difference =
+            if is_interrupt && !self.has_attribute(old, "interrupt") {
+                Some("it is an interrupt function".to_string())
+            } else {
+                self.find_call_difference(new, old)
+            };
         if let Some(difference) = difference {
             let location = self.locate_symbol(old);
             let text = format!(
@@ -410,6 +418,7 @@ impl<'a> Checker<'a> {
             {
                 self.report(place, kind, text);
             }
+            self.verify_removed_attributes(attributes, old, is_inherited);
             self.symbols[old].kind = SymbolKind::Overridden(function);
             self.overridden_functions.insert(new, old);
         }

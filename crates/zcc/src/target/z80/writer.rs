@@ -26,6 +26,8 @@
 //!
 //! If something in a section has a fixed address, as with `[at(0x0038)]`, all
 //! that is in this section stands in a `place`. Then `zasm` fills the gaps.
+//! For an interrupt function, it is `place 0x0038, jump`: if there is too
+//! little room, `zasm` puts only a jump there (D360).
 //!
 //! An `extern` section is not stored. Each variable in it is only a name and
 //! its size, `space 2`. If the program uses `MEMORY_TABLE`, they stand in its
@@ -56,10 +58,8 @@ use std::path::{Path, absolute};
 use zasm::is_reserved;
 use zedex::text::write_escaped;
 
-use super::generator::generate_function;
-use super::instructions::{
-    Code, INSERTION_START, Line, Operand, Operation, Piece,
-};
+use super::instructions::{Code, INSERTION_START, Line, Operand, Piece};
+use super::interrupts::generate_functions;
 use super::verifier::{CodeMistake, verify_code};
 use crate::intermediate::{
     AssemblyPart, Called, Data, DataKind, DataPart, Function, Home, Location,
@@ -164,21 +164,14 @@ impl<'a> Writer<'a> {
                 Err(gap) => self.faults.push(Fault::Gap(gap.clone())),
             }
         }
-        for function in self.functions {
-            let function = match function {
-                Ok(function) => function,
-                Err(fault) => {
-                    self.faults.push(fault.clone());
-                    continue;
-                }
-            };
-            match generate_function(function) {
-                Ok(code) => {
+        for generated in generate_functions(self.functions) {
+            match generated {
+                Ok((function, code)) => {
                     let verified = verify_code(function, &code);
                     self.faults.extend(verified.err().map(Fault::Code));
                     self.codes.push((function, code));
                 }
-                Err(gap) => self.faults.push(Fault::Gap(gap)),
+                Err(fault) => self.faults.push(fault),
             }
         }
     }
@@ -382,7 +375,8 @@ impl<'a> Writer<'a> {
             is_inside(&function.location) && !function.is_inserted()
         });
         let functions = functions.map(|(function, code)| {
-            (&function.location, self.write_code(function, code))
+            let text = self.write_code(function, code);
+            (&function.location, text, function.is_interrupt)
         });
         let data = self.data.iter();
         let data = data.filter(|data| is_inside(&data.location));
@@ -391,7 +385,7 @@ impl<'a> Writer<'a> {
                 true => self.write_space(data),
                 false => self.write_data(data),
             };
-            (&data.location, text)
+            (&data.location, text, false)
         });
         let mut contents: Vec<_> = functions.chain(data).collect();
         let blocks = self.program.memory_blocks.iter();
@@ -405,20 +399,20 @@ impl<'a> Writer<'a> {
                 let variables = variables.map(|name| self.find_data(name));
                 let variables: Vec<_> = variables.collect();
                 let texts = variables.iter().map(|data| self.write_space(data));
-                (&variables[0].location, texts.collect())
+                (&variables[0].location, texts.collect(), false)
             });
             contents = blocks.collect();
         }
         let has_fixed = contents
             .iter()
-            .any(|(location, _)| location.get_address().is_some());
+            .any(|(location, ..)| location.get_address().is_some());
         let contents =
-            contents
-                .into_iter()
-                .map(|(location, text)| match has_fixed {
-                    true => self.write_piece(location, &text),
+            contents.into_iter().map(|(location, text, can_jump)| {
+                match has_fixed {
+                    true => self.write_piece(location, &text, can_jump),
                     false => text,
-                });
+                }
+            });
         let contents: String = contents.collect();
         if contents.is_empty() {
             return contents;
@@ -442,13 +436,20 @@ impl<'a> Writer<'a> {
     /// # Arguments
     /// * `location` - Where it is, in memory and in the source.
     /// * `text` - Its text.
+    /// * `can_jump` - Whether a jump is enough at a fixed address.
     ///
     /// # Returns
     /// The same with lines around it. With `line`, messages find the source of
     /// data, too.
-    fn write_piece(&self, location: &Location, text: &str) -> String {
+    fn write_piece(
+        &self,
+        location: &Location,
+        text: &str,
+        can_jump: bool,
+    ) -> String {
         let address = location.get_address();
-        let address = address.map(|address| format!(" 0x{address:04X}"));
+        let end = if can_jump { ", jump" } else { "" };
+        let address = address.map(|address| format!(" 0x{address:04X}{end}"));
         let mut line = String::new();
         // A function has lines of its own.
         if !text.contains("    line ") {
@@ -534,7 +535,7 @@ impl<'a> Writer<'a> {
                     text += &change_homes(&mut homes, new);
                 }
                 Line::Instruction(instruction) => {
-                    if instruction.operation == Operation::Return {
+                    if instruction.operation.is_return() {
                         // IX has the frame of the caller again.
                         text += &change_homes(&mut homes, BTreeMap::new());
                     }

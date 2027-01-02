@@ -40,8 +40,9 @@ pub use z80::assembly::{
     AssemblyReading, describe_frame_operand, read_assembly,
 };
 pub use z80::costs::{is_buffer_smaller, is_callback_function_shorter};
-pub use z80::generator::{generate_function, is_function_needed};
+pub use z80::generator::is_function_needed;
 pub use z80::instructions::Code;
+pub use z80::interrupts::{generate_function, generate_functions};
 pub use z80::promise::Promise;
 pub use z80::registers::{
     REGISTER_EXAMPLES, Register, find_usual_result, read_register,

@@ -105,6 +105,18 @@ pub(crate) fn parse_jump(tokens: &[Token]) -> Result<Jump, Problem> {
     }
 }
 
+/// Build a jump that reaches the whole memory.
+///
+/// # Arguments
+/// * `target` - The address where it goes.
+///
+/// # Returns
+/// The code of `JP`.
+pub(crate) fn build_jump(target: i32) -> Vec<Part> {
+    let target = Expression::Number(target);
+    vec![Part::Code(0xC3), Part::Value(ValueKind::Word, target)]
+}
+
 /// Parse a list of operands.
 ///
 /// # Arguments

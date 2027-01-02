@@ -210,6 +210,21 @@ A section is an area of memory with a limit. Use sections to keep code and varia
 - `place` cannot be in a `proc`, and `org` and `section` cannot be in a `place`.
 - `--sizes` counts the gaps as free.
 
+**If it may be too long for its address:** with `jump`, a jump at the address is enough.
+
+    place 0x0038, jump
+    proc on_interrupt
+        ...
+    end proc
+    end place
+
+- If it fits, it is exactly there, and there is no jump.
+- If not, there is only `JP on_interrupt`, and the lines go to the first gap that is large enough. Others can use the
+  bytes behind the `JP`.
+- The room ends at the next fixed address, or with the section. Without `jump`, it is an error if there is too
+  little.
+- The `JP` goes to the first byte of the `place`. In the listing, it has a line of its own with a `+`.
+
 **Parts that are loaded later** get a file of their own:
 
     section level1, start = 0xC000, size = 0x2000, file = "level1.bin"

@@ -124,6 +124,103 @@ Neither `boot` nor `main`, but a few bytes of assembly. After a reset, `SP` has 
 - *With a block or `extern`?* (Question of the owner.) Both work. But an `extern` function that nobody overrides keeps nothing free: other code can be at 0x0038 then, without a message. So `start.zc` should have real routines, 2 bytes each.
 - *How much space is there?* (Question of the owner.) Up to the next thing with an address, and nobody has to write it down. A routine of 62 bytes at 0x0038 fits if nothing is at 0x0066, and the rest of the program goes behind it. With `handle_nmi` there, it is the error `Z0607`, which names both lines. A longer routine only has a `JP` there.
 
+### Interrupt functions: `[interrupt]`
+
+Status: **built in `zasm` and `zcc` (2027-01-02), not yet used in `<boot.zc>`.** The owner wants the attribute instead of a function `handle_frame` in the library, because it can be used for more later. The rules from before are D200, D205, D206 and D243.
+
+    // <boot.zc>
+    [at(0x0038), interrupt] void handle_interrupt() { }
+    [at(0x0066), interrupt] void handle_nmi() { }
+
+    // a ROM
+    [interrupt] override void handle_interrupt() { frames++; }
+
+**Who does what:**
+
+| Part | What it knows |
+|---|---|
+| Checker (general) | no parameters, no result, no call |
+| `inheritance` (general) | an override has the attribute without repeating it (D357, D361) |
+| `target/z80/interrupts` | which registers are saved |
+| `target/z80/generator` | the end: `EI`, `RETI`, or `RETN` at 0x0066 |
+| `target/z80/verifier` | that every register is as before at the end |
+| `target/z80/writer` | what stands at the address if the routine does not fit: `JP` |
+| `zasm` | whether it fits. It knows no reason for this |
+| `library/z80/boot.zc` | which addresses there are |
+
+No new function in `target.rs` is needed: the target already gets `is_interrupt` and the address with each function.
+
+**If the routine does not fit.** Only `zasm` knows the length of the code and where the next fixed piece is. So `zcc` only says that a jump is allowed. The owner chose this syntax (D360) and did not want a second block with `otherwise`, as it hides the condition and is wordy. The statement `jump NAME` already lets the assembler choose between `JR` and `JP`.
+
+    place 0x0038, jump              ; `jump` is new here
+    proc handle_interrupt
+        ...
+    end proc
+    end place
+
+- If it fits, it stands at 0x0038, and nothing is lost. If not, there is only the `JP`, and the routine goes wherever there is space. The bytes behind the `JP` are not lost, as the rest of the section fills such gaps already. It is always a `JP`, never a `JR`.
+- The space is not a constant: it ends at the next thing with an address. Without `handle_nmi`, it is longer.
+- A routine that has moved never comes back, so the assembler always finishes.
+- Only for `[interrupt]` with an address. Any other function with `[at]` that does not fit stays an error.
+- *Example:* `frames++` with a `u8` has 49 bytes without the optimizer, so it moves. Written by hand, it has 11. So with the optimizer, it stays at 0x0038 without a change in the source.
+
+**Details:**
+
+- *Registers (D362):* those that the function changes, and those of the functions that it calls. The compiler looks into its own functions; for `extern` and `naked` ones it needs `[destroys]`, and without it saves everything, both sets, in 20 bytes. With `[noreturn]`, nothing is saved.
+- *`[interrupt] naked`:* the assembly saves everything itself, as `naked` adds nothing.
+- *Without `[at]`:* possible (D358), for `IM 2`, where a table has the address. So programs in RAM can have a routine, too. `(u16)handle_interrupt` already gives the address.
+- *Not solved by it:* a function that is used by the program and by an interrupt must not have `static` variables, and `score += 5` in both loses changes. What the optimizer has to know about shared variables is D205.
+
+**What an override inherits (D361, built).** All attributes, unless `[!name]` takes one away, but not those that describe the code instead of how it is called (owner). The reasons:
+
+| Attribute | If it was inherited |
+|---|---|
+| `at`, `section` | inherited (D348) |
+| `interrupt` | inherited (D357); `[!interrupt]` is possible |
+| `noreturn`, `returns` | inherited: the new function has to agree anyway (`C0601`) |
+| `register`, `stack` at a parameter | the same |
+| `destroys`, `restores` | not inherited, as it would be wrong code without a message: a `naked` function that uses more registers than the old one would promise too much. In a function without assembly they are an error (`C0802`), so each override of such a function of the library would need `[!destroys]` |
+| `careful` | not inherited, for the same reason |
+
+`naked` is a word and not an attribute, and is not inherited either. Without `destroys`, the compiler expects that all registers change, which is always safe.
+
+### Example: `IM 2` in a program in RAM
+
+Built, and tested from a tape on the original ROM (`verify_interrupt_table`). `use_interrupt_table` is not in the library yet, so the program has to declare it itself.
+
+    import <rom.zc>;
+    import <interrupts.zc>;
+
+    struct jump_code {
+        u8 code;
+        u16 target;
+    }
+
+    [at(0xFE00)] extern u8[257] interrupt_table;
+    [at(0xFDFD)] extern jump_code interrupt_jump;
+
+    u16 frames;
+
+    [interrupt] void count_frame() {
+        frames++;
+    }
+
+    void main() {
+        disable_interrupts();
+        for (u16 i = 0; i < 257; i++) {
+            interrupt_table[i] = 0xFD;
+        }
+        interrupt_jump.code = 0xC3;             // JP
+        interrupt_jump.target = (u16)count_frame;
+        use_interrupt_table(0xFE);              // LD I,A and IM 2
+        enable_interrupts();
+        while (true) { }
+    }
+
+- `use_interrupt_table` does not exist yet. It would be a `naked inline` function in `<interrupts.zc>`.
+- The table has 257 equal bytes, because the low byte of the address comes from the data bus, and nobody knows its value.
+- The ROM does not read the keyboard any more, as its routine at 0x0038 is not called.
+
 ## 4. A file for programs that use the ROM
 
 Question of the owner: if a ROM has a global variable that programs can use, how do they learn its address? The assembler chooses it, so it is only known when the ROM is ready. Then `zcc` can write a ZC file, as `zasm` does for assembly with `--header` and `export`. Proposal: `zcc --interface rom.zc`.

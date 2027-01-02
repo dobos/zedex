@@ -14,7 +14,7 @@ use crate::directives::Definitions;
 use crate::interpreter::{Memory, run_call};
 use crate::lowering::Translation;
 use crate::lowering::tests::translate_file;
-use crate::target::verify_code;
+use crate::target::{generate_function, verify_code};
 
 /// Where the code of the tests begins.
 const START: u16 = 0x8000;
@@ -270,7 +270,6 @@ fn verify_gaps() {
              { a = 1; b = 1; c = 1; d = 1; }",
             "more results than registers",
         ),
-        ("[interrupt] void f() {}", "[interrupt]"),
     ] {
         assert_eq!(list_instructions(source), Err(expected), "{source}");
     }

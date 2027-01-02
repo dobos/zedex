@@ -58,6 +58,7 @@ use std::collections::BTreeSet;
 
 use zasm::target::z80::effects::{self, SECOND};
 
+use super::FORCED_INTERRUPT_ADDRESS;
 use super::assembly::read_assembly;
 use super::convention::{Slot, assign_slots, get_pair, get_parts};
 use super::copies::compute_padded_size;
@@ -66,6 +67,7 @@ use super::instructions::{
     Claim, Code, Condition, Content, Instruction, Line, Operand, Operation,
     Piece, RegisterName,
 };
+use super::interrupts::find_assembly_changes;
 use crate::intermediate::{
     ADDRESS_TYPE, Assembly, AssemblyPart, Block, Calculation, Call,
     CallArgument, Called, Comparison, Convention, End, Function, NumberType,
@@ -194,11 +196,12 @@ pub fn is_function_needed(
 /// * `function` - The function in simple steps.
 ///
 /// # Returns
-/// Its code.
+/// Its code. That of an interrupt function saves no registers yet, see
+/// `interrupts`.
 ///
 /// # Errors
 /// Fails at the first step that cannot be translated yet.
-pub fn generate_function(function: &Function) -> Result<Code, Gap> {
+pub(super) fn generate_code(function: &Function) -> Result<Code, Gap> {
     let place = function.blocks.first().map_or(
         Place { line: 1, column: 1 },
         // An empty function has no step, only an end.
@@ -211,9 +214,6 @@ pub fn generate_function(function: &Function) -> Result<Code, Gap> {
     };
     if function.is_naked {
         return generate_naked(function);
-    }
-    if function.is_interrupt {
-        return Err(build_gap("[interrupt]", place));
     }
     let frame = Frame::build(function).ok_or_else(|| {
         build_gap("more than 128 bytes of variables and values", place)
@@ -244,11 +244,15 @@ pub fn generate_function(function: &Function) -> Result<Code, Gap> {
             .generate_end(&block.end, block.place)
             .map_err(|text| build_gap(text, block.place))?;
     }
+    if function.is_interrupt {
+        generator.end_interrupt();
+    }
     generator.add_jumps();
     Ok(Code {
         name: function.name.clone(),
         lines: generator.lines,
         frame: generator.frame,
+        saved: 0,
     })
 }
 
@@ -280,6 +284,7 @@ fn generate_naked(function: &Function) -> Result<Code, Gap> {
         name: function.name.clone(),
         lines,
         frame: Frame::default(),
+        saved: 0,
     })
 }
 
@@ -447,6 +452,10 @@ impl Generator<'_> {
         let text = self.function.describe_end(end).join(" ");
         self.lines.push(Line::Note(text, Some(place)));
         match end {
+            End::Return(_) if self.function.is_interrupt => {
+                let label = Operand::Label(self.name_exit());
+                self.add(Operation::Jump, [label]);
+            }
             End::Return(values) => self.return_values(values)?,
             End::Nowhere => self.lines.push(Line::Claim(Claim::Unreachable)),
             End::Jump(target) => self.jump(None, *target),
@@ -495,11 +504,7 @@ impl Generator<'_> {
         let results: Vec<_> =
             slots.into_iter().zip(values.iter().copied()).collect();
         self.load_slots(&results)?;
-        if !self.frame.is_empty() {
-            // All variables are gone at once.
-            self.load(SP, IX);
-            self.add(Operation::Pop, [IX.into()]);
-        }
+        self.close_frame();
         for (slot, value) in results {
             if let Slot::Register(register) = slot {
                 self.assert_content(register, value);
@@ -507,6 +512,45 @@ impl Generator<'_> {
         }
         self.add(Operation::Return, []);
         Ok(())
+    }
+
+    /// Remove the frame. All variables are gone at once.
+    fn close_frame(&mut self) {
+        if !self.frame.is_empty() {
+            self.load(SP, IX);
+            self.add(Operation::Pop, [IX.into()]);
+        }
+    }
+
+    /// Add the end of an interrupt function.
+    ///
+    /// # Details
+    /// It needs many bytes, because registers are restored here. So there is
+    /// only one, and each `return` jumps to it. If the last thing is such a
+    /// jump, it is left out. A function that never comes back has no end.
+    fn end_interrupt(&mut self) {
+        let exit = Operand::Label(self.name_exit());
+        let is_exit = |line: &Line| {
+            matches!(line, Line::Instruction(instruction)
+                if instruction.operands.first() == Some(&exit))
+        };
+        if !self.lines.iter().any(is_exit) {
+            return;
+        }
+        if self.lines.last().is_some_and(is_exit) {
+            self.lines.pop();
+        }
+        if self.lines.iter().any(is_exit) {
+            self.lines.push(Line::Label(self.name_exit()));
+        }
+        self.close_frame();
+        let address = self.function.location.get_address();
+        if address == Some(FORCED_INTERRUPT_ADDRESS) {
+            self.add(Operation::ReturnFromForcedInterrupt, []);
+        } else {
+            self.add(Operation::EnableInterrupts, []);
+            self.add(Operation::ReturnFromInterrupt, []);
+        }
     }
 
     /// Generate a step.
@@ -588,6 +632,8 @@ impl Generator<'_> {
             AssemblyPart::Item(item) => self.frame.items[*item],
             AssemblyPart::Text(_) | AssemblyPart::Address(_) => None,
         });
+        let changes = find_assembly_changes(&assembly.promise, &lines);
+        self.lines.push(Line::Claim(Claim::Assembles(changes)));
         self.lines.extend(lines);
         for (operand, value) in places {
             self.announce(operand, value);
@@ -1761,6 +1807,14 @@ impl Generator<'_> {
     pub(super) fn name_block(&self, block: &Block) -> String {
         let name = block.name.replace(['.', ' '], "_");
         self.find_free_label(name.replace('-', "minus_"))
+    }
+
+    /// Name the label of the end of an interrupt function.
+    ///
+    /// # Returns
+    /// The name.
+    fn name_exit(&self) -> String {
+        self.find_free_label("exit".to_string())
     }
 
     /// Name the label of a jump for calls through pointers.

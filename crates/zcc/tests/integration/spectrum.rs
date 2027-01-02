@@ -619,6 +619,121 @@ fn verify_reboot() {
     assert_eq!(machine.peek_memory(0x5C00), 4);
 }
 
+/// Verify interrupt functions in a ROM: one that is short enough for its
+/// address, and one that is not. The program calculates all the time, and each
+/// register that is not restored would be noticed there.
+#[test]
+fn verify_interrupt_functions() {
+    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    for (name, body, is_near) in [
+        ("near", "asm {\n LD HL,frames\n INC (HL)\n }", true),
+        (
+            "far",
+            "count_frame(); if (frames == 100) { frames = 0; }",
+            false,
+        ),
+    ] {
+        let source = format!(
+            "import <memory.zc>;
+            import <interrupts.zc>;
+            [at(0), size(0x4000), default, variables(RAM)] section ROM;
+            [at(0x5C00), size(0x0100)] extern section RAM;
+            [at(0x6000)] extern u16 rounds;
+            [at(0x6002)] extern bool has_failed;
+            [at(0x6003)] extern u8 frames;
+            [at(0x0000), noreturn] naked void start() {{
+                asm {{
+                    LD SP,0
+                    IM 1
+                    JP boot
+                }}
+            }}
+            [at(0x0038), interrupt] void handle_interrupt() {{ {body} }}
+            [at(0x0066), interrupt] void handle_nmi() {{ }}
+            void count_frame() {{ frames++; }}
+            u16 add(u16 a, u8 b, u16 c) {{ return a + b + c; }}
+            [noreturn] void boot() {{
+                enable_interrupts();
+                while (true) {{
+                    u16 sum = 0;
+                    for (u8 i = 0; i < 100; i++) {{ sum = add(sum, i, 1); }}
+                    if (sum != 5050) {{ has_failed = true; }}
+                    rounds++;
+                }}
+            }}"
+        );
+        let path = directory.join(format!("interrupt_{name}.zc"));
+        fs::write(&path, source).unwrap();
+        let rom = directory.join(format!("interrupt_{name}.rom"));
+        let (status, text) = run_zcc(&[
+            path.to_str().unwrap(),
+            "--output",
+            rom.to_str().unwrap(),
+            "--no-truncate",
+            "-L",
+            &format!("{PROJECT}/library"),
+            "--platform",
+            "z80/spectrum",
+        ]);
+        assert_eq!(status, Some(0), "{text}");
+        let rom = fs::read(&rom).unwrap();
+        // The NMI stays where it is: RETN. In front of it is PUSH or JP.
+        assert_eq!(rom[0x66..0x68], [0xED, 0x45]);
+        assert_eq!(rom[0x38] == 0xC3, !is_near, "{name}");
+        let mut machine = SPECTRUM_48.build_machine(rom).unwrap();
+        machine.run_cycles(50 * 69888 + 1000);
+        let frames = machine.peek_memory(0x6003);
+        assert!((49..=51).contains(&frames), "{name}: {frames}");
+        assert_eq!(machine.peek_memory(0x6002), 0, "{name}");
+        assert!(machine.peek_memory(0x6000) > 20, "{name}");
+    }
+}
+
+/// Verify an interrupt function without an address, for a table.
+#[test]
+fn verify_interrupt_table() {
+    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let path = directory.join("interrupt_table.zc");
+    let source = "import <rom.zc>;
+        import <interrupts.zc>;
+        struct jump_code { u8 code; u16 target; }
+        [at(0xFE00)] extern u8[257] interrupt_table;
+        [at(0xFDFD)] extern jump_code interrupt_jump;
+        [at(0xC000)] extern u16 result;
+        u16 frames;
+        [interrupt] void count_frame() { frames++; }
+        [destroys(AF)] naked inline void switch_table([register(A)] u8 page) {
+            asm {
+                LD I,A
+                IM 2
+            }
+        }
+        [destroys(AF)] naked inline void switch_back() {
+            asm {
+                LD A,0x3F
+                LD I,A
+                IM 1
+            }
+        }
+        void main() {
+            disable_interrupts();
+            for (u16 i = 0; i < 257; i++) { interrupt_table[i] = 0xFD; }
+            interrupt_jump.code = 0xC3;
+            interrupt_jump.target = (u16)count_frame;
+            switch_table(0xFE);
+            enable_interrupts();
+            while (frames < 20) { }
+            disable_interrupts();
+            switch_back();
+            enable_interrupts();
+            result = frames;
+        }";
+    fs::write(&path, source).unwrap();
+    let debugger =
+        run_source(path.to_str().unwrap(), "interrupt_table", "0 OK, 10:3");
+    assert_eq!(debugger.get_machine().peek_memory(0xC000), 20);
+}
+
 /// Verify the line editor: a ROM of its own, which takes keys and has its own
 /// characters at a fixed address.
 #[test]

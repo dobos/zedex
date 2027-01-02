@@ -16,6 +16,6 @@ pub(crate) use z80::instruction::{TargetValue, is_instruction};
 pub(crate) use z80::operand::{is_named_operand, is_register};
 pub use z80::timing::measure_time;
 pub(crate) use z80::{
-    FAR_JUMP_WARNING, MEMORY_SIZE, NEAR_DISTANCES, NEAR_JUMP_SIZE,
+    FAR_JUMP_WARNING, MEMORY_SIZE, NEAR_DISTANCES, NEAR_JUMP_SIZE, build_jump,
     parse_instruction, parse_jump,
 };

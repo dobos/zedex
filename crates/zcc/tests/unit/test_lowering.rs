@@ -37,9 +37,7 @@ pub(crate) fn translate_file(text: &str) -> Translation {
         is_library: false,
         importer: None,
     };
-    let program = Program {
-        sources: vec![source],
-    };
+    let program = Program::new(vec![source]);
     let checker = Checker::check(&program);
     let problems = checker.collect_problems(0);
     let mut errors = problems.iter();

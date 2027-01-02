@@ -394,7 +394,13 @@ test("everything in the examples has a color", async () => {
                 ),
             ].map((match) => match[1] ?? match[2] ?? match[3]),
         );
-        for (const type of ["f5", "float", "sprite_data", "str_callback"]) {
+        for (const type of [
+            "f5",
+            "float",
+            "memory_block",
+            "sprite_data",
+            "str_callback",
+        ]) {
             types.add(type);
         }
         const lines = await readTokens("zedex-zc", text);
@@ -411,7 +417,9 @@ test("everything in the examples has a color", async () => {
             }
         }
         // A block that does not end would color the last line wrongly.
-        const last = lines.findLast((tokens) => tokens.length > 0);
-        assert.match(last?.at(-1)?.scope ?? "", /^punctuation/, name);
+        const last = lines
+            .flat()
+            .findLast((token) => !token.scope.includes("comment"));
+        assert.match(last?.scope ?? "", /^punctuation/, name);
     }
 });

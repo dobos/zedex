@@ -27,6 +27,10 @@
 //! Behind an `asm` block, no register is known but `SP`, `IX` and `IY`, which
 //! it has to leave as they were.
 //!
+//! An interrupt function has to leave *every* register as it was, also in the
+//! second set. So for it, each begins with a fact that says so, and all of
+//! these have to be there again at the end.
+//!
 //! What a call or an insertion changes, the generator says, from `[destroys]`
 //! or for all functions. Also gone is what was pushed for it.
 //!
@@ -42,20 +46,45 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use zasm::target::z80::effects::{
-    self, CARRY, IXH, IXL, IYH, IYL, MEMORY, PARITY, SECOND, SIGN, ZERO,
-    find_effects,
+    self, A, B, C, CARRY, D, E, F, H, IXH, IXL, IYH, IYL, L, MEMORY, PARITY,
+    SECOND, SIGN, ZERO, find_effects,
 };
 
 use super::instructions::{
     Claim, Code, Condition, Content, Instruction, Line, Operand, Operation,
     RegisterName,
 };
+use super::registers::{find_largest_owner, get_promised_parts};
 use crate::intermediate::{Function, Value};
 use crate::messages::Place;
 
 /// Where `SP` is at the start, seen from what `IX` will be. Between them is
 /// the old `IX`.
 const START_OF_STACK: i64 = 2;
+
+/// The registers that every function keeps, also an `asm` block.
+const KEPT_INDEXES: u64 = IXH | IXL | IYH | IYL;
+
+/// All that an interrupt function has to keep, beside `IX` and `IY`. The flags
+/// count as one.
+const KEPT_PARTS: [u64; 16] = [
+    A,
+    F,
+    B,
+    C,
+    D,
+    E,
+    H,
+    L,
+    A << SECOND,
+    F << SECOND,
+    B << SECOND,
+    C << SECOND,
+    D << SECOND,
+    E << SECOND,
+    H << SECOND,
+    L << SECOND,
+];
 
 /// A mistake is a claim that is not true. The compiler is wrong then, not the
 /// program.
@@ -110,6 +139,8 @@ struct State {
     /// How many bytes the next `LDIR` copies at most, if only the running
     /// program knows how many there are.
     most: Option<i64>,
+    /// What the lines of the current `asm` block can change.
+    assembled: u64,
 }
 
 /// A verifier follows the code of one function.
@@ -226,7 +257,7 @@ impl<'a> Verifier<'a> {
     /// What is known behind each line.
     fn follow_lines(&mut self, is_shown: bool) -> Vec<Option<State>> {
         let mut states = vec![];
-        let mut state = Some(State::build(self.code));
+        let mut state = Some(State::build(self.function, self.code));
         for (index, line) in self.code.lines.iter().enumerate() {
             match line {
                 Line::Note(_, place) => self.place = place.or(self.place),
@@ -364,6 +395,7 @@ impl<'a> Verifier<'a> {
             Claim::Unreachable => return None,
             Claim::Calls(size, _) => state.taken = *size,
             Claim::Copies(most) => state.most = Some(*most),
+            Claim::Assembles(changes) => state.assembled = *changes,
         }
         Some(state)
     }
@@ -376,19 +408,30 @@ impl<'a> Verifier<'a> {
     /// # Details
     /// It can use all registers but `SP`, `IX` and `IY`, and everything that
     /// is in memory. Of the other variables in the frame, it only changes
-    /// those that it names. Claims say which these are.
+    /// those that it names. Claims say which these are. A register that it does
+    /// not change is still as it was when the function began.
     fn remove_assembly_changes(&self, state: &mut State) {
         let items = self.code.frame.items.iter().zip(&self.function.items);
         let items = items.filter_map(|(place, item)| {
             place.map(|place| place..place + item.size)
         });
         let items: Vec<_> = items.collect();
-        state.facts.retain(|location, _| match location {
-            Location::Part(part) => part & (IXH | IXL | IYH | IYL) != 0,
-            Location::Frame(place) => {
-                !items.iter().any(|item| item.contains(place))
+        let changes = state.assembled;
+        for (location, facts) in &mut state.facts {
+            match location {
+                Location::Part(part) if part & changes != 0 => facts.clear(),
+                Location::Part(part) if part & KEPT_INDEXES == 0 => {
+                    facts.retain(|fact| matches!(fact, Fact::Kept(_)));
+                }
+                Location::Part(_) => {}
+                Location::Frame(place) => {
+                    if items.iter().any(|item| item.contains(place)) {
+                        facts.clear();
+                    }
+                }
             }
-        });
+        }
+        state.facts.retain(|_, facts| !facts.is_empty());
     }
 
     /// List the facts that a claim consists of.
@@ -488,8 +531,14 @@ impl<'a> Verifier<'a> {
         let has_condition =
             matches!(instruction.operands.first(), Some(Operand::Condition(_)));
         match instruction.operation {
-            Operation::Return => {
-                if let Err(text) = state.verify_return() {
+            operation if operation.is_return() => {
+                let is_interrupt = operation != Operation::Return;
+                let result = if is_interrupt == self.function.is_interrupt {
+                    state.verify_return(self.function, self.code)
+                } else {
+                    Err("this is not the right way back".to_string())
+                };
+                if let Err(text) = result {
                     self.report(text);
                 }
                 None
@@ -534,18 +583,20 @@ impl State {
     /// Build what is known when a function begins.
     ///
     /// # Arguments
-    /// * `code` - The code of the function.
+    /// * `function` - The function.
+    /// * `code` - Its code.
     ///
     /// # Returns
     /// Where its arguments are, and what the caller wants to have back.
-    fn build(code: &Code) -> Self {
+    fn build(function: &Function, code: &Code) -> Self {
         let mut facts = BTreeMap::new();
-        for part in [IXL, IXH, IYL, IYH] {
+        for part in list_kept_parts(function) {
             let kept = BTreeSet::from([Fact::Kept(part)]);
             facts.insert(Location::Part(part), kept);
         }
+        let stack = find_stack_start(code);
         for byte in 0..2 {
-            let location = Location::Frame(START_OF_STACK + byte as i64);
+            let location = Location::Frame(stack + byte as i64);
             facts.insert(location, [Fact::ReturnAddress(byte)].into());
         }
         for (variable, target) in &code.frame.arguments {
@@ -558,9 +609,10 @@ impl State {
         }
         Self {
             facts,
-            stack: START_OF_STACK,
+            stack,
             taken: 0,
             most: None,
+            assembled: get_promised_parts(),
         }
     }
 
@@ -698,7 +750,7 @@ impl State {
                 is_stack_known = true;
             }
             // The return address is taken from the stack.
-            (Operation::Return, _) => is_stack_known = true,
+            (operation, _) if operation.is_return() => is_stack_known = true,
             // All that changes moves to the other set.
             (Operation::ExchangeSets, _)
             | (Operation::Exchange, [_, Operand::Second(_)]) => {
@@ -922,17 +974,26 @@ impl State {
 
     /// Verify that the caller gets back what it needs.
     ///
+    /// # Arguments
+    /// * `function` - The function.
+    /// * `code` - Its code.
+    ///
     /// # Errors
     /// Fails if a register was not restored.
-    fn verify_return(&self) -> Result<(), String> {
-        if self.stack != START_OF_STACK {
-            let distance = self.stack - START_OF_STACK;
+    fn verify_return(
+        &self,
+        function: &Function,
+        code: &Code,
+    ) -> Result<(), String> {
+        let start = find_stack_start(code);
+        if self.stack != start {
+            let distance = self.stack - start;
             return Err(format!(
                 "SP is {distance:+} from where it was at the start"
             ));
         }
         for byte in 0..2 {
-            let location = Location::Frame(START_OF_STACK + byte as i64);
+            let location = Location::Frame(start + byte as i64);
             if !self
                 .get_facts(location)
                 .contains(&Fact::ReturnAddress(byte))
@@ -940,12 +1001,11 @@ impl State {
                 return Err("the return address was overwritten".into());
             }
         }
-        for (name, parts) in [("IX", [IXL, IXH]), ("IY", [IYL, IYH])] {
-            for part in parts {
-                let facts = self.get_facts(Location::Part(part));
-                if !facts.contains(&Fact::Kept(part)) {
-                    return Err(format!("{name} is not restored"));
-                }
+        for part in list_kept_parts(function) {
+            let facts = self.get_facts(Location::Part(part));
+            if !facts.contains(&Fact::Kept(part)) {
+                let register = find_largest_owner(part);
+                return Err(format!("{register} is not restored"));
             }
         }
         Ok(())
@@ -1057,6 +1117,34 @@ impl State {
     }
 }
 
+/// List the parts of the processor that have to be at the end as they were at
+/// the start.
+///
+/// # Arguments
+/// * `function` - The function.
+///
+/// # Returns
+/// The halves of `IX` and `IY`. For an interrupt function, also all others.
+fn list_kept_parts(function: &Function) -> Vec<u64> {
+    let mut parts = vec![IXL, IXH, IYL, IYH];
+    if function.is_interrupt {
+        parts.extend(KEPT_PARTS);
+    }
+    parts
+}
+
+/// Find out where `SP` is at the start of a function.
+///
+/// # Arguments
+/// * `code` - Its code.
+///
+/// # Returns
+/// How far it is from what `IX` will be. Registers that are saved before the
+/// frame are between them.
+fn find_stack_start(code: &Code) -> i64 {
+    START_OF_STACK + 2 * code.saved
+}
+
 /// Find what a line of the code changes.
 ///
 /// # Arguments
@@ -1069,7 +1157,10 @@ impl State {
 /// # Errors
 /// Fails if the Z80 has no such instruction, or if nobody knows what a called
 /// function changes.
-fn find_changes(lines: &[Line], index: usize) -> Result<u64, String> {
+pub(super) fn find_changes(
+    lines: &[Line],
+    index: usize,
+) -> Result<u64, String> {
     let instruction = match &lines[index] {
         Line::Instruction(instruction) => Some(instruction),
         Line::Insertion(_) => None,
@@ -1097,6 +1188,22 @@ fn find_changes(lines: &[Line], index: usize) -> Result<u64, String> {
     }
     let effects = find_effects(&plain.to_string());
     effects.map(|e| e.changes).map_err(|problem| problem.text)
+}
+
+/// List the parts of the processor that belong to a register.
+///
+/// # Arguments
+/// * `operand` - The register.
+///
+/// # Returns
+/// The parts, the lower one first. The flags are one.
+pub(super) fn list_parts(operand: &Operand) -> Vec<u64> {
+    let locations = list_locations(operand).into_iter();
+    let parts = locations.filter_map(|location| match location {
+        Location::Part(part) => Some(part),
+        Location::Frame(_) => None,
+    });
+    parts.collect()
 }
 
 /// List the bytes of a register.

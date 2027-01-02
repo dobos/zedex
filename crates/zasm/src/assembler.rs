@@ -43,7 +43,7 @@ use crate::statement::{
 };
 use crate::target::{FAR_JUMP_WARNING, MEMORY_SIZE};
 use crate::text::TextForm;
-use choices::{Choices, NearJump};
+use choices::{Choices, JumpPlace, NearJump};
 use expansion::Collection;
 use pieces::Piece;
 use second_pass::Attempt;
@@ -760,8 +760,8 @@ impl<'a> Assembler<'a> {
                 self.begin_routine(placed, name, interface)?;
                 Content::Empty
             }
-            Statement::Place(address) => {
-                self.begin_piece(placed, address.as_ref())?;
+            Statement::Place(address, can_jump) => {
+                self.begin_piece(placed, address.as_ref(), can_jump)?;
                 Content::Empty
             }
             Statement::Struct(name, start) => {
@@ -833,6 +833,21 @@ impl<'a> Assembler<'a> {
         }
     }
 
+    /// Build what tells a line with a jump from all others.
+    ///
+    /// # Arguments
+    /// * `placed` - The line. Each call counts as another use of it.
+    ///
+    /// # Returns
+    /// The place of the jump.
+    fn build_jump_place(&mut self, placed: &PlacedLine) -> JumpPlace {
+        let line = (placed.path.clone(), placed.number);
+        let count = self.jump_counts.entry(line).or_insert(0);
+        let place = (placed.path.clone(), placed.number, *count);
+        *count += 1;
+        place
+    }
+
     /// Choose the form of a jump.
     ///
     /// # Arguments
@@ -845,10 +860,7 @@ impl<'a> Assembler<'a> {
     /// # Details
     /// There is a warning if the jump is long because of its distance.
     fn place_jump(&mut self, placed: &PlacedLine, jump: Jump) -> Content {
-        let line = (placed.path.clone(), placed.number);
-        let count = self.jump_counts.entry(line).or_insert(0);
-        let place = (placed.path.clone(), placed.number, *count);
-        *count += 1;
+        let place = self.build_jump_place(placed);
         let Some(near) = jump.near else {
             return Content::Code(vec![jump.far]);
         };

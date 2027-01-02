@@ -55,7 +55,7 @@ use crate::program::Program;
 use crate::tree::{AllowanceKind, Override, Storage};
 
 mod assembly;
-mod attributes;
+pub(crate) mod attributes;
 pub(crate) mod checked;
 mod combinations;
 mod conversions;
@@ -501,4 +501,4 @@ impl<'a> Checker<'a> {
 
 #[cfg(test)]
 #[path = "../tests/unit/test_checker.rs"]
-mod tests;
+pub(crate) mod tests;

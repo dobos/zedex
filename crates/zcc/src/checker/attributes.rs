@@ -116,6 +116,17 @@ struct Rule {
     example: &'static str,
 }
 
+/// The attributes that say where a parameter travels.
+pub(crate) const PLACES: [&str; 3] = ["register", "stack", "atreturnaddress"];
+
+/// The attributes that a function with `override` takes over in another way,
+/// because their values belong to the file of the other one.
+const KEPT: [&str; 2] = ["at", "section"];
+
+/// The attributes that describe the block of a function. So they say nothing
+/// about the block of an override.
+const DESCRIPTIONS: [&str; 3] = ["destroys", "restores", "careful"];
+
 /// The attribute that does nothing.
 const BANANA: &str = "banana";
 
@@ -440,12 +451,10 @@ impl Checker<'_> {
                 "[!{name}] takes {name} away from something that is declared \
                  somewhere else, so it needs override; here, leave it out"
             )
-        } else if owner == Owner::FunctionOverride
-            && !["at", "section"].contains(&name.as_str())
-        {
+        } else if DESCRIPTIONS.contains(&name.as_str()) {
             format!(
-                "a function with override keeps only [at] and [section] of \
-                 the other one, so there is no {name} to take away"
+                "{name} describes the other function, and an override does \
+                 not keep it, so there is nothing to take away"
             )
         } else if !attribute.values.is_empty() {
             format!("to take {name} away, write only [!{name}]")
@@ -540,6 +549,24 @@ pub(super) fn find_removed_attribute<'a>(
 ) -> Option<&'a Attribute> {
     let mut attributes = attributes.iter();
     attributes.find(|found| found.name == name && found.is_removed)
+}
+
+/// Check whether a function with `override` gets a copy of an attribute of the
+/// other one.
+///
+/// # Arguments
+/// * `name` - The name of the attribute.
+///
+/// # Returns
+/// True for all that a function can have, except for those that describe the
+/// other block, and for `at` and `section`.
+pub(crate) fn is_inherited(name: &str) -> bool {
+    let mut rules = RULES.iter();
+    rules
+        .any(|rule| rule.name == name && rule.owners.contains(&Owner::Function))
+        && !KEPT.contains(&name)
+        && !DESCRIPTIONS.contains(&name)
+        && name != BANANA
 }
 
 /// Check whether a section can have an attribute.

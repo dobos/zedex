@@ -3,13 +3,15 @@
 //! Some choices depend on the whole program: whether a jump reaches its
 //! target, whether anything uses an optional routine, and which texts are
 //! stored at `strings`. Where a `place` without an address goes depends on the
-//! sizes of all others. But the addresses depend on these choices.
+//! sizes of all others, and so does whether one with `jump` has to move away
+//! from its address. But the addresses depend on these choices.
 //!
 //! So the assembler starts with a guess: all jumps are short, no optional
 //! routine is used, there are no texts, and one `place` follows the other.
 //! After both passes it compares the guess with the program. If something is
 //! different, it corrects the choice and starts again. A jump that has become
-//! long stays long, so this comes to an end.
+//! long stays long, and a `place` that has moved stays away, so this comes to
+//! an end.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -19,8 +21,8 @@ use crate::expression::Expression;
 use crate::names::ScopedNames;
 use crate::target::{NEAR_DISTANCES, NEAR_JUMP_SIZE};
 
-/// A jump place tells jumps apart: the file, the line, and how often this line
-/// was used before, because it can be in a macro.
+/// A jump place tells jumps apart, also those of `place`: the file, the line,
+/// and how often this line was used before, because it can be in a macro.
 pub type JumpPlace = (PathBuf, usize, usize);
 
 /// The choices are what one attempt assumes about the whole program.
@@ -30,6 +32,8 @@ pub struct Choices {
     pub used_routines: BTreeSet<String>,
     /// Jumps that need the long form.
     pub far_jumps: BTreeSet<JumpPlace>,
+    /// Each `place` with `jump` that does not fit at its address.
+    pub moved_places: BTreeSet<JumpPlace>,
     /// Texts that are stored at `strings`, as they are in memory.
     pub texts: Vec<Vec<u8>>,
     /// Address and size of each `place`, in the order of the source.
@@ -63,6 +67,7 @@ impl Assembler<'_> {
             // the jumps are chosen anew.
             choices.used_routines.extend(missed);
             choices.far_jumps.clear();
+            choices.moved_places.clear();
             choices.places.clear();
             return Some(choices);
         }
@@ -70,6 +75,7 @@ impl Assembler<'_> {
             choices.texts = self.texts.list_texts();
         }
         choices.places = self.place_pieces();
+        choices.moved_places.extend(self.list_crowded_pieces());
         for jump in &self.near_jumps {
             let names = ScopedNames {
                 table: &self.names,

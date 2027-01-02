@@ -25,6 +25,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::directives::Definitions;
+use crate::inheritance::complete_overrides;
 use crate::lexer::read_tokens;
 use crate::libraries::find_elsewhere;
 use crate::messages::{
@@ -99,9 +100,19 @@ impl Program {
             reader.add_imports(index);
             index += 1;
         }
-        Ok(Self {
-            sources: reader.sources,
-        })
+        Ok(Self::new(reader.sources))
+    }
+
+    /// Build a program from files that were read.
+    ///
+    /// # Arguments
+    /// * `sources` - All files. The main file is the first one.
+    ///
+    /// # Returns
+    /// The program. Functions with `override` have all their attributes.
+    pub fn new(mut sources: Vec<Source>) -> Self {
+        complete_overrides(&mut sources);
+        Self { sources }
     }
 
     /// Check whether the program cannot be compiled.

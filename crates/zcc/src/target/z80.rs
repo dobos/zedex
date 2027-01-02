@@ -1,5 +1,6 @@
 //! The Z80: its registers, in `generator` the way to its instructions, and in
-//! `writer` that to a whole program. `verifier` looks for mistakes of the
+//! `writer` that to a whole program. `interrupts` completes the functions that
+//! the hardware calls. `verifier` looks for mistakes of the
 //! generator.
 //!
 //! ```text
@@ -25,6 +26,7 @@ pub mod generator;
 )]
 mod initialization;
 pub mod instructions;
+pub mod interrupts;
 pub mod promise;
 pub mod registers;
 mod switch;
@@ -38,6 +40,9 @@ pub const POINTER_SIZE: i64 = 2;
 
 /// The type of an address.
 pub const ADDRESS_TYPE: NumberType = NumberType::U16;
+
+/// Where the Z80 goes on for the interrupt that `DI` does not stop, the NMI.
+pub const FORCED_INTERRUPT_ADDRESS: i64 = 0x0066;
 
 /// How many bytes the code of a callback has: `LD HL,value` and `JP function`.
 pub const CALLBACK_SIZE: i64 = 6;

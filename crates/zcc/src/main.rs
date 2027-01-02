@@ -19,7 +19,7 @@ use zcc::parser::{parse_expression, parse_statements};
 use zcc::program::Program;
 use zcc::results::{Failure, write_files};
 use zcc::settings::{Settings, Stage, Task};
-use zcc::target::{Fault, describe_contents, generate_function};
+use zcc::target::{Fault, describe_contents, generate_functions};
 use zedex::shell::options::report_error;
 
 const USAGE: &str = "\
@@ -322,20 +322,13 @@ fn describe_instructions(
     has_contents: bool,
 ) -> String {
     let functions = prepare_functions(translation);
-    let functions = functions.iter().map(|function| {
-        let code = function.as_ref().map_err(Clone::clone);
-        match code.and_then(|function| {
-            let code = generate_function(function).map_err(Fault::Gap)?;
-            Ok((function, code))
-        }) {
-            Ok((function, code)) if has_contents => {
-                describe_contents(function, &code)
-            }
-            Ok((_, code)) => code.to_string(),
-            Err(fault) => {
-                format!("{}\n", describe_fault(&fault, translation))
-            }
+    let codes = generate_functions(&functions).into_iter();
+    let functions = codes.map(|generated| match generated {
+        Ok((function, code)) if has_contents => {
+            describe_contents(function, &code)
         }
+        Ok((_, code)) => code.to_string(),
+        Err(fault) => format!("{}\n", describe_fault(&fault, translation)),
     });
     functions.collect::<Vec<_>>().join("\n")
 }

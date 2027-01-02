@@ -341,6 +341,19 @@ pub(super) fn find_largest(parts: u64) -> Option<&'static Register> {
         .max_by_key(|register| register.parts.count_ones())
 }
 
+/// Find the largest register that a part belongs to.
+///
+/// # Arguments
+/// * `part` - One part of the processor, or all flags.
+///
+/// # Returns
+/// The name, such as `BC` for the part `B`.
+pub(super) fn find_largest_owner(part: u64) -> &'static str {
+    let owners = list_registers().filter(|found| found.parts & part == part);
+    let owner = owners.max_by_key(|register| register.parts.count_ones());
+    owner.map_or("a register", |register| register.name)
+}
+
 /// Find out how much a register has to hold for a value.
 ///
 /// # Arguments

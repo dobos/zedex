@@ -335,7 +335,7 @@
           }
         },
         {
-          "match": "(?i)(?:^|\\G|(?<=:))\\s*(align|assert|debug_type|debug_variable|else|export|if|include|include_binary|incbin|line|optional|org|pad_to|place|relocate|repeat|strings)(?![\\w.])",
+          "match": "(?i)(?:^|\\G|(?<=:))\\s*(align|assert|debug_type|debug_variable|else|export|if|include|include_binary|incbin|line|optional|org|pad_to|relocate|repeat|strings)(?![\\w.])",
           "captures": {
             "1": {
               "name": "keyword.control.zedex-asm"
@@ -349,6 +349,29 @@
               "name": "storage.type.data.zedex-asm"
             }
           }
+        },
+        {
+          "comment": "An address, and perhaps the word jump behind it.",
+          "begin": "(?i)(?:^|\\G|(?<=:))\\s*(place)(?![\\w.])",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.zedex-asm"
+            }
+          },
+          "end": "(?=;)|$",
+          "patterns": [
+            {
+              "match": "(?i)(?<=,)\\s*(jump)(?![\\w.])",
+              "captures": {
+                "1": {
+                  "name": "keyword.control.zedex-asm"
+                }
+              }
+            },
+            {
+              "include": "#operands"
+            }
+          ]
         },
         {
           "comment": "Instructions with a target.",

@@ -30,8 +30,8 @@ pub enum Statement {
     /// The beginning of a routine with its registers.
     Routine(String, Interface),
     /// The beginning of lines that stay together: at this address, or where
-    /// there is room.
-    Place(Option<Expression>),
+    /// there is room. True if a jump is enough at the address.
+    Place(Option<Expression>, bool),
     /// The beginning of a structure with the offset of its first field.
     Struct(String, Expression),
     /// The beginning of lines that are used only if a value is not 0.
@@ -345,9 +345,7 @@ fn parse_statement(tokens: &[Token]) -> Result<Statement, Problem> {
         }
         "SECTION" => parse_section(rest),
         "STRUCT" => parse_struct(rest),
-        "PLACE" if rest.is_empty() => Ok(Statement::Place(None)),
-        "PLACE" => Expression::parse(rest)
-            .map(|address| Statement::Place(Some(address))),
+        "PLACE" => parse_place(rest),
         "PROC" => {
             let (name, rest) = split_name(word, rest)?;
             Ok(Statement::Routine(name, Interface::parse(rest)?))
@@ -455,6 +453,35 @@ fn split_name<'a>(
             .describe(format!("{word} needs a name without a dot")));
     }
     Ok((name.clone(), rest))
+}
+
+/// Parse `place`.
+///
+/// # Arguments
+/// * `tokens` - Tokens behind the word.
+///
+/// # Returns
+/// The statement.
+///
+/// # Errors
+/// Fails if the address is wrong, or if it is followed by anything but `jump`.
+fn parse_place(tokens: &[Token]) -> Result<Statement, Problem> {
+    if tokens.is_empty() {
+        return Ok(Statement::Place(None, false));
+    }
+    let items = split_list(tokens);
+    let address = Expression::parse(items.first().unwrap_or(&tokens))?;
+    let can_jump = match items.get(1..).unwrap_or(&[]) {
+        [] => false,
+        [[Token::Name(word)]] if word.eq_ignore_ascii_case("jump") => true,
+        _ => {
+            return Err(MessageKind::UnexpectedToken.describe(
+                "only jump is possible behind the address, as in \
+                 place 0x0038, jump",
+            ));
+        }
+    };
+    Ok(Statement::Place(Some(address), can_jump))
 }
 
 /// Parse `section`.

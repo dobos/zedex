@@ -16,26 +16,33 @@
 //! from the start of the section, as always. The pieces without an address get
 //! the first gap that is large enough, in the order of the source.
 //!
+//! With `place 0x0038, jump`, a piece that does not fit at its address goes to
+//! a gap, too, and only a jump to it is at the address.
+//!
 //! For that, the sizes of all pieces have to be known. So the first attempt
 //! puts them behind each other, only to measure them. The gaps are found
 //! afterwards, see `choices`.
 
-use super::{Assembler, PlacedLine};
+use super::choices::JumpPlace;
+use super::{Assembler, Content, PlacedLine};
 use crate::blocks::BlockKind;
 use crate::expression::Expression;
 use crate::messages::{MessageKind, Problem};
+use crate::target::build_jump;
 
 /// From this attempt on, a piece does not become smaller any more. Otherwise,
 /// one with `align` could go back and forth between two gaps.
 const PATIENCE: usize = 20;
 
 /// A piece is a part of a section that has its own address.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Piece {
     /// Index of the section.
     section: usize,
     /// True if the source says where it is.
     is_fixed: bool,
+    /// Where its `place` is, if it has a fixed address but can move away.
+    jump_place: Option<JumpPlace>,
     /// Its first address in this attempt.
     start: i32,
     /// Its number of bytes.
@@ -48,14 +55,16 @@ impl Assembler<'_> {
     /// # Arguments
     /// * `placed` - The line. It moves to the address.
     /// * `address` - The address, or nothing if any is right.
+    /// * `can_jump` - True if a jump is enough at the address.
     ///
     /// # Errors
-    /// Fails if the address is not in the section, or if a piece is not
-    /// possible here.
+    /// Fails if the address is not in the section, or if a piece or a jump is
+    /// not possible here.
     pub(super) fn begin_piece(
         &mut self,
         placed: &mut PlacedLine,
         address: Option<&Expression>,
+        can_jump: bool,
     ) -> Result<(), Problem> {
         if self.section == 0 {
             return Err(MessageKind::WrongPlace
@@ -68,17 +77,28 @@ impl Assembler<'_> {
                 "place is not possible in the {word} in line {line}"
             )));
         }
-        let outer = self.get_address();
-        let start = match address {
-            Some(address) => self.calculate_now(address)?,
-            None => self.find_piece_address(self.section),
-        };
-        let section = &mut self.sections[self.section];
-        if address.is_some() {
-            section.set_address(start)?;
-        } else {
-            section.address = start;
+        if can_jump && self.sections[self.section].is_external {
+            return Err(self.describe_external_section());
         }
+        let outer = self.get_address();
+        let address = match address {
+            Some(address) => Some(self.calculate_now(address)?),
+            None => None,
+        };
+        if let Some(address) = address {
+            self.sections[self.section].set_address(address)?;
+        }
+        let jump_place = can_jump.then(|| self.build_jump_place(placed));
+        let has_moved = jump_place
+            .as_ref()
+            .is_some_and(|place| self.choices.moved_places.contains(place));
+        let fixed = address.filter(|_| !has_moved);
+        let start =
+            fixed.unwrap_or_else(|| self.find_piece_address(self.section));
+        if has_moved {
+            self.insert_jump(placed, start);
+        }
+        self.sections[self.section].address = start;
         placed.address = start;
         self.blocks.open_block(
             BlockKind::Piece { outer },
@@ -88,11 +108,42 @@ impl Assembler<'_> {
         self.piece = Some(self.pieces.len());
         self.pieces.push(Piece {
             section: self.section,
-            is_fixed: address.is_some(),
+            is_fixed: fixed.is_some(),
+            jump_place: jump_place.filter(|_| !has_moved),
             start,
             size: 0,
         });
         Ok(())
+    }
+
+    /// Insert the jump to a piece that has moved.
+    ///
+    /// # Arguments
+    /// * `placed` - The line with `place`.
+    /// * `target` - Where the piece is now.
+    ///
+    /// # Details
+    /// The jump is at the current address. It belongs to no piece, so others go
+    /// around it.
+    fn insert_jump(&mut self, placed: &PlacedLine, target: i32) {
+        let content = Content::Code(vec![build_jump(target)]);
+        let section = &mut self.sections[self.section];
+        let address = section.address;
+        section.advance(content.get_size(), &placed.path, placed.number);
+        self.lines.push(PlacedLine {
+            path: placed.path.clone(),
+            number: placed.number,
+            text: b"; a jump, as the lines below do not fit here".to_vec(),
+            section: self.section,
+            piece: None,
+            address,
+            scope: String::new(),
+            has_label: false,
+            content,
+            macro_use: placed.macro_use.clone(),
+            is_inserted: true,
+            origin: None,
+        });
     }
 
     /// End a piece.
@@ -168,6 +219,7 @@ impl Assembler<'_> {
         self.pieces.push(Piece {
             section: index,
             is_fixed: false,
+            jump_place: None,
             start,
             size: size as i32,
         });
@@ -195,24 +247,12 @@ impl Assembler<'_> {
             places.push((piece.start, *size));
         }
         for (section, area) in self.sections.iter().enumerate() {
-            let is_here = |piece: &Piece| piece.section == section;
-            if !self.pieces.iter().any(is_here) {
+            if !self.pieces.iter().any(|piece| piece.section == section) {
                 continue;
             }
-            let lines = self
-                .lines
-                .iter()
-                .filter(|line| line.section == section && line.piece.is_none());
-            let mut taken: Vec<(i32, i32)> = lines
-                .map(|line| (line.address, line.content.get_size() as i32))
-                .collect();
-            let pieces = || self.pieces.iter().enumerate();
-            let fixed = pieces().filter(|(_, p)| is_here(p) && p.is_fixed);
-            taken.extend(fixed.map(|(index, _)| places[index]));
-            taken.retain(|(_, size)| *size > 0);
-            taken.sort_unstable();
-            for (index, piece) in pieces() {
-                if !is_here(piece) || piece.is_fixed {
+            let mut taken = self.list_fixed_areas(section, &sizes);
+            for (index, piece) in self.pieces.iter().enumerate() {
+                if piece.section != section || piece.is_fixed {
                     continue;
                 }
                 let size = sizes[index];
@@ -225,6 +265,64 @@ impl Assembler<'_> {
             }
         }
         places
+    }
+
+    /// List the memory of a section that does not depend on gaps.
+    ///
+    /// # Arguments
+    /// * `section` - Index of the section.
+    /// * `sizes` - The size of each piece.
+    ///
+    /// # Returns
+    /// Address and size of each line outside of pieces, and of each piece with
+    /// a fixed address, in ascending order. Empty ones are left out.
+    fn list_fixed_areas(
+        &self,
+        section: usize,
+        sizes: &[i32],
+    ) -> Vec<(i32, i32)> {
+        let lines = self
+            .lines
+            .iter()
+            .filter(|line| line.section == section && line.piece.is_none())
+            .map(|line| (line.address, line.content.get_size() as i32));
+        let pieces = self
+            .pieces
+            .iter()
+            .zip(sizes)
+            .filter(|(piece, _)| piece.section == section && piece.is_fixed)
+            .map(|(piece, size)| (piece.start, *size));
+        let mut areas: Vec<(i32, i32)> =
+            lines.chain(pieces).filter(|(_, size)| *size > 0).collect();
+        areas.sort_unstable();
+        areas
+    }
+
+    /// List the pieces that do not fit at their address, but can move.
+    ///
+    /// # Returns
+    /// Where the `place` of each is.
+    ///
+    /// # Details
+    /// The room ends at the next line or piece with a fixed address, or with
+    /// the section.
+    pub(super) fn list_crowded_pieces(&self) -> Vec<JumpPlace> {
+        let sizes: Vec<i32> =
+            self.pieces.iter().map(|piece| piece.size).collect();
+        let mut crowded = vec![];
+        for piece in &self.pieces {
+            let Some(place) = &piece.jump_place else {
+                continue;
+            };
+            let limit = self.sections[piece.section].limit;
+            let areas = self.list_fixed_areas(piece.section, &sizes);
+            let next = areas.iter().find(|(start, _)| *start > piece.start);
+            let end = next.map_or(limit, |(start, _)| *start);
+            if piece.start + piece.size > end {
+                crowded.push(place.clone());
+            }
+        }
+        crowded
     }
 }
 

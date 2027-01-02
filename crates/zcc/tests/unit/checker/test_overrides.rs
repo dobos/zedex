@@ -68,6 +68,20 @@ fn verify_fitting_functions() {
         "[destroys(A, B)] naked void f() { asm { RET } } \
          [destroys(A)] override naked void f() { asm { RET } }",
         "[interrupt] void f() {} [interrupt] override void f() {}",
+        // What callers rely on stays, without being repeated.
+        "[interrupt] void f() {} override void f() {}",
+        "[noreturn] void f() { while (true) {} } \
+         override void f() { while (true) {} }",
+        "[returns(BC)] extern u16 f([register(DE)] u16 a, [stack] u8 b); \
+         override u16 f(u16 a, u8 b) { return a; }",
+        "[returns(BC)] extern u16 f([register(DE)] u16 a); \
+         override naked u16 f(u16 a) { asm { RET } }",
+        // Nobody called this one.
+        "[interrupt] void f() {} [!interrupt] override void f() {} \
+         void g() { f(); }",
+        // These describe the other block. With asm only, it could be wrong.
+        "[destroys(A), restores(B), careful] naked void f() {} \
+         override void f() {}",
         // Nobody looks into the old one.
         "void f() { missing(); } override void f() {}",
         // Nor does it count for a type.
@@ -85,8 +99,9 @@ fn verify_fitting_functions() {
 fn verify_wrong_functions() {
     for (new, expected) in [
         (
-            "override u8 get(u8 a, out u8 b) { b = a; return 1; }",
-            "its parameter 1 is u8, not [register(A)] u8",
+            "override u8 get([register(C)] u8 a, out u8 b) \
+             { b = a; return 1; }",
+            "its parameter 1 is [register(C)] u8, not [register(A)] u8",
         ),
         (
             "override u8 get() { return 1; }",
@@ -110,18 +125,59 @@ fn verify_wrong_functions() {
     }
     for (source, expected) in [
         (
-            "[interrupt] void f() {} override void f() {}",
-            "it is no interrupt function",
+            "[noreturn] void f() { while (true) {} } \
+             [!noreturn] override void f() {}",
+            "it can come back, it is not noreturn",
         ),
         (
-            "[noreturn] void f() { while (true) {} } override void f() {}",
-            "it can come back, it is not noreturn",
+            "[returns(BC)] extern u16 f(); \
+             [!returns] override u16 f() { return 1; }",
+            "its result is in the usual register, not in BC",
         ),
     ] {
         let found = check(&[source]);
         assert_eq!(found.len(), 1, "{source}: {found:?}");
         assert!(found[0].2.ends_with(expected), "{}", found[0].2);
     }
+}
+
+/// Verify that an override counts as what it takes over.
+#[test]
+fn verify_inherited_attributes() {
+    for (source, number, expected) in [
+        (
+            "[interrupt] void f() {} override void f() {} void g() { f(); }",
+            808,
+            "only the hardware calls it",
+        ),
+        (
+            "[noreturn] void f() { while (true) {} } override void f() {}",
+            705,
+            "it can come to its end",
+        ),
+        (
+            "[interrupt] void f() {} override naked inline void f() {}",
+            802,
+            "no address of its own for interrupt",
+        ),
+        (
+            "[returns(BC_)] extern u16 f(); override u16 f() { return 1; }",
+            810,
+            "BC_ is only possible for extern and naked",
+        ),
+    ] {
+        let found = check(&[source]);
+        assert_eq!(found.len(), 1, "{source}: {found:?}");
+        assert_eq!(found[0].1, number, "{source}: {}", found[0].2);
+        assert!(found[0].2.contains(expected), "{}", found[0].2);
+    }
+    // The message is where the function is, in its own file.
+    let old = "\n\n[returns(BC_)] extern u16 f();";
+    let program = build_program(&[old, "\noverride u16 f() { return 1; }"]);
+    let checker = Checker::check(&program);
+    assert_eq!(checker.collect_problems(0), []);
+    let problem = &checker.collect_problems(1)[0];
+    assert_eq!((problem.place.line, problem.place.column), (2, 14));
 }
 
 /// Verify that there has to be exactly one function of each kind.
@@ -411,7 +467,15 @@ fn verify_kept_places() {
         ("void f() {}", "[!at]", 505, 1, "no at to take away"),
         ("void f() {}", "[!section]", 505, 1, "no section to take"),
         ("[at(5)] void f() {}", "[!at(5)]", 804, 1, "only [!at]"),
-        ("void f() {}", "[!destroys]", 804, 1, "keeps only [at]"),
+        ("void f() {}", "[!destroys]", 804, 1, "does not keep it"),
+        (
+            "void f() {}",
+            "[!interrupt]",
+            505,
+            1,
+            "no interrupt to take",
+        ),
+        ("void f() {}", "[!noreturn]", 505, 1, "no noreturn to take"),
         ("void f() {}", "[!default]", 802, 1, "not to a function"),
     ] {
         let old = format!("{sections}{old}");
