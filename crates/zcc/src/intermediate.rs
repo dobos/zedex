@@ -185,6 +185,20 @@ pub struct Section {
     pub file: Option<String>,
 }
 
+/// A memory block is a part of an `extern` section whose start values are set
+/// at once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MemoryBlock {
+    /// The name of the section.
+    pub section: String,
+    /// Its variables, one directly behind the other. There is at least one.
+    pub variables: Vec<String>,
+    /// How many bytes it has.
+    pub size: i64,
+    /// The data with its values. Nothing if all bytes are 0.
+    pub values: Option<String>,
+}
+
 /// An external function is one that the program can call, but that is not a
 /// part of it.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -181,12 +181,10 @@ pub enum MessageKind {
     LostRegister = 1013,
     /// Assembly that leaves the function into which it is inserted.
     EarlyExit = 1015,
-    /// Variables in an `extern` section that nobody sets at the start.
-    UnsetVariables = 1016,
 }
 
 /// All warnings, for those who only have the number.
-const WARNINGS: [MessageKind; 15] = [
+const WARNINGS: [MessageKind; 14] = [
     MessageKind::UnknownPragma,
     MessageKind::LostBits,
     MessageKind::WideOperand,
@@ -201,7 +199,6 @@ const WARNINGS: [MessageKind; 15] = [
     MessageKind::CutValue,
     MessageKind::LostRegister,
     MessageKind::EarlyExit,
-    MessageKind::UnsetVariables,
 ];
 
 impl MessageKind {

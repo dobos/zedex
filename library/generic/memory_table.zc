@@ -1,0 +1,24 @@
+// The table of all variables that are not stored with the program.
+//
+// Variables in an extern section only have an address. They have random values
+// until somebody sets them. That is a task of the program, usually of a ROM:
+//
+//     import <memory.zc>;
+//
+//     void boot() {
+//         set_memory(MEMORY_TABLE);
+//         ...
+//     }
+//
+// zcc fills the table of the program in which it stands. It only knows the name
+// MEMORY_TABLE and the order of the three fields, so they cannot be changed
+// here. The table is not stored if nobody uses it.
+
+// A piece of memory that is set at once.
+struct memory_block {
+    u8* target;
+    const u8* source;                       // 0: the block is cleared
+    u16 size;                               // 0: the end of the table
+}
+
+extern const memory_block[] MEMORY_TABLE;

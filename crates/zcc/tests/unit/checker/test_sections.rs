@@ -2,11 +2,11 @@
 
 use crate::checker::tests::{NO_NUMBERS, list_mistakes, list_names};
 
-/// Three sections as in a ROM, and a function that sets the variables.
+/// Three sections as in a ROM.
 const SECTIONS: &str = "[at(0), size(0x4000), readonly, default, \
      variables(RAM)] section ROM; [at(0x5C00), size(256)] \
      extern section RAM; [at(0x6000), size(BIG)] section SLOW; \
-     const u16 BIG = 0x1000; void begin() { init(); } ";
+     const u16 BIG = 0x1000; ";
 
 /// List the mistakes in a program.
 ///

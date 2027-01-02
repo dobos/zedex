@@ -21,7 +21,7 @@ Code, constants and texts go to the ROM, and `[at]` puts routines at the address
     [noreturn]
     void boot() { ... }
 
-Variables in a section that is not in the image work since step 10.3, and `init()` sets them since 10.4a. `line_editor.zc` runs as a ROM and calls it at the beginning of `main`. Its own characters are a constant with `[at(0x3D00)]`.
+Variables in a section that is not in the image work since step 10.3, and `set_memory(MEMORY_TABLE)` sets them since 10.4a. `line_editor.zc` runs as a ROM and does this at the beginning of `boot`. Its own characters are a constant with `[at(0x3D00)]`.
 
 ## 1. A section that is not in the image: `extern section`
 
@@ -37,7 +37,7 @@ Decided (owner, D346) and built. The keyword replaces the attribute `noload`.
 | | Address from | Start value from |
 |---|---|---|
 | Variable in a stored section | the assembler | the image: it is loaded with it |
-| Variable in an `extern section`, global or `static` | the assembler | `init()` |
+| Variable in an `extern section`, global or `static` | the assembler | `MEMORY_TABLE` |
 | `[at(...)] extern` variable | the source: something else has chosen it | something else |
 
 - **Global and `static` variables** are treated in the same way there. The name of a `static` one is only known in its function, so other programs cannot learn its address, but its memory is taken all the same.
@@ -48,23 +48,46 @@ Decided (owner, D346) and built. The keyword replaces the attribute `noload`.
 
 ## 2. Setting the variables
 
-Decided (owner, D347): `boot()` is a function of the program and sets the variables itself, with an inline function from the compiler. This does not happen automatically, because `boot()` may have to do other things before, such as finding out how much RAM there is, or switching banks. Changes D224, where `boot()` was the routine of the compiler.
+Decided (owner, D347, D352) and built: `boot()` is a function of the program and sets the variables itself. `zcc` supplies a table of what has to be done, and the library a function that does it. This does not happen automatically, because `boot()` may have to do other things before, such as finding out how much RAM there is, or switching banks.
+
+    import <memory.zc>;             // has set_memory
 
     [noreturn]
     void boot() {
         ...                         // find the RAM, switch banks
-        init();                     // from the compiler, no CALL
+        set_memory(MEMORY_TABLE);   // the table is from zcc
         ...                         // hardware, screen, then the endless loop
     }
 
-- **What it does** for each `extern section`: clears one block, copies another (D225). About 13 and 11 bytes, `LDIR` both times. It needs no variables and no stack.
-- **Name:** `init()` (owner). `reset` is misleading, because variables that were loaded from tape are not set again, and `initialize_variables` is too long.
-- **Names with a meaning:** `main` for a tape, and `init` for every program. `boot` needs none, see below.
-- **Every program can use it** (owner, D351), and it always means the variables of this program. If a program imports the "header" of a ROM that has an `init`, this must not be taken for it. So nobody else can have the name: such a header is refused (`C0502`). The `init` of a ROM stands inside of its `boot()` and has no address that others could call.
-- **Without a call** (owner): allowed, because another tape can set the variables later. If not, this is a mistake of the programmer, so there is a warning. Its text depends on whether the program is a ROM: it is one if it stores a section that contains the address 0.
-- **Until it is called,** the variables have random values. The compiler cannot verify what `boot()` uses before; it only warns if nobody calls the function at all (`C1016`, G5).
-- **It can be called again,** for example to start a game anew.
+The library declares the table and its type in `<memory_table.zc>` (owner, D354), and `zcc` fills it:
+
+    struct memory_block {
+        u8* target;
+        const u8* source;           // 0: clear the block
+        u16 size;                   // 0: the end of the table
+    }
+    extern const memory_block[] MEMORY_TABLE;
+
+- **Why a table and no instructions** (owner): the routine can be read, replaced, and written in ZC. The table needs no processor. Before, `zcc` wrote the instructions itself, as `init()` (D351); they are kept in `target/z80/initialization` for the optimizer, as they are shorter for a few blocks.
+- **The table is an argument,** so a header of a ROM does no harm: the routine of the ROM sets the variables of the program if it gets the table of the program.
+- **Several ROMs:** each has its own table, and setting all of them is a task of the programmer (owner). Proposed by the agent: each ROM has a function at a fixed address that uses its own table, and `boot()` switches the banks and calls them.
+- **No warning** if nobody uses the table: whoever writes a ROM can be expected to know (owner). Programs in RAM without an `extern` section need nothing of this.
+- **Until it is done,** the variables have random values.
+- **It can be done again,** for example to start a game anew.
 - If a program on tape is started twice without loading it, its variables have their old values. Open whether anything should be done.
+- **No circular dependency:** `zcc` knows the number of rows and all sizes before the assembler runs, and a row always has 6 bytes. So the addresses in it change nothing about where things are. `zasm` fills them in like every other address. It would become circular if the number of rows depended on addresses.
+- **The number of rows is not a constant of the program:** it is known after the checker. So the table has an end mark, and no `sizeof`.
+- **Each image has its own table,** so each ROM sets its own variables. With the table as an argument, the routine of one image can work for another.
+- *Measured* with 1000 bytes to clear and 32 to copy, all with the same result:
+
+| | Code and table | T-states |
+|---|---|---|
+| Instructions, `init()` before D352 | 24 bytes | 21,759 |
+| Table, routine in assembly | 63 bytes: 39 routine, 18 table, 6 call | 22,220 |
+| Table, routine in ZC, without optimizer | 328 bytes: 304 routine, 18 table, 6 call | 460,321 |
+
+- *Each further section:* 24 bytes with instructions, 12 with a table. If the routine is in a ROM already, a program with one section needs 24 bytes both ways.
+- *Others:* CMSIS for ARM has [such tables](https://sourcevu.sysprogs.com/stm32/CMSIS/symbols/__cmsis_start), one for copying and one for clearing. SDCC for the Z80 lets the linker [collect code](https://sourceforge.net/p/sdcc/mailman/message/21189227) for it.
 
 ## 3. What is at 0x0000?
 
@@ -75,7 +98,7 @@ Neither `boot` nor `main`, but a few bytes of assembly. After a reset, `SP` has 
 | Entered by | BASIC, with `CALL` | the Z80 at 0x0000 |
 | First | nothing | `start`: `DI`, `LD SP`, `JP boot`: 7 bytes |
 | Then | `main()`, may return | `boot()`, never returns: there is nobody to return to |
-| Variables | loaded with the tape | `boot` calls `init()` |
+| Variables | loaded with the tape | `boot` calls `set_memory(MEMORY_TABLE)` |
 
 - **The part for the processor provides it** (owner, D347). Proposed by the agent: as a library file, `import <start.zc>;`, so that a program can read it and `override` it. The instructions belong to the Z80, but the top of the stack to the platform: a 16K Spectrum has no RAM at 0xFFFE. This is what others call crt0: here it is a ZC file and not a part of the compiler. Later, the routines for `RST` and the interrupt could be there, too.
 - The compiler does not have to know the names `start` and `boot`. If `boot` is missing, `JP boot` is an error anyway.
@@ -128,6 +151,8 @@ Question of the owner: if a ROM has a global variable that programs can use, how
 
 ## 5. Compression
 
+**Put aside for a long time (owner, 2027-01-02, D353).** A ROM will not have so many start values that packing them is worth it, and constants are better used directly in the ROM, as otherwise they take space twice. What may come is a routine in the ROM that unpacks images which user programs load.
+
 The owner wants a small and efficient method, perhaps with its routine in the ROM. Then a program pays nothing for it. Without that, it is too much for the start values of variables alone, and is worth it for pictures, levels, and code that runs in RAM.
 
 - **Known methods,** with the size of their smallest usual routine for the Z80. From search results, not verified yet: [ZX0](https://github.com/einar-saukas/ZX0) 68 bytes, [ZX7](https://worldofspectrum.org/pub/sinclair/games-info/z/ZX7.txt) 69 bytes, [LZSA1](https://github.com/emmanuel-marty/lzsa) 67 bytes. [ZX1](https://github.com/einar-saukas/ZX1) packs about 1.5 % worse than ZX0 and unpacks about 15 % faster. To do before choosing: licenses, and a measurement with our own pictures and code.
@@ -136,14 +161,16 @@ The owner wants a small and efficient method, perhaps with its routine in the RO
 - **The difficulty:** the packed size depends on the bytes, and these contain addresses, which depend on the packed size. Packed sections behind everything else avoid this.
 - **Then** an attribute such as `[packed]` at the section, and a library routine that unpacks it when the program asks.
 
+- **Packed values** (question of the owner, 2027-01-02) are not circular by themselves. Numbers and text can be packed before anything has an address. Only values that contain addresses are a problem, such as a `const char*` with a start value: the packed size depends on the address, and the address can depend on the packed size. Two ways out: such values stay unpacked in a row of their own, or the packed block stands behind everything else, so that its size moves nothing. The row needs a mark for "packed", and keeps its 6 bytes if the packed data have their own end mark.
+
 ## Order
 
 | Step | What | Needs |
 |---|---|---|
 | 10.3a | `extern section` in `zcc` and `zasm` instead of `noload`; Studio, examples, documents. **Done** | D346 |
 | 10.3b | **Done.** Variables in it get addresses. Example: a second screen on tape | 10.3a |
-| 10.4a | **Done.** `init()` clears and copies, for every program; the warning `C1016` if nobody calls it (D351) | 10.3b |
-| 10.4b | `line_editor.zc` as a ROM with `start` and `boot`, tested on the emulator. Its own characters are **done** | 10.4a |
+| 10.4a | **Done.** `MEMORY_TABLE` and `<memory.zc>` with `set_memory` (D352), instead of `init()` (D351) | 10.3b |
+| 10.4b | **Done.** `line_editor.zc` as a ROM with `start` and `boot` and without `main`, tested on the emulator | 10.4a |
 | 10.4c | `<start.zc>` in the library, with the routines for 0x0038 and 0x0066 | 10.4b |
 | 10.5 | Normal `inline` functions are inserted (D342) | |
 | own step | Handwritten headers, in several rounds (owner, on the to-do list in [zc_implementation](zc_implementation.md)) | D348 |

@@ -917,8 +917,10 @@ This is how checkers such as Clippy for Rust are built: many small rules, each w
 - **Lines:** `line "PATH", N` in front of the code of each source line, with the whole path. The debugger goes through these lines.
 - **Variables:** with `--debug-file`, `debug_type` and `debug_variable` tell the debugger types and places, see "Local variables of ZC" in [debugger](debugger.md).
 - **Mistakes** that only matter now: no section (D192) and an `extern` without an address (D208), both `C0813`, and a tape without `main`, `C0814`. All are reported at once, also gaps. If `zasm` rejects the text, `--assembly` still writes it. A full section is found by `zasm`, too.
-- **Start values in `extern` sections (10.4a, D351):** `target/z80/initialization` writes what `init()` does. For the checker, it is a `naked inline` function without instructions (`checker/built_in`), so its type, `[destroys]` and all rules come from there. Only the writer knows all variables and their sizes, so it writes the macro. In each `extern` section, the variables that are 0 stand behind each other, and then those that are copied. Blocks of 1 and 2 bytes need no `LDIR`. Without a call, the order of the source stays.
-  - *Interpreter:* all variables have their start values from the beginning, so that a single function can be tried with `--run`. `init()` sets them again.
+- **Start values in `extern` sections (10.4a, D352):** the writer only keeps the order of the table, as the variables of a block have to be directly behind each other. What is in the table is found in `lowering/memory_table`, which knows nothing about the processor: in each `extern` section, the variables that are 0 are one block, and those with values another one. Without a use of the table, the order of the source stays.
+  - *Declared in the library* (D354), `<memory_table.zc>`. `zcc` only knows the name and the order of the fields. The checker knows nothing about it: for it, this is an `extern` constant without an address.
+  - *Interpreter:* all variables have their start values from the beginning, so that a single function can be tried with `--run`. The version of `set_memory` in ZC runs there, too.
+  - *Kept, but not used:* `target/z80/initialization` writes instructions for the same blocks. The optimizer could take them if they are shorter than the table.
   - *Not done:* variables with fixed addresses directly behind each other could be one block.
 - **Tested** (2026-12-28): 36 random programs with 28,800 calls, with start values of all kinds, went through writer and assembler to the emulator. No difference to the interpreter; a wrong start value on purpose was found. `crates/zcc/tests/integration/spectrum.rs` loads `colors.zc` from a tape
   in the emulated Spectrum, compares the colors and waits for the `0 OK` of BASIC.
@@ -987,8 +989,9 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 10.1 | `[destroys]` and `[restores]` instead of `[changes]`, see below. Done | `zcc examples/z80/registers.zc`, `zcc examples/z80/function_types.zc` for the messages; `zcc examples/z80/spectrum/stripes.zc --show contents` |
 | 10.2 | `[at]` without `extern`, see below. Done | `zcc examples/z80/spectrum/basic48/ticks.zc -L library --platform z80/spectrum/basic48 --listing FILE`; the same with `--tap` |
 | 10.3 | `extern section` instead of `noload` (D346): variables in it get addresses, nothing is stored. Done | `zcc examples/z80/spectrum/second_screen.zc -L library --platform z80/spectrum --tap FILE` |
-| 10.4a | `init()` gives variables in `extern` sections their start values (D351). Done | `zcc examples/z80/spectrum/line_editor.zc -L library --platform z80/spectrum --assembly FILE`; without its `init();` for the warning |
-| 10.4b, 10.4c | Where a ROM starts: `start` and `boot`. See [zc_rom](zc_rom.md) | `line_editor.zc` as a ROM |
+| 10.4a | `MEMORY_TABLE` and `set_memory` for variables in `extern` sections (D352). Done | `zcc examples/z80/spectrum/line_editor.zc -L library --platform z80/spectrum --assembly FILE`, and there the end of the section `ROM` |
+| 10.4b | A ROM begins with `start` and goes on with `boot`, see [zc_rom](zc_rom.md). Done | `zcc examples/z80/spectrum/line_editor.zc -L library --platform z80/spectrum --output target/editor.rom`, then `spectrum48 --rom target/editor.rom --display web` |
+| 10.4c | `<start.zc>` in the library | `line_editor.zc` with an import instead of its own `start` |
 | 10.5 | Normal `inline` functions are inserted, and their address can be taken (D342) | code before and after |
 | after 10.5 | Banks: first discuss the block `bank (NAME) { }` with the owner, see [zc_banks](zc_banks.md#agenda-the-block-bank-name--) | the samples run |
 | after 10 | Switching banks with function pointers, see below | an example for the 128 |
@@ -1120,11 +1123,11 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 
 - *Parser:* `override` and `extern` can stand in front of `section`, in any order. In the tree, a section has `is_external`.
 - *Writer:* each variable is a name and `space SIZE`, also with `place` around it. `zasm` takes no bytes there, not even zeros. Without a variable, the section is left out, as all others.
-- *Start values:* 0 is accepted, also `{ 0, 0 }` and `""`, but nobody writes it yet. Everything else is a gap until 10.4 (`Data::has_start_value`).
+- *Start values:* built with the table in 10.4a. Before, only 0 was accepted.
 - *A string in it* is `C0813`. This happens with `use section RAM;` for a whole file, where the strings of its variables go to the same section.
 - *Measured:* a second screen of 6144 bytes: the tape has 635 bytes.
 - *Known:* if a section with bytes lies behind an `extern` one, the tape or ROM file goes through and has zeros there.
-- *Not built:* a warning that nobody sets the variables. It comes with the routine that does it (10.4a).
+- *Not built, on purpose:* a warning that nobody sets the variables (D352).
 
 **Done: an `override` with a block keeps the place (owner, D348).** `[at]` and `[section]` stay, as in an `override` with only a name. Found with an interrupt routine: without this, it moved away from 0x0038 without a message.
 
@@ -1137,6 +1140,8 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 
 - *Works today:* functions. The `override` takes the address from the header (D348), and types that do not fit are an error.
 - *Open:* variables, because their `override` only has a name; a function of the header that the ROM forgets to override, which gives no message yet; who chooses the addresses, or a table of jumps; a way to say that the memory of the ROM is taken.
+
+**To do, long term: compression (owner, 2027-01-02, D353).** Put aside. Perhaps a routine in the ROM that unpacks images for user programs. The facts are in [zc_rom](zc_rom.md#5-compression).
 
 **To do: the best tiling of a section (owner, 2027-01-01).** If some functions have fixed addresses, the rest goes into the first gap that is large enough, in the order of the source. Find out whether a smarter order leaves fewer gaps. See [optimizations](optimizations.md#the-best-tiling-of-a-section).
 
@@ -1151,7 +1156,7 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 
 - *No `main`, otherwise not known to be wrong:* `calls`, `conditions`, `memory`, `steps`, `structures`, `z80/foreign`, `z80/spectrum/instructions`. They are for `--run` and `--show`. `pointers` needs more, see above.
 - *Only parts of programs:* `z80/spectrum/sprite`, `circle/library/counter`. `circle/ping` and `circle/pong` need `-L` with their own library.
-- *Wait for a step:* `curve` (numbers with a fraction), `line_editor` (can be translated since 10.3; as a ROM with `boot()` in step 10.4), `pointers` (`[atreturnaddress]`, put off).
+- *Wait for a step:* `curve` (numbers with a fraction), `pointers` (`[atreturnaddress]`, put off).
 - *Mistakes on purpose, to show messages:* `messages`, `names`, `statements`, `types`, `z80/attributes`, `z80/combinations`, `z80/function_types`, `z80/registers`, `z80/spectrum/sections`. They cannot compile; a place of their own would make this clear.
 - A test should compile and start every program, so that this stays so.
 

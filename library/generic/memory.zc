@@ -1,0 +1,24 @@
+// Setting memory from a table, for every processor. See memory_table.zc.
+//
+// Any table works, such as one with the data of a level.
+
+import <memory_table.zc>;
+
+// Copy size bytes from source to target, for each block of the table. If source
+// is 0, the block is cleared. The last block has the size 0.
+void set_memory(const memory_block* block) {
+    for (; block->size != 0; block++) {
+        u8* target = block->target;
+        const u8* source = block->source;
+
+        for (u16 left = block->size; left != 0; left--) {
+            if (source == 0) {
+                *target = 0;
+            } else {
+                *target = *source;
+                source++;
+            }
+            target++;
+        }
+    }
+}

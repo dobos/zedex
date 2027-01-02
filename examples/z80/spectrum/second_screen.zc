@@ -12,10 +12,9 @@ import <hardware.zc>;
 [at(0x8000), size(0x4000), default]
 section PROGRAM;
 
-// What is here has random values at the start. init() would set them to 0, but
-// this program writes every byte before it reads one. Without the pragma, zcc
-// warns about the missing init().
-#pragma warning(C1016, off)
+// What is here has random values at the start. set_memory(MEMORY_TABLE) from
+// <memory.zc> would clear it, but this program writes every byte before it
+// reads one.
 [at(0xC000), size(0x1800)]
 extern section SECOND_SCREEN;
 

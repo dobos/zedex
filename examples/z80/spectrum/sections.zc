@@ -29,7 +29,7 @@ section BANK;                               // C0804: where does it start?
 
 const u8[4] SQUARES = { 0, 1, 4, 9 };       // in ROM
 u8 lives;                                   // in RAM
-u8 level = 1;                               // in RAM, init() copies the 1 from the ROM
+u8 level = 1;                               // in RAM, MEMORY_TABLE has the 1
 
 [section(LEVEL_1)]
 const u8[2] FIRST_MAP = { 1, 2 };
@@ -64,7 +64,6 @@ u8 divide(u8 a, u8 b) {
 }
 
 void main() {
-    init();                                 // level is 1 and lives is 0
     count_frame();                          // C0808: the hardware does that
     stop();
     lives = 3;                              // C1005: never

@@ -1,0 +1,53 @@
+// Setting memory from a table, for the Z80. See ../generic/memory_table.zc.
+
+import <memory_table.zc>;
+
+// Each block is one LDIR. To clear a block, its first byte is set to 0, and
+// each byte is copied to the one behind it. The stack has the place in the
+// table while a block is set.
+[destroys(AF, BC, DE, HL)]
+naked void set_memory(
+    [register(HL)]
+    const memory_block* block
+) {
+    asm {
+    .next:
+        LD E,(HL)               ; the target
+        INC HL
+        LD D,(HL)
+        INC HL
+        PUSH DE
+        LD E,(HL)               ; the source
+        INC HL
+        LD D,(HL)
+        INC HL
+        LD C,(HL)               ; the size
+        INC HL
+        LD B,(HL)
+        INC HL
+        LD A,B
+        OR C
+        JR Z,.end
+        EX (SP),HL
+        EX DE,HL                ; HL is the source, DE the target
+        LD A,H
+        OR L
+        JR NZ,.copy
+        LD (DE),A               ; A is 0
+        LD L,E
+        LD H,D
+        INC DE
+        DEC BC
+        LD A,B
+        OR C
+        JR Z,.ready             ; LDIR would take 0 as 65536
+    .copy:
+        LDIR
+    .ready:
+        POP HL
+        JR .next
+    .end:
+        POP DE
+        RET
+    }
+}

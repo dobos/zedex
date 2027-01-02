@@ -26,8 +26,8 @@
 //! of a section, usually of one in a library, before anything is compared.
 //!
 //! An `extern` section is not stored, so only variables can be in it. They get
-//! their addresses like all others. Their start values are set by `init()`, see
-//! `built_in`.
+//! their addresses like all others. Their start values are in `MEMORY_TABLE`,
+//! see `lowering::memory_table`.
 //!
 //! What has none of these has no place. That is only a mistake when code is
 //! generated, so that a file of a library can be checked alone.
@@ -56,7 +56,7 @@ pub(super) struct Area {
     /// Whether the program cannot change it.
     is_read_only: bool,
     /// Whether it is `extern`: it only gives addresses and is not stored.
-    pub is_external: bool,
+    is_external: bool,
     /// Where its variables go instead, as a symbol.
     variables: Option<usize>,
     /// The output file of its own.
@@ -131,9 +131,6 @@ impl Checker<'_> {
             }
         }
         for index in 0..self.symbols.len() {
-            if self.symbols[index].is_built_in {
-                continue;
-            }
             self.enter_symbol_file(index);
             if let Some(placement) = self.find_placement(index) {
                 self.placements.insert(index, placement);
@@ -712,10 +709,6 @@ impl Checker<'_> {
         let area = self.areas.get(&section)?;
         let name = contents.name;
         let section_name = self.symbols[section].name;
-        if contents.is_changed && area.is_external {
-            let first = self.external_contents.entry(section);
-            first.or_insert_with(|| name.to_string());
-        }
         let text = if contents.is_changed
             && area.is_read_only
             && address.is_some()
@@ -731,7 +724,7 @@ impl Checker<'_> {
             )
         } else if contents.has_bytes && area.is_external && !contents.is_changed
         {
-            // The start value of a variable is copied by init().
+            // The start value of a variable comes from MEMORY_TABLE.
             format!(
                 "{name} would be in {section_name}, which is extern and not \
                  stored, so there are no bytes for it; it needs another \

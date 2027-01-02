@@ -40,7 +40,7 @@ translating them to C and running parts of them, and their `asm` blocks with `za
 | `rom.zc`, `float.zc` | ROM routines with their registers |
 | `sprite.zc`, `keyboard.zc` | pointers, tables, `switch` |
 | `game.zc` | a program for tape: sections in slow and fast memory, start values |
-| `line_editor.zc` | a ROM of its own: code at `0x0000` and `0x0038`, its variables in an `extern` section, set by `init()` |
+| `line_editor.zc` | a ROM of its own: code at `0x0000` and `0x0038`, its variables in an `extern` section, set with `MEMORY_TABLE` |
 
 ### Arithmetic routines
 

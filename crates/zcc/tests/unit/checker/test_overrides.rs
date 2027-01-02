@@ -512,9 +512,7 @@ fn verify_sections() {
 #[test]
 fn verify_removed_attributes() {
     let base = "[at(0), size(9), default, readonly, variables(B)] section A; \
-                [at(9), size(9)] extern section B; \
-                [section(C)] void g() { init(); } \
-                [at(18), size(9)] section C; ";
+                [at(9), size(9)] extern section B; ";
     for (source, expected) in [
         // Without a change, all is right.
         ("u8 a;", vec![]),

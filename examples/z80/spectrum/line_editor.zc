@@ -10,13 +10,15 @@
 
 import <hardware.zc>;
 import <keyboard.zc>;
+import <memory.zc>;
 import "line_editor_font.zc";
 
 // The variables of all files go to the RAM, as they cannot be here.
 [at(0x0000), size(0x4000), readonly, default, variables(RAM)]
 section ROM;
 
-// Only addresses: nothing is stored. init() sets what is here.
+// Only addresses: nothing is stored. set_memory gives all that is here
+// its start values.
 [at(0x5C00), size(0x0100)]
 extern section RAM;
 
@@ -33,16 +35,14 @@ struct text_line {
 
 text_line line;
 
-// After power-on nothing is set up, not even the stack. So this function must
-// not have any code from the compiler in front.
+// The Z80 begins here after power-on. The stack is nowhere yet, and a function
+// in ZC needs one at once. So these are only the first instructions.
 [at(0x0000)]
 naked void start() {
     asm {
         DI
         LD SP,0                             ; the first PUSH goes to 0xFFFE
-        IM 1
-        EI
-        JP main
+        JP boot
     }
 }
 
@@ -144,11 +144,17 @@ void draw_line(in text_line shown) {
     colors[LINE_ROW][shown.cursor] = CURSOR;
 }
 
-void main() {
+// A ROM has no main: nobody calls it, and it never returns.
+[noreturn]
+void boot() {
     char key;
 
-    init();                                 // sets all variables in the RAM
+    set_memory(MEMORY_TABLE);               // all variables in the RAM
     start_keyboard();
+    asm {
+        IM 1
+        EI
+    }
     draw_line(line);
     while (true) {
         wait_for_frame();

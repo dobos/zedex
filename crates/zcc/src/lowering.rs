@@ -33,6 +33,7 @@
 //! values of variables that are always there, `structures` what is larger than
 //! a number, `calls` how functions get their arguments and give back their
 //! results, `pieces` the functions that give strings piece by piece.
+//! `memory_table` lists the variables that are not stored.
 //! `variables` tells the debugger what the source knows.
 //!
 //! What cannot be translated yet is a *gap*. It is reported and not guessed.
@@ -42,6 +43,7 @@ mod blocks;
 mod calls;
 mod conditions;
 mod data;
+mod memory_table;
 mod pieces;
 mod strings;
 mod structures;
@@ -61,8 +63,9 @@ use crate::checker::typed::{Typed, TypedKind};
 use crate::checker::types::KnownKind;
 use crate::intermediate::{
     ADDRESS_TYPE, Assembly, AssemblyPart, Calculation, Data, End,
-    ExternalFunction, Function, Item, Location, NumberType, Parameter, Section,
-    SourceType, SourceVariable, Step, StepKind, Value, Variable,
+    ExternalFunction, Function, Item, Location, MemoryBlock, NumberType,
+    Parameter, Section, SourceType, SourceVariable, Step, StepKind, Value,
+    Variable,
 };
 use crate::messages::Place;
 use crate::operators::Operators;
@@ -71,6 +74,7 @@ use addresses::{Destination, MemoryUse};
 use blocks::Blocks;
 use calls::Wanted;
 use conditions::Target;
+use memory_table::{add_memory_table, is_memory_table, is_table_used};
 use variables::Describer;
 
 /// What is missing for constants such as `1.5`.
@@ -113,6 +117,9 @@ pub struct Translation {
     pub external_functions: Vec<ExternalFunction>,
     /// All sections.
     pub sections: Vec<Section>,
+    /// What is in the table of the variables that are not stored. Nothing if
+    /// the program does not use it.
+    pub memory_blocks: Vec<MemoryBlock>,
     /// The paths of all files, seen from the current directory.
     pub paths: Vec<PathBuf>,
     /// The files that belong to a library, by their places on this list. What
@@ -137,13 +144,28 @@ pub fn translate_program(checker: &Checker) -> Translation {
     let mut data = Vec::new();
     let mut describer = Describer::new(checker);
     let mut variables = Vec::new();
+    // Where the first use of the table is.
+    let mut table_location = None;
+    let mut has_table = false;
     for variable in checker.list_variables() {
+        if is_memory_table(&variable) {
+            has_table = true;
+            continue;
+        }
+        let first = data.len();
         variables.push(describer.describe_global(&variable));
         let found = data::translate_variable(checker, &variable, &mut data);
         data.push(found);
+        if table_location.is_none() && is_table_used(&data[first..], &[]) {
+            table_location = Some(Location {
+                placement: variable.constants,
+                ..variable.location
+            });
+        }
     }
     let mut functions = Vec::new();
     for source in checker.list_functions() {
+        let firsts = (data.len(), functions.len());
         let memory = MemoryUse::find(&source);
         for new in memory.list_statics(source.statements) {
             let found = data::translate_static(
@@ -161,12 +183,26 @@ pub fn translate_program(checker: &Checker) -> Translation {
             }
             Err(gap) => functions.push(Err(gap)),
         }
+        if table_location.is_none()
+            && is_table_used(&data[firsts.0..], &functions[firsts.1..])
+        {
+            table_location = Some(Location {
+                placement: source.constants.clone(),
+                ..source.location.clone()
+            });
+        }
     }
+    let sections = checker.list_sections();
+    let table_location = table_location.filter(|_| has_table);
+    let memory_blocks = table_location.map_or(vec![], |location| {
+        add_memory_table(&mut data, &sections, &location)
+    });
     Translation {
         data,
         functions,
         external_functions: checker.list_external_functions(),
-        sections: checker.list_sections(),
+        sections,
+        memory_blocks,
         paths: checker.list_paths(),
         libraries: checker.list_libraries(),
         operators: Operators::find(checker),

@@ -518,12 +518,12 @@ fn verify_second_screen() {
     assert!(tape.len() < 1000, "{}", tape.len());
 }
 
-/// Verify that `init()` gives all variables in `extern` sections their start
-/// values, and changes nothing else. Something else was there before.
+/// Verify that both versions of `set_memory` give all variables in `extern`
+/// sections their start values, and change nothing else. Something else was
+/// there before.
 #[test]
-fn verify_initialization() {
-    let source = "import <hardware.zc>;
-        [at(0x8000), size(0x1000), default] section PROGRAM;
+fn verify_memory_table() {
+    let source = "[at(0x8000), size(0x1000), default] section PROGRAM;
         [at(0xC000), size(0x0040)] extern section FIRST;
         [at(0xC040), size(0x0040)] extern section SECOND;
         [section(FIRST)] u8[3] values = { 1, 2, 3 };
@@ -547,12 +547,8 @@ fn verify_initialization() {
                 RET
             }
         }
-        void main() { fill(); init(); }";
+        void main() { fill(); set_memory(MEMORY_TABLE); }";
     let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    let path = directory.join("initialization.zc");
-    fs::write(&path, source).unwrap();
-    let debugger =
-        run_source(path.to_str().unwrap(), "initialization", "0 OK, 10:3");
     let mut expected = [0xEE; 0x80];
     for (start, bytes) in [
         (0x00, &[0, 0, 0, 0, 0, 0, 1, 2, 3, b'z', b'c', 0][..]),
@@ -565,10 +561,17 @@ fn verify_initialization() {
     ] {
         expected[start..start + bytes.len()].copy_from_slice(bytes);
     }
-    let machine = debugger.get_machine();
-    let found: Vec<u8> =
-        (0..0x80).map(|i| machine.peek_memory(0xC000 + i)).collect();
-    assert_eq!(found, expected);
+    for version in ["generic", "z80"] {
+        let name = format!("memory_table_{version}");
+        let path = directory.join(format!("{name}.zc"));
+        fs::write(&path, format!("import <{version}/memory.zc>; {source}"))
+            .unwrap();
+        let debugger = run_source(path.to_str().unwrap(), &name, "0 OK, 10:3");
+        let machine = debugger.get_machine();
+        let found: Vec<u8> =
+            (0..0x80).map(|i| machine.peek_memory(0xC000 + i)).collect();
+        assert_eq!(found, expected, "{version}");
+    }
 }
 
 /// Verify the line editor: a ROM of its own, which takes keys and has its own

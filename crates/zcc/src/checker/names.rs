@@ -10,15 +10,11 @@
 //! A function or section with `override` is on the list, too, but its name is
 //! not taken. What it means is found in `overrides`, when all names are known.
 //!
-//! A few functions belong to the compiler, see `built_in`. They come first, so
-//! that nobody else can take their names.
-//!
 //! Sections have a table of their own. Their names only stand where nothing
 //! else is possible, such as in `[section(CODE)]`, so `code` can still be the
 //! name of a variable.
 
 use super::Checker;
-use super::built_in::INITIALIZER;
 use crate::messages::{MessageKind, Place};
 use crate::program::{Program, Source};
 use crate::tree::{
@@ -37,8 +33,6 @@ pub(super) struct Symbol<'a> {
     pub place: Place,
     /// What it is.
     pub kind: SymbolKind<'a>,
-    /// Whether it is from the compiler. Then no file has it.
-    pub is_built_in: bool,
 }
 
 /// A symbol kind says what a symbol is, with its part of the tree.
@@ -87,7 +81,6 @@ impl SymbolKind<'_> {
 impl<'a> Checker<'a> {
     /// Collect the names of all files.
     pub(super) fn collect_names(&mut self) {
-        self.add_built_in(&INITIALIZER);
         let program: &'a Program = self.program;
         for (source, file) in program.sources.iter().enumerate() {
             self.position.source = source;
@@ -95,21 +88,6 @@ impl<'a> Checker<'a> {
                 self.add_declaration(declaration);
             }
         }
-    }
-
-    /// Add a function of the compiler to the list.
-    ///
-    /// # Arguments
-    /// * `function` - The function.
-    fn add_built_in(&mut self, function: &'a Function) {
-        self.names.insert(&function.name, self.symbols.len());
-        self.symbols.push(Symbol {
-            name: &function.name,
-            source: 0,
-            place: function.place,
-            kind: SymbolKind::Function(function),
-            is_built_in: true,
-        });
     }
 
     /// Add all names of a declaration to the list.
@@ -177,7 +155,6 @@ impl<'a> Checker<'a> {
             source: self.position.source,
             place,
             kind,
-            is_built_in: false,
         });
         match kind {
             SymbolKind::Function(own) if own.is_override => {
@@ -196,15 +173,6 @@ impl<'a> Checker<'a> {
             &mut self.names
         };
         if let Some(first) = table.get(name).copied() {
-            if self.symbols[first].is_built_in {
-                let text = format!(
-                    "{name} is a function of the compiler already, which sets \
-                     the variables of this program; it needs another name, or \
-                     override to take its place"
-                );
-                self.report(place, MessageKind::TakenName, text);
-                return;
-            }
             let source = self.symbols[first].source;
             if self.is_other_version(source) {
                 self.report_versions(source, place);
@@ -282,9 +250,6 @@ impl<'a> Checker<'a> {
     /// Words such as `in line 5`, or with the file if it is another one.
     pub(super) fn locate_symbol(&self, index: usize) -> String {
         let symbol = &self.symbols[index];
-        if symbol.is_built_in {
-            return "by the compiler".to_string();
-        }
         if symbol.source == self.position.source {
             return format!("in line {}", symbol.place.line);
         }

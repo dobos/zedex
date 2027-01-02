@@ -278,16 +278,23 @@ fn verify_pointers() {
     }
 }
 
-/// Verify that `init()` sets only what is in an `extern` section, and that an
-/// `override` takes its place.
+/// Verify that the routine of the library sets only what is in an `extern`
+/// section.
 #[test]
-fn verify_initialization() {
+fn verify_memory_table() {
+    let library = [
+        include_str!("../../../../library/generic/memory_table.zc"),
+        include_str!("../../../../library/generic/memory.zc"),
+    ];
+    let library = library.concat().replace("import <memory_table.zc>;", "");
     let source = "[at(0), size(100), default] section ROM; \
         [at(200), size(100)] extern section RAM; u8 stored = 1; \
         [section(RAM)] u8 a = 5; [section(RAM)] u8[3] b; \
-        u16 get() { return a + b[1] * 10 + (u16)stored * 100; } \
-        u16 test() { a = 2; b[1] = 3; stored = 4; init(); return get(); }";
-    assert_eq!(run_text(source, "test()"), "405");
-    let own = "override void init() { a = 9; }";
-    assert_eq!(run_text(&format!("{source} {own}"), "test()"), "439");
+        [section(RAM)] u8 c = 6; [at(210)] u8 d = 7; \
+        u16 get() { return a + b[1] + c + d + (u16)stored * 100; } \
+        u16 test() { a = 2; b[1] = 3; c = 1; d = 1; stored = 4; \
+            set_memory(MEMORY_TABLE); return get(); }";
+    let source = format!("{source}\n{library}");
+    assert_eq!(run_text(&source, "get()"), "118");
+    assert_eq!(run_text(&source, "test()"), "418");
 }

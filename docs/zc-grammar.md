@@ -152,7 +152,7 @@ attribute      = [ "!" ] ( NAME | "section" | "default" ) [ "(" expression { ","
 - A `name_override` such as `[section(FAST)] override print_at;` gives other attributes to a function or variable that is declared somewhere else. Everything else about it stays.
 - A section is declared with its attributes: `[at(0x8000), size(0x4000), default] section PROGRAM;`. `[size(0x2000)] override section PROGRAM;` changes those that are named there. The others stay.
 - `[at(0x5C00), size(0x0100)] extern section RAM;` is a section that is not stored (D346). Only variables can be in it. They get their addresses as everywhere else, but no bytes in the file. This is for the variables of a ROM, and for large buffers such as a second screen.
-  - **They have random values at the start,** also those with a start value, until the program calls [`init()`](#init). Without a call, there is the warning `C1016`.
+  - **They have random values at the start,** also those with a start value, until the program sets them with [`MEMORY_TABLE`](#memory_table). `zcc` does not warn if it never does.
   - Variables go there with `[section(RAM)]`, with `use section RAM;`, or all of them with `[variables(RAM)]` at the section of the code.
   - At an `override`, `extern` makes a stored section one that is not stored. There is no way back.
 - `[at(0x0038)]` at a function with a block, or at a variable without `extern`, gives it a fixed address. It has to be inside of a section, because only what is in a section is stored. The rest of the section goes around it.
@@ -251,32 +251,47 @@ void wait(u8 count) {
 - Labels with a point belong to the function. All its blocks share them.
 - The block ends at its `}`. `RET` is an error, because variables are on the stack. Only in a `naked` function does `zcc` add nothing: there, `RET` is needed, parameters are in their registers, and there are no variables.
 
-### `init()`
+### `MEMORY_TABLE`
 
-The compiler supplies one function. `init();` gives every variable in an `extern` section its start value, or 0 if it has none (D351):
+Nobody gives the variables in `extern` sections their start values. Whoever writes a ROM does this with a table, which `zcc` fills, and a function of the library (D352, D354):
 
 ```c
-[at(0x8000), size(0x4000), default]
-section PROGRAM;
+import <memory.zc>;
 
-[at(0xC000), size(0x1000)]
-extern section WORK;
+[at(0x0000), size(0x4000), readonly, default, variables(RAM)]
+section ROM;
 
-[section(WORK)] u8 lives = 3;
-[section(WORK)] u8[1000] field;
+[at(0x5C00), size(0x1000)]
+extern section RAM;
 
-void main() {
-    init();                     // lives is 3, and field has only zeros
+u8 lives = 3;
+u8[1000] field;
+
+[noreturn]
+void boot() {
+    set_memory(MEMORY_TABLE);   // lives is 3, and field has only zeros
+    while (true) {}
 }
 ```
 
-- **Every program can use it,** not only a ROM. Variables in stored sections are loaded with the program, and `init()` does not change them. Nor does it write to the rest of the section.
-- **It always means the variables of this program.** Nobody else can declare something with this name (`C0502`), so an imported file that describes a ROM cannot put the `init` of the ROM in its place.
-- It takes the place of the call, as every `naked inline` function, and destroys `AF`, `BC`, `DE` and `HL`. It uses no variable and no stack of its own.
-- It can be called again, for example for a new game.
-- The start values are stored in the section of the function that calls it. `zcc` puts the variables that begin with 0 behind each other, and those with other values, too. So each section needs about 24 bytes for both. A variable with `[at]` is set alone.
-- `override void init() { ... }` takes its place. Then no start values are stored.
-- `zcc` never calls it by itself, because a ROM may have to look for its memory before.
+`<memory.zc>` imports `<memory_table.zc>` with these declarations:
+
+```c
+struct memory_block {
+    u8* target;
+    const u8* source;           // 0: clear the block
+    u16 size;                   // 0: the end of the table
+}
+extern const memory_block[] MEMORY_TABLE;
+```
+
+- **A program that is loaded into RAM does not need it:** its variables are loaded, too. Without the import, both names are free. Only if it has an `extern` section for more memory can it use the table in the same way.
+- **`zcc` knows only the name `MEMORY_TABLE` and the order of the three fields.** It fills the table if the program declares it with `extern` and without an address. With `[at(...)]`, it is the table of something else, such as a ROM, and stays as it is.
+- A program can have its own function instead, go through the table itself, or call `set_memory` with another table. `<memory.zc>` has a version in ZC and one in assembly for the Z80. `import <generic/memory.zc>;` takes the one in ZC, whatever `--platform` says.
+- The table is only stored if something uses it, and the start values, too. They are in the section of the function that uses it first.
+- `zcc` puts the variables that begin with 0 behind each other, and those with other values, too. So a section has two rows at most, with 6 bytes each. A variable with `[at]` has a row of its own.
+- The number of rows is not known to the program, so `sizeof(MEMORY_TABLE)` is an error. The last row has the size 0.
+- It can be used again, for example for a new game.
 
 ### `naked inline`
 

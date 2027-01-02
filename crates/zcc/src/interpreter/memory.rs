@@ -106,13 +106,16 @@ impl Memory {
                 memory.add_range(&data.name, start, data.size, false);
             }
         }
+        let placed = memory.place_blocks(program, &data);
         for data in &data {
             match data.kind {
                 DataKind::Variable => memory.variables += data.size,
                 DataKind::Constant => memory.constants += data.size,
                 DataKind::External => {}
             }
-            if data.location.get_address().is_some() {
+            if data.location.get_address().is_some()
+                || placed.contains(&*data.name)
+            {
                 continue;
             }
             if data.kind == DataKind::External {
@@ -141,25 +144,38 @@ impl Memory {
         memory
     }
 
-    /// Set all variables in `extern` sections, as `init()` does it.
+    /// Place the variables that are set at once. They have to be directly
+    /// behind each other, without a free byte.
     ///
     /// # Arguments
-    /// * `program` - The program with its data.
+    /// * `program` - The program.
+    /// * `data` - Its data.
     ///
-    /// # Errors
-    /// Fails if a start value has the address of something without a place.
-    pub fn store_start_values(
+    /// # Returns
+    /// The names of those that have a place now.
+    fn place_blocks<'a>(
         &mut self,
-        program: &Translation,
-    ) -> Result<(), String> {
-        let sections = program.sections.iter();
-        let sections: Vec<_> = sections.filter(|s| s.is_external).collect();
-        let data = program.data.iter().flatten();
-        let mut data = data.filter(|data| {
-            let name = data.location.get_section();
-            sections.iter().any(|section| name == Some(&section.name))
-        });
-        data.try_for_each(|data| self.store_data(data))
+        program: &'a Translation,
+        data: &[&Data],
+    ) -> BTreeSet<&'a str> {
+        let mut placed = BTreeSet::new();
+        for block in &program.memory_blocks {
+            let variables = block.variables.iter().filter_map(|name| {
+                let found = data.iter().find(|data| data.name == *name)?;
+                let is_free = found.location.get_address().is_none();
+                is_free.then_some((name, found.size))
+            });
+            let Ok(mut start) = self.find_space(&block.section, block.size)
+            else {
+                continue;
+            };
+            for (name, size) in variables {
+                self.add_range(name, start, size, false);
+                start += size;
+                placed.insert(&**name);
+            }
+        }
+        placed
     }
 
     /// Store the start value of data.
@@ -273,7 +289,7 @@ impl Memory {
             .ok_or_else(|| format!("{name} has no address"))
     }
 
-    /// Find free addresses for something.
+    /// Give something free addresses.
     ///
     /// # Arguments
     /// * `name` - What it is.
@@ -291,6 +307,27 @@ impl Memory {
         size: i64,
         is_local: bool,
     ) -> Result<i64, String> {
+        let start = self.find_space(name, size)?;
+        self.add_range(name, start, size, is_local);
+        if is_local {
+            self.local += size;
+            self.largest_local = self.largest_local.max(self.local);
+        }
+        Ok(start)
+    }
+
+    /// Find free addresses.
+    ///
+    /// # Arguments
+    /// * `name` - For what they are.
+    /// * `size` - How many it needs.
+    ///
+    /// # Returns
+    /// The first address. There is a free one on both sides.
+    ///
+    /// # Errors
+    /// Fails if there are not enough.
+    fn find_space(&self, name: &str, size: i64) -> Result<i64, String> {
         // The ranges are in the order of their addresses.
         let mut start = FIRST_ADDRESS;
         for range in &self.ranges {
@@ -301,11 +338,6 @@ impl Memory {
         }
         if start + size > MEMORY_SIZE {
             return Err(format!("there is no memory left for {name}"));
-        }
-        self.add_range(name, start, size, is_local);
-        if is_local {
-            self.local += size;
-            self.largest_local = self.largest_local.max(self.local);
         }
         Ok(start)
     }

@@ -28,8 +28,8 @@
 //! that is in this section stands in a `place`. Then `zasm` fills the gaps.
 //!
 //! An `extern` section is not stored. Each variable in it is only a name and
-//! its size, `space 2`. If the program calls `init()`, `initialization` puts
-//! them in order and writes what it does.
+//! its size, `space 2`. If the program uses `MEMORY_TABLE`, they stand in its
+//! order.
 //!
 //! A `naked inline` function becomes a macro, and each call of it a use of this
 //! macro. So every copy has local labels of its own, and the text stays as it
@@ -57,7 +57,6 @@ use zasm::is_reserved;
 use zedex::text::write_escaped;
 
 use super::generator::generate_function;
-use super::initialization::Initialization;
 use super::instructions::{
     Code, INSERTION_START, Line, Operand, Operation, Piece,
 };
@@ -88,7 +87,7 @@ pub enum Fault {
 }
 
 /// A writer has a program and collects what is wrong with it.
-pub(super) struct Writer<'a> {
+struct Writer<'a> {
     program: &'a Translation,
     /// Its functions, as the generator can use them.
     functions: &'a [Result<Function, Fault>],
@@ -97,11 +96,9 @@ pub(super) struct Writer<'a> {
     /// All data that are complete.
     data: Vec<&'a Data>,
     /// The name in the text for each function and all data.
-    pub(super) names: BTreeMap<&'a str, String>,
+    names: BTreeMap<&'a str, String>,
     /// The same for sections.
-    pub(super) sections: BTreeMap<&'a str, String>,
-    /// What `init()` does, if the program calls it.
-    initialization: Option<Initialization<'a>>,
+    sections: BTreeMap<&'a str, String>,
     faults: Vec<Fault>,
     /// Whether the debugger is told about variables.
     has_variables: bool,
@@ -131,7 +128,6 @@ pub fn write_program(
         data: vec![],
         names: BTreeMap::new(),
         sections: BTreeMap::new(),
-        initialization: None,
         faults: vec![],
         has_variables,
     };
@@ -140,8 +136,6 @@ pub fn write_program(
     writer.verify_placements();
     writer.verify_addresses();
     let externals = writer.write_externals();
-    writer.initialization =
-        Initialization::find(&program.sections, &writer.codes, &writer.data);
     if !writer.faults.is_empty() {
         return Err(writer.faults);
     }
@@ -400,18 +394,20 @@ impl<'a> Writer<'a> {
             (&data.location, text)
         });
         let mut contents: Vec<_> = functions.chain(data).collect();
-        if let Some(initialization) = &self.initialization {
-            if section.is_external {
-                // The same variables, in the order in which they are set.
-                let blocks = initialization.list_blocks(&section.name);
-                let blocks = blocks.map(|block| {
-                    let texts = block.data.iter().map(|d| self.write_space(d));
-                    (&block.data[0].location, texts.collect())
-                });
-                contents = blocks.collect();
-            } else if is_inside(&initialization.location) {
-                contents.extend(self.write_start_values(initialization));
-            }
+        let blocks = self.program.memory_blocks.iter();
+        let mut blocks = blocks
+            .filter(|block| block.section == section.name)
+            .peekable();
+        if blocks.peek().is_some() {
+            // The same variables, in the order of the table.
+            let blocks = blocks.map(|block| {
+                let variables = block.variables.iter();
+                let variables = variables.map(|name| self.find_data(name));
+                let variables: Vec<_> = variables.collect();
+                let texts = variables.iter().map(|data| self.write_space(data));
+                (&variables[0].location, texts.collect())
+            });
+            contents = blocks.collect();
         }
         let has_fixed = contents
             .iter()
@@ -479,12 +475,7 @@ impl<'a> Writer<'a> {
         let used: BTreeSet<&str> = used.collect();
         let codes = self.codes.iter();
         let codes = codes.filter(|(f, _)| used.contains(&*f.name));
-        let codes = codes.map(|(f, code)| self.write_code(f, code));
-        let mut text: String = codes.collect();
-        if let Some(initialization) = &self.initialization {
-            text += &self.write_initialization(initialization);
-        }
-        text
+        codes.map(|(f, code)| self.write_code(f, code)).collect()
     }
 
     /// Write a function.
@@ -642,6 +633,19 @@ impl<'a> Writer<'a> {
         text
     }
 
+    /// Find data that exist.
+    ///
+    /// # Arguments
+    /// * `name` - Their name.
+    ///
+    /// # Returns
+    /// The data.
+    fn find_data(&self, name: &str) -> &'a Data {
+        let mut data = self.data.iter();
+        let found = data.find(|data| data.name == name);
+        found.expect("lowering only names data that exist")
+    }
+
     /// Write a variable that is not stored.
     ///
     /// # Arguments
@@ -662,19 +666,7 @@ impl<'a> Writer<'a> {
     /// # Returns
     /// Several lines that begin with an empty one.
     fn write_data(&self, data: &Data) -> String {
-        let name = &self.names[&*data.name];
-        format!("\n{name}:\n{}", self.write_bytes(data))
-    }
-
-    /// Write the start value of data.
-    ///
-    /// # Arguments
-    /// * `data` - The data.
-    ///
-    /// # Returns
-    /// One or more lines, without a name.
-    pub(super) fn write_bytes(&self, data: &Data) -> String {
-        let mut text = String::new();
+        let mut text = format!("\n{}:\n", self.names[&*data.name]);
         // Without a start value, it is 0 (D222).
         let zeros = vec![DataPart::Zeros(data.size)];
         let parts = data.parts.as_ref().unwrap_or(&zeros);
