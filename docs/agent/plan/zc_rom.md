@@ -112,6 +112,13 @@ Neither `boot` nor `main`, but a few bytes of assembly. After a reset, `SP` has 
 | 0x0038 | 50 times a second, after `EI` in `IM 1`; also `RST 0x38`, which is the byte 0xFF | `handle_interrupt`: `EI`, `RET` |
 | 0x0066 | NMI, also after `DI` | `handle_nmi`: `RETN` |
 
+- **Built (10.4c):** `library/z80/boot.zc`. The names below are from before; `start` is called `reboot` now (owner, D356).
+  - *The stack* belongs to the machine, so `STACK_TOP` is in `library/z80/spectrum/stack.zc` (owner). A file of its own, so that a platform for 16K or 128K only needs another one of this.
+  - *`reboot();` from ZC* is `CALL 0`. The address on the stack is useless, but `reboot` sets `SP` anyway. So no inline function with `JP` is needed, and `[noreturn] override void handle_nmi() { reboot(); }` has 3 bytes and no assembly.
+  - *Devices* keep their state. Setting them is the task of the hardware or of `boot` (owner).
+  - *Interrupts:* `reboot` switches them off, and `boot` on, when everything is ready: `enable_interrupts();` from `<interrupts.zc>`.
+  - *A trap:* `zcc` leaves out functions of a library that nobody uses, and nobody calls these. The ROM had no `start`, without a message. Now a function with an address and a block is always kept.
+  - *Without `boot`:* the error `Z0301: boot is not defined`, in `boot.zc`.
 - *Tried:* such a file compiles today, and the other functions go into the gaps: 0x0007, and from 0x0068 on.
 - *An `override` keeps the address* (D348, built): `override naked void handle_interrupt() { ... }` is enough.
 - *With a block or `extern`?* (Question of the owner.) Both work. But an `extern` function that nobody overrides keeps nothing free: other code can be at 0x0038 then, without a message. So `start.zc` should have real routines, 2 bytes each.
@@ -171,7 +178,7 @@ The owner wants a small and efficient method, perhaps with its routine in the RO
 | 10.3b | **Done.** Variables in it get addresses. Example: a second screen on tape | 10.3a |
 | 10.4a | **Done.** `MEMORY_TABLE` and `<memory.zc>` with `set_memory` (D352), instead of `init()` (D351) | 10.3b |
 | 10.4b | **Done.** `line_editor.zc` as a ROM with `start` and `boot` and without `main`, tested on the emulator | 10.4a |
-| 10.4c | `<start.zc>` in the library, with the routines for 0x0038 and 0x0066 | 10.4b |
+| 10.4c | **Done.** `<boot.zc>` in the library for the Z80, with `reboot` and the routines for 0x0038 and 0x0066 (D355, D356) | 10.4b |
 | 10.5 | Normal `inline` functions are inserted (D342) | |
 | own step | Handwritten headers, in several rounds (owner, on the to-do list in [zc_implementation](zc_implementation.md)) | D348 |
 | perhaps | `export` and `--interface`; the parser remembers where a declaration ends | discussion; before the optimizer changes conventions |

@@ -597,6 +597,26 @@ fn verify_external_section() {
     assert!(faults[0].1.contains("RAM, which is extern"), "{faults:?}");
 }
 
+/// Verify that functions of a library can be left out, but not if they have an
+/// address: the hardware may need them.
+#[test]
+fn verify_optional_functions() {
+    let source = "void free() { }\n[at(0x8038)] void fixed() { }\n";
+    let mut program = translate_file(&format!("{SECTION}{source}"));
+    for (is_library, expected) in [
+        (false, ["\nproc free\n", "\nproc fixed\n"]),
+        (true, ["\noptional proc free\n", "\nproc fixed\n"]),
+    ] {
+        if is_library {
+            program.libraries.insert(0);
+        }
+        let text = write_program(&program, false).unwrap();
+        for line in expected {
+            assert!(text.contains(line), "{line}: {text}");
+        }
+    }
+}
+
 /// Verify paths with characters that have a meaning in a text.
 #[test]
 fn verify_paths() {

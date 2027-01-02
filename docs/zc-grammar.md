@@ -158,6 +158,7 @@ attribute      = [ "!" ] ( NAME | "section" | "default" ) [ "(" expression { ","
 - `[at(0x0038)]` at a function with a block, or at a variable without `extern`, gives it a fixed address. It has to be inside of a section, because only what is in a section is stored. The rest of the section goes around it.
   - The section is found by the address. If several have this address, `[section(NAME)]` beside `[at]` says which one is meant.
   - With `extern`, `[at]` only says where something is that exists already. This needs no section.
+  - Functions of a library that nobody uses are left out, but not those with a fixed address and a block: the hardware may jump there (D355). So `import <boot.zc>;` is enough to get its routines.
 - A function with `override` is where the other one was: it keeps `[at]` and `[section]`, unless it gives others (D348). So a routine for an interrupt stays at its address. A function that overrides a routine of the original ROM needs `[!at]`, because nobody could store it there. All other attributes depend on the code and are not kept.
 - `[!default]` takes an attribute away, without brackets behind it. It is only possible at an `override`, which is checked later. At a function with a block, only `[!at]` and `[!section]` are possible.
 - A `function_type` is the type of a function pointer: `function void key_callback(u8 key);`, then `key_callback handler = on_key;` and `handler(5);`. Its parameters need no names (D227).
@@ -256,6 +257,7 @@ void wait(u8 count) {
 Nobody gives the variables in `extern` sections their start values. Whoever writes a ROM does this with a table, which `zcc` fills, and a function of the library (D352, D354):
 
 ```c
+import <boot.zc>;               // begins at 0x0000 and goes on to boot
 import <memory.zc>;
 
 [at(0x0000), size(0x4000), readonly, default, variables(RAM)]

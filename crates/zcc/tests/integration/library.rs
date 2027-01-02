@@ -113,13 +113,16 @@ fn verify_imports() {
 }
 
 /// Verify that no file has a mistake, with all that it imports on its own
-/// platform.
+/// platform. What needs a file of the machine is verified with one of them.
 #[test]
 fn verify_files() {
     let library = Path::new(LIBRARY);
     for path in list_files(library) {
         let platform = path.parent().unwrap().strip_prefix(library).unwrap();
-        let platform = platform.to_str().unwrap().replace('\\', "/");
+        let mut platform = platform.to_str().unwrap().replace('\\', "/");
+        if path.ends_with("z80/boot.zc") {
+            platform += "/spectrum";
+        }
         let libraries = [library.to_path_buf()];
         let libraries = list_directories(&libraries, Some(&platform)).unwrap();
         let program = Program::read(&path, &Definitions::new(), &libraries);

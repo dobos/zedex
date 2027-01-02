@@ -1,0 +1,55 @@
+// How a ROM begins, and the routines that the hardware calls.
+//
+//     import <boot.zc>;
+//
+//     [noreturn]
+//     void boot() {
+//         set_memory(MEMORY_TABLE);        // see <memory.zc>
+//         enable_interrupts();             // see <interrupts.zc>
+//         while (true) { ... }
+//     }
+//
+// The ROM needs a function boot, and a section that begins at 0x0000. What is
+// here has fixed addresses, and the rest of the ROM goes around it. To change
+// one of these functions, write override, and it stays at its address. This one
+// restarts the program when a watchdog, or somebody with a button, asks for it:
+//
+//     [noreturn]
+//     override void handle_nmi() {
+//         reboot();
+//     }
+
+import <stack.zc>;
+
+// The Z80 begins here after power-on. The stack is nowhere yet, and a function
+// in ZC needs one at once. So these are only the first instructions.
+//
+// reboot(); does the same again at any time, from every function. What was on
+// the stack is forgotten. The devices keep their state, so boot has to set all
+// of them.
+[at(0x0000), noreturn]
+naked void reboot() {
+    asm {
+        DI
+        LD SP,STACK_TOP
+        IM 1                    ; interrupts go to 0x0038
+        JP boot
+    }
+}
+
+// Every interrupt, if they are on. It does nothing, but HALT needs it.
+[at(0x0038)]
+naked void handle_interrupt() {
+    asm {
+        EI
+        RET
+    }
+}
+
+// An interrupt that DI does not stop. Only some devices have a button for it.
+[at(0x0066)]
+naked void handle_nmi() {
+    asm {
+        RETN
+    }
+}

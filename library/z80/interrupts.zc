@@ -1,0 +1,17 @@
+// Switching interrupts on and off. Each is one instruction, which stands where
+// the function is called.
+
+[restores]
+naked inline void enable_interrupts() {
+    asm {
+        EI
+    }
+}
+
+// Only the NMI still comes. HALT never ends then.
+[restores]
+naked inline void disable_interrupts() {
+    asm {
+        DI
+    }
+}

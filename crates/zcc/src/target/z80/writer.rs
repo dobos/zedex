@@ -489,10 +489,12 @@ impl<'a> Writer<'a> {
     fn write_code(&self, function: &Function, code: &Code) -> String {
         let path = &self.program.paths[function.location.source];
         let path = write_path(&find_whole_path(path));
-        // zasm leaves this out if nobody uses it.
-        let is_library =
-            self.program.libraries.contains(&function.location.source);
-        let (start, end) = match (function.is_inserted(), is_library) {
+        // zasm leaves this out if nobody uses it. But something with an address
+        // may be there for the hardware.
+        let is_optional =
+            self.program.libraries.contains(&function.location.source)
+                && function.location.get_address().is_none();
+        let (start, end) = match (function.is_inserted(), is_optional) {
             (true, _) => ("macro", "macro"),
             (false, true) => ("optional proc", "proc"),
             (false, false) => ("proc", "proc"),

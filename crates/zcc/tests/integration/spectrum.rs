@@ -574,6 +574,51 @@ fn verify_memory_table() {
     }
 }
 
+/// Verify that a ROM can restart itself from ZC, and then has its start values
+/// again.
+#[test]
+fn verify_reboot() {
+    let source = "import <boot.zc>;
+        import <interrupts.zc>;
+        import <memory.zc>;
+        [at(0), size(0x4000), default, variables(RAM)] section ROM;
+        [at(0x5C00), size(0x0100)] extern section RAM;
+        [at(0x5C00)] u8 lives = 3;
+        [at(0x6000)] extern u8 rounds;
+        [noreturn] override void handle_nmi() { reboot(); }
+        [noreturn] void boot() {
+            set_memory(MEMORY_TABLE);
+            enable_interrupts();
+            lives++;
+            rounds++;
+            if (rounds != 5) { reboot(); }
+            disable_interrupts();
+            while (true) { }
+        }";
+    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let path = directory.join("reboot.zc");
+    fs::write(&path, source).unwrap();
+    let rom = directory.join("reboot.rom");
+    let (status, text) = run_zcc(&[
+        path.to_str().unwrap(),
+        "--output",
+        rom.to_str().unwrap(),
+        "--no-truncate",
+        "-L",
+        &format!("{PROJECT}/library"),
+        "--platform",
+        "z80/spectrum",
+    ]);
+    assert_eq!(status, Some(0), "{text}");
+    let rom = fs::read(&rom).unwrap();
+    // The override is at the same address, and only has CALL 0.
+    assert_eq!(rom[0x66..0x69], [0xCD, 0x00, 0x00]);
+    let mut machine = SPECTRUM_48.build_machine(rom).unwrap();
+    machine.run_cycles(1_000_000);
+    assert_eq!(machine.peek_memory(0x6000), 5);
+    assert_eq!(machine.peek_memory(0x5C00), 4);
+}
+
 /// Verify the line editor: a ROM of its own, which takes keys and has its own
 /// characters at a fixed address.
 #[test]
@@ -596,6 +641,14 @@ fn verify_line_editor() {
     assert_eq!(rom.len(), 0x4000);
     let original = format!("{PROJECT}/third_party/spectrum-roms/48.rom");
     assert_ne!(rom[0x3D00..], fs::read(original).unwrap()[0x3D00..]);
+    // Nobody calls what is in boot.zc, but the hardware needs it.
+    for (address, bytes) in [
+        (0x0000, &[0xF3, 0x31, 0x00, 0x00, 0xED, 0x56, 0xC3][..]),
+        (0x0038, &[0xFB, 0xC9]),
+        (0x0066, &[0xED, 0x45]),
+    ] {
+        assert_eq!(&rom[address..address + bytes.len()], bytes);
+    }
 
     let mut machine = SPECTRUM_48.build_machine(rom.clone()).unwrap();
     machine.run_cycles(1_000_000);

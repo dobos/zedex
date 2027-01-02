@@ -990,8 +990,8 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 10.2 | `[at]` without `extern`, see below. Done | `zcc examples/z80/spectrum/basic48/ticks.zc -L library --platform z80/spectrum/basic48 --listing FILE`; the same with `--tap` |
 | 10.3 | `extern section` instead of `noload` (D346): variables in it get addresses, nothing is stored. Done | `zcc examples/z80/spectrum/second_screen.zc -L library --platform z80/spectrum --tap FILE` |
 | 10.4a | `MEMORY_TABLE` and `set_memory` for variables in `extern` sections (D352). Done | `zcc examples/z80/spectrum/line_editor.zc -L library --platform z80/spectrum --assembly FILE`, and there the end of the section `ROM` |
-| 10.4b | A ROM begins with `start` and goes on with `boot`, see [zc_rom](zc_rom.md). Done | `zcc examples/z80/spectrum/line_editor.zc -L library --platform z80/spectrum --output target/editor.rom`, then `spectrum48 --rom target/editor.rom --display web` |
-| 10.4c | `<start.zc>` in the library | `line_editor.zc` with an import instead of its own `start` |
+| 10.4b | A ROM begins with `reboot` (then `start`) and goes on with `boot`, see [zc_rom](zc_rom.md). Done | `zcc examples/z80/spectrum/line_editor.zc -L library --platform z80/spectrum --output target/editor.rom`, then `spectrum48 --rom target/editor.rom --display web` |
+| 10.4c | `<boot.zc>` in the library: what the hardware jumps to (D355, D356). Done | the same as 10.4b; `--listing FILE` shows the addresses |
 | 10.5 | Normal `inline` functions are inserted, and their address can be taken (D342) | code before and after |
 | after 10.5 | Banks: first discuss the block `bank (NAME) { }` with the owner, see [zc_banks](zc_banks.md#agenda-the-block-bank-name--) | the samples run |
 | after 10 | Switching banks with function pointers, see below | an example for the 128 |

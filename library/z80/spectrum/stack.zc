@@ -1,0 +1,7 @@
+// Where the stack of a ROM is, see ../boot.zc.
+//
+// It grows downwards from the end of the memory, which is right for 48K. With
+// 16K there is no memory, and with 128K a bank that can be switched. Such a
+// machine needs a file of its own.
+
+const u16 STACK_TOP = 0x0000;               // the first PUSH goes to 0xFFFE

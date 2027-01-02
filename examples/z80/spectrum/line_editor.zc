@@ -8,7 +8,9 @@
 // An emulator wants all 16384 bytes of a ROM. This one has them, because the
 // characters are at its end. Others need --no-truncate.
 
+import <boot.zc>;
 import <hardware.zc>;
+import <interrupts.zc>;
 import <keyboard.zc>;
 import <memory.zc>;
 import "line_editor_font.zc";
@@ -34,26 +36,6 @@ struct text_line {
 }
 
 text_line line;
-
-// The Z80 begins here after power-on. The stack is nowhere yet, and a function
-// in ZC needs one at once. So these are only the first instructions.
-[at(0x0000)]
-naked void start() {
-    asm {
-        DI
-        LD SP,0                             ; the first PUSH goes to 0xFFFE
-        JP boot
-    }
-}
-
-// 50 times a second. HALT in wait_for_frame needs it.
-[at(0x0038)]
-naked void handle_interrupt() {
-    asm {
-        EI
-        RET
-    }
-}
 
 void clear_line(text_line* edited) {
     edited->length = 0;
@@ -144,17 +126,15 @@ void draw_line(in text_line shown) {
     colors[LINE_ROW][shown.cursor] = CURSOR;
 }
 
-// A ROM has no main: nobody calls it, and it never returns.
+// The ROM begins with reboot from <boot.zc>, and then comes here. It has no
+// main: nobody called it, so it never returns.
 [noreturn]
 void boot() {
     char key;
 
     set_memory(MEMORY_TABLE);               // all variables in the RAM
     start_keyboard();
-    asm {
-        IM 1
-        EI
-    }
+    enable_interrupts();                    // wait_for_frame needs them
     draw_line(line);
     while (true) {
         wait_for_frame();
