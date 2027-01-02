@@ -544,14 +544,11 @@ fn verify_missing_places() {
 /// Verify what is not possible yet, all of it at once.
 #[test]
 fn verify_gaps() {
-    let source = "[at(0xA000), size(10)] extern section RAM;\n\
-                  [section(RAM)] u8 count = 1;\n\
-                  [at(0xA001)] u8 fixed = 2;\n\
-                  u8 multiply(u8 x) { return x * x; }\n\
+    let source = "u8 multiply(u8 x) { return x * x; }\n\
                   u8 divide(u8 x) { return x / 3; }\n";
     let faults = list_faults(&format!("{SECTION}{source}"));
     let lines: Vec<_> = faults.iter().map(|(line, _)| *line).collect();
-    assert_eq!(lines, [5, 6, 3, 4]);
+    assert_eq!(lines, [2, 3]);
 }
 
 /// Verify variables in an `extern` section: they have addresses, also fixed
@@ -594,16 +591,10 @@ fn verify_external_section() {
     // Strings have to be stored somewhere.
     let source = format!("{ram}[section(RAM)] const char* message = \"Hi\";\n");
     let program = translate_file(&format!("{SECTION}{source}"));
-    let count = write_program(&program, true).unwrap_err().len();
-    assert_eq!(count, 1);
+    assert!(write_program(&program, true).is_ok());
     let faults = list_faults(&format!("use section RAM;\n{source}"));
-    assert_eq!(faults.len(), 2, "{faults:?}");
-    assert!(
-        faults
-            .iter()
-            .any(|(_, text)| { text.contains("RAM, which is extern") }),
-        "{faults:?}"
-    );
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert!(faults[0].1.contains("RAM, which is extern"), "{faults:?}");
 }
 
 /// Verify paths with characters that have a meaning in a text.

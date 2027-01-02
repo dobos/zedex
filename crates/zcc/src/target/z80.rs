@@ -19,6 +19,7 @@ mod copies;
 pub mod costs;
 pub mod frame;
 pub mod generator;
+mod initialization;
 pub mod instructions;
 pub mod promise;
 pub mod registers;
@@ -40,3 +41,11 @@ pub const CALLBACK_SIZE: i64 = 6;
 /// How many bytes the code in front of a constant has that is a callback: `CALL
 /// function`.
 pub const CALLBACK_HEAD_SIZE: i64 = 3;
+
+/// Where the processor begins after it was switched on.
+pub const RESET_ADDRESS: i64 = 0;
+
+/// What the program sees of the function that sets its variables. The writer
+/// puts the real instructions there, see `initialization`.
+pub const INITIALIZER_SOURCE: &str =
+    "[destroys(AF, BC, DE, HL)] naked inline void init() { asm { } }";

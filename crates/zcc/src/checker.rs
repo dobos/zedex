@@ -15,6 +15,8 @@
 //! out where everything is in memory, `registers` whether values fit into
 //! their registers.
 //!
+//! `built_in` has the functions that the compiler supplies.
+//!
 //! `flow` knows which places the program reaches, and what has a value there.
 //! `jumps` checks `switch` and the statements that jump.
 //!
@@ -56,6 +58,7 @@ use crate::tree::{AllowanceKind, Override, Storage};
 
 mod assembly;
 mod attributes;
+mod built_in;
 pub(crate) mod checked;
 mod combinations;
 mod conversions;
@@ -131,6 +134,10 @@ pub struct Checker<'a> {
     default_section: Option<usize>,
     /// Where functions and global variables are, if it is known.
     placements: BTreeMap<usize, Placement>,
+    /// The `extern` sections with variables, and the name of the first one.
+    external_contents: BTreeMap<usize, String>,
+    /// Whether the program calls `init`.
+    is_initialized: bool,
 
     /// What is worked out at the moment. Each needs the one behind it.
     path: Vec<Step>,
@@ -229,6 +236,8 @@ impl<'a> Checker<'a> {
             areas: BTreeMap::new(),
             default_section: None,
             placements: BTreeMap::new(),
+            external_contents: BTreeMap::new(),
+            is_initialized: false,
             path: vec![],
             position: Position::default(),
             statements: BTreeMap::new(),
@@ -250,10 +259,11 @@ impl<'a> Checker<'a> {
             checker.check_function(index);
         }
         checker.check_results();
+        checker.warn_unset_variables();
         checker
     }
 
-    /// List all functions that have a body.
+    /// List all functions of the program that have a body.
     ///
     /// # Returns
     /// The functions, file by file in the order of the source.
@@ -263,6 +273,9 @@ impl<'a> Checker<'a> {
             let SymbolKind::Function(function) = symbol.kind else {
                 return None;
             };
+            if symbol.is_built_in {
+                return None;
+            }
             let signature = self.signatures.get(&index)?.as_ref()?;
             Some(CheckedFunction {
                 name: symbol.name,

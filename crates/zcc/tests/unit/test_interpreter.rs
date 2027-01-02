@@ -277,3 +277,17 @@ fn verify_pointers() {
         assert_eq!(run_text(source, call), expected, "{call}");
     }
 }
+
+/// Verify that `init()` sets only what is in an `extern` section, and that an
+/// `override` takes its place.
+#[test]
+fn verify_initialization() {
+    let source = "[at(0), size(100), default] section ROM; \
+        [at(200), size(100)] extern section RAM; u8 stored = 1; \
+        [section(RAM)] u8 a = 5; [section(RAM)] u8[3] b; \
+        u16 get() { return a + b[1] * 10 + (u16)stored * 100; } \
+        u16 test() { a = 2; b[1] = 3; stored = 4; init(); return get(); }";
+    assert_eq!(run_text(source, "test()"), "405");
+    let own = "override void init() { a = 9; }";
+    assert_eq!(run_text(&format!("{source} {own}"), "test()"), "439");
+}

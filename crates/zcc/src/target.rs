@@ -29,6 +29,9 @@ pub const MAXIMUM_SIZE: i64 = MEMORY_SIZE - 1;
 /// How many addresses there are.
 pub const MEMORY_SIZE: i64 = 1 << (8 * POINTER_SIZE);
 
+/// The name of the function that sets the variables in `extern` sections.
+pub const INITIALIZER_NAME: &str = "init";
+
 mod z80;
 
 use crate::messages::MessageKind;
@@ -50,7 +53,10 @@ pub use z80::verifier::{CodeMistake, describe_contents, verify_code};
 pub use z80::writer::{
     Fault, find_assembly_source, find_line_source, find_start, write_program,
 };
-pub use z80::{ADDRESS_TYPE, CALLBACK_HEAD_SIZE, CALLBACK_SIZE, POINTER_SIZE};
+pub use z80::{
+    ADDRESS_TYPE, CALLBACK_HEAD_SIZE, CALLBACK_SIZE, INITIALIZER_SOURCE,
+    POINTER_SIZE, RESET_ADDRESS,
+};
 
 /// A cargo is what a value needs on its way between a function and its caller.
 /// Which registers are good for it is a question for the processor.

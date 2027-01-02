@@ -25,7 +25,7 @@ use super::types::{KnownKind, KnownType};
 use super::{Checker, Question};
 use crate::intermediate::{Called, Convention, Route};
 use crate::messages::{MessageKind, Place};
-use crate::target::{Register, read_register};
+use crate::target::{INITIALIZER_NAME, Register, read_register};
 use crate::tree::{
     Argument, Attribute, BinaryOperation, Direction, Expression,
     ExpressionKind, Function, StatementKind, UnaryOperation,
@@ -308,6 +308,7 @@ impl Checker<'_> {
             self.type_lost_arguments(arguments);
             return None;
         };
+        self.is_initialized |= name == INITIALIZER_NAME;
         if self.has_attribute(index, "interrupt") {
             let text = format!(
                 "{name} is an interrupt function, only the hardware calls it"

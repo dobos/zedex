@@ -152,7 +152,7 @@ attribute      = [ "!" ] ( NAME | "section" | "default" ) [ "(" expression { ","
 - A `name_override` such as `[section(FAST)] override print_at;` gives other attributes to a function or variable that is declared somewhere else. Everything else about it stays.
 - A section is declared with its attributes: `[at(0x8000), size(0x4000), default] section PROGRAM;`. `[size(0x2000)] override section PROGRAM;` changes those that are named there. The others stay.
 - `[at(0x5C00), size(0x0100)] extern section RAM;` is a section that is not stored (D346). Only variables can be in it. They get their addresses as everywhere else, but no bytes in the file. This is for the variables of a ROM, and for large buffers such as a second screen.
-  - **Nobody sets these variables yet,** not even to 0, so they have random values at the start. A start value other than 0 cannot be translated yet.
+  - **They have random values at the start,** also those with a start value, until the program calls [`init()`](#init). Without a call, there is the warning `C1016`.
   - Variables go there with `[section(RAM)]`, with `use section RAM;`, or all of them with `[variables(RAM)]` at the section of the code.
   - At an `override`, `extern` makes a stored section one that is not stored. There is no way back.
 - `[at(0x0038)]` at a function with a block, or at a variable without `extern`, gives it a fixed address. It has to be inside of a section, because only what is in a section is stored. The rest of the section goes around it.
@@ -250,6 +250,33 @@ void wait(u8 count) {
 - To give back a value, store it in a variable: `LD (IX+result),A`, and behind the block `return result;`.
 - Labels with a point belong to the function. All its blocks share them.
 - The block ends at its `}`. `RET` is an error, because variables are on the stack. Only in a `naked` function does `zcc` add nothing: there, `RET` is needed, parameters are in their registers, and there are no variables.
+
+### `init()`
+
+The compiler supplies one function. `init();` gives every variable in an `extern` section its start value, or 0 if it has none (D351):
+
+```c
+[at(0x8000), size(0x4000), default]
+section PROGRAM;
+
+[at(0xC000), size(0x1000)]
+extern section WORK;
+
+[section(WORK)] u8 lives = 3;
+[section(WORK)] u8[1000] field;
+
+void main() {
+    init();                     // lives is 3, and field has only zeros
+}
+```
+
+- **Every program can use it,** not only a ROM. Variables in stored sections are loaded with the program, and `init()` does not change them. Nor does it write to the rest of the section.
+- **It always means the variables of this program.** Nobody else can declare something with this name (`C0502`), so an imported file that describes a ROM cannot put the `init` of the ROM in its place.
+- It takes the place of the call, as every `naked inline` function, and destroys `AF`, `BC`, `DE` and `HL`. It uses no variable and no stack of its own.
+- It can be called again, for example for a new game.
+- The start values are stored in the section of the function that calls it. `zcc` puts the variables that begin with 0 behind each other, and those with other values, too. So each section needs about 24 bytes for both. A variable with `[at]` is set alone.
+- `override void init() { ... }` takes its place. Then no start values are stored.
+- `zcc` never calls it by itself, because a ROM may have to look for its memory before.
 
 ### `naked inline`
 

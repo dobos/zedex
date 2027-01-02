@@ -154,6 +154,57 @@ another one:
 "zedex.build.results": ["tape", "debugFile", "assembly"]
 ```
 
+### Building and debugging a ROM
+
+Without `"program"`, the machine starts with its ROM only. `F5` builds tapes, so
+a ROM needs a task of its own. In `.vscode/tasks.json`:
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "type": "zedex",
+      "program": "examples/z80/spectrum/line_editor.zc",
+      "results": ["binary", "debugFile"],
+      "arguments": [
+        "-L",
+        "library",
+        "--platform",
+        "z80/spectrum",
+        "--no-truncate"
+      ],
+      "label": "Build the line editor"
+    }
+  ]
+}
+```
+
+In `.vscode/launch.json`, `preLaunchTask` names this task:
+
+```json
+{
+  "type": "zedex",
+  "request": "launch",
+  "name": "Debug the line editor",
+  "preLaunchTask": "Build the line editor",
+  "rom": "${workspaceFolder}/build/line_editor.bin",
+  "stopOnEntry": true
+}
+```
+
+- The results are in the directory of the setting `zedex.build.outputDirectory`.
+  If you have changed it, `rom` has to name the same directory.
+- **The debug file** has to be next to the ROM and have the same name:
+  `line_editor.dbg` for `line_editor.bin`. The emulator finds it there, and
+  breakpoints, variables and the call stack work as in any other program.
+- `stopOnEntry` stops at address 0.
+- **`--no-truncate`** fills the ROM up to the end of its section. The emulator
+  takes only ROMs of full size, 16384 bytes for a 48K Spectrum. For `zasm`,
+  end the source with `pad_to 0x4000`.
+- `arguments` takes the place of `zedex.compiler.arguments`, so it has to be
+  complete. Without it, the setting counts.
+
 ### Breakpoints at an address
 
 Click `+` at the top of the _Breakpoints_ view (_Add Function Breakpoint_) and

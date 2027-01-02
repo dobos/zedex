@@ -21,11 +21,11 @@ Code, constants and texts go to the ROM, and `[at]` puts routines at the address
     [noreturn]
     void boot() { ... }
 
-Variables in a section that is not in the image work since step 10.3. Only the routine that sets them is missing: `line_editor.zc` sets all its variables itself, and runs as a ROM. Its own characters are a constant with `[at(0x3D00)]`.
+Variables in a section that is not in the image work since step 10.3, and `init()` sets them since 10.4a. `line_editor.zc` runs as a ROM and calls it at the beginning of `main`. Its own characters are a constant with `[at(0x3D00)]`.
 
 ## 1. A section that is not in the image: `extern section`
 
-Decided (owner, D346) and built, except for start values other than 0. The keyword replaces the attribute `noload`.
+Decided (owner, D346) and built. The keyword replaces the attribute `noload`.
 
     [at(0xC000), size(0x0400)]
     extern section ROM_VARIABLES;
@@ -37,7 +37,7 @@ Decided (owner, D346) and built, except for start values other than 0. The keywo
 | | Address from | Start value from |
 |---|---|---|
 | Variable in a stored section | the assembler | the image: it is loaded with it |
-| Variable in an `extern section`, global or `static` | the assembler | `boot()` |
+| Variable in an `extern section`, global or `static` | the assembler | `init()` |
 | `[at(...)] extern` variable | the source: something else has chosen it | something else |
 
 - **Global and `static` variables** are treated in the same way there. The name of a `static` one is only known in its function, so other programs cannot learn its address, but its memory is taken all the same.
@@ -58,10 +58,11 @@ Decided (owner, D347): `boot()` is a function of the program and sets the variab
     }
 
 - **What it does** for each `extern section`: clears one block, copies another (D225). About 13 and 11 bytes, `LDIR` both times. It needs no variables and no stack.
-- **Name:** probably `init()` (owner). `reset` is misleading, because variables that were loaded from tape are not set again, and `initialize_variables` is too long.
-- **Names with a meaning** would be `main`, `boot` and `init`, the last two only for a ROM (owner). Today, only `main` has one, and only for a tape.
-- **Open:** a program on tape can have variables in an `extern` section, too, and they are random without `init()`. Proposed by the agent: `init` has its meaning in every program with such a section. And `boot` needs none, see below.
-- **Until it is called,** the variables have random values. The compiler cannot verify what `boot()` uses before; it can only warn if nobody calls the function at all (G5).
+- **Name:** `init()` (owner). `reset` is misleading, because variables that were loaded from tape are not set again, and `initialize_variables` is too long.
+- **Names with a meaning:** `main` for a tape, and `init` for every program. `boot` needs none, see below.
+- **Every program can use it** (owner, D351), and it always means the variables of this program. If a program imports the "header" of a ROM that has an `init`, this must not be taken for it. So nobody else can have the name: such a header is refused (`C0502`). The `init` of a ROM stands inside of its `boot()` and has no address that others could call.
+- **Without a call** (owner): allowed, because another tape can set the variables later. If not, this is a mistake of the programmer, so there is a warning. Its text depends on whether the program is a ROM: it is one if it stores a section that contains the address 0.
+- **Until it is called,** the variables have random values. The compiler cannot verify what `boot()` uses before; it only warns if nobody calls the function at all (`C1016`, G5).
 - **It can be called again,** for example to start a game anew.
 - If a program on tape is started twice without loading it, its variables have their old values. Open whether anything should be done.
 
@@ -140,8 +141,8 @@ The owner wants a small and efficient method, perhaps with its routine in the RO
 | Step | What | Needs |
 |---|---|---|
 | 10.3a | `extern section` in `zcc` and `zasm` instead of `noload`; Studio, examples, documents. **Done** | D346 |
-| 10.3b | **Done.** Variables in it get addresses. A start value other than 0 is refused until 10.4. Example: a second screen on tape | 10.3a |
-| 10.4a | `init()`: clears and copies; the warning if nobody calls it | whether only a ROM has it |
+| 10.3b | **Done.** Variables in it get addresses. Example: a second screen on tape | 10.3a |
+| 10.4a | **Done.** `init()` clears and copies, for every program; the warning `C1016` if nobody calls it (D351) | 10.3b |
 | 10.4b | `line_editor.zc` as a ROM with `start` and `boot`, tested on the emulator. Its own characters are **done** | 10.4a |
 | 10.4c | `<start.zc>` in the library, with the routines for 0x0038 and 0x0066 | 10.4b |
 | 10.5 | Normal `inline` functions are inserted (D342) | |

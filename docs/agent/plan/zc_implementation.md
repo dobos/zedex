@@ -917,7 +917,9 @@ This is how checkers such as Clippy for Rust are built: many small rules, each w
 - **Lines:** `line "PATH", N` in front of the code of each source line, with the whole path. The debugger goes through these lines.
 - **Variables:** with `--debug-file`, `debug_type` and `debug_variable` tell the debugger types and places, see "Local variables of ZC" in [debugger](debugger.md).
 - **Mistakes** that only matter now: no section (D192) and an `extern` without an address (D208), both `C0813`, and a tape without `main`, `C0814`. All are reported at once, also gaps. If `zasm` rejects the text, `--assembly` still writes it. A full section is found by `zasm`, too.
-- **Missing:** start values in an `extern` section (10.4).
+- **Start values in `extern` sections (10.4a, D351):** `target/z80/initialization` writes what `init()` does. For the checker, it is a `naked inline` function without instructions (`checker/built_in`), so its type, `[destroys]` and all rules come from there. Only the writer knows all variables and their sizes, so it writes the macro. In each `extern` section, the variables that are 0 stand behind each other, and then those that are copied. Blocks of 1 and 2 bytes need no `LDIR`. Without a call, the order of the source stays.
+  - *Interpreter:* all variables have their start values from the beginning, so that a single function can be tried with `--run`. `init()` sets them again.
+  - *Not done:* variables with fixed addresses directly behind each other could be one block.
 - **Tested** (2026-12-28): 36 random programs with 28,800 calls, with start values of all kinds, went through writer and assembler to the emulator. No difference to the interpreter; a wrong start value on purpose was found. `crates/zcc/tests/integration/spectrum.rs` loads `colors.zc` from a tape
   in the emulated Spectrum, compares the colors and waits for the `0 OK` of BASIC.
 - **Measured:** `colors.zc` has 236 bytes and needs 415,000 T-states to draw the 768 places once, so 540 T for each.
@@ -985,7 +987,8 @@ optimization, only for code in RAM. Other code that modifies itself is written i
 | 10.1 | `[destroys]` and `[restores]` instead of `[changes]`, see below. Done | `zcc examples/z80/registers.zc`, `zcc examples/z80/function_types.zc` for the messages; `zcc examples/z80/spectrum/stripes.zc --show contents` |
 | 10.2 | `[at]` without `extern`, see below. Done | `zcc examples/z80/spectrum/basic48/ticks.zc -L library --platform z80/spectrum/basic48 --listing FILE`; the same with `--tap` |
 | 10.3 | `extern section` instead of `noload` (D346): variables in it get addresses, nothing is stored. Done | `zcc examples/z80/spectrum/second_screen.zc -L library --platform z80/spectrum --tap FILE` |
-| 10.4 | The variables of a ROM get their start values (D222 to D225), and where a ROM starts. See [zc_rom](zc_rom.md) | `line_editor.zc` as a ROM |
+| 10.4a | `init()` gives variables in `extern` sections their start values (D351). Done | `zcc examples/z80/spectrum/line_editor.zc -L library --platform z80/spectrum --assembly FILE`; without its `init();` for the warning |
+| 10.4b, 10.4c | Where a ROM starts: `start` and `boot`. See [zc_rom](zc_rom.md) | `line_editor.zc` as a ROM |
 | 10.5 | Normal `inline` functions are inserted, and their address can be taken (D342) | code before and after |
 | after 10.5 | Banks: first discuss the block `bank (NAME) { }` with the owner, see [zc_banks](zc_banks.md#agenda-the-block-bank-name--) | the samples run |
 | after 10 | Switching banks with function pointers, see below | an example for the 128 |

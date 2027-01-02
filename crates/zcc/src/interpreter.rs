@@ -24,9 +24,10 @@ use crate::intermediate::{
     StepKind, Value, Variable,
 };
 use crate::lexer::read_tokens;
-use crate::lowering::{Gap, Translation};
+use crate::lowering::Translation;
 use crate::messages::Place;
 use crate::parser::parse_expression;
+use crate::target::INITIALIZER_NAME;
 use crate::tree::{Argument, BinaryOperation, ExpressionKind};
 use memory::Callback;
 pub use memory::Memory;
@@ -57,8 +58,7 @@ pub struct Fault {
 
 /// A runner has all that the functions of a program share while they run.
 struct Runner<'a> {
-    /// All functions, or what is missing for them.
-    functions: &'a [Result<Function, Gap>],
+    program: &'a Translation,
     memory: &'a mut Memory,
     /// How many steps there were so far.
     steps: usize,
@@ -78,7 +78,7 @@ impl<'a> Runner<'a> {
     /// # Errors
     /// Fails if it has a gap, or no code in this program.
     fn find_function(&self, name: &str) -> Result<&'a Function, String> {
-        let mut functions = self.functions.iter();
+        let mut functions = self.program.functions.iter();
         let found = functions.find(|function| match function {
             Ok(function) => function.name == name,
             Err(gap) => gap.name == name,
@@ -197,7 +197,7 @@ pub fn run_call(
         return Err(no_call());
     };
     let mut runner = Runner {
-        functions: &program.functions,
+        program,
         memory,
         steps: 0,
         depth: 0,
@@ -354,6 +354,15 @@ impl Machine<'_, '_> {
             }
         };
         let function = name.and_then(|name| self.runner.find_function(&name));
+        // The one of the compiler has no code here.
+        if function.is_err()
+            && let Called::Inserted(name) = &call.function
+            && name == INITIALIZER_NAME
+        {
+            let program = self.runner.program;
+            let stored = self.runner.memory.store_start_values(program);
+            return stored.map_err(|text| Fault { place, text });
+        }
         let function = function.map_err(|text| Fault { place, text })?;
         if self.runner.depth >= MAXIMUM_DEPTH {
             let text =

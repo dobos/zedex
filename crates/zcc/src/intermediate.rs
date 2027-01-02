@@ -144,6 +144,19 @@ impl Location {
             _ => None,
         }
     }
+
+    /// Get the section.
+    ///
+    /// # Returns
+    /// Its name, or nothing if there is none around it.
+    pub fn get_section(&self) -> Option<&str> {
+        match &self.placement {
+            Some(Placement::Section(name) | Placement::Fixed(name, _)) => {
+                Some(name)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// A placement is a place in memory.

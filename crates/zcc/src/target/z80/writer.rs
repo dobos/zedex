@@ -28,7 +28,8 @@
 //! that is in this section stands in a `place`. Then `zasm` fills the gaps.
 //!
 //! An `extern` section is not stored. Each variable in it is only a name and
-//! its size, `space 2`.
+//! its size, `space 2`. If the program calls `init()`, `initialization` puts
+//! them in order and writes what it does.
 //!
 //! A `naked inline` function becomes a macro, and each call of it a use of this
 //! macro. So every copy has local labels of its own, and the text stays as it
@@ -56,6 +57,7 @@ use zasm::is_reserved;
 use zedex::text::write_escaped;
 
 use super::generator::generate_function;
+use super::initialization::Initialization;
 use super::instructions::{
     Code, INSERTION_START, Line, Operand, Operation, Piece,
 };
@@ -86,7 +88,7 @@ pub enum Fault {
 }
 
 /// A writer has a program and collects what is wrong with it.
-struct Writer<'a> {
+pub(super) struct Writer<'a> {
     program: &'a Translation,
     /// Its functions, as the generator can use them.
     functions: &'a [Result<Function, Fault>],
@@ -95,9 +97,11 @@ struct Writer<'a> {
     /// All data that are complete.
     data: Vec<&'a Data>,
     /// The name in the text for each function and all data.
-    names: BTreeMap<&'a str, String>,
+    pub(super) names: BTreeMap<&'a str, String>,
     /// The same for sections.
-    sections: BTreeMap<&'a str, String>,
+    pub(super) sections: BTreeMap<&'a str, String>,
+    /// What `init()` does, if the program calls it.
+    initialization: Option<Initialization<'a>>,
     faults: Vec<Fault>,
     /// Whether the debugger is told about variables.
     has_variables: bool,
@@ -127,6 +131,7 @@ pub fn write_program(
         data: vec![],
         names: BTreeMap::new(),
         sections: BTreeMap::new(),
+        initialization: None,
         faults: vec![],
         has_variables,
     };
@@ -135,6 +140,8 @@ pub fn write_program(
     writer.verify_placements();
     writer.verify_addresses();
     let externals = writer.write_externals();
+    writer.initialization =
+        Initialization::find(&program.sections, &writer.codes, &writer.data);
     if !writer.faults.is_empty() {
         return Err(writer.faults);
     }
@@ -260,22 +267,13 @@ impl<'a> Writer<'a> {
             if !self.is_external_section(section) {
                 continue;
             }
-            match data {
-                Some(data) if data.kind == DataKind::Variable => {
-                    if data.has_start_value() {
-                        let text = "a start value other than 0 in an extern \
-                                    section";
-                        self.add_gap(name, location, text);
-                    }
-                }
-                _ => {
-                    let text = format!(
-                        "{} would be in {section}, which is extern and not \
-                         stored; it needs another section",
-                        describe_name(name)
-                    );
-                    self.add_mistake(location, text);
-                }
+            if data.is_none_or(|data| data.kind != DataKind::Variable) {
+                let text = format!(
+                    "{} would be in {section}, which is extern and not \
+                     stored; it needs another section",
+                    describe_name(name)
+                );
+                self.add_mistake(location, text);
             }
         }
     }
@@ -317,20 +315,6 @@ impl<'a> Writer<'a> {
             }
         }
         self.faults.extend(wrong);
-    }
-
-    /// Add something that is not possible yet.
-    ///
-    /// # Arguments
-    /// * `name` - The function or variable with it.
-    /// * `location` - Where this is.
-    /// * `text` - What is missing.
-    fn add_gap(&mut self, name: &str, location: &Location, text: &'static str) {
-        self.faults.push(Fault::Gap(Gap {
-            name: name.to_string(),
-            text,
-            place: location.place,
-        }));
     }
 
     /// Add something that has no place in memory.
@@ -397,12 +381,8 @@ impl<'a> Writer<'a> {
     /// Several lines that begin with an empty one. Nothing if the section is
     /// empty.
     fn write_section(&self, section: &Section) -> String {
-        let is_inside = |location: &Location| match &location.placement {
-            Some(Placement::Section(name) | Placement::Fixed(name, _)) => {
-                *name == section.name
-            }
-            _ => false,
-        };
+        let is_inside =
+            |location: &Location| location.get_section() == Some(&section.name);
         let functions = self.codes.iter();
         let functions = functions.filter(|(function, _)| {
             is_inside(&function.location) && !function.is_inserted()
@@ -413,16 +393,26 @@ impl<'a> Writer<'a> {
         let data = self.data.iter();
         let data = data.filter(|data| is_inside(&data.location));
         let data = data.map(|data| {
-            let text = if section.is_external {
-                // zasm takes no bytes here, not even zeros.
-                let name = &self.names[&*data.name];
-                format!("\n{name}:\n    space {}\n", data.size)
-            } else {
-                self.write_data(data)
+            let text = match section.is_external {
+                true => self.write_space(data),
+                false => self.write_data(data),
             };
             (&data.location, text)
         });
-        let contents: Vec<_> = functions.chain(data).collect();
+        let mut contents: Vec<_> = functions.chain(data).collect();
+        if let Some(initialization) = &self.initialization {
+            if section.is_external {
+                // The same variables, in the order in which they are set.
+                let blocks = initialization.list_blocks(&section.name);
+                let blocks = blocks.map(|block| {
+                    let texts = block.data.iter().map(|d| self.write_space(d));
+                    (&block.data[0].location, texts.collect())
+                });
+                contents = blocks.collect();
+            } else if is_inside(&initialization.location) {
+                contents.extend(self.write_start_values(initialization));
+            }
+        }
         let has_fixed = contents
             .iter()
             .any(|(location, _)| location.get_address().is_some());
@@ -489,7 +479,12 @@ impl<'a> Writer<'a> {
         let used: BTreeSet<&str> = used.collect();
         let codes = self.codes.iter();
         let codes = codes.filter(|(f, _)| used.contains(&*f.name));
-        codes.map(|(f, code)| self.write_code(f, code)).collect()
+        let codes = codes.map(|(f, code)| self.write_code(f, code));
+        let mut text: String = codes.collect();
+        if let Some(initialization) = &self.initialization {
+            text += &self.write_initialization(initialization);
+        }
+        text
     }
 
     /// Write a function.
@@ -647,6 +642,18 @@ impl<'a> Writer<'a> {
         text
     }
 
+    /// Write a variable that is not stored.
+    ///
+    /// # Arguments
+    /// * `data` - The variable.
+    ///
+    /// # Returns
+    /// Its name and size. `zasm` takes no bytes there, not even zeros.
+    fn write_space(&self, data: &Data) -> String {
+        let name = &self.names[&*data.name];
+        format!("\n{name}:\n    space {}\n", data.size)
+    }
+
     /// Write data with their start value.
     ///
     /// # Arguments
@@ -655,7 +662,19 @@ impl<'a> Writer<'a> {
     /// # Returns
     /// Several lines that begin with an empty one.
     fn write_data(&self, data: &Data) -> String {
-        let mut text = format!("\n{}:\n", self.names[&*data.name]);
+        let name = &self.names[&*data.name];
+        format!("\n{name}:\n{}", self.write_bytes(data))
+    }
+
+    /// Write the start value of data.
+    ///
+    /// # Arguments
+    /// * `data` - The data.
+    ///
+    /// # Returns
+    /// One or more lines, without a name.
+    pub(super) fn write_bytes(&self, data: &Data) -> String {
+        let mut text = String::new();
         // Without a start value, it is 0 (D222).
         let zeros = vec![DataPart::Zeros(data.size)];
         let parts = data.parts.as_ref().unwrap_or(&zeros);

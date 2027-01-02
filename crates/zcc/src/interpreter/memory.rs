@@ -141,6 +141,27 @@ impl Memory {
         memory
     }
 
+    /// Set all variables in `extern` sections, as `init()` does it.
+    ///
+    /// # Arguments
+    /// * `program` - The program with its data.
+    ///
+    /// # Errors
+    /// Fails if a start value has the address of something without a place.
+    pub fn store_start_values(
+        &mut self,
+        program: &Translation,
+    ) -> Result<(), String> {
+        let sections = program.sections.iter();
+        let sections: Vec<_> = sections.filter(|s| s.is_external).collect();
+        let data = program.data.iter().flatten();
+        let mut data = data.filter(|data| {
+            let name = data.location.get_section();
+            sections.iter().any(|section| name == Some(&section.name))
+        });
+        data.try_for_each(|data| self.store_data(data))
+    }
+
     /// Store the start value of data.
     ///
     /// # Arguments

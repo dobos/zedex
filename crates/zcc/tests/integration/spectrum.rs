@@ -518,6 +518,59 @@ fn verify_second_screen() {
     assert!(tape.len() < 1000, "{}", tape.len());
 }
 
+/// Verify that `init()` gives all variables in `extern` sections their start
+/// values, and changes nothing else. Something else was there before.
+#[test]
+fn verify_initialization() {
+    let source = "import <hardware.zc>;
+        [at(0x8000), size(0x1000), default] section PROGRAM;
+        [at(0xC000), size(0x0040)] extern section FIRST;
+        [at(0xC040), size(0x0040)] extern section SECOND;
+        [section(FIRST)] u8[3] values = { 1, 2, 3 };
+        [section(FIRST)] u16 zero;
+        [section(FIRST)] u8[4] zeros;
+        [section(FIRST)] str[3] label = \"zc\";
+        [at(0xC020)] u8 fixed_byte;
+        [at(0xC022)] u16 fixed_word;
+        [at(0xC025)] u8 fixed_value = 7;
+        [at(0xC027)] u16 fixed_number = 0x1234;
+        [at(0xC02A)] u8[3] fixed_values = { 4, 5, 6 };
+        [section(SECOND)] u8 alone = 8;
+        [destroys(AF, BC, DE, HL)]
+        naked void fill() {
+            asm {
+                LD HL,0xC000
+                LD DE,0xC001
+                LD BC,0x7F
+                LD (HL),0xEE
+                LDIR
+                RET
+            }
+        }
+        void main() { fill(); init(); }";
+    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let path = directory.join("initialization.zc");
+    fs::write(&path, source).unwrap();
+    let debugger =
+        run_source(path.to_str().unwrap(), "initialization", "0 OK, 10:3");
+    let mut expected = [0xEE; 0x80];
+    for (start, bytes) in [
+        (0x00, &[0, 0, 0, 0, 0, 0, 1, 2, 3, b'z', b'c', 0][..]),
+        (0x20, &[0]),
+        (0x22, &[0, 0]),
+        (0x25, &[7]),
+        (0x27, &[0x34, 0x12]),
+        (0x2A, &[4, 5, 6]),
+        (0x40, &[8]),
+    ] {
+        expected[start..start + bytes.len()].copy_from_slice(bytes);
+    }
+    let machine = debugger.get_machine();
+    let found: Vec<u8> =
+        (0..0x80).map(|i| machine.peek_memory(0xC000 + i)).collect();
+    assert_eq!(found, expected);
+}
+
 /// Verify the line editor: a ROM of its own, which takes keys and has its own
 /// characters at a fixed address.
 #[test]

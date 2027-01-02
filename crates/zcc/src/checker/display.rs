@@ -26,7 +26,7 @@ impl Checker<'_> {
         for (source, file) in self.program.sources.iter().enumerate() {
             let mut text = format!("=== {} ===\n\n", file.path.display());
             for (index, symbol) in self.symbols.iter().enumerate() {
-                if symbol.source == source {
+                if symbol.source == source && !symbol.is_built_in {
                     self.draw_symbol(index, symbol, &mut text);
                 }
             }

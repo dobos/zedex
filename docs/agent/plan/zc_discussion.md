@@ -781,7 +781,7 @@ Questions:
 - **G2. Where is the condition of a loop?** Settled: behind the body (D215).
 - **G3. `switch`.** Settled: one step, the target chooses how (D216).
 - **G4. A global variable without a start value.** Settled: 0 (D222).
-- **G5. The routine for variables in `extern` sections** (D346, was `noload`). Settled: it clears those that are 0 and copies the start values of all others from the ROM (D223), with two blocks for each section (D225). It is `boot()`, and the program calls it (D224). A warning if the call
+- **G5. The routine for variables in `extern` sections** (D346, was `noload`). Settled: it clears those that are 0 and copies the start values of all others from the ROM (D223), with two blocks for each section (D225). It is `boot()`, and the program calls it (D224). A warning if the call **Built** as `init()`, which `boot()` or any other function calls (D347, D351).
   is missing comes with the generator.
 - **G6. When does a function write a result that is a struct?** Settled: at the very end, when it has read all that it needs. So `x = multiply(x, y)` needs no second place, although `x` is argument and result (R44 had a temporary place here).
   At each `return`, the compiler takes care of it. For `extern` and `[naked]` functions, it expects the same; `[careful]` makes a copy (D228).
